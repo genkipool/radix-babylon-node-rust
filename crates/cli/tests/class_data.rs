@@ -93,7 +93,10 @@ fn the_archive_is_made_then_used_then_made_again_when_a_jar_changes() {
     assert!(err.contains("will write the class data archive"), "{err}");
     assert_eq!(
         opts.trim(),
-        format!("-XX:ArchiveClassesAtExit={} -Xmx1g", archive.display())
+        format!(
+            "-XX:ArchiveClassesAtExit={} -Xlog:cds*=error -Xmx1g",
+            archive.display()
+        )
     );
     let cds = std::fs::metadata(dir.path().join("cds")).unwrap();
     assert_eq!(cds.permissions().mode() & 0o777, 0o700);

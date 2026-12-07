@@ -81,7 +81,7 @@ fn each_decision_has_its_jvm_option() {
     );
     assert_eq!(
         jvm_option(ClassData::Make, "/a.jsa").as_deref(),
-        Some("-XX:ArchiveClassesAtExit=/a.jsa")
+        Some("-XX:ArchiveClassesAtExit=/a.jsa -Xlog:cds*=error")
     );
 }
 
