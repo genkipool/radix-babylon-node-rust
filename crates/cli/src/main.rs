@@ -67,6 +67,18 @@ impl Host for RealHost {
         Some(s.f_bavail.saturating_mul(s.f_frsize))
     }
 
+    fn command(&self, program: &str, args: &[&str]) -> Option<String> {
+        let out = std::process::Command::new(program)
+            .args(args)
+            .stdin(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .output()
+            .ok()?;
+        out.status
+            .success()
+            .then(|| String::from_utf8(out.stdout).ok())?
+    }
+
     fn replace(&self, path: &str, text: &str) -> Result<(), WriteError> {
         replace_atomically(std::path::Path::new(path), text).map_err(|e| match e.kind() {
             ErrorKind::PermissionDenied => WriteError::PermissionDenied,

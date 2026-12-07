@@ -1,10 +1,13 @@
-//! `doctor [file]`: checks the installation and says what to fix (plan §3.1). Read-only: it
-//! changes nothing. Exit 0 when everything is fine, 1 with warnings, 2 with a critical finding.
+//! `doctor [--json] [file]`: checks the installation and the machine and says what to fix (plan
+//! §3.1). Read-only: it changes nothing. Exit 0 when everything is fine, 1 with warnings, 2 with
+//! a critical finding.
 
 use std::ffi::OsString;
 
+use radixd_admin_core::{Request, encode, parse_status};
 use radixd_i18n::{Arg, Catalog};
 
+use crate::doctor_system::{clock_finding, memory_findings, open_files_finding, p2p_finding};
 use crate::files::Host;
 use crate::launch::KEYSTORE_PASSWORD_VAR;
 use crate::node_config::{self, NodeConfig};
@@ -31,6 +34,14 @@ impl Level {
         }
     }
 
+    const fn json_level(self) -> &'static str {
+        match self {
+            Self::Ok => "ok",
+            Self::Warning => "warning",
+            Self::Critical => "critical",
+        }
+    }
+
     const fn label_id(self) -> &'static str {
         match self {
             Self::Ok => "doctor-level-ok",
@@ -48,7 +59,7 @@ pub(crate) struct Finding {
     pub(crate) args: Vec<(&'static str, String)>,
 }
 
-fn finding(level: Level, id: &'static str, args: &[(&'static str, &str)]) -> Finding {
+pub(crate) fn finding(level: Level, id: &'static str, args: &[(&'static str, &str)]) -> Finding {
     Finding {
         level,
         id,
@@ -149,6 +160,7 @@ pub(crate) fn health_finding(url: &str, body: Option<&str>) -> Finding {
 }
 
 pub(crate) fn doctor(
+    json: bool,
     path: Option<&str>,
     vars: Vec<(OsString, OsString)>,
     catalog: &Catalog,
@@ -161,6 +173,7 @@ pub(crate) fn doctor(
     };
     let java = &checked.config.java;
     let set = |v: &Option<String>| v.clone().filter(|s| !s.is_empty());
+    let mut p2p_port = node_config::DEFAULT_P2P_PORT;
     let mut findings = vec![if checked.warnings.is_empty() {
         finding(Level::Ok, "doctor-config-ok", &[("path", path)])
     } else {
@@ -184,6 +197,7 @@ pub(crate) fn doctor(
                 if let Some(db) = &node.db_location {
                     findings.push(disk_finding(db, host.free_bytes(db)));
                 }
+                p2p_port = node.p2p_port.unwrap_or(node_config::DEFAULT_P2P_PORT);
             }
         },
     }
@@ -197,9 +211,66 @@ pub(crate) fn doctor(
             }),
         }
     }
+    findings.extend(memory_findings(host.read("/proc/meminfo").ok().as_deref()));
+    findings.push(clock_finding(
+        host.command("timedatectl", &["show", "-p", "NTPSynchronized", "--value"])
+            .as_deref(),
+    ));
     let url = checked.config.health_url();
-    findings.push(health_finding(url, host.get(url).as_deref()));
-    render(&findings, catalog)
+    let health = health_finding(url, host.get(url).as_deref());
+    // Only a node that answers is expected to listen on P2P; a silent one is already critical.
+    let answers = health.id != "doctor-health-unreachable";
+    findings.push(health);
+    if answers {
+        let table = |p: &str| host.read(p).ok();
+        findings.extend(p2p_finding(
+            p2p_port,
+            table("/proc/net/tcp").as_deref(),
+            table("/proc/net/tcp6").as_deref(),
+        ));
+    }
+    let pid = host
+        .ask(checked.config.admin_socket(), &encode(&Request::Status))
+        .ok()
+        .and_then(|a| parse_status(&a).ok()?.pid);
+    if let Some(pid) = pid {
+        let limits = host.read(&format!("/proc/{pid}/limits")).ok();
+        findings.push(open_files_finding(pid, limits.as_deref()));
+    }
+    if json {
+        render_json(&findings, catalog)
+    } else {
+        render(&findings, catalog)
+    }
+}
+
+fn worst(findings: &[Finding]) -> Level {
+    findings.iter().map(|f| f.level).max().unwrap_or(Level::Ok)
+}
+
+/// One object per finding: `level`, `id`, the sentence in the chosen language and its arguments.
+fn render_json(findings: &[Finding], catalog: &Catalog) -> Outcome {
+    let items: Vec<serde_json::Value> = findings
+        .iter()
+        .map(|f| {
+            let args: Vec<(&str, Arg<'_>)> =
+                f.args.iter().map(|(k, v)| (*k, Arg::Text(v))).collect();
+            let fields: serde_json::Map<String, serde_json::Value> = f
+                .args
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), serde_json::Value::from(v.as_str())))
+                .collect();
+            serde_json::json!({
+                "level": f.level.json_level(),
+                "id": f.id,
+                "message": catalog.text(f.id, &args),
+                "args": fields,
+            })
+        })
+        .collect();
+    let level = worst(findings);
+    let doc = serde_json::json!({ "schema": 1, "worst": level.json_level(), "findings": items });
+    Outcome::out(level.exit_code(), line(doc.to_string()))
 }
 
 fn render(findings: &[Finding], catalog: &Catalog) -> Outcome {
@@ -212,8 +283,7 @@ fn render(findings: &[Finding], catalog: &Catalog) -> Outcome {
             catalog.text(f.id, &args)
         )));
     }
-    let worst = findings.iter().map(|f| f.level).max().unwrap_or(Level::Ok);
-    Outcome::out(worst.exit_code(), out)
+    Outcome::out(worst(findings).exit_code(), out)
 }
 
 #[cfg(test)]

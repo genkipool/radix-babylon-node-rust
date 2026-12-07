@@ -16,10 +16,14 @@ pub(crate) struct NodeConfig {
     pub(crate) system_port: Option<u16>,
     /// Every `api.<name>.bind_address` the file sets, as `(name, address)`.
     pub(crate) api_binds: Vec<(String, String)>,
+    /// `network.p2p.listen_port`.
+    pub(crate) p2p_port: Option<u16>,
 }
 
 /// The node's default System API port (`RadixNodeModule.java` at v1.4.0.0).
 const DEFAULT_SYSTEM_PORT: u16 = 3334;
+/// The node's default P2P port (`P2PConfig.java` at v1.4.0.0).
+pub(crate) const DEFAULT_P2P_PORT: u16 = 30000;
 
 /// Reads the properties. As in Java, `#` and `!` start comments, `=` or `:` separate key and
 /// value, and a later key wins.
@@ -52,6 +56,7 @@ pub(crate) fn read_properties(text: &str) -> NodeConfig {
                 out.system_bind = Some(value.to_owned()).filter(|v| !v.is_empty());
             }
             "api.system.port" => out.system_port = value.parse().ok(),
+            "network.p2p.listen_port" => out.p2p_port = value.parse().ok(),
             _ => {}
         }
     }

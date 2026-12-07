@@ -70,6 +70,8 @@ pub trait Host {
     fn mode(&self, path: &str) -> Option<u32>;
     /// Bytes an unprivileged user can still write on the file system holding `path`.
     fn free_bytes(&self, path: &str) -> Option<u64>;
+    /// The standard output of a short command, when it ran and succeeded.
+    fn command(&self, program: &str, args: &[&str]) -> Option<String>;
 }
 
 /// Why the service could not be asked.

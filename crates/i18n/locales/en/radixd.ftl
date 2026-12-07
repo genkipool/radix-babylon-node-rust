@@ -10,7 +10,7 @@ usage =
       systemd unit [--user=NAME] [file]  print the hardened systemd unit for radixd
       import [--unit=FILE]    print a radixd.toml for a node babylon-nodecli runs under systemd
       key info [file]         the node's public key and address, to register it as a validator
-      doctor [file]           check the installation and say what to fix (changes nothing)
+      doctor [--json] [file]  check the installation and the machine, say what to fix (changes nothing)
       status [--json] [file]  the running node's state (exit 0 healthy, 1 warning, 2 critical)
 unknown-command = Unknown command: { $command }. Run "{ $name } help" for the list.
 arg-not-text = An argument is not valid text (UTF-8). Nothing was done.
@@ -130,3 +130,14 @@ doctor-disk-unknown = Could not tell how much space is free at { $path }.
 doctor-health-up = The node answers and is up to date with the network.
 doctor-health-other = The node answers, but its health is { $status }.
 doctor-health-unreachable = The node does not answer its health check at { $url }. Is it running?
+doctor-memory = Memory: { $total } GiB in all, { $available } GiB available, { $swap } GiB of swap in use.
+doctor-memory-low = Less than 10% of memory is available ({ $available } of { $total } GiB). Lower the Java heap or other services, or add memory.
+doctor-swap-high = More than half of the swap is in use ({ $swap } GiB): a swapping node falls behind. Add memory or lower the Java heap.
+doctor-clock-synced = The clock is synchronised (NTP).
+doctor-clock-unsynced = The clock is not synchronised: a validator with a wrong clock proposes late or is ignored. Enable NTP: timedatectl set-ntp true
+doctor-clock-unknown = Could not tell whether the clock is synchronised (timedatectl did not answer). Make sure NTP or chrony runs.
+doctor-p2p-listens = The node listens on the P2P port { $port }. From outside, check that the firewall lets peers reach it.
+doctor-p2p-closed = Nothing listens on the P2P port { $port }: peers cannot connect. Check network.p2p.listen_port in the node's .config.
+doctor-files-ok = The node may open { $limit } files.
+doctor-files-low = The node may open only { $limit } files; RocksDB needs at least { $min }. Set LimitNOFILE={ $min } in its systemd unit ("systemd unit" writes it).
+doctor-files-unknown = Could not read the open-files limit of the node (process { $pid }). Run doctor as root or as the node's user.

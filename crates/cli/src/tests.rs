@@ -35,6 +35,8 @@ pub(crate) struct FakeHost {
     pub(crate) modes: std::cell::RefCell<BTreeMap<String, u32>>,
     /// Free bytes `free_bytes` answers, by path.
     pub(crate) free: std::cell::RefCell<BTreeMap<String, u64>>,
+    /// Outputs `command` answers, by program and arguments joined with spaces.
+    pub(crate) commands: std::cell::RefCell<BTreeMap<String, String>>,
 }
 
 impl FakeHost {
@@ -51,6 +53,7 @@ impl FakeHost {
             http: std::cell::RefCell::new(BTreeMap::new()),
             modes: std::cell::RefCell::new(BTreeMap::new()),
             free: std::cell::RefCell::new(BTreeMap::new()),
+            commands: std::cell::RefCell::new(BTreeMap::new()),
         }
     }
 
@@ -92,6 +95,14 @@ impl Host for FakeHost {
 
     fn free_bytes(&self, path: &str) -> Option<u64> {
         self.free.borrow().get(path).copied()
+    }
+
+    fn command(&self, program: &str, args: &[&str]) -> Option<String> {
+        let key = std::iter::once(program)
+            .chain(args.iter().copied())
+            .collect::<Vec<_>>()
+            .join(" ");
+        self.commands.borrow().get(&key).cloned()
     }
 
     fn replace(&self, path: &str, text: &str) -> Result<(), WriteError> {
