@@ -1,0 +1,209 @@
+//! `radixd run`: carries out the supervisor's decisions on a real child process.
+//!
+//! Thin by design: what to do is decided in `radixd-supervisor`; this module only starts the
+//! process, probes its health, forwards SIGTERM/SIGINT and reports. The child's own output goes
+//! where `radixd`'s goes (the journal under systemd).
+
+use std::process::{Child, Command};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use radix_babylon_node_rust::{Launch, Outcome, exit};
+use radixd_i18n::{Arg, Catalog};
+use radixd_supervisor::{Action, Event, Health, Policy, Supervisor, parse_health};
+
+const TICK: Duration = Duration::from_millis(500);
+const PROBE_EVERY_MS: u64 = 10_000;
+const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// Runs the node until SIGTERM or SIGINT, then stops it and returns.
+pub(crate) fn run(launch: &Launch, catalog: &Catalog) -> Outcome {
+    let stop = Arc::new(AtomicBool::new(false));
+    for signal in [signal_hook::consts::SIGTERM, signal_hook::consts::SIGINT] {
+        if signal_hook::flag::register(signal, Arc::clone(&stop)).is_err() {
+            return Outcome {
+                code: exit::CRITICAL,
+                stdout: String::new(),
+                stderr: format!("{}\n", catalog.text("run-no-signals", &[])),
+            };
+        }
+    }
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(PROBE_TIMEOUT))
+        .build()
+        .into();
+    let policy = Policy {
+        stop_grace_ms: launch.stop_grace_ms,
+        ..Policy::default()
+    };
+    Runner {
+        launch,
+        catalog,
+        agent,
+        supervisor: Supervisor::new(policy),
+        child: None,
+        epoch: Instant::now(),
+        next_probe: 0,
+        last_health: None,
+    }
+    .run(&stop)
+}
+
+fn done() -> Outcome {
+    Outcome {
+        code: exit::OK,
+        stdout: String::new(),
+        stderr: String::new(),
+    }
+}
+
+struct Runner<'a> {
+    launch: &'a Launch,
+    catalog: &'a Catalog,
+    agent: ureq::Agent,
+    supervisor: Supervisor,
+    child: Option<Child>,
+    epoch: Instant,
+    next_probe: u64,
+    last_health: Option<Health>,
+}
+
+impl Runner<'_> {
+    fn now(&self) -> u64 {
+        u64::try_from(self.epoch.elapsed().as_millis()).unwrap_or(u64::MAX)
+    }
+
+    fn say(&self, id: &str, args: &[(&str, Arg<'_>)]) {
+        eprintln!("radixd: {}", self.catalog.text(id, args));
+    }
+
+    fn run(mut self, stop: &AtomicBool) -> Outcome {
+        let mut shutdown_sent = false;
+        loop {
+            let at = self.now();
+            if stop.load(Ordering::Relaxed) && !shutdown_sent {
+                shutdown_sent = true;
+                let action = self.supervisor.on(Event::ShutdownRequested { at });
+                if self.act(action, at) {
+                    return done();
+                }
+            }
+            if let Some(event) = self.observe(at) {
+                let action = self.supervisor.on(event);
+                if self.act(action, at) {
+                    return done();
+                }
+            }
+            let action = self.supervisor.on(Event::Tick { at });
+            if self.act(action, at) {
+                return done();
+            }
+            std::thread::sleep(TICK);
+        }
+    }
+
+    /// The child's exit, or a health probe when one is due.
+    fn observe(&mut self, at: u64) -> Option<Event> {
+        if let Some(child) = self.child.as_mut()
+            && matches!(child.try_wait(), Ok(Some(_)))
+        {
+            self.child = None;
+            return Some(Event::Exited { at });
+        }
+        if self.child.is_none() || at < self.next_probe {
+            return None;
+        }
+        self.next_probe = at + PROBE_EVERY_MS;
+        let health = self.probe();
+        if self.last_health != Some(health) {
+            self.last_health = Some(health);
+            self.say(
+                "run-health",
+                &[("status", Arg::Text(&format!("{health:?}")))],
+            );
+        }
+        Some(Event::Probe { at, health })
+    }
+
+    fn probe(&self) -> Health {
+        match self.agent.get(&self.launch.health_url).call() {
+            Ok(mut response) => response
+                .body_mut()
+                .read_to_string()
+                .map_or(Health::Unknown, |b| parse_health(&b)),
+            Err(_) => Health::Unreachable,
+        }
+    }
+
+    /// Carries out one action; true when the supervisor should exit.
+    fn act(&mut self, action: Action, at: u64) -> bool {
+        match action {
+            Action::Nothing => {}
+            Action::StartAt { at: when } if at >= when && self.child.is_none() => self.start(at),
+            Action::StartAt { at: when } => {
+                if self.supervisor.restarts() > 0 && self.child.is_none() && at < when {
+                    let seconds = (when - at).div_ceil(1000);
+                    self.say(
+                        "run-exited",
+                        &[
+                            ("seconds", Arg::Count(seconds)),
+                            ("restarts", Arg::Count(self.supervisor.restarts())),
+                        ],
+                    );
+                }
+            }
+            Action::StopHung => {
+                self.say("run-hung", &[]);
+                self.signal_term();
+            }
+            Action::Stop => {
+                self.say("run-stopping", &[]);
+                self.signal_term();
+            }
+            Action::Kill => {
+                if let Some(child) = self.child.as_mut()
+                    && child.kill().is_ok()
+                {
+                    self.say("run-killed", &[]);
+                }
+            }
+            Action::Exit => return true,
+        }
+        false
+    }
+
+    fn start(&mut self, at: u64) {
+        let spawned = Command::new(&self.launch.program)
+            .args(&self.launch.args)
+            .current_dir(&self.launch.cwd)
+            .envs(self.launch.env.iter().map(|(k, v)| (k, v)))
+            .spawn();
+        match spawned {
+            Ok(child) => {
+                self.say("run-started", &[("pid", Arg::Count(u64::from(child.id())))]);
+                self.child = Some(child);
+                self.next_probe = at + PROBE_EVERY_MS;
+                self.last_health = None;
+                let _ = self.supervisor.on(Event::Started { at });
+            }
+            Err(_) => {
+                self.say(
+                    "run-cannot-start",
+                    &[("program", Arg::Text(&self.launch.program))],
+                );
+                // Counts as an exit, so the back-off applies to a missing or broken binary too.
+                let _ = self.supervisor.on(Event::Started { at });
+                let action = self.supervisor.on(Event::Exited { at });
+                let _ = self.act(action, at);
+            }
+        }
+    }
+
+    fn signal_term(&self) {
+        if let Some(child) = self.child.as_ref() {
+            let pid = rustix::process::Pid::from_child(child);
+            let _ = rustix::process::kill_process(pid, rustix::process::Signal::TERM);
+        }
+    }
+}

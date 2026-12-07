@@ -1,0 +1,146 @@
+//! `radixd run` against a fake node: restarts with back-off, orderly stop, kill after the grace.
+#![allow(
+    clippy::unwrap_used,
+    reason = "test helpers outside #[test] functions: a failure there is the test failing"
+)]
+
+use std::io::Read as _;
+use std::os::unix::fs::PermissionsExt as _;
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+fn fake_node(dir: &std::path::Path, script: &str) {
+    let bin = dir.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let core = bin.join("core");
+    std::fs::write(&core, format!("#!/bin/sh\n{script}\n")).unwrap();
+    std::fs::set_permissions(&core, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+fn radixd(dir: &std::path::Path, grace: u32) -> Child {
+    let env_file = dir.join("environment");
+    std::fs::write(&env_file, "# fake\nFAKE_FLAG=\"on\"\n").unwrap();
+    let config = dir.join("radixd.toml");
+    std::fs::write(
+        &config,
+        format!(
+            "schema_version = 1\nnetwork = \"localnet\"\nnode_type = \"full\"\n[java]\n\
+             dist_dir = \"{d}\"\nconfig_file = \"{d}/node.config\"\nenvironment_file = \"{e}\"\n\
+             health_url = \"http://127.0.0.1:9/system/health\"\nstop_grace_seconds = {grace}\n",
+            d = dir.display(),
+            e = env_file.display()
+        ),
+    )
+    .unwrap();
+    Command::new(env!("CARGO_BIN_EXE_radixd"))
+        .args(["run", config.to_str().unwrap()])
+        .env("LANG", "C")
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap()
+}
+
+fn term(child: &Child) {
+    let pid = rustix::process::Pid::from_child(child);
+    rustix::process::kill_process(pid, rustix::process::Signal::TERM).unwrap();
+}
+
+fn finish(mut child: Child, within: Duration) -> (i32, String) {
+    let deadline = Instant::now() + within;
+    loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            let mut err = String::new();
+            child
+                .stderr
+                .take()
+                .unwrap()
+                .read_to_string(&mut err)
+                .unwrap();
+            return (status.code().unwrap_or(-1), err);
+        }
+        assert!(Instant::now() < deadline, "radixd did not exit in time");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+#[test]
+fn a_node_that_keeps_exiting_is_restarted_with_growing_waits_and_stops_on_sigterm() {
+    let dir = tempfile::tempdir().unwrap();
+    // Records each start, with the environment file's variable and the -config argument.
+    let log = dir.path().join("starts");
+    fake_node(
+        dir.path(),
+        &format!("echo \"$FAKE_FLAG $1\" >> {}; sleep 0.3", log.display()),
+    );
+    let child = radixd(dir.path(), 5);
+    std::thread::sleep(Duration::from_millis(6500));
+    term(&child);
+    let (code, err) = finish(child, Duration::from_secs(10));
+    assert_eq!(code, 0, "{err}");
+    let starts = std::fs::read_to_string(&log).unwrap();
+    let n = starts.lines().count();
+    // Waits of 1, 2 and 4 s (plus up to half a second each to notice the exit): the third start
+    // lands by about 5 s, a fourth not before 8.5 s.
+    assert_eq!(n, 3, "{starts}\n{err}");
+    assert!(
+        starts
+            .lines()
+            .all(|l| l.starts_with("on -config=") && l.ends_with("/node.config"))
+    );
+    assert!(
+        err.contains("Restarting in 1 s") && err.contains("Restarting in 2 s"),
+        "{err}"
+    );
+}
+
+#[test]
+fn a_node_that_stops_when_asked_ends_the_run_cleanly() {
+    let dir = tempfile::tempdir().unwrap();
+    fake_node(
+        dir.path(),
+        "trap 'exit 0' TERM; while :; do sleep 0.1; done",
+    );
+    let child = radixd(dir.path(), 5);
+    std::thread::sleep(Duration::from_millis(800));
+    let asked = Instant::now();
+    term(&child);
+    let (code, err) = finish(child, Duration::from_secs(5));
+    assert_eq!(code, 0, "{err}");
+    assert!(asked.elapsed() < Duration::from_secs(3), "{err}");
+    assert!(
+        err.contains("Stopping the Java node") && !err.contains("killed"),
+        "{err}"
+    );
+}
+
+#[test]
+fn a_node_that_ignores_sigterm_is_killed_after_the_grace() {
+    let dir = tempfile::tempdir().unwrap();
+    fake_node(dir.path(), "trap '' TERM; while :; do sleep 0.1; done");
+    let child = radixd(dir.path(), 1);
+    std::thread::sleep(Duration::from_millis(800));
+    let asked = Instant::now();
+    term(&child);
+    let (code, err) = finish(child, Duration::from_secs(6));
+    assert_eq!(code, 0, "{err}");
+    assert!(asked.elapsed() >= Duration::from_millis(900), "{err}");
+    assert!(err.contains("was killed"), "{err}");
+}
+
+#[test]
+fn a_configuration_without_the_node_paths_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("radixd.toml");
+    std::fs::write(
+        &config,
+        "schema_version = 1\nnetwork = \"localnet\"\nnode_type = \"full\"\n",
+    )
+    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_radixd"))
+        .args(["run", config.to_str().unwrap()])
+        .env("LANG", "C")
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("set [java] dist_dir"));
+}

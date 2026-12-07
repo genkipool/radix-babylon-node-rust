@@ -10,6 +10,10 @@ publish.workspace = true
 [dependencies]
 radixd-config = { version = "0.0.1", path = "../config" }
 radixd-i18n = { version = "0.0.1", path = "../i18n" }
+radixd-supervisor = { version = "0.0.1", path = "../supervisor" }
+rustix = { version = "1.1.6", features = ["process"] }
+signal-hook = "0.4.6"
+ureq = { version = "3.6.0", default-features = false }
 
 [lints]
 workspace = true
@@ -19,3 +23,6 @@ workspace = true
 [[bin]]
 name = "radixd"
 path = "src/main.rs"
+
+[dev-dependencies]
+tempfile = "3.27.0"

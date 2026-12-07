@@ -5,7 +5,7 @@ set -uo pipefail
 export LC_ALL=C
 ulimit -c 0
 cd "$(dirname "$0")/../.." || exit 1
-PURE=(config i18n)
+PURE=(config i18n supervisor)
 GLOBAL_MIN=95
 OUT=target/qa/coverage; mkdir -p "$OUT"
 cargo llvm-cov --workspace --all-features --ignore-filename-regex '(main|tests)\.rs$' \

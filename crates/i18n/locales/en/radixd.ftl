@@ -37,3 +37,14 @@ warning-serve-without-index = Serving others without indices: only preview, the 
 warning-http-without-index = HTTPS port open without indices: the Gateway-compatible routes have nothing to read.
 warning-destinations-unused = Upload destinations are set but the Archive option is off, so nothing is uploaded.
 warning-archive-without-destination = Archive option on with no destination: history stays on this machine only.
+run-no-dist-dir = { $path } does not say where the Java node is: set [java] dist_dir.
+run-no-config-file = { $path } does not say which node configuration to use: set [java] config_file.
+run-env-file-line = Line { $line } of the environment file named in { $path } is not NAME=value.
+run-cannot-start = Could not start the Java node ({ $program }). It will be tried again.
+run-started = Java node started (process { $pid }).
+run-exited = The Java node stopped. Restarting in { $seconds } s (restart { $restarts }).
+run-hung = The Java node stopped answering after being up. Restarting it.
+run-stopping = Stopping the Java node.
+run-killed = The Java node did not stop in time and was killed.
+run-health = Java node health: { $status }.
+run-no-signals = Could not watch for stop signals; not starting.

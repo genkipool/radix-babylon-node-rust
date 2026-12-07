@@ -16,8 +16,9 @@ mod overrides;
 mod warnings;
 
 pub use model::{
-    ArchiveSection, Config, Destination, IndexSection, IrohSection, Network, NodeType,
-    RelaySection, ServeMode, SnapshotsSection,
+    ArchiveSection, Config, DEFAULT_HEALTH_URL, DEFAULT_STOP_GRACE_SECONDS, Destination,
+    IndexSection, IrohSection, JavaSection, Network, NodeType, RelaySection, ServeMode,
+    SnapshotsSection,
 };
 pub use overrides::{ENV_PREFIX, Origin, Origins};
 pub use warnings::Warning;
@@ -190,15 +191,24 @@ fn bad_value(merged: &str, at: Option<usize>, origins: &Origins) -> ConfigError 
 /// `config get` show. Built from the schema, so no key can be left out.
 #[must_use]
 pub fn effective(config: &Config) -> BTreeMap<String, String> {
-    toml::Table::try_from(config.resolved()).map_or_default(|t| {
-        overrides::leaves(&t)
-            .into_iter()
-            .map(|(k, v)| {
-                let text = v.as_str().map_or_else(|| v.to_string(), str::to_owned);
-                (k, text)
-            })
-            .collect()
-    })
+    let set: BTreeMap<String, String> =
+        toml::Table::try_from(config.resolved()).map_or_default(|t| {
+            overrides::leaves(&t)
+                .into_iter()
+                .map(|(k, v)| {
+                    let text = v.as_str().map_or_else(|| v.to_string(), str::to_owned);
+                    (k, text)
+                })
+                .collect()
+        });
+    // Keys without a default and not set (paths, say) are listed empty rather than left out.
+    known_keys()
+        .into_iter()
+        .map(|k| {
+            let v = set.get(&k).cloned().unwrap_or_default();
+            (k, v)
+        })
+        .collect()
 }
 
 #[cfg(test)]
