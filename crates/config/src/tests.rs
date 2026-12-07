@@ -228,6 +228,23 @@ fn an_override_into_a_value_that_is_not_a_section_is_refused() {
 }
 
 #[test]
+fn every_key_sets_every_field() {
+    // `every_key()` must leave no `Option` at `None`: a `None` is skipped when serialized, so its
+    // key would silently be missing from `known_keys()`. JSON keeps it as `null`, which shows it.
+    fn no_nulls(v: &serde_json::Value, path: &str) {
+        match v {
+            serde_json::Value::Null => panic!("every_key() leaves {path} unset"),
+            serde_json::Value::Object(m) => m
+                .iter()
+                .for_each(|(k, v)| no_nulls(v, &format!("{path}.{k}"))),
+            _ => {}
+        }
+    }
+    let json = serde_json::to_value(Config::every_key()).unwrap();
+    no_nulls(&json, "config");
+}
+
+#[test]
 fn known_keys_come_from_the_schema_and_cover_every_field() {
     let keys = known_keys();
     for k in [

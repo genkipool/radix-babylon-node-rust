@@ -19,8 +19,8 @@ for root, dirs, files in os.walk("crates"):
         if not f.endswith(".rs") or f == "tests.rs":
             continue
         text = open(os.path.join(root, f), encoding="utf-8").read()
-        cut = text.find("#[cfg(test)]")
-        for line in (text if cut < 0 else text[:cut]).splitlines():
+        # Tests live in tests.rs files (skipped above); every other line counts.
+        for line in text.splitlines():
             code = line.strip()
             if code.startswith("//") or code.startswith("#[error("):
                 continue

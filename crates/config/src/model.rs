@@ -56,7 +56,6 @@ pub enum Destination {
 #[serde(deny_unknown_fields)]
 pub struct IndexSection {
     /// Unset means the node type's default (on for `full`, off for `validator`).
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub enabled: Option<bool>,
 }
 
@@ -74,7 +73,6 @@ pub struct RelaySection {
 #[serde(deny_unknown_fields)]
 pub struct IrohSection {
     /// Unset means `private` for both node types.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub serve: Option<ServeMode>,
     /// The relay option.
     #[serde(default)]
@@ -98,7 +96,6 @@ pub struct ArchiveSection {
 #[serde(deny_unknown_fields)]
 pub struct SnapshotsSection {
     /// Unset means: on exactly when the Archive option is on.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub enabled: Option<bool>,
 }
 
@@ -162,7 +159,8 @@ impl Config {
     }
 
     /// A configuration with every key present. Written as a struct literal without `..`, so a new
-    /// field does not compile until it is given a value here, and therefore a key.
+    /// field does not compile until it is given a value here; a test refuses an `Option` left at
+    /// `None`, which would drop its key.
     pub(crate) fn every_key() -> Self {
         Self {
             schema_version: crate::SCHEMA_VERSION,

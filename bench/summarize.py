@@ -73,6 +73,35 @@ def db_total(row):
     return sum(sizes) if sizes else None
 
 
+def disks(rows):
+    """Per-device IOPS, KB/s and mean latency per I/O from /proc/diskstats, for the devices that did
+    any I/O in the window, busiest first. Fields: 3 reads, 5 sectors read, 6 ms reading, 7 writes,
+    9 sectors written, 10 ms writing (sectors are 512 bytes)."""
+    per = {}
+    for a, b in pairs(rows):
+        da = {d[2]: d for d in a.get("diskstats", []) if len(d) > 10}
+        dt = b["at"] - a["at"]
+        for d in b.get("diskstats", []):
+            if len(d) <= 10 or d[2] not in da:
+                continue
+            x, y = [int(v) for v in da[d[2]][3:11]], [int(v) for v in d[3:11]]
+            delta = [q - p for p, q in zip(x, y)]
+            if min(delta) < 0:
+                continue
+            reads, rsec, rms, writes, wsec, wms = delta[0], delta[2], delta[3], delta[4], delta[6], delta[7]
+            per.setdefault(d[2], []).append({
+                "r_iops": reads / dt, "w_iops": writes / dt,
+                "r_kb_s": rsec * 512 / 1024 / dt, "w_kb_s": wsec * 512 / 1024 / dt,
+                "r_ms": rms / reads if reads else None, "w_ms": wms / writes if writes else None,
+            })
+    out = {}
+    for dev, samples in sorted(per.items(), key=lambda kv: -sum(s["r_iops"] + s["w_iops"] for s in kv[1])):
+        if not any(s["r_iops"] or s["w_iops"] for s in samples):
+            continue
+        out[dev] = {k: stats([s[k] for s in samples if s[k] is not None]) for k in samples[0]}
+    return out
+
+
 def summarize(rows):
     rows = [r for r in rows if usable(r)]
     if len(rows) < 2:
@@ -99,6 +128,7 @@ def summarize(rows):
         "commit_ms_interval_mean": stats(commit_means(rows)),
         "commit_ms_note": "Java exports a summary without quantiles: p50/p99 here are of 5-min means, not per commit",
         "startup_seconds_last": startup[-1] if startup else None,
+        "disks": disks(rows),
     }
 
 
