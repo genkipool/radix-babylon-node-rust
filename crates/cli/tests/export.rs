@@ -134,3 +134,58 @@ fn a_manifest_of_another_network_and_a_failing_node_are_refused() {
     assert_eq!(out.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&out.stderr).contains("Usage: export run"));
 }
+
+#[test]
+fn verify_checks_files_and_compares_with_the_node() {
+    let url = fake_node(1_000_000, false);
+    let dir = tempfile::tempdir().unwrap();
+    assert_eq!(export(&url, dir.path(), &[]).status.code(), Some(0));
+    let verify = |extra: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_radixd"))
+            .args([
+                "export",
+                "verify",
+                &format!("--out={}", dir.path().display()),
+            ])
+            .args(extra)
+            .env("LANG", "C")
+            .output()
+            .unwrap()
+    };
+    let out = verify(&[
+        &format!("--core-api={url}"),
+        "--network=localnet",
+        "--sample=50",
+    ]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(String::from_utf8_lossy(&out.stdout).contains("1 segments match"));
+    std::fs::write(
+        dir.path()
+            .join("localnet-000000000001-000001000000.parquet"),
+        b"changed",
+    )
+    .unwrap();
+    let out = verify(&[]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("HashMismatch"));
+    let empty = tempfile::tempdir().unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_radixd"))
+        .args([
+            "export",
+            "verify",
+            &format!("--out={}", empty.path().display()),
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    let out = Command::new(env!("CARGO_BIN_EXE_radixd"))
+        .args(["export", "verify"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+}

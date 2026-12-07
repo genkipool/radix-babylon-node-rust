@@ -54,6 +54,21 @@ impl LedgerPages for HttpPages {
     }
 }
 
+pub(crate) fn http_pages(core_api: &str, network: &str, retries: u32) -> impl LedgerPages + use<> {
+    HttpPages {
+        retries,
+        agent: ureq::Agent::config_builder()
+            .timeout_global(Some(Duration::from_secs(120)))
+            .build()
+            .into(),
+        url: format!(
+            "{}/core/stream/ledger-transactions",
+            core_api.trim_end_matches('/')
+        ),
+        network: network.to_owned(),
+    }
+}
+
 pub(crate) struct ExportArgs<'a> {
     pub core_api: &'a str,
     pub network: &'a str,
@@ -142,5 +157,46 @@ fn fail(catalog: &Catalog, id: &str, dir: &str) -> Outcome {
         code: exit::CRITICAL,
         stdout: String::new(),
         stderr: format!("{}\n", catalog.text(id, &[("dir", Arg::Text(dir))])),
+    }
+}
+
+/// `export verify`: every file against the manifest, and sampled rows against the node.
+pub(crate) fn verify(
+    out: &str,
+    node: Option<&dyn LedgerPages>,
+    sample: u32,
+    catalog: &Catalog,
+) -> Outcome {
+    let dir = Path::new(out);
+    let Ok(manifest) = std::fs::read_to_string(dir.join("manifest.json"))
+        .map_err(|_| ())
+        .and_then(|t| Manifest::parse(&t).map_err(|_| ()))
+    else {
+        return fail(catalog, "export-bad-manifest", out);
+    };
+    let findings = radixd_history_export::verify(dir, &manifest, node, sample);
+    for f in &findings {
+        eprintln!("{f:?}");
+    }
+    let id = if findings.is_empty() {
+        "export-verify-ok"
+    } else {
+        "export-verify-failed"
+    };
+    let text = catalog.text(
+        id,
+        &[
+            ("segments", Arg::Count(manifest.segments.len() as u64)),
+            ("findings", Arg::Count(findings.len() as u64)),
+        ],
+    );
+    Outcome {
+        code: if findings.is_empty() {
+            exit::OK
+        } else {
+            exit::CRITICAL
+        },
+        stdout: format!("{text}\n"),
+        stderr: String::new(),
     }
 }

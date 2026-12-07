@@ -76,9 +76,11 @@ status-pid = Process: { $pid }
 status-restarts = Restarts: { $restarts } in { $minutes } min
 run-no-socket = Could not open the administration socket { $socket } (another radixd running, or no permission); not starting.
 systemd-absolute-path = { $path } is relative: give the configuration's absolute path, because systemd starts the service from /.
-export-usage = Usage: export run --core-api=URL --network=NAME --out=DIR [--max-segments=N]
+export-usage = Usage: export run --core-api=URL --network=NAME --out=DIR [--max-segments=N] [--retries=N] | export verify --out=DIR [--core-api=URL --network=NAME] [--sample=N]
 export-segment = Segment { $index }: { $rows } versions, { $mb } MB, { $seconds } s.
 export-done = Export up to date: { $segments } segments in the manifest.
 export-bad-manifest = { $dir }/manifest.json is not a manifest of this network: nothing was written.
 export-cannot-write = Could not write in { $dir }.
 export-failed = The export stopped (see the line above); run it again to resume from { $dir }/manifest.json.
+export-verify-ok = Export verified: { $segments } segments match the manifest (and the node, where asked).
+export-verify-failed = Export verification found { $findings } problems in { $segments } segments (listed above).
