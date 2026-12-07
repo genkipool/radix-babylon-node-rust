@@ -6,9 +6,8 @@ export LC_ALL=C
 ulimit -c 0
 cd "$(dirname "$0")/../.." || exit 1
 cargo build --tests --all-features --offline -q || exit 1
-if unshare -rn true 2>/dev/null; then
-    echo "(no network: unshare -rn)"
-    exec unshare -rn cargo test --all-features --offline
-fi
-echo "(unshare unavailable: offline only)"
-exec cargo test --all-features --offline
+run() { if unshare -rn true 2>/dev/null; then unshare -rn "$@"; else "$@"; fi; }
+unshare -rn true 2>/dev/null && echo "(no network: unshare -rn)" || echo "(unshare unavailable: offline only)"
+run cargo test --all-features --offline || exit 1
+# The measurement harness's own tests (bench/test_*.py), without writing bytecode into the tree.
+(cd bench && run python3 -B -m unittest -q) || exit 1

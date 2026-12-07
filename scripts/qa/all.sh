@@ -33,6 +33,7 @@ clippy_once() {
 
 fail=0
 step "Formatting"        cargo fmt --all --check || fail=1
+step "Lints inherited"   ./scripts/qa/lints-inherit.sh || fail=1
 step "Clippy"            clippy_once || fail=1
 step "Lint debt"         ./scripts/qa/lint-budget.sh || fail=1
 step "Language debt"     ./scripts/qa/i18n-budget.sh || fail=1
@@ -47,10 +48,10 @@ step "Secrets"           ./scripts/qa/secrets.sh || fail=1
 step "Personal data"     ./scripts/qa/no-personal-data.sh || fail=1
 step "Tracked files"     ./scripts/qa/tracked-files.sh || fail=1
 step "Anti-stubs"        ./scripts/qa/anti-stubs.sh || fail=1
-step "Conformance"       ./scripts/qa/pending.sh conformance "recorded Gateway cases (F3)" || fail=1
-step "Memory budget"     ./scripts/qa/pending.sh memory "a running radixd (F1, plan §4.4)" || fail=1
-step "Parity"            ./scripts/qa/pending.sh parity "a unit declared ported (plan §4.11)" || fail=1
-step "Performance"       ./scripts/qa/pending.sh benches "criterion benchmarks of a hot path" || fail=1
+step "Conformance"       ./scripts/qa/pending.sh conformance || fail=1
+step "Memory budget"     ./scripts/qa/pending.sh memory || fail=1
+step "Parity"            ./scripts/qa/pending.sh parity || fail=1
+step "Performance"       ./scripts/qa/pending.sh benches || fail=1
 
 commit=$(git rev-parse --verify -q HEAD || echo none)
 clean=$([ -z "$(git status --porcelain 2>/dev/null)" ] && echo true || echo false)

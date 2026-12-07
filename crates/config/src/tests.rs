@@ -8,65 +8,60 @@ fn no_env() -> Vec<(&'static str, &'static str)> {
     Vec::new()
 }
 
+fn ok(text: &str) -> Checked {
+    check(text, no_env()).unwrap()
+}
+
+fn err(text: &str) -> ConfigError {
+    check(text, no_env()).unwrap_err()
+}
+
 #[test]
 fn full_node_defaults_follow_the_plan() {
-    let checked = check(MINIMAL_FULL, no_env()).unwrap();
+    let checked = ok(MINIMAL_FULL);
     let c = &checked.config;
     assert!(c.index_enabled());
     assert_eq!(c.serve_mode(), ServeMode::Private);
-    assert!(!c.http.public);
+    assert!(!c.public_http);
     assert!(!c.archive.enabled);
     assert!(!c.snapshots_enabled());
     assert!(!c.iroh.relay.enabled);
-    assert!(checked.warnings.is_empty());
+    assert_eq!(checked.warnings, []);
 }
 
 #[test]
 fn validator_defaults_are_consensus_only_and_warn_about_nothing() {
-    let checked = check(MINIMAL_VALIDATOR, no_env()).unwrap();
+    let checked = ok(MINIMAL_VALIDATOR);
     assert!(!checked.config.index_enabled());
     assert_eq!(checked.config.serve_mode(), ServeMode::Private);
     assert!(!checked.config.snapshots_enabled());
-    assert!(checked.warnings.is_empty());
+    assert_eq!(checked.warnings, []);
 }
 
 #[test]
 fn snapshots_follow_archive_unless_set() {
     let on = format!("{MINIMAL_FULL}[archive]\nenabled = true\ndestinations = [\"archive.org\"]\n");
-    assert!(check(&on, no_env()).unwrap().config.snapshots_enabled());
+    assert!(ok(&on).config.snapshots_enabled());
     let off = format!("{on}[snapshots]\nenabled = false\n");
-    assert!(!check(&off, no_env()).unwrap().config.snapshots_enabled());
+    assert!(!ok(&off).config.snapshots_enabled());
 }
 
 #[test]
 fn a_validator_may_turn_everything_on_and_hears_about_each() {
     let text = format!(
-        "{MINIMAL_VALIDATOR}[index]\nenabled = true\n[iroh]\nserve = \"public\"\n\
-         [iroh.relay]\nenabled = true\n[http]\npublic = true\n\
-         [archive]\nenabled = true\ndestinations = [\"s3\"]\n"
+        "{MINIMAL_VALIDATOR}public_http = true\n[index]\nenabled = true\n[iroh]\nserve = \"public\"\n\
+         [iroh.relay]\nenabled = true\n[archive]\nenabled = true\ndestinations = [\"s3\"]\n"
     );
-    let checked = check(&text, no_env()).unwrap();
-    assert_eq!(
-        checked.warnings,
-        vec![
-            Warning::ValidatorIndex,
-            Warning::ValidatorServesPublic,
-            Warning::ValidatorPublicHttp,
-            Warning::ValidatorArchive,
-            Warning::ValidatorRelay,
-            Warning::ValidatorSnapshots,
-        ]
-    );
+    assert_eq!(ok(&text).warnings, Warning::ALL[..6].to_vec());
 }
 
 #[test]
 fn serving_or_http_without_index_warns() {
     let text = format!(
-        "{MINIMAL_FULL}[index]\nenabled = false\n[iroh]\nserve = \"public\"\n[http]\npublic = true\n"
+        "{MINIMAL_FULL}public_http = true\n[index]\nenabled = false\n[iroh]\nserve = \"public\"\n"
     );
-    let w = check(&text, no_env()).unwrap().warnings;
     assert_eq!(
-        w,
+        ok(&text).warnings,
         vec![Warning::ServeWithoutIndex, Warning::HttpWithoutIndex]
     );
 }
@@ -74,42 +69,103 @@ fn serving_or_http_without_index_warns() {
 #[test]
 fn destinations_without_archive_and_archive_without_destinations_warn() {
     let unused = format!("{MINIMAL_FULL}[archive]\ndestinations = [\"huggingface\", \"local\"]\n");
-    assert_eq!(
-        check(&unused, no_env()).unwrap().warnings,
-        vec![Warning::DestinationsUnused]
-    );
+    assert_eq!(ok(&unused).warnings, vec![Warning::DestinationsUnused]);
     let nowhere = format!("{MINIMAL_FULL}[archive]\nenabled = true\n");
     assert_eq!(
-        check(&nowhere, no_env()).unwrap().warnings,
+        ok(&nowhere).warnings,
         vec![Warning::ArchiveWithoutDestination]
     );
 }
 
 #[test]
-fn unknown_keys_and_values_are_refused() {
-    let unknown = format!("{MINIMAL_FULL}[iroh]\nserv = \"public\"\n");
+fn a_syntax_error_says_where() {
+    assert_eq!(
+        err("schema_version = 1\nnetwork = [\n"),
+        ConfigError::Syntax {
+            line: 2,
+            column: 12
+        }
+    );
     assert!(matches!(
-        check(&unknown, no_env()),
-        Err(ConfigError::Invalid(_))
+        err("x = \"unterminated"),
+        ConfigError::Syntax { line: 1, .. }
     ));
-    let bad_value = MINIMAL_FULL.replace("full", "read");
-    assert!(matches!(
-        check(&bad_value, no_env()),
-        Err(ConfigError::Invalid(_))
-    ));
-    assert!(matches!(
-        check("not toml [", no_env()),
-        Err(ConfigError::Invalid(_))
-    ));
+}
+
+#[test]
+fn an_unknown_key_is_named() {
+    let text = format!("{MINIMAL_FULL}[iroh]\nserv = \"public\"\n");
+    assert_eq!(
+        err(&text),
+        ConfigError::UnknownKey {
+            key: "iroh.serv".into()
+        }
+    );
+}
+
+#[test]
+fn a_bad_value_names_its_key_and_origin() {
+    let file = MINIMAL_FULL.replace("full", "read");
+    assert_eq!(
+        err(&file),
+        ConfigError::BadValue {
+            key: Some("node_type".into()),
+            origin: Some(Origin::File)
+        }
+    );
+    let nested = format!("{MINIMAL_FULL}[iroh]\nserve = \"everyone\"\n");
+    assert_eq!(
+        err(&nested),
+        ConfigError::BadValue {
+            key: Some("iroh.serve".into()),
+            origin: Some(Origin::File)
+        }
+    );
+    let from_env = check(MINIMAL_FULL, [("RADIXD_IROH__RELAY__ENABLED", "yes")]).unwrap_err();
+    assert_eq!(
+        from_env,
+        ConfigError::BadValue {
+            key: Some("iroh.relay.enabled".into()),
+            origin: Some(Origin::Env)
+        }
+    );
+}
+
+#[test]
+fn a_value_that_cannot_be_located_is_still_refused() {
+    assert_eq!(
+        bad_value("a = 1\n", None, &Origins::default()),
+        ConfigError::BadValue {
+            key: None,
+            origin: None
+        }
+    );
+    assert_eq!(
+        bad_value("[iroh]\n", Some(7), &Origins::default()),
+        ConfigError::BadValue {
+            key: None,
+            origin: None
+        }
+    );
+}
+
+#[test]
+fn a_required_key_missing_everywhere_is_named_and_the_environment_may_supply_it() {
+    let text = "schema_version = 1\nnode_type = \"full\"\n";
+    assert_eq!(
+        err(text),
+        ConfigError::MissingKey {
+            key: "network".into()
+        }
+    );
+    let checked = check(text, [("RADIXD_NETWORK", "stokenet")]).unwrap();
+    assert_eq!(checked.config.network, Network::Stokenet);
 }
 
 #[test]
 fn a_newer_schema_is_refused() {
     let text = MINIMAL_FULL.replace("schema_version = 1", "schema_version = 2");
-    assert_eq!(
-        check(&text, no_env()),
-        Err(ConfigError::UnsupportedSchema { found: 2 })
-    );
+    assert_eq!(err(&text), ConfigError::UnsupportedSchema { found: 2 });
 }
 
 #[test]
@@ -133,7 +189,7 @@ fn environment_wins_over_the_file_and_is_recorded() {
     assert_eq!(checked.origins.get("network"), Some(&Origin::Env));
     assert_eq!(checked.origins.get("node_type"), Some(&Origin::File));
     assert_eq!(
-        checked.origins.get("iroh.relay.enabled"),
+        checked.origins.get("archive.destinations"),
         Some(&Origin::Env)
     );
     assert_eq!(checked.origins.get("index.enabled"), None);
@@ -141,73 +197,94 @@ fn environment_wins_over_the_file_and_is_recorded() {
 
 #[test]
 fn an_unknown_override_is_refused_by_name_without_its_value() {
-    let err = check(MINIMAL_FULL, [("RADIXD_IROH__SERV", "s3cr3t")]).unwrap_err();
+    let e = check(MINIMAL_FULL, [("RADIXD_IROH__SERV", "s3cr3t")]).unwrap_err();
     assert_eq!(
-        err,
-        ConfigError::BadOverride {
-            name: "RADIXD_IROH__SERV".into(),
-            reason: "no such key".into()
+        e,
+        ConfigError::UnknownOverride {
+            name: "RADIXD_IROH__SERV".into()
         }
     );
-    assert!(!err.to_string().contains("s3cr3t"));
+    assert!(!e.to_string().contains("s3cr3t"));
 }
 
 #[test]
 fn an_override_into_a_value_that_is_not_a_section_is_refused() {
-    let text = "schema_version = 1\nnetwork = \"stokenet\"\nnode_type = \"full\"\niroh = 3\n";
-    let err = check(text, [("RADIXD_IROH__SERVE", "public")]).unwrap_err();
-    assert!(matches!(err, ConfigError::BadOverride { .. }));
+    // The file must parse but `iroh` is a value here, so it fails as an unknown key first;
+    // reaching set_path needs a known section that the file wrote as a value.
+    let mut table: toml::Table = "iroh = 3".parse().unwrap();
+    let e = overrides::apply_env(
+        &mut table,
+        &[("RADIXD_IROH__SERVE", "public")],
+        &known_keys(),
+        &mut Origins::default(),
+    )
+    .unwrap_err();
+    assert_eq!(
+        e,
+        ConfigError::OverrideHitsValue {
+            name: "RADIXD_IROH__SERVE".into()
+        }
+    );
 }
 
 #[test]
-fn every_known_key_exists_in_the_schema() {
-    let full = "schema_version = 1\nnetwork = \"localnet\"\nnode_type = \"full\"\n\
-        [index]\nenabled = true\n[iroh]\nserve = \"off\"\n[iroh.relay]\nenabled = false\n\
-        [http]\npublic = false\n[archive]\nenabled = false\ndestinations = []\n\
-        [snapshots]\nenabled = false\n";
-    let checked = check(full, no_env()).unwrap();
-    let file_keys: Vec<&str> = checked.origins.keys().map(String::as_str).collect();
-    let mut known = overrides::KNOWN_KEYS.to_vec();
-    known.sort_unstable();
-    assert_eq!(file_keys, known);
+fn known_keys_come_from_the_schema_and_cover_every_field() {
+    let keys = known_keys();
+    for k in [
+        "schema_version",
+        "network",
+        "node_type",
+        "public_http",
+        "index.enabled",
+        "iroh.serve",
+        "iroh.relay.enabled",
+        "archive.enabled",
+        "archive.destinations",
+        "snapshots.enabled",
+    ] {
+        assert!(keys.iter().any(|x| x == k), "{k} missing");
+    }
+    assert_eq!(keys.len(), 10);
+    // Every key can be overridden from the environment.
+    for k in &keys {
+        let name = format!("{ENV_PREFIX}{}", k.to_ascii_uppercase().replace('.', "__"));
+        let mut table = toml::Table::new();
+        overrides::apply_env(&mut table, &[(&name, "1")], &keys, &mut Origins::default()).unwrap();
+    }
 }
 
 #[test]
-fn effective_shows_every_option_after_defaults() {
-    let checked = check(MINIMAL_VALIDATOR, no_env()).unwrap();
+fn effective_shows_every_key_after_defaults() {
+    let checked = ok(MINIMAL_VALIDATOR);
     let eff = effective(&checked.config);
+    let mut keys: Vec<&String> = eff.keys().collect();
+    let mut known = known_keys();
+    known.sort();
+    keys.sort();
+    assert_eq!(keys, known.iter().collect::<Vec<_>>());
     assert_eq!(eff["node_type"], "validator");
     assert_eq!(eff["network"], "mainnet");
     assert_eq!(eff["index.enabled"], "false");
     assert_eq!(eff["iroh.serve"], "private");
     assert_eq!(eff["snapshots.enabled"], "false");
-    assert_eq!(eff.len(), 8);
-}
-
-#[test]
-fn names_on_screen_match_the_file() {
-    for (n, s) in [
-        (Network::Mainnet, "mainnet"),
-        (Network::Stokenet, "stokenet"),
-        (Network::Localnet, "localnet"),
-    ] {
-        assert_eq!(n.as_str(), s);
-    }
-    assert_eq!(NodeType::Full.as_str(), "full");
-    for (m, s) in [
-        (ServeMode::Off, "off"),
-        (ServeMode::Private, "private"),
-        (ServeMode::Public, "public"),
-    ] {
-        assert_eq!(m.as_str(), s);
-    }
+    assert_eq!(eff["archive.destinations"], "[]");
 }
 
 #[test]
 fn warning_codes_are_unique() {
-    let all = Warning::ALL;
-    let mut codes: Vec<&str> = all.iter().map(|w| w.code()).collect();
+    let mut codes: Vec<&str> = Warning::ALL.iter().map(|w| w.code()).collect();
     codes.sort_unstable();
     codes.dedup();
-    assert_eq!(codes.len(), all.len());
+    assert_eq!(codes.len(), Warning::ALL.len());
+}
+
+#[test]
+fn errors_display_for_logs() {
+    assert_eq!(
+        ConfigError::MissingKey {
+            key: "network".into()
+        }
+        .to_string(),
+        "missing key network"
+    );
 }

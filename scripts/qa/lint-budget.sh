@@ -26,6 +26,11 @@ while IFS=$'\t' read -r n lint; do
     allowed=$(awk -F'\t' -v l="$lint" '$2 == l {print $1}' "$BUDGET")
     if [ "$n" -gt "${allowed:-0}" ]; then echo "REGRESSION $lint: $n (budget ${allowed:-0})" >&2; fail=1; fi
 done <<<"$now"
+while IFS=$'\t' read -r allowed lint; do
+    case "$allowed" in ''|\#*) continue ;; esac
+    n=$(awk -F'\t' -v l="$lint" '$2 == l {print $1}' <<<"$now")
+    [ "${n:-0}" -lt "$allowed" ] && { echo "STALE $lint: $n (budget $allowed): lower it with --update" >&2; fail=1; }
+done <"$BUDGET"
 total=$(awk '{t+=$1} END {print t+0}' <<<"$now")
 echo "warnings: $total"
 exit $fail

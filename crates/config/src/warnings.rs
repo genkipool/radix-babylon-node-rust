@@ -70,7 +70,7 @@ pub(crate) fn collect(config: &Config) -> Vec<Warning> {
         if config.serve_mode() == ServeMode::Public {
             out.push(Warning::ServeWithoutIndex);
         }
-        if config.http.public {
+        if config.public_http {
             out.push(Warning::HttpWithoutIndex);
         }
     }
@@ -92,7 +92,7 @@ fn validator_warnings(config: &Config, out: &mut Vec<Warning>) {
             config.serve_mode() == ServeMode::Public,
             Warning::ValidatorServesPublic,
         ),
-        (config.http.public, Warning::ValidatorPublicHttp),
+        (config.public_http, Warning::ValidatorPublicHttp),
         (config.archive.enabled, Warning::ValidatorArchive),
         (config.iroh.relay.enabled, Warning::ValidatorRelay),
         (config.snapshots_enabled(), Warning::ValidatorSnapshots),

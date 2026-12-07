@@ -1,28 +1,43 @@
 #!/usr/bin/env bash
 # Text a person reads lives in the Fluent catalogs (crates/i18n/locales), never in the code.
-# Counts Spanish-looking string literals in non-test Rust; the count may shrink, never grow.
+# Counts, in non-test Rust, string literals that read as a sentence in any language (three or more
+# words) and literals with Spanish characters. `#[error("…")]` texts are English for logs and are
+# not counted. Each count may shrink, never grow.
 set -uo pipefail
 export LC_ALL=C
 cd "$(dirname "$0")/../.." || exit 1
 BUDGET=scripts/qa/i18n-budget.txt
 now=$(python3 -I - <<'PY'
 import os, re
-SPANISH = re.compile(r'"(?:[^"\\]|\\.)*(?:[áéíóúñÁÉÍÓÚÑ¿¡«»]|\b(?:del|los|las|una|para|está|nodo|fichero)\b)(?:[^"\\]|\\.)*"')
-n = 0
+LITERAL = re.compile(r'"((?:[^"\\]|\\.)*)"')
+SENTENCE = re.compile(r"[A-Za-zÁÉÍÓÚáéíóúñÑ]{2,}(?:[ ,;:']+[A-Za-zÁÉÍÓÚáéíóúñÑ]{2,}){2,}")
+SPANISH = re.compile(r"[áéíóúñÁÉÍÓÚÑ¿¡«»]")
+sentence = spanish = 0
 for root, dirs, files in os.walk("crates"):
-    dirs[:] = [d for d in dirs if d not in ("target", "tests")]
+    dirs[:] = [d for d in dirs if d not in ("target", "tests", "benches")]
     for f in files:
         if not f.endswith(".rs") or f == "tests.rs":
             continue
         text = open(os.path.join(root, f), encoding="utf-8").read()
         cut = text.find("#[cfg(test)]")
         for line in (text if cut < 0 else text[:cut]).splitlines():
-            if not line.strip().startswith("//"):
-                n += len(SPANISH.findall(line))
-print(n)
+            code = line.strip()
+            if code.startswith("//") or code.startswith("#[error("):
+                continue
+            for m in LITERAL.finditer(code):
+                s = m.group(1)
+                sentence += bool(SENTENCE.search(s))
+                spanish += bool(SPANISH.search(s))
+print(f"sentence\t{sentence}")
+print(f"spanish\t{spanish}")
 PY
 )
-[ "${1:-}" = --update ] && { echo "$now" >"$BUDGET"; exit 0; }
-allowed=$(cat "$BUDGET" 2>/dev/null || echo 0)
-echo "spanish literals in code: $now (budget $allowed)"
-[ "$now" -le "$allowed" ]
+if [ "${1:-}" = --update ]; then echo "$now" >"$BUDGET"; exit 0; fi
+fail=0
+while IFS=$'\t' read -r kind n; do
+    allowed=$(awk -F'\t' -v k="$kind" '$1 == k {print $2}' "$BUDGET")
+    echo "  $kind literals in code: $n (budget ${allowed:-0})"
+    [ "$n" -gt "${allowed:-0}" ] && fail=1
+    [ "$n" -lt "${allowed:-0}" ] && { echo "  budget is stale: lower it with --update" >&2; fail=1; }
+done <<<"$now"
+exit $fail
