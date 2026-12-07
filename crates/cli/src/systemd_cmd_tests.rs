@@ -34,16 +34,19 @@ fn systemd_unit_takes_the_grace_from_the_configuration_and_the_user_from_the_env
     );
     let c = catalog(radixd_i18n::Lang::En);
     let out = run(
-        argv(&["b", "systemd", "unit", "--user=divi", "f"]),
+        argv(&["b", "systemd", "unit", "--user=divi", "/f"]),
         vec![],
         &c,
         &host,
     );
     assert_eq!(out.code, exit::OK);
     assert!(out.stdout.contains("TimeoutStopSec=150") && out.stdout.contains("User=divi"));
-    assert!(out.stdout.contains("ExecStart=/usr/local/bin/radixd run f"));
+    assert!(
+        out.stdout
+            .contains("ExecStart=/usr/local/bin/radixd run /f")
+    );
     let out = run(
-        argv(&["b", "systemd", "unit", "missing"]),
+        argv(&["b", "systemd", "unit", "/missing"]),
         vec![],
         &c,
         &host,

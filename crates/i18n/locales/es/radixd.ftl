@@ -75,3 +75,4 @@ status-health-unreachable = Salud: no responde.
 status-pid = Proceso: { $pid }
 status-restarts = Reinicios: { $restarts } en { $minutes } min
 run-no-socket = No se pudo abrir el socket de administración { $socket } (otro radixd en marcha, o sin permiso); no se arranca.
+systemd-absolute-path = { $path } es una ruta relativa: indica la ruta absoluta de la configuración, porque systemd arranca el servicio desde /.

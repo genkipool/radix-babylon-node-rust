@@ -153,6 +153,13 @@ fn command(
                     line(catalog.text("usage", &[("name", Arg::Text(name))])),
                 );
             }
+            if !path.starts_with('/') {
+                // systemd runs the unit from `/`: a relative path would name another file.
+                return Outcome::err(
+                    exit::USAGE,
+                    line(catalog.text("systemd-absolute-path", &[("path", Arg::Text(path))])),
+                );
+            }
             systemd_unit(path, user, vars, catalog, files)
         }
         ["status"] => status_cmd::status(false, DEFAULT_CONFIG, vars, catalog, files),
