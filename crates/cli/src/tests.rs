@@ -29,6 +29,8 @@ pub(crate) struct FakeHost {
     pub(crate) answer: Result<String, AskError>,
     pub(crate) files: std::cell::RefCell<BTreeMap<String, Result<String, ReadError>>>,
     pub(crate) fail_writes: bool,
+    /// Bodies `get` answers, by URL.
+    pub(crate) http: std::cell::RefCell<BTreeMap<String, String>>,
 }
 
 impl FakeHost {
@@ -42,6 +44,7 @@ impl FakeHost {
             ),
             fail_writes: false,
             answer: Err(AskError::NotRunning),
+            http: std::cell::RefCell::new(BTreeMap::new()),
         }
     }
 
@@ -71,6 +74,10 @@ impl Host for FakeHost {
     fn ask(&self, _socket: &str, request: &str) -> Result<String, AskError> {
         assert_eq!(request, r#"{"method":"status"}"#);
         self.answer.clone()
+    }
+
+    fn get(&self, url: &str) -> Option<String> {
+        self.http.borrow().get(url).cloned()
     }
 
     fn replace(&self, path: &str, text: &str) -> Result<(), WriteError> {

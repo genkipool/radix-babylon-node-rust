@@ -63,6 +63,9 @@ pub trait Host {
     /// # Errors
     /// Why the service could not be asked.
     fn ask(&self, socket: &str, request: &str) -> Result<String, AskError>;
+    /// The body of an HTTP GET to one of the node's own APIs (a few seconds at most, 64 KiB at
+    /// most). `None` when it does not answer with a success.
+    fn get(&self, url: &str) -> Option<String>;
 }
 
 /// Why the service could not be asked.

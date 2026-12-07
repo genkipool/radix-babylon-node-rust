@@ -9,6 +9,7 @@ usage =
       run [file]              run the node (service)
       systemd unit [--user=NAME] [file]  print the hardened systemd unit for radixd
       import [--unit=FILE]    print a radixd.toml for a node babylon-nodecli runs under systemd
+      key info [file]         the node's public key and address, to register it as a validator
       status [--json] [file]  the running node's state (exit 0 healthy, 1 warning, 2 critical)
 unknown-command = Unknown command: { $command }. Run "{ $name } help" for the list.
 arg-not-text = An argument is not valid text (UTF-8). Nothing was done.
@@ -105,3 +106,9 @@ import-several-environment-files = { $path } has more than one EnvironmentFile. 
 import-unknown-network = { $path } has no network.id, or one radixd does not know (1 mainnet, 2 stokenet, 240 localnet). Nothing was done.
 run-password-twice = { $path } takes the keystore password from a systemd credential, but the environment file (or radixd's own environment) still sets RADIX_NODE_KEYSTORE_PASSWORD. Remove that line, so the password is kept in one place only.
 run-no-credentials = { $path } takes the keystore password from a systemd credential, but radixd was not started with it. Start it from the unit "radixd systemd unit" prints (it loads the credential), or unset [java] keystore_password_credential.
+key-info =
+    Node public key: { $key }
+    Node address:    { $address }
+    To register this node as a validator, sign with your wallet at:
+      https://radix-community.genkipool.com/en/console/validator-create
+key-info-unreachable = Could not read the node's identity from { $url }. Is the node running? The System API must answer there.

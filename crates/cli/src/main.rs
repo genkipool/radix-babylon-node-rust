@@ -39,6 +39,22 @@ impl Host for RealHost {
         ask_socket(socket, request)
     }
 
+    fn get(&self, url: &str) -> Option<String> {
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .timeout_global(Some(std::time::Duration::from_secs(5)))
+            .build()
+            .into();
+        agent
+            .get(url)
+            .call()
+            .ok()?
+            .body_mut()
+            .with_config()
+            .limit(64 * 1024)
+            .read_to_string()
+            .ok()
+    }
+
     fn replace(&self, path: &str, text: &str) -> Result<(), WriteError> {
         replace_atomically(std::path::Path::new(path), text).map_err(|e| match e.kind() {
             ErrorKind::PermissionDenied => WriteError::PermissionDenied,
