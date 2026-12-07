@@ -126,8 +126,9 @@ pub struct AdminSection {
 /// Default administration socket.
 pub const DEFAULT_ADMIN_SOCKET: &str = "/run/radixd/admin.sock";
 
-/// Default System API health URL of a node on this machine.
-pub const DEFAULT_HEALTH_URL: &str = "http://127.0.0.1:3336/system/health";
+/// Default System API health URL of a node on this machine: the node's own default System API
+/// address and port (`RadixNodeModule.java:119,125` at v1.4.0.0; 3336 is the Engine State API).
+pub const DEFAULT_HEALTH_URL: &str = "http://127.0.0.1:3334/system/health";
 /// Default stop grace.
 pub const DEFAULT_STOP_GRACE_SECONDS: u32 = 60;
 

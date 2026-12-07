@@ -379,3 +379,9 @@ fn set_key_says_when_an_environment_variable_hides_the_change() {
     assert_eq!(e.hidden_by.as_deref(), Some("RADIXD_IROH__SERVE"));
     assert_eq!(e.checked.config.serve_mode(), ServeMode::Private);
 }
+
+#[test]
+fn the_default_health_url_is_the_node_s_default_system_api() {
+    // RadixNodeModule.java:117-126 at v1.4.0.0: System API 127.0.0.1:3334; 3336 is Engine State.
+    assert_eq!(DEFAULT_HEALTH_URL, "http://127.0.0.1:3334/system/health");
+}
