@@ -37,6 +37,8 @@ pub(crate) struct FakeHost {
     pub(crate) free: std::cell::RefCell<BTreeMap<String, u64>>,
     /// Outputs `command` answers, by program and arguments joined with spaces.
     pub(crate) commands: std::cell::RefCell<BTreeMap<String, String>>,
+    /// What `now_unix` answers.
+    pub(crate) now: u64,
 }
 
 impl FakeHost {
@@ -54,6 +56,7 @@ impl FakeHost {
             modes: std::cell::RefCell::new(BTreeMap::new()),
             free: std::cell::RefCell::new(BTreeMap::new()),
             commands: std::cell::RefCell::new(BTreeMap::new()),
+            now: 0,
         }
     }
 
@@ -95,6 +98,10 @@ impl Host for FakeHost {
 
     fn free_bytes(&self, path: &str) -> Option<u64> {
         self.free.borrow().get(path).copied()
+    }
+
+    fn now_unix(&self) -> u64 {
+        self.now
     }
 
     fn command(&self, program: &str, args: &[&str]) -> Option<String> {

@@ -12,6 +12,7 @@ usage =
       key info [fichero]      la clave pública y la dirección del nodo, para registrarlo como validador
       doctor [--json] [fichero] revisa la instalación y la máquina, dice qué arreglar (no cambia nada)
       status [--json] [fichero]  estado del nodo en marcha (sale 0 sano, 1 aviso, 2 crítico)
+      storage status [--json] [fichero]  espacio libre del ledger y cómo va la poda del historial
 unknown-command = Orden desconocida: { $command }. Ejecuta «{ $name } help» para ver la lista.
 arg-not-text = Un argumento no es texto válido (UTF-8). No se ha hecho nada.
 env-not-text = La variable de entorno { $name } no es texto válido (UTF-8). Corrígela o quítala.
@@ -141,3 +142,13 @@ doctor-p2p-closed = Nadie escucha en el puerto P2P { $port }: los pares no puede
 doctor-files-ok = El nodo puede abrir { $limit } archivos.
 doctor-files-low = El nodo solo puede abrir { $limit } archivos; RocksDB necesita al menos { $min }. Pon LimitNOFILE={ $min } en su unidad systemd ("systemd unit" lo escribe).
 doctor-files-unknown = No se pudo leer el límite de archivos abiertos del nodo (proceso { $pid }). Ejecuta doctor como root o como el usuario del nodo.
+storage-ledger = Ledger en { $path }: { $gb } GB libres.
+storage-ledger-unknown = El .config del nodo no dice dónde está el ledger (db.location).
+storage-pruning-off = Poda del historial: no hay estado en { $path }. La poda está apagada o el nodo aún no la ha ejecutado.
+storage-pruning-kept = La poda del historial guarda { $epochs } épocas; el historial se guarda desde la versión { $first }.
+storage-pruning-no-permission = Espera permiso: radixd lo da cuando las copias exportadas de ese historial están verificadas.
+storage-pruning-young = El ledger es más joven que la ventana que se guarda: aún no hay nada que podar.
+storage-pruning-left = Quedan { $left } versiones por podar, hasta la versión { $target }.
+storage-pruning-done = Al día: no queda nada por debajo de la ventana.
+storage-pruning-last = Última pasada hace { $minutes } min: { $pruned } transacciones en { $ms } ms.
+storage-pruning-stale = La última pasada fue hace { $minutes } min ({ $pruned } transacciones en { $ms } ms): ¿está el nodo en marcha con la poda activada?

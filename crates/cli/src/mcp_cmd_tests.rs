@@ -72,3 +72,31 @@ fn status_tool_asks_the_service_or_says_why_not() {
     assert!(tools.status().unwrap_err().contains("does not exist"));
     assert!(tools.config().is_err());
 }
+
+#[test]
+fn storage_tool_reads_the_same_facts_as_the_cli_or_says_why_not() {
+    let host = FakeHost::of(
+        "schema_version = 1\nnetwork = \"stokenet\"\nnode_type = \"full\"\n[java]\nconfig_file = \"/n.config\"\n",
+    );
+    host.files
+        .borrow_mut()
+        .insert("/n.config".into(), Ok("db.location=/data\n".into()));
+    let c = catalog(Lang::En);
+    let tools = HostTools {
+        host: &host,
+        path: "f".into(),
+        vars: vec![],
+        catalog: &c,
+    };
+    let v = tools.storage().unwrap();
+    assert_eq!(v["ledger"], "/data");
+    assert_eq!(v["status_file"], "/data/history_pruning_status.json");
+    assert_eq!(v["pruning"], serde_json::Value::Null);
+    let missing = HostTools {
+        host: &host,
+        path: "/nope.toml".into(),
+        vars: vec![],
+        catalog: &c,
+    };
+    assert!(missing.storage().unwrap_err().contains("/nope.toml"));
+}

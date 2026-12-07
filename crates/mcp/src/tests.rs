@@ -20,6 +20,10 @@ impl Tools for Fake {
             json!({ "values": { "node_type": { "value": "full", "origin": "file" } }, "warnings": [] }),
         )
     }
+
+    fn storage(&self) -> Result<Value, String> {
+        Ok(json!({ "schema": 1, "pruning": { "first_kept_version": 7 } }))
+    }
 }
 
 fn ask(line: &str) -> Value {
@@ -44,7 +48,7 @@ fn initialize_negotiates_an_older_version_and_lists_tools() {
         .iter()
         .map(|t| t["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names, ["node_status", "config_effective"]);
+    assert_eq!(names, ["node_status", "config_effective", "storage_status"]);
     assert!(
         r["result"]["tools"]
             .as_array()
@@ -83,6 +87,12 @@ fn tools_answer_with_structured_content_or_a_tool_error() {
     assert_eq!(
         r["result"]["structuredContent"]["values"]["node_type"]["origin"],
         "file"
+    );
+    let r =
+        ask(r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"storage_status"}}"#);
+    assert_eq!(
+        r["result"]["structuredContent"]["pruning"]["first_kept_version"],
+        7
     );
     let down: Value = serde_json::from_str(
         &handle(
