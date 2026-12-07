@@ -4,6 +4,9 @@ usage =
     Usage: { $name } <command>
       version                 show the version
       config check <file>     check radixd.toml without applying it
+      config get <key> [file]          show a setting and where it comes from
+      config set <key> <value> [file]  change a setting (checked first)
+      run [file]              run the node (service)
 unknown-command = Unknown command: { $command }. Run "{ $name } help" for the list.
 arg-not-text = An argument is not valid text (UTF-8). Nothing was done.
 env-not-text = The environment variable { $name } is not valid text (UTF-8). Fix or unset it.
@@ -48,3 +51,7 @@ run-stopping = Stopping the Java node.
 run-killed = The Java node did not stop in time and was killed.
 run-health = Java node health: { $status }.
 run-no-signals = Could not watch for stop signals; not starting.
+write-permission-denied = Could not write { $path }: permission denied. Nothing was changed.
+write-other = Could not write { $path }. Nothing was changed.
+config-set-done = { $path }: { $key } changed. The previous file is kept as { $path }.bak.
+config-set-hidden = Note: the environment variable { $name } overrides { $key }, so the running value does not change until it is removed.

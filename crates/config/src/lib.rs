@@ -11,10 +11,12 @@
 //! catalogs (`radixd-i18n`). `Display` exists for logs only, which are English.
 #![deny(clippy::pedantic)]
 
+mod edit;
 mod model;
 mod overrides;
 mod warnings;
 
+pub use edit::{Edited, set_key};
 pub use model::{
     ArchiveSection, Config, DEFAULT_HEALTH_URL, DEFAULT_STOP_GRACE_SECONDS, Destination,
     IndexSection, IrohSection, JavaSection, Network, NodeType, RelaySection, ServeMode,
@@ -151,7 +153,7 @@ fn check_with(text: &str, env: &[(&str, &str)]) -> Result<Checked, ConfigError> 
     })
 }
 
-fn syntax_error(text: &str, span: Option<std::ops::Range<usize>>) -> ConfigError {
+pub(crate) fn syntax_error(text: &str, span: Option<std::ops::Range<usize>>) -> ConfigError {
     let at = span.map_or(0, |s| s.start).min(text.len());
     let before = text.get(..at).unwrap_or_default();
     let line = before.matches('\n').count() + 1;

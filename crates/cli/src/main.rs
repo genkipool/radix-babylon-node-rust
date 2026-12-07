@@ -7,12 +7,10 @@ use std::io::{ErrorKind, Write as _};
 use std::process::ExitCode;
 
 use radix_babylon_node_rust::{
-    Outcome, ReadError, exit, launch_refusal, load_config, plan_launch, run,
+    DEFAULT_CONFIG, Files, Outcome, ReadError, WriteError, exit, launch_refusal, load_config,
+    plan_launch, run,
 };
 use radixd_i18n::{Arg, Catalog, Lang};
-
-/// Where `radixd run` reads its configuration when no path is given.
-const DEFAULT_CONFIG: &str = "/etc/radixd/radixd.toml";
 
 fn read_file(path: &str) -> Result<String, ReadError> {
     std::fs::read_to_string(path).map_err(|e| match e.kind() {
@@ -21,6 +19,45 @@ fn read_file(path: &str) -> Result<String, ReadError> {
         ErrorKind::InvalidData => ReadError::NotText,
         _ => ReadError::Other,
     })
+}
+
+/// The real file system. A replacement is atomic: the new text goes to a temporary file in the
+/// same directory with the old file's permissions, is synced, the old file is kept as `.bak`, and
+/// the temporary file is renamed over it; a crash leaves either the old or the new file.
+struct RealFiles;
+
+impl Files for RealFiles {
+    fn read(&self, path: &str) -> Result<String, ReadError> {
+        read_file(path)
+    }
+
+    fn replace(&self, path: &str, text: &str) -> Result<(), WriteError> {
+        replace_atomically(std::path::Path::new(path), text).map_err(|e| match e.kind() {
+            ErrorKind::PermissionDenied => WriteError::PermissionDenied,
+            _ => WriteError::Other,
+        })
+    }
+}
+
+fn replace_atomically(path: &std::path::Path, text: &str) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let dir = path
+        .parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .unwrap_or(std::path::Path::new("."));
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let tmp = dir.join(format!(".{name}.tmp"));
+    let mode = std::fs::metadata(path)?.permissions();
+    let mut file = std::fs::File::create(&tmp)?;
+    std::fs::set_permissions(&tmp, mode)?;
+    file.write_all(text.as_bytes())?;
+    file.sync_all()?;
+    std::fs::copy(path, dir.join(format!("{name}.bak")))?;
+    std::fs::rename(&tmp, path)?;
+    std::fs::File::open(dir)?.sync_all()
 }
 
 fn locale() -> Option<String> {
@@ -36,7 +73,7 @@ fn main() -> ExitCode {
             if argv.get(1).is_some_and(|a| a == "run") && argv.len() <= 3 {
                 serve(argv.get(2), &catalog)
             } else {
-                run(argv, std::env::vars_os().collect(), &catalog, &read_file)
+                run(argv, std::env::vars_os().collect(), &catalog, &RealFiles)
             }
         }
         // Only reachable if a catalog compiled into the binary is broken; the tests load each.

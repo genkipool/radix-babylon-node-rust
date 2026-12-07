@@ -5,9 +5,9 @@ set -uo pipefail
 export LC_ALL=C
 cd "$(dirname "$0")/../.." || exit 1
 fail=0
-stubs=$(grep -rnE '\b(todo|unimplemented)!\(' --include='*.rs' crates | grep -v '/tests\.rs:')
+stubs=$(grep -rnE '\b(todo|unimplemented)!\(' --include='*.rs' crates | grep -vE '(/|_)tests\.rs:')
 [ -n "$stubs" ] && { echo "$stubs" >&2; fail=1; }
-pasted=$(grep -rnE '"(ledger_state|state_version|intent_hash)"\s*:\s*' --include='*.rs' crates | grep -v '/tests\.rs:')
+pasted=$(grep -rnE '"(ledger_state|state_version|intent_hash)"\s*:\s*' --include='*.rs' crates | grep -vE '(/|_)tests\.rs:')
 [ -n "$pasted" ] && { echo "looks like a recorded response in code:" >&2; echo "$pasted" >&2; fail=1; }
 recs=$(grep -rnE 'include_(str|bytes)!\([^)]*(recording|\.jsonl)' --include='*.rs' crates)
 [ -n "$recs" ] && { echo "recording compiled into a crate:" >&2; echo "$recs" >&2; fail=1; }

@@ -1,0 +1,64 @@
+//! Reading and replacing files, behind a trait so commands are testable without a disk.
+
+/// Why a file could not be read, as the operator can act on it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReadError {
+    /// No such file.
+    NotFound,
+    /// The process may not read it.
+    PermissionDenied,
+    /// It is not UTF-8 text.
+    NotText,
+    /// Anything else the system reported.
+    Other,
+}
+
+impl ReadError {
+    /// The catalog id of this error's sentence (it takes a `path` argument).
+    #[must_use]
+    pub const fn message_id(self) -> &'static str {
+        match self {
+            Self::NotFound => "read-not-found",
+            Self::PermissionDenied => "read-permission-denied",
+            Self::NotText => "read-not-text",
+            Self::Other => "read-other",
+        }
+    }
+}
+
+/// Why a file could not be written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WriteError {
+    /// The process may not write there.
+    PermissionDenied,
+    /// Anything else the system reported (full disk, read-only file system…).
+    Other,
+}
+
+impl WriteError {
+    /// The catalog id of this error's sentence (it takes a `path` argument).
+    #[must_use]
+    pub const fn message_id(self) -> &'static str {
+        match self {
+            Self::PermissionDenied => "write-permission-denied",
+            Self::Other => "write-other",
+        }
+    }
+}
+
+/// Reading and replacing files: the real ones in the binary, in memory in the tests.
+pub trait Files {
+    /// The whole file.
+    ///
+    /// # Errors
+    /// Why it could not be read.
+    fn read(&self, path: &str) -> Result<String, ReadError>;
+    /// Replaces the whole file atomically, keeping the previous one as `<path>.bak`.
+    ///
+    /// # Errors
+    /// Why it could not be written; the old file is then untouched.
+    fn replace(&self, path: &str, text: &str) -> Result<(), WriteError>;
+}
+
+/// Where the configuration is when a command is not given a path.
+pub const DEFAULT_CONFIG: &str = "/etc/radixd/radixd.toml";

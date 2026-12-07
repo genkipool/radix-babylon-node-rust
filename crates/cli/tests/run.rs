@@ -144,3 +144,41 @@ fn a_configuration_without_the_node_paths_is_refused() {
     assert_eq!(out.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&out.stderr).contains("set [java] dist_dir"));
 }
+
+#[test]
+fn config_set_replaces_the_real_file_atomically_with_a_backup_and_the_same_mode() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("radixd.toml");
+    let original = "# keep me\nschema_version = 1\nnetwork = \"stokenet\"\nnode_type = \"full\"\n";
+    std::fs::write(&path, original).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o640)).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_radixd"))
+        .args([
+            "config",
+            "set",
+            "iroh.serve",
+            "public",
+            path.to_str().unwrap(),
+        ])
+        .env("LANG", "C")
+        .output()
+        .unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let new = std::fs::read_to_string(&path).unwrap();
+    assert!(
+        new.starts_with("# keep me\n") && new.contains("serve = \"public\""),
+        "{new}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("radixd.toml.bak")).unwrap(),
+        original
+    );
+    let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o640);
+    assert!(!dir.path().join(".radixd.toml.tmp").exists());
+}
