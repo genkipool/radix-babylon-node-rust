@@ -10,6 +10,7 @@ use std::ffi::OsString;
 use radixd_config::ENV_PREFIX;
 use radixd_i18n::{Arg, Catalog};
 
+pub mod class_data;
 mod config_cmd;
 mod files;
 mod launch;

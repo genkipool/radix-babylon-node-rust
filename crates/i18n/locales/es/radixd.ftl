@@ -84,3 +84,6 @@ export-cannot-write = No se pudo escribir en { $dir }.
 export-failed = La exportación se ha parado (ver la línea anterior); vuelve a ejecutarla para seguir desde { $dir }/manifest.json.
 export-verify-ok = Exportación verificada: { $segments } segmentos coinciden con el manifiesto (y con el nodo, si se pidió).
 export-verify-failed = La verificación encontró { $findings } problemas en { $segments } segmentos (lista arriba).
+run-class-data-use = Arrancando el nodo con el archivo de datos de clases { $path }.
+run-class-data-make = El nodo escribirá el archivo de datos de clases { $path } al pararse; el siguiente arranque lo usará.
+run-class-data-off = No se usa el archivo de datos de clases { $path }: su directorio debe pertenecer a este usuario, nadie más puede escribirlo y la ruta no puede tener espacios.
