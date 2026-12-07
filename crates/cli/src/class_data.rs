@@ -80,7 +80,11 @@ pub fn jvm_option(choice: ClassData, archive: &str) -> Option<String> {
     match choice {
         ClassData::Off => None,
         ClassData::Use => Some(format!("-XX:SharedArchiveFile={archive}")),
-        ClassData::Make => Some(format!("-XX:ArchiveClassesAtExit={archive}")),
+        // Making the archive warns once for every class it leaves out (signed jars, old class
+        // files): over a thousand lines that are not a problem. Errors still show.
+        ClassData::Make => Some(format!(
+            "-XX:ArchiveClassesAtExit={archive} -Xlog:cds*=error"
+        )),
     }
 }
 
