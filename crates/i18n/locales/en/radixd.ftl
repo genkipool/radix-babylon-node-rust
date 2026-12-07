@@ -109,6 +109,6 @@ run-no-credentials = { $path } takes the keystore password from a systemd creden
 key-info =
     Node public key: { $key }
     Node address:    { $address }
-    To register this node as a validator, sign with your wallet at:
-      https://radix-community.genkipool.com/en/console/validator-create
+    To register this node as a { $network } validator, open this link, choose { $network } in the console and sign with your wallet:
+      https://radix-community.genkipool.com/en/console/validator-create?publicKey={ $key }
 key-info-unreachable = Could not read the node's identity from { $url }. Is the node running? The System API must answer there.

@@ -14,6 +14,18 @@ pub enum Network {
     Localnet,
 }
 
+impl Network {
+    /// Its name, as the configuration file writes it.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Mainnet => "mainnet",
+            Self::Stokenet => "stokenet",
+            Self::Localnet => "localnet",
+        }
+    }
+}
+
 /// The two node types (plan §3.1, owner decision 2026-12-06).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -270,6 +282,23 @@ impl Config {
             admin: AdminSection {
                 socket: Some(String::new()),
             },
+        }
+    }
+}
+
+#[cfg(test)]
+mod network_name_tests {
+    use super::Network;
+
+    #[test]
+    fn a_network_s_name_is_how_the_file_writes_it() {
+        for (n, name) in [
+            (Network::Mainnet, "mainnet"),
+            (Network::Stokenet, "stokenet"),
+            (Network::Localnet, "localnet"),
+        ] {
+            assert_eq!(n.name(), name);
+            assert_eq!(toml::Value::try_from(n).unwrap().as_str(), Some(name));
         }
     }
 }
