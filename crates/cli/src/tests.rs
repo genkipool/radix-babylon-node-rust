@@ -48,6 +48,9 @@ impl FakeHost {
     pub(crate) fn of(text: &str) -> Self {
         let f = Self::new();
         f.files.borrow_mut().insert("f".into(), Ok(text.to_owned()));
+        f.files
+            .borrow_mut()
+            .insert("/f".into(), Ok(text.to_owned()));
         f
     }
 

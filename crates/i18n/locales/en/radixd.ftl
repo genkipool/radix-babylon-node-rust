@@ -75,3 +75,4 @@ status-health-unreachable = Health: not answering.
 status-pid = Process: { $pid }
 status-restarts = Restarts: { $restarts } in { $minutes } min
 run-no-socket = Could not open the administration socket { $socket } (another radixd running, or no permission); not starting.
+systemd-absolute-path = { $path } is relative: give the configuration's absolute path, because systemd starts the service from /.
