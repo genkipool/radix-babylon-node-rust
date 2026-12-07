@@ -8,6 +8,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+radixd-admin-core = { version = "0.0.1", path = "../admin-core" }
 radixd-config = { version = "0.0.1", path = "../config" }
 radixd-i18n = { version = "0.0.1", path = "../i18n" }
 radixd-supervisor = { version = "0.0.1", path = "../supervisor" }
@@ -25,4 +26,5 @@ name = "radixd"
 path = "src/main.rs"
 
 [dev-dependencies]
+serde_json = "1.0.156"
 tempfile = "3.27.0"

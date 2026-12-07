@@ -47,7 +47,7 @@ impl WriteError {
 }
 
 /// Reading and replacing files: the real ones in the binary, in memory in the tests.
-pub trait Files {
+pub trait Host {
     /// The whole file.
     ///
     /// # Errors
@@ -58,6 +58,34 @@ pub trait Files {
     /// # Errors
     /// Why it could not be written; the old file is then untouched.
     fn replace(&self, path: &str, text: &str) -> Result<(), WriteError>;
+    /// Sends one request line to the service's administration socket and returns its answer line.
+    ///
+    /// # Errors
+    /// Why the service could not be asked.
+    fn ask(&self, socket: &str, request: &str) -> Result<String, AskError>;
+}
+
+/// Why the service could not be asked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AskError {
+    /// Nothing listens on the socket: the service is not running.
+    NotRunning,
+    /// The socket is there but this user may not use it.
+    PermissionDenied,
+    /// It connected but did not answer properly in time.
+    NoAnswer,
+}
+
+impl AskError {
+    /// The catalog id of this error's sentence (it takes a `socket` argument).
+    #[must_use]
+    pub const fn message_id(self) -> &'static str {
+        match self {
+            Self::NotRunning => "ask-not-running",
+            Self::PermissionDenied => "ask-permission-denied",
+            Self::NoAnswer => "ask-no-answer",
+        }
+    }
 }
 
 /// Where the configuration is when a command is not given a path.

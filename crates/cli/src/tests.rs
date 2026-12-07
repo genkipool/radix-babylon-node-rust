@@ -25,12 +25,13 @@ fn files() -> BTreeMap<&'static str, Result<String, ReadError>> {
     ])
 }
 
-pub(crate) struct FakeFiles {
+pub(crate) struct FakeHost {
+    pub(crate) answer: Result<String, AskError>,
     pub(crate) files: std::cell::RefCell<BTreeMap<String, Result<String, ReadError>>>,
     pub(crate) fail_writes: bool,
 }
 
-impl FakeFiles {
+impl FakeHost {
     pub(crate) fn new() -> Self {
         Self {
             files: std::cell::RefCell::new(
@@ -40,6 +41,7 @@ impl FakeFiles {
                     .collect(),
             ),
             fail_writes: false,
+            answer: Err(AskError::NotRunning),
         }
     }
 
@@ -54,13 +56,18 @@ impl FakeFiles {
     }
 }
 
-impl Files for FakeFiles {
+impl Host for FakeHost {
     fn read(&self, path: &str) -> Result<String, ReadError> {
         self.files
             .borrow()
             .get(path)
             .cloned()
             .unwrap_or(Err(ReadError::NotFound))
+    }
+
+    fn ask(&self, _socket: &str, request: &str) -> Result<String, AskError> {
+        assert_eq!(request, r#"{"method":"status"}"#);
+        self.answer.clone()
     }
 
     fn replace(&self, path: &str, text: &str) -> Result<(), WriteError> {
@@ -81,7 +88,7 @@ pub(crate) fn invoke(lang: Lang, argv: &[&str], env: &[(&str, &str)]) -> Outcome
             .map(|(k, v)| (OsString::from(k), OsString::from(v)))
             .collect(),
         &catalog(lang),
-        &FakeFiles::new(),
+        &FakeHost::new(),
     )
 }
 
@@ -108,7 +115,7 @@ fn unknown_command_is_bad_usage() {
 #[test]
 fn non_utf8_arguments_and_our_variables_are_refused_others_ignored() {
     let c = catalog(Lang::En);
-    let reader = FakeFiles::of(FULL);
+    let reader = FakeHost::of(FULL);
     let bad = OsString::from_vec(vec![0xff]);
     let out = run(vec!["radixd".into(), bad.clone()], vec![], &c, &reader);
     assert_eq!(out.code, exit::USAGE);

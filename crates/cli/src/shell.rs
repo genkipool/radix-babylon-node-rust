@@ -18,7 +18,7 @@ const PROBE_EVERY_MS: u64 = 10_000;
 const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Runs the node until SIGTERM or SIGINT, then stops it and returns.
-pub(crate) fn run(launch: &Launch, catalog: &Catalog) -> Outcome {
+pub(crate) fn run(launch: &Launch, socket: &str, catalog: &Catalog) -> Outcome {
     let stop = Arc::new(AtomicBool::new(false));
     for signal in [signal_hook::consts::SIGTERM, signal_hook::consts::SIGINT] {
         if signal_hook::flag::register(signal, Arc::clone(&stop)).is_err() {
@@ -29,6 +29,19 @@ pub(crate) fn run(launch: &Launch, catalog: &Catalog) -> Outcome {
             };
         }
     }
+    let admin = match crate::admin_server::AdminServer::bind(socket) {
+        Ok(a) => a,
+        Err(_) => {
+            return Outcome {
+                code: exit::CRITICAL,
+                stdout: String::new(),
+                stderr: format!(
+                    "{}\n",
+                    catalog.text("run-no-socket", &[("socket", Arg::Text(socket))])
+                ),
+            };
+        }
+    };
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(PROBE_TIMEOUT))
         .build()
@@ -46,6 +59,7 @@ pub(crate) fn run(launch: &Launch, catalog: &Catalog) -> Outcome {
         epoch: Instant::now(),
         next_probe: 0,
         last_health: None,
+        admin,
     }
     .run(&stop)
 }
@@ -67,11 +81,26 @@ struct Runner<'a> {
     epoch: Instant,
     next_probe: u64,
     last_health: Option<Health>,
+    admin: crate::admin_server::AdminServer,
 }
 
 impl Runner<'_> {
     fn now(&self) -> u64 {
         u64::try_from(self.epoch.elapsed().as_millis()).unwrap_or(u64::MAX)
+    }
+
+    fn status(&self, at: u64) -> radixd_admin_core::Status {
+        radixd_admin_core::Status {
+            schema: radixd_admin_core::SCHEMA,
+            version: env!("CARGO_PKG_VERSION").to_owned(),
+            phase: radixd_admin_core::phase_name(self.supervisor.phase()).to_owned(),
+            health: self
+                .last_health
+                .map(|h| radixd_admin_core::health_name(h).to_owned()),
+            pid: self.child.as_ref().map(Child::id),
+            restarts: self.supervisor.restarts(),
+            uptime_seconds: at / 1000,
+        }
     }
 
     fn say(&self, id: &str, args: &[(&str, Arg<'_>)]) {
@@ -95,6 +124,7 @@ impl Runner<'_> {
                     return done();
                 }
             }
+            self.admin.serve(&|| self.status(at));
             let action = self.supervisor.on(Event::Tick { at });
             if self.act(action, at) {
                 return done();

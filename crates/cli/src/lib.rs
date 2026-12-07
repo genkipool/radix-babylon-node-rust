@@ -13,10 +13,11 @@ use radixd_i18n::{Arg, Catalog};
 mod config_cmd;
 mod files;
 mod launch;
+mod status_cmd;
 
 pub use config_cmd::load_config;
 use config_cmd::{config_get, config_set, report};
-pub use files::{DEFAULT_CONFIG, Files, ReadError, WriteError};
+pub use files::{AskError, DEFAULT_CONFIG, Host, ReadError, WriteError};
 pub use launch::{Launch, LaunchError, launch_refusal, plan_launch};
 
 /// Exit statuses, as plan §3.1 fixes them for scripts.
@@ -77,7 +78,7 @@ pub fn run(
     argv: Vec<OsString>,
     vars: Vec<(OsString, OsString)>,
     catalog: &Catalog,
-    files: &dyn Files,
+    files: &dyn Host,
 ) -> Outcome {
     let name = program_name(argv.first());
     let Some(words) = argv
@@ -118,7 +119,7 @@ fn command(
     args: &[&str],
     vars: Vec<(OsString, OsString)>,
     catalog: &Catalog,
-    files: &dyn Files,
+    files: &dyn Host,
 ) -> Outcome {
     match args {
         ["version" | "--version" | "-V"] => Outcome::out(
@@ -137,6 +138,10 @@ fn command(
         ),
         // Only commands that read the configuration look at the environment, so a bad variable
         // never stops `version` or `help`.
+        ["status"] => status_cmd::status(false, DEFAULT_CONFIG, vars, catalog, files),
+        ["status", "--json"] => status_cmd::status(true, DEFAULT_CONFIG, vars, catalog, files),
+        ["status", path] => status_cmd::status(false, path, vars, catalog, files),
+        ["status", "--json", path] => status_cmd::status(true, path, vars, catalog, files),
         ["config", "get", key] => config_get(key, DEFAULT_CONFIG, vars, catalog, files),
         ["config", "get", key, path] => config_get(key, path, vars, catalog, files),
         ["config", "set", key, value] => {
