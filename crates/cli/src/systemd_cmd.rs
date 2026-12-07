@@ -1,6 +1,8 @@
 //! `systemd unit [file]`: the hardened unit that runs `radixd` (plan §3.1). Printed, so the
 //! operator installs it with their own privileges (`… | sudo tee /etc/systemd/system/radixd.service`).
 
+use std::fmt::Write as _;
+
 use crate::{Outcome, exit};
 
 /// Inputs of the unit.
@@ -14,6 +16,11 @@ pub struct UnitSpec<'a> {
     pub user: &'a str,
     /// Seconds the Java node gets to stop.
     pub stop_grace_seconds: u32,
+    /// Directories the node writes that `ProtectSystem`/`ProtectHome` would make read-only: the
+    /// ledger, the working directory (logs) and the class data archive's directory.
+    pub writable: &'a [String],
+    /// The class data archive is in `/var/lib/radixd`, which systemd then makes for the user.
+    pub state_directory: bool,
 }
 
 /// The unit text.
@@ -23,9 +30,20 @@ pub struct UnitSpec<'a> {
 /// - `TimeoutStopSec` covers the node's grace plus margin, so systemd never cuts the orderly stop.
 /// - `RuntimeDirectory` makes `/run/radixd`, where the 0600 administration socket lives.
 /// - The JVM needs to map executable memory, so `MemoryDenyWriteExecute` is not set.
+/// - `ReadWritePaths` reopens what the node writes under the protected trees (`babylon-nodecli`
+///   puts the ledger in `/home` or `/etc`); a `-` prefix skips a directory that does not exist yet.
+/// - `LimitNPROC` and `LimitMEMLOCK` are those of the node's own unit.
 #[must_use]
 pub fn unit(spec: &UnitSpec<'_>) -> String {
     let timeout = spec.stop_grace_seconds.saturating_add(30);
+    let mut extra = String::new();
+    if !spec.writable.is_empty() {
+        let paths: Vec<String> = spec.writable.iter().map(|p| format!("-{p}")).collect();
+        let _ = writeln!(extra, "ReadWritePaths={}", paths.join(" "));
+    }
+    if spec.state_directory {
+        extra.push_str("StateDirectory=radixd\nStateDirectoryMode=0700\n");
+    }
     format!(
         "[Unit]
 Description=radixd (Radix Babylon node)
@@ -44,6 +62,8 @@ RestartSec=5
 RuntimeDirectory=radixd
 RuntimeDirectoryMode=0750
 LimitNOFILE=65536
+LimitNPROC=65536
+LimitMEMLOCK=infinity
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=full
@@ -54,7 +74,7 @@ ProtectControlGroups=true
 RestrictSUIDSGID=true
 LockPersonality=true
 RestrictRealtime=true
-
+{extra}
 [Install]
 WantedBy=multi-user.target
 ",

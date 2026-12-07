@@ -13,8 +13,10 @@ use radixd_i18n::{Arg, Catalog};
 pub mod class_data;
 mod config_cmd;
 mod files;
+mod import_cmd;
 mod launch;
 mod mcp_cmd;
+mod node_config;
 mod status_cmd;
 mod systemd_cmd;
 
@@ -163,6 +165,10 @@ fn command(
             }
             systemd_unit(path, user, vars, catalog, files)
         }
+        ["import"] => import_cmd::import(None, catalog, files),
+        ["import", unit] if unit.starts_with("--unit=") => {
+            import_cmd::import(Some(&unit["--unit=".len()..]), catalog, files)
+        }
         ["status"] => status_cmd::status(false, DEFAULT_CONFIG, vars, catalog, files),
         ["status", "--json"] => status_cmd::status(true, DEFAULT_CONFIG, vars, catalog, files),
         ["status", path] => status_cmd::status(false, path, vars, catalog, files),
@@ -205,11 +211,42 @@ fn systemd_unit(
         Ok(c) => c,
         Err(refused) => return refused,
     };
+    let java = &checked.config.java;
+    let set = |v: &Option<String>| v.clone().filter(|s| !s.is_empty());
+    let mut writable = Vec::new();
+    if let Some(node_config) = set(&java.config_file) {
+        match files.read(&node_config) {
+            Ok(text) => writable.extend(node_config::read_properties(&text).db_location),
+            Err(e) => {
+                return Outcome::err(
+                    exit::CRITICAL,
+                    line(catalog.text(e.message_id(), &[("path", Arg::Text(&node_config))])),
+                );
+            }
+        }
+    }
+    writable.extend(set(&java.working_dir).or_else(|| set(&java.dist_dir)));
+    let archive = set(&java.class_data_archive);
+    let state_directory = archive
+        .as_deref()
+        .is_some_and(|a| a.starts_with(import_cmd::STATE_DIRECTORY));
+    if let Some(dir) = archive
+        .as_deref()
+        .filter(|_| !state_directory)
+        .and_then(|a| a.rsplit_once('/'))
+        .map(|(d, _)| d.to_owned())
+        .filter(|d| !d.is_empty())
+    {
+        writable.push(dir);
+    }
+    writable.dedup();
     systemd_cmd::print_unit(&UnitSpec {
         binary: "/usr/local/bin/radixd",
         config: path,
         user,
         stop_grace_seconds: checked.config.stop_grace_seconds(),
+        writable: &writable,
+        state_directory,
     })
 }
 
