@@ -87,7 +87,9 @@ fn file_id(path: &Path) -> Option<FileId> {
 fn fingerprint(launch: &Launch) -> Option<String> {
     let java = java_binary(launch)?;
     let modules = java.parent()?.parent()?.join("lib/modules");
-    let mut jars: Vec<PathBuf> = fs::read_dir(Path::new(&launch.cwd).join("lib"))
+    // `<dist_dir>/bin/core` -> `<dist_dir>/lib`, wherever the node runs from.
+    let lib = Path::new(&launch.program).parent()?.parent()?.join("lib");
+    let mut jars: Vec<PathBuf> = fs::read_dir(lib)
         .ok()?
         .filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| p.extension().is_some_and(|x| x == "jar"))

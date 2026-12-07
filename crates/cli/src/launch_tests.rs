@@ -16,6 +16,10 @@ fn a_launch_is_worked_out_from_the_java_section_and_its_environment_file() {
     assert_eq!(launch.health_url, radixd_config::DEFAULT_HEALTH_URL);
     assert_eq!(launch.stop_grace_ms, 30_000);
     assert_eq!(plan_launch(&config, None).unwrap().env, []);
+    let elsewhere = radixd_config::check(&format!("{text}working_dir = \"/srv/node\"\n"), [])
+        .unwrap()
+        .config;
+    assert_eq!(plan_launch(&elsewhere, None).unwrap().cwd, "/srv/node");
     assert_eq!(
         plan_launch(&config, Some("ok=1\nbroken\n")),
         Err(LaunchError::EnvFile { line: 2 })

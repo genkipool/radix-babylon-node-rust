@@ -264,11 +264,12 @@ fn known_keys_come_from_the_schema_and_cover_every_field() {
         "java.health_url",
         "java.stop_grace_seconds",
         "java.class_data_archive",
+        "java.working_dir",
         "admin.socket",
     ] {
         assert!(keys.iter().any(|x| x == k), "{k} missing");
     }
-    assert_eq!(keys.len(), 17);
+    assert_eq!(keys.len(), 18);
     // Every key can be overridden from the environment.
     for k in &keys {
         let name = format!("{ENV_PREFIX}{}", k.to_ascii_uppercase().replace('.', "__"));
