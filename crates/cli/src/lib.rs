@@ -66,7 +66,9 @@ pub enum ReadError {
 }
 
 impl ReadError {
-    const fn message_id(self) -> &'static str {
+    /// The catalog id of this error's sentence (it takes a `path` argument).
+    #[must_use]
+    pub const fn message_id(self) -> &'static str {
         match self {
             Self::NotFound => "read-not-found",
             Self::PermissionDenied => "read-permission-denied",
@@ -151,12 +153,16 @@ fn command(
         ),
         // Only commands that read the configuration look at the environment, so a bad variable
         // never stops `version` or `help`.
-        ["config", "check", path] => match prefixed_env(vars) {
-            Ok(env) => config_check(path, &env, catalog, read_file),
-            Err(bad) => Outcome::err(
-                exit::CRITICAL,
-                line(catalog.text("env-not-text", &[("name", Arg::Text(&bad))])),
-            ),
+        ["config", "check", path] => match load_config(path, vars, catalog, read_file) {
+            Ok(checked) => {
+                let code = if checked.warnings.is_empty() {
+                    exit::OK
+                } else {
+                    exit::WARNING
+                };
+                Outcome::out(code, report(path, &checked, catalog))
+            }
+            Err(refused) => refused,
         },
         [other, ..] => Outcome::err(
             exit::USAGE,
@@ -168,32 +174,112 @@ fn command(
     }
 }
 
-fn config_check(
+/// Reads `path` and checks it with the `RADIXD_…` variables of `vars`: what every command that
+/// uses the configuration starts with. A refusal comes back as the [`Outcome`] to print.
+///
+/// # Errors
+/// The outcome to print when the file cannot be read, a variable is not text or the
+/// configuration is refused.
+pub fn load_config(
     path: &str,
-    env: &[(String, String)],
+    vars: Vec<(OsString, OsString)>,
     catalog: &Catalog,
     read_file: &dyn Fn(&str) -> Result<String, ReadError>,
-) -> Outcome {
-    let text = match read_file(path) {
-        Ok(text) => text,
-        Err(e) => {
-            return Outcome::err(
-                exit::CRITICAL,
-                line(catalog.text(e.message_id(), &[("path", Arg::Text(path))])),
-            );
-        }
-    };
+) -> Result<radixd_config::Checked, Outcome> {
+    let env = prefixed_env(vars).map_err(|bad| {
+        Outcome::err(
+            exit::CRITICAL,
+            line(catalog.text("env-not-text", &[("name", Arg::Text(&bad))])),
+        )
+    })?;
+    let text = read_file(path).map_err(|e| {
+        Outcome::err(
+            exit::CRITICAL,
+            line(catalog.text(e.message_id(), &[("path", Arg::Text(path))])),
+        )
+    })?;
     let pairs = env.iter().map(|(k, v)| (k.as_str(), v.as_str()));
-    match radixd_config::check(&text, pairs) {
-        Ok(checked) => {
-            let code = if checked.warnings.is_empty() {
-                exit::OK
-            } else {
-                exit::WARNING
-            };
-            Outcome::out(code, report(path, &checked, catalog))
-        }
-        Err(err) => Outcome::err(exit::CRITICAL, line(refusal(path, &err, catalog))),
+    radixd_config::check(&text, pairs)
+        .map_err(|err| Outcome::err(exit::CRITICAL, line(refusal(path, &err, catalog))))
+}
+
+/// How to start the Java node, worked out from the configuration and its environment file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Launch {
+    /// `<dist_dir>/bin/core`.
+    pub program: String,
+    /// `-config=<config_file>`.
+    pub args: Vec<String>,
+    /// The working directory: the distribution directory, as the stock unit sets it.
+    pub cwd: String,
+    /// Added to the supervisor's own environment, in order.
+    pub env: Vec<(String, String)>,
+    /// Where to probe health.
+    pub health_url: String,
+    /// The stop grace in milliseconds.
+    pub stop_grace_ms: u64,
+}
+
+/// Why the node cannot be launched from this configuration.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LaunchError {
+    /// `[java] dist_dir` is not set.
+    NoDistDir,
+    /// `[java] config_file` is not set.
+    NoConfigFile,
+    /// A line of the environment file is not `NAME=value`.
+    EnvFile {
+        /// 1-based line.
+        line: usize,
+    },
+}
+
+/// Works out the launch. `env_file` is the text of `[java] environment_file` when one is set.
+///
+/// # Errors
+/// [`LaunchError`] when a required path is missing or the environment file has a bad line.
+pub fn plan_launch(
+    config: &radixd_config::Config,
+    env_file: Option<&str>,
+) -> Result<Launch, LaunchError> {
+    let dist = config
+        .java
+        .dist_dir
+        .as_deref()
+        .filter(|d| !d.is_empty())
+        .ok_or(LaunchError::NoDistDir)?;
+    let node_config = config
+        .java
+        .config_file
+        .as_deref()
+        .filter(|c| !c.is_empty())
+        .ok_or(LaunchError::NoConfigFile)?;
+    let env = match env_file {
+        Some(text) => radixd_supervisor::parse_env_file(text)
+            .map_err(|e| LaunchError::EnvFile { line: e.line })?,
+        None => Vec::new(),
+    };
+    Ok(Launch {
+        program: format!("{}/bin/core", dist.trim_end_matches('/')),
+        args: vec![format!("-config={node_config}")],
+        cwd: dist.to_owned(),
+        env,
+        health_url: config.health_url().to_owned(),
+        stop_grace_ms: u64::from(config.stop_grace_seconds()) * 1000,
+    })
+}
+
+/// The catalog's sentence for a launch that cannot be worked out.
+#[must_use]
+pub fn launch_refusal(path: &str, err: &LaunchError, catalog: &Catalog) -> String {
+    let p = ("path", Arg::Text(path));
+    match err {
+        LaunchError::NoDistDir => catalog.text("run-no-dist-dir", &[p]),
+        LaunchError::NoConfigFile => catalog.text("run-no-config-file", &[p]),
+        LaunchError::EnvFile { line } => catalog.text(
+            "run-env-file-line",
+            &[p, ("line", Arg::Count(count(*line)))],
+        ),
     }
 }
 

@@ -37,3 +37,14 @@ warning-serve-without-index = Sirviendo a otros sin índices: solo se ofrecen vi
 warning-http-without-index = Puerto HTTPS abierto sin índices: las rutas compatibles con el Gateway no tienen qué leer.
 warning-destinations-unused = Hay destinos de subida, pero la opción Archivo está desactivada, así que no se sube nada.
 warning-archive-without-destination = Opción Archivo activada sin destino: el historial se queda solo en esta máquina.
+run-no-dist-dir = { $path } no dice dónde está el nodo Java: fija [java] dist_dir.
+run-no-config-file = { $path } no dice qué configuración del nodo usar: fija [java] config_file.
+run-env-file-line = La línea { $line } del fichero de entorno indicado en { $path } no es NOMBRE=valor.
+run-cannot-start = No se pudo arrancar el nodo Java ({ $program }). Se volverá a intentar.
+run-started = Nodo Java arrancado (proceso { $pid }).
+run-exited = El nodo Java se ha parado. Se reinicia en { $seconds } s (reinicio { $restarts }).
+run-hung = El nodo Java ha dejado de responder después de estar activo. Se reinicia.
+run-stopping = Parando el nodo Java.
+run-killed = El nodo Java no se paró a tiempo y se ha forzado su cierre.
+run-health = Salud del nodo Java: { $status }.
+run-no-signals = No se pueden vigilar las señales de parada; no se arranca.

@@ -99,6 +99,27 @@ pub struct SnapshotsSection {
     pub enabled: Option<bool>,
 }
 
+/// `[java]`: the Java node `radixd` runs as its child in Block A (plan §3.2).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JavaSection {
+    /// The node distribution directory (holds `bin/core`).
+    pub dist_dir: Option<String>,
+    /// The node's own `.config` file, passed as `-config=`.
+    pub config_file: Option<String>,
+    /// An environment file read like systemd's `EnvironmentFile=` (JVM options, `RocksDB` tuning).
+    pub environment_file: Option<String>,
+    /// The node's System API health URL.
+    pub health_url: Option<String>,
+    /// Seconds a stopping node gets before it is killed.
+    pub stop_grace_seconds: Option<u32>,
+}
+
+/// Default System API health URL of a node on this machine.
+pub const DEFAULT_HEALTH_URL: &str = "http://127.0.0.1:3336/system/health";
+/// Default stop grace.
+pub const DEFAULT_STOP_GRACE_SECONDS: u32 = 60;
+
 /// The whole file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -125,6 +146,9 @@ pub struct Config {
     /// `[snapshots]`.
     #[serde(default)]
     pub snapshots: SnapshotsSection,
+    /// `[java]`.
+    #[serde(default)]
+    pub java: JavaSection,
 }
 
 impl Config {
@@ -148,6 +172,23 @@ impl Config {
         self.snapshots.enabled.unwrap_or(self.archive.enabled)
     }
 
+    /// The Java node's health URL, after the default.
+    #[must_use]
+    pub fn health_url(&self) -> &str {
+        self.java
+            .health_url
+            .as_deref()
+            .unwrap_or(DEFAULT_HEALTH_URL)
+    }
+
+    /// The Java node's stop grace, after the default.
+    #[must_use]
+    pub fn stop_grace_seconds(&self) -> u32 {
+        self.java
+            .stop_grace_seconds
+            .unwrap_or(DEFAULT_STOP_GRACE_SECONDS)
+    }
+
     /// The same configuration with every default written out, so every key has a value.
     #[must_use]
     pub fn resolved(&self) -> Self {
@@ -155,6 +196,8 @@ impl Config {
         out.index.enabled = Some(self.index_enabled());
         out.iroh.serve = Some(self.serve_mode());
         out.snapshots.enabled = Some(self.snapshots_enabled());
+        out.java.health_url = Some(self.health_url().to_owned());
+        out.java.stop_grace_seconds = Some(self.stop_grace_seconds());
         out
     }
 
@@ -180,6 +223,13 @@ impl Config {
             },
             snapshots: SnapshotsSection {
                 enabled: Some(false),
+            },
+            java: JavaSection {
+                dist_dir: Some(String::new()),
+                config_file: Some(String::new()),
+                environment_file: Some(String::new()),
+                health_url: Some(String::new()),
+                stop_grace_seconds: Some(0),
             },
         }
     }
