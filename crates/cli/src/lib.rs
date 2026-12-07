@@ -13,12 +13,14 @@ use radixd_i18n::{Arg, Catalog};
 mod config_cmd;
 mod files;
 mod launch;
+mod mcp_cmd;
 mod status_cmd;
 
 pub use config_cmd::load_config;
 use config_cmd::{config_get, config_set, report};
 pub use files::{AskError, DEFAULT_CONFIG, Host, ReadError, WriteError};
 pub use launch::{Launch, LaunchError, launch_refusal, plan_launch};
+pub use mcp_cmd::HostTools;
 
 /// Exit statuses, as plan §3.1 fixes them for scripts.
 pub mod exit {

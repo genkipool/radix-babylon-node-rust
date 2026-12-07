@@ -12,11 +12,13 @@ while read -r n f; do
 done < <(find crates -name '*.rs' -not -path '*/target/*' -exec wc -l {} + | grep -v ' total$')
 echo "== functions defined in more than one crate =="
 sources=$(find crates/*/src -name '*.rs' -not -name 'tests.rs' -not -name '*_tests.rs' -not -path '*/tests/*' | sort)
-dupes=$(xargs grep -hoE '^\s*(pub(\([a-z]+\))? )?(const )?(async )?fn [a-z_0-9]+' <<<"$sources" \
+# Definitions only: a trait's method declaration (no body, ends in `;`) is not a second copy.
+dupes=$(xargs grep -hE '^\s*(pub(\([a-z]+\))? )?(const )?(async )?fn [a-z_0-9]+' <<<"$sources" | grep -vE ';\s*$' \
+    | grep -oE 'fn [a-z_0-9]+' \
     | sed -E 's/.*fn //' | grep -vE '^(main|run|new|default|fmt|from|drop|clone|next|as_str|code|tag|source|ok|fail)$' | sort | uniq -d)
 while read -r name; do
     [ -z "$name" ] && continue
-    crates=$(xargs grep -lE "fn $name\b" <<<"$sources" | cut -d/ -f2 | sort -u | wc -l)
+    crates=$(xargs grep -HE "fn $name\b" <<<"$sources" | grep -vE ';\s*$' | cut -d: -f1 | cut -d/ -f2 | sort -u | wc -l)
     if [ "$crates" -gt 1 ] && ! grep -qxF "$name" scripts/qa/duplication-budget.txt 2>/dev/null; then
         echo "  $name defined in $crates crates" >&2; fail=1
     fi

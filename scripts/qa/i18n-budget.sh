@@ -13,10 +13,15 @@ LITERAL = re.compile(r'"((?:[^"\\]|\\.)*)"')
 SENTENCE = re.compile(r"[A-Za-zÁÉÍÓÚáéíóúñÑ]{2,}(?:[ ,;:']+[A-Za-zÁÉÍÓÚáéíóúñÑ]{2,}){2,}")
 SPANISH = re.compile(r"[áéíóúñÁÉÍÓÚÑ¿¡«»]")
 sentence = spanish = 0
+# Files whose English is protocol text for programs, not words for a person (one per line, with
+# the reason after a tab), in scripts/qa/i18n-allow.txt.
+ALLOWED = {l.split("\t")[0] for l in open("scripts/qa/i18n-allow.txt") if l.strip() and not l.startswith("#")}
 for root, dirs, files in os.walk("crates"):
     dirs[:] = [d for d in dirs if d not in ("target", "tests", "benches")]
     for f in files:
         if not f.endswith(".rs") or f == "tests.rs" or f.endswith("_tests.rs"):
+            continue
+        if os.path.join(root, f) in ALLOWED:
             continue
         text = open(os.path.join(root, f), encoding="utf-8").read()
         # Tests live in tests.rs files (skipped above); every other line counts.

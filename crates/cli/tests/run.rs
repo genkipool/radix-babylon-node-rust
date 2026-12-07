@@ -247,3 +247,54 @@ fn a_stale_socket_is_replaced_and_a_second_radixd_is_refused() {
     let (code, err) = finish(first, Duration::from_secs(5));
     assert_eq!(code, 0, "{err}");
 }
+
+#[test]
+fn mcp_answers_a_real_client_session_over_stdio() {
+    use std::io::Write as _;
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("radixd.toml");
+    std::fs::write(&config, format!(
+        "schema_version = 1\nnetwork = \"stokenet\"\nnode_type = \"full\"\n[admin]\nsocket = \"{}/none.sock\"\n",
+        dir.path().display()
+    ))
+    .unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_radixd"))
+        .args(["mcp", config.to_str().unwrap()])
+        .env("LANG", "C")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let session = concat!(
+        r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}"#,
+        "\n",
+        r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+        "\n",
+        r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"config_effective","arguments":{}}}"#,
+        "\n",
+        r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"node_status","arguments":{}}}"#,
+        "\n",
+    );
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(session.as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    let lines: Vec<serde_json::Value> = String::from_utf8(out.stdout)
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(lines.len(), 3, "the notification gets no answer");
+    assert_eq!(lines[0]["result"]["protocolVersion"], "2025-11-25");
+    assert_eq!(
+        lines[1]["result"]["structuredContent"]["values"]["node_type"]["value"],
+        "full"
+    );
+    assert_eq!(
+        lines[2]["result"]["isError"], true,
+        "no service runs in this test"
+    );
+}

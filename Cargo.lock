@@ -229,6 +229,7 @@ dependencies = [
  "radixd-admin-core",
  "radixd-config",
  "radixd-i18n",
+ "radixd-mcp",
  "radixd-supervisor",
  "rustix",
  "serde_json",
@@ -264,6 +265,13 @@ dependencies = [
  "fluent-bundle",
  "fluent-syntax",
  "unic-langid",
+]
+
+[[package]]
+name = "radixd-mcp"
+version = "0.0.1"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]
