@@ -1,0 +1,7 @@
+# Clippy's own knobs; lint levels live in `[workspace.lints]`.
+too-many-lines-threshold = 120
+cognitive-complexity-threshold = 20
+too-many-arguments-threshold = 8
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true

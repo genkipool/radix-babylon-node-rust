@@ -1,0 +1,1 @@
+# function names allowed in more than one crate (debt, may only shrink)

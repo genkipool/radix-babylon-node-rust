@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Every gate of plan §4.2, in the order CI runs them, leaving target/qa/report.json.
+# A release is cut only from a commit whose report is all green on a clean tree.
+#
+# Gates whose subject does not exist yet (no recorded cases, no benchmarks, no ported unit) say so
+# and are reported with "applicable":false: present and wired, never silently green.
+# Mutation testing, miri, sanitizers, long fuzzing, Kani and Quint run on a schedule (mutants.sh).
+set -uo pipefail
+export LC_ALL=C
+ulimit -c 0
+cd "$(dirname "$0")/../.." || exit 1
+
+gates=()
+step() {
+    local name="$1"; shift
+    printf '\n══ %s ══\n' "$name"
+    local out status applicable=true
+    out=$("$@" 2>&1); status=$?
+    printf '%s\n' "$out"
+    grep -q '^NOT YET APPLICABLE' <<<"$out" && applicable=false
+    gates+=("{\"gate\":\"$name\",\"ok\":$([ $status = 0 ] && echo true || echo false),\"applicable\":$applicable}")
+    return $status
+}
+
+export CLIPPY_JSON="$PWD/target/qa/clippy.json"
+mkdir -p target/qa
+clippy_once() {
+    cargo clippy --all-targets --all-features --message-format=json >"$CLIPPY_JSON"
+    local status=$?
+    jq -rR 'fromjson? | select(.reason == "compiler-message") | .message.rendered' "$CLIPPY_JSON"
+    return $status
+}
+
+fail=0
+step "Formatting"        cargo fmt --all --check || fail=1
+step "Clippy"            clippy_once || fail=1
+step "Lint debt"         ./scripts/qa/lint-budget.sh || fail=1
+step "Language debt"     ./scripts/qa/i18n-budget.sh || fail=1
+step "Tests"             ./scripts/qa/hermetic-tests.sh || fail=1
+step "Coverage"          ./scripts/qa/coverage.sh || fail=1
+step "Metrics"           ./scripts/qa/metrics.sh || fail=1
+step "Unsafe"            ./scripts/qa/unsafe-budget.sh || fail=1
+step "Leaks"             ./scripts/qa/leaks.sh || fail=1
+step "Supply chain"      ./scripts/qa/supply-chain.sh || fail=1
+step "Unused deps"       cargo machete || fail=1
+step "Secrets"           ./scripts/qa/secrets.sh || fail=1
+step "Personal data"     ./scripts/qa/no-personal-data.sh || fail=1
+step "Tracked files"     ./scripts/qa/tracked-files.sh || fail=1
+step "Anti-stubs"        ./scripts/qa/anti-stubs.sh || fail=1
+step "Conformance"       ./scripts/qa/pending.sh conformance "recorded Gateway cases (F3)" || fail=1
+step "Memory budget"     ./scripts/qa/pending.sh memory "a running radixd (F1, plan §4.4)" || fail=1
+step "Parity"            ./scripts/qa/pending.sh parity "a unit declared ported (plan §4.11)" || fail=1
+step "Performance"       ./scripts/qa/pending.sh benches "criterion benchmarks of a hot path" || fail=1
+
+commit=$(git rev-parse --verify -q HEAD || echo none)
+clean=$([ -z "$(git status --porcelain 2>/dev/null)" ] && echo true || echo false)
+passed=$([ "$fail" = 0 ] && echo true || echo false)
+list=$(IFS=,; echo "${gates[*]}")
+printf '{"commit":"%s","clean":%s,"at":"%s","passed":%s,"gates":[%s]}\n' \
+    "$commit" "$clean" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$passed" "$list" >target/qa/report.json
+
+echo
+if [ "$fail" = 0 ]; then echo "ALL GATES PASSED."; else echo "SOME GATES FAILED. Fix the code, not the gate." >&2; fi
+exit $fail
