@@ -14,5 +14,15 @@ while IFS= read -r -d '' p; do
     case "$p" in *plan-desarrollo* | *gateway-recordings* | *mediciones-base* | *informes/*)
         echo "private planning material must never be tracked: $p" >&2; fail=1 ;; esac
 done < <(git ls-files -z --cached --others --exclude-standard)
-[ "$fail" = 0 ] && echo "nothing tracked is a dump, a program, too large or private"
+# A recording copied in under another name: compare every tracked file with the recordings'
+# hash lists when they are beside this repository (they are never tracked themselves).
+sums=$(cat ../gateway-recordings/*/SHA256SUMS.txt 2>/dev/null | awk '{print $1}' | sort -u)
+if [ -n "$sums" ]; then
+    while IFS= read -r -d '' p; do
+        [ -f "$p" ] || continue
+        h=$(sha256sum -- "$p" | awk '{print $1}')
+        grep -qxF "$h" <<<"$sums" && { echo "a Gateway recording is tracked as $p" >&2; fail=1; }
+    done < <(git ls-files -z --cached --others --exclude-standard)
+fi
+[ "$fail" = 0 ] && echo "nothing tracked is a dump, a program, too large, private or a recording"
 exit $fail

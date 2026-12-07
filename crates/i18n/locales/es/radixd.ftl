@@ -5,8 +5,20 @@ usage =
       version                 muestra la versión
       config check <fichero>  comprueba radixd.toml sin aplicarlo
 unknown-command = Orden desconocida: { $command }. Ejecuta «{ $name } help» para ver la lista.
-config-read-failed = No se pudo leer { $path }: { $reason }
-config-invalid = { $path } no se ha aceptado: { $reason }. No se ha cambiado nada; corrige el fichero y vuelve a comprobarlo.
+arg-not-text = Un argumento no es texto válido (UTF-8). No se ha hecho nada.
+env-not-text = La variable de entorno { $name } no es texto válido (UTF-8). Corrígela o quítala.
+read-not-found = No se pudo leer { $path }: el fichero no existe.
+read-permission-denied = No se pudo leer { $path }: permiso denegado.
+read-not-text = No se pudo leer { $path }: no es texto UTF-8.
+read-other = No se pudo leer { $path }.
+config-error-syntax = { $path } no es TOML válido en la línea { $line }, columna { $column }. No se ha cambiado nada; corrige el fichero y vuelve a comprobarlo.
+config-error-unknown-key = { $path } tiene una clave que esta versión no conoce: { $key }. No se ha cambiado nada; revisa cómo está escrita.
+config-error-missing-key = { $path } no fija { $key }, que no tiene valor por defecto. No se ha cambiado nada; añádela al fichero.
+config-error-bad-value = El valor de { $key } ({ $origin }) no es válido. No se ha cambiado nada; los valores aceptados están en el README.
+config-error-bad-value-unlocated = { $path } tiene un valor que no es válido. No se ha cambiado nada.
+config-error-unknown-override = La variable de entorno { $name } no corresponde a ningún ajuste. No se ha cambiado nada; corrígela o quítala.
+config-error-override-hits-value = La variable de entorno { $name } entra en un ajuste que el fichero tiene como un valor simple. No se ha cambiado nada.
+config-error-schema = { $path } usa la versión { $found } de los ajustes, pero este programa lee la versión { $supported }. No se ha cambiado nada; actualiza el programa.
 config-ok = { $path } es válido.
 config-origin-file = fichero
 config-origin-env = variable de entorno

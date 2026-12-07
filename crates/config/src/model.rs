@@ -14,18 +14,6 @@ pub enum Network {
     Localnet,
 }
 
-impl Network {
-    /// The name used in the file and on screen.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Mainnet => "mainnet",
-            Self::Stokenet => "stokenet",
-            Self::Localnet => "localnet",
-        }
-    }
-}
-
 /// The two node types (plan §3.1, owner decision 2026-12-06).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -34,17 +22,6 @@ pub enum NodeType {
     Validator,
     /// Everything that is not validating; the rest are options.
     Full,
-}
-
-impl NodeType {
-    /// The name used in the file and on screen.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Validator => "validator",
-            Self::Full => "full",
-        }
-    }
 }
 
 /// Who the node's iroh endpoint answers (plan §3.8.6).
@@ -57,18 +34,6 @@ pub enum ServeMode {
     Private,
     /// Anyone, with the public per-client limits ("Servir a otros").
     Public,
-}
-
-impl ServeMode {
-    /// The name used in the file and on screen.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Off => "off",
-            Self::Private => "private",
-            Self::Public => "public",
-        }
-    }
 }
 
 /// Where the Archive option uploads history and snapshots.
@@ -91,6 +56,7 @@ pub enum Destination {
 #[serde(deny_unknown_fields)]
 pub struct IndexSection {
     /// Unset means the node type's default (on for `full`, off for `validator`).
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub enabled: Option<bool>,
 }
 
@@ -108,19 +74,11 @@ pub struct RelaySection {
 #[serde(deny_unknown_fields)]
 pub struct IrohSection {
     /// Unset means `private` for both node types.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub serve: Option<ServeMode>,
     /// The relay option.
     #[serde(default)]
     pub relay: RelaySection,
-}
-
-/// `[http]`: the Gateway-compatible HTTPS port, a separate question from serving over iroh.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct HttpSection {
-    /// Off unless chosen (the one exception to "no API port open by default", O9).
-    #[serde(default)]
-    pub public: bool,
 }
 
 /// `[archive]`: the master switch for keeping, exporting and serving full history.
@@ -140,6 +98,7 @@ pub struct ArchiveSection {
 #[serde(deny_unknown_fields)]
 pub struct SnapshotsSection {
     /// Unset means: on exactly when the Archive option is on.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub enabled: Option<bool>,
 }
 
@@ -153,15 +112,16 @@ pub struct Config {
     pub network: Network,
     /// Which node type.
     pub node_type: NodeType,
+    /// The Gateway-compatible HTTPS port: a separate question from serving over iroh, off unless
+    /// chosen (the one exception to "no API port open by default", O9).
+    #[serde(default)]
+    pub public_http: bool,
     /// `[index]`.
     #[serde(default)]
     pub index: IndexSection,
     /// `[iroh]`.
     #[serde(default)]
     pub iroh: IrohSection,
-    /// `[http]`.
-    #[serde(default)]
-    pub http: HttpSection,
     /// `[archive]`.
     #[serde(default)]
     pub archive: ArchiveSection,
@@ -189,5 +149,40 @@ impl Config {
     #[must_use]
     pub fn snapshots_enabled(&self) -> bool {
         self.snapshots.enabled.unwrap_or(self.archive.enabled)
+    }
+
+    /// The same configuration with every default written out, so every key has a value.
+    #[must_use]
+    pub fn resolved(&self) -> Self {
+        let mut out = self.clone();
+        out.index.enabled = Some(self.index_enabled());
+        out.iroh.serve = Some(self.serve_mode());
+        out.snapshots.enabled = Some(self.snapshots_enabled());
+        out
+    }
+
+    /// A configuration with every key present. Written as a struct literal without `..`, so a new
+    /// field does not compile until it is given a value here, and therefore a key.
+    pub(crate) fn every_key() -> Self {
+        Self {
+            schema_version: crate::SCHEMA_VERSION,
+            network: Network::Localnet,
+            node_type: NodeType::Full,
+            public_http: false,
+            index: IndexSection {
+                enabled: Some(true),
+            },
+            iroh: IrohSection {
+                serve: Some(ServeMode::Off),
+                relay: RelaySection { enabled: false },
+            },
+            archive: ArchiveSection {
+                enabled: false,
+                destinations: vec![Destination::Local],
+            },
+            snapshots: SnapshotsSection {
+                enabled: Some(false),
+            },
+        }
     }
 }

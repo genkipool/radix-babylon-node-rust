@@ -5,8 +5,20 @@ usage =
       version                 show the version
       config check <file>     check radixd.toml without applying it
 unknown-command = Unknown command: { $command }. Run "{ $name } help" for the list.
-config-read-failed = Could not read { $path }: { $reason }
-config-invalid = { $path } was not accepted: { $reason }. Nothing was changed; fix the file and run the check again.
+arg-not-text = An argument is not valid text (UTF-8). Nothing was done.
+env-not-text = The environment variable { $name } is not valid text (UTF-8). Fix or unset it.
+read-not-found = Could not read { $path }: the file does not exist.
+read-permission-denied = Could not read { $path }: permission denied.
+read-not-text = Could not read { $path }: it is not UTF-8 text.
+read-other = Could not read { $path }.
+config-error-syntax = { $path } is not valid TOML at line { $line }, column { $column }. Nothing was changed; fix the file and check it again.
+config-error-unknown-key = { $path } has a key this version does not know: { $key }. Nothing was changed; check its spelling.
+config-error-missing-key = { $path } does not set { $key }, which has no default. Nothing was changed; add it to the file.
+config-error-bad-value = The value of { $key } ({ $origin }) is not valid. Nothing was changed; the accepted values are listed in the README.
+config-error-bad-value-unlocated = { $path } has a value that is not valid. Nothing was changed.
+config-error-unknown-override = The environment variable { $name } names no setting. Nothing was changed; fix or unset it.
+config-error-override-hits-value = The environment variable { $name } reaches into a setting the file holds as a single value. Nothing was changed.
+config-error-schema = { $path } uses settings version { $found }, but this program reads version { $supported }. Nothing was changed; update the program.
 config-ok = { $path } is valid.
 config-origin-file = file
 config-origin-env = environment

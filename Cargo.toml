@@ -26,6 +26,7 @@ dbg_macro = "deny"
 print_stdout = "warn"
 too_many_lines = "deny"
 cognitive_complexity = "deny"
+allow_attributes_without_reason = "deny"
 
 [profile.release]
 lto = "fat"

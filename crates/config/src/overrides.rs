@@ -10,21 +10,6 @@ use crate::ConfigError;
 /// Every environment override starts with this.
 pub const ENV_PREFIX: &str = "RADIXD_";
 
-/// The keys an override may set, as dotted paths. Kept beside the schema and checked against it
-/// by the tests, so a new key cannot be forgotten here.
-pub(crate) const KNOWN_KEYS: &[&str] = &[
-    "schema_version",
-    "network",
-    "node_type",
-    "index.enabled",
-    "iroh.serve",
-    "iroh.relay.enabled",
-    "http.public",
-    "archive.enabled",
-    "archive.destinations",
-    "snapshots.enabled",
-];
-
 /// Where a value came from. A key absent from [`Origins`] is the default.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Origin {
@@ -37,14 +22,14 @@ pub enum Origin {
 /// The origin of each key that was not left at its default, by dotted path.
 pub type Origins = BTreeMap<String, Origin>;
 
-/// Records every leaf key present in the file.
-pub(crate) fn mark_file_keys(table: &toml::Table, origins: &mut Origins) {
-    walk(table, "", &mut |path| {
-        origins.insert(path, Origin::File);
-    });
+/// Every leaf of `table` as `(dotted path, value)`, in order.
+pub(crate) fn leaves(table: &toml::Table) -> Vec<(String, &toml::Value)> {
+    let mut out = Vec::new();
+    walk(table, "", &mut out);
+    out
 }
 
-fn walk(table: &toml::Table, prefix: &str, visit: &mut impl FnMut(String)) {
+fn walk<'a>(table: &'a toml::Table, prefix: &str, out: &mut Vec<(String, &'a toml::Value)>) {
     for (key, value) in table {
         let path = if prefix.is_empty() {
             key.clone()
@@ -52,9 +37,16 @@ fn walk(table: &toml::Table, prefix: &str, visit: &mut impl FnMut(String)) {
             format!("{prefix}.{key}")
         };
         match value {
-            toml::Value::Table(inner) => walk(inner, &path, visit),
-            _ => visit(path),
+            toml::Value::Table(inner) => walk(inner, &path, out),
+            _ => out.push((path, value)),
         }
+    }
+}
+
+/// Records every leaf key present in the file.
+pub(crate) fn mark_file_keys(table: &toml::Table, origins: &mut Origins) {
+    for (path, _) in leaves(table) {
+        origins.insert(path, Origin::File);
     }
 }
 
@@ -62,6 +54,7 @@ fn walk(table: &toml::Table, prefix: &str, visit: &mut impl FnMut(String)) {
 pub(crate) fn apply_env(
     table: &mut toml::Table,
     env: &[(&str, &str)],
+    known: &[String],
     origins: &mut Origins,
 ) -> Result<(), ConfigError> {
     for &(name, raw) in env {
@@ -69,20 +62,19 @@ pub(crate) fn apply_env(
             continue;
         };
         let path = rest.to_ascii_lowercase().replace("__", ".");
-        if !KNOWN_KEYS.contains(&path.as_str()) {
-            return Err(bad(name, "no such key"));
+        if !known.contains(&path) {
+            return Err(ConfigError::UnknownOverride {
+                name: name.to_owned(),
+            });
         }
-        set_path(table, &path, parse_value(raw)).map_err(|reason| bad(name, reason))?;
+        if !set_path(table, &path, parse_value(raw)) {
+            return Err(ConfigError::OverrideHitsValue {
+                name: name.to_owned(),
+            });
+        }
         origins.insert(path, Origin::Env);
     }
     Ok(())
-}
-
-fn bad(name: &str, reason: &str) -> ConfigError {
-    ConfigError::BadOverride {
-        name: name.to_owned(),
-        reason: reason.to_owned(),
-    }
 }
 
 /// A TOML literal when the text is one (`true`, `3`, `["s3"]`), otherwise the text as a string,
@@ -95,17 +87,20 @@ fn parse_value(raw: &str) -> toml::Value {
         .unwrap_or_else(|| toml::Value::String(raw.to_owned()))
 }
 
-fn set_path(table: &mut toml::Table, path: &str, value: toml::Value) -> Result<(), &'static str> {
+/// Sets `path` in `table`, creating sections. False when a section on the way is a value in the
+/// file (`iroh = 3` and then `RADIXD_IROH__SERVE`).
+fn set_path(table: &mut toml::Table, path: &str, value: toml::Value) -> bool {
     let (sections, leaf) = path.rsplit_once('.').unwrap_or(("", path));
     let mut current = table;
     for part in sections.split('.').filter(|s| !s.is_empty()) {
         let entry = current
             .entry(part.to_owned())
             .or_insert_with(|| toml::Value::Table(toml::Table::new()));
-        current = entry
-            .as_table_mut()
-            .ok_or("a section in the file has the same name as a value")?;
+        let Some(inner) = entry.as_table_mut() else {
+            return false;
+        };
+        current = inner;
     }
     current.insert(leaf.to_owned(), value);
-    Ok(())
+    true
 }

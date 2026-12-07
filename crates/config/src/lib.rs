@@ -6,13 +6,17 @@
 //! Two node types only, `validator` and `full`; everything else is an option of the full node.
 //! The operator may change every default. Combinations that work against the node's purpose are
 //! reported as [`Warning`]s, never refused (operator freedom rule, §3.1 and §3.8).
+//!
+//! Errors and warnings are codes with their data; the words a person reads come from the
+//! catalogs (`radixd-i18n`). `Display` exists for logs only, which are English.
+#![deny(clippy::pedantic)]
 
 mod model;
 mod overrides;
 mod warnings;
 
 pub use model::{
-    ArchiveSection, Config, Destination, HttpSection, IndexSection, IrohSection, Network, NodeType,
+    ArchiveSection, Config, Destination, IndexSection, IrohSection, Network, NodeType,
     RelaySection, ServeMode, SnapshotsSection,
 };
 pub use overrides::{ENV_PREFIX, Origin, Origins};
@@ -23,30 +27,61 @@ use std::collections::BTreeMap;
 /// The schema version this build reads and writes.
 pub const SCHEMA_VERSION: u32 = 1;
 
-/// Why a configuration was refused. Each variant names what to fix.
-#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+/// Keys without a default: the file (or the environment) must set them.
+const REQUIRED: [&str; 3] = ["schema_version", "network", "node_type"];
+
+/// Why a configuration was refused.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ConfigError {
-    /// The text is not valid TOML, or a key or value is not one this schema knows.
-    #[error("invalid configuration: {0}")]
-    Invalid(String),
-    /// An environment override names a key that does not exist or holds a bad value.
-    #[error("invalid environment override {name}: {reason}")]
-    BadOverride {
+    /// The file is not valid TOML.
+    #[error("not valid TOML at line {line}, column {column}")]
+    Syntax {
+        /// 1-based line in the file.
+        line: usize,
+        /// 1-based column in that line.
+        column: usize,
+    },
+    /// The file has a key this schema does not know.
+    #[error("unknown key {key}")]
+    UnknownKey {
+        /// Dotted path, e.g. `iroh.serv`.
+        key: String,
+    },
+    /// A key without a default is set nowhere.
+    #[error("missing key {key}")]
+    MissingKey {
+        /// Dotted path.
+        key: String,
+    },
+    /// A key holds a value of the wrong kind or not one of its choices.
+    #[error("bad value for {key:?}")]
+    BadValue {
+        /// Dotted path, when it could be located.
+        key: Option<String>,
+        /// Whether the file or the environment set it, when known.
+        origin: Option<Origin>,
+    },
+    /// An environment variable with the prefix names no key.
+    #[error("unknown environment override {name}")]
+    UnknownOverride {
         /// The variable's name (never its value: it may hold a secret by mistake).
         name: String,
-        /// What is wrong with it.
-        reason: String,
+    },
+    /// An environment variable reaches into a key the file holds as a plain value.
+    #[error("environment override {name} names a key under a value")]
+    OverrideHitsValue {
+        /// The variable's name.
+        name: String,
     },
     /// The file was written by a newer (or unknown) schema.
-    #[error("unsupported schema version {found} (this build reads {SCHEMA_VERSION})")]
+    #[error("unsupported schema version {found}")]
     UnsupportedSchema {
         /// The version found in the file.
         found: u32,
     },
 }
 
-/// A configuration that parsed, with where each overridden value came from and what deserves a
-/// warning.
+/// A configuration that parsed, with where each value came from and what deserves a warning.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Checked {
     /// The effective configuration.
@@ -55,6 +90,13 @@ pub struct Checked {
     pub origins: Origins,
     /// Combinations the operator chose that work against the node's purpose.
     pub warnings: Vec<Warning>,
+}
+
+/// Every key the schema has, as dotted paths, taken from the schema itself.
+#[must_use]
+pub fn known_keys() -> Vec<String> {
+    toml::Table::try_from(Config::every_key())
+        .map_or_default(|t| overrides::leaves(&t).into_iter().map(|(k, _)| k).collect())
 }
 
 /// Parses `text` (the file's contents), applies `RADIXD_<SECTION>__<KEY>` overrides from `env`,
@@ -73,14 +115,28 @@ where
 }
 
 fn check_with(text: &str, env: &[(&str, &str)]) -> Result<Checked, ConfigError> {
-    let mut table: toml::Table =
-        toml::from_str(text).map_err(|e| ConfigError::Invalid(e.message().to_owned()))?;
+    let known = known_keys();
+    let mut table: toml::Table = text
+        .parse()
+        .map_err(|e: toml::de::Error| syntax_error(text, e.span()))?;
+    if let Some((key, _)) = overrides::leaves(&table)
+        .into_iter()
+        .find(|(k, _)| !known.contains(k))
+    {
+        return Err(ConfigError::UnknownKey { key });
+    }
     let mut origins = Origins::default();
     overrides::mark_file_keys(&table, &mut origins);
-    overrides::apply_env(&mut table, env, &mut origins)?;
-    let config: Config = toml::Value::Table(table)
-        .try_into()
-        .map_err(|e: toml::de::Error| ConfigError::Invalid(e.message().to_owned()))?;
+    overrides::apply_env(&mut table, env, &known, &mut origins)?;
+    if let Some(key) = REQUIRED.iter().find(|k| !table.contains_key(**k)) {
+        return Err(ConfigError::MissingKey {
+            key: (*key).to_owned(),
+        });
+    }
+    // Rendered and read back as text, so a bad value comes with the line it sits on.
+    let merged = table.to_string();
+    let config: Config = toml::from_str(&merged)
+        .map_err(|e| bad_value(&merged, e.span().map(|s| s.start), &origins))?;
     if config.schema_version != SCHEMA_VERSION {
         return Err(ConfigError::UnsupportedSchema {
             found: config.schema_version,
@@ -94,20 +150,55 @@ fn check_with(text: &str, env: &[(&str, &str)]) -> Result<Checked, ConfigError> 
     })
 }
 
-/// The effective value of every option, after defaults, as `section.key → value` text: what
-/// `status` and `config get` show.
+fn syntax_error(text: &str, span: Option<std::ops::Range<usize>>) -> ConfigError {
+    let at = span.map_or(0, |s| s.start).min(text.len());
+    let before = text.get(..at).unwrap_or_default();
+    let line = before.matches('\n').count() + 1;
+    let column = before
+        .rsplit('\n')
+        .next()
+        .unwrap_or_default()
+        .chars()
+        .count()
+        + 1;
+    ConfigError::Syntax { line, column }
+}
+
+/// Locates the key whose value failed: the line the error points at, under the last `[section]`.
+fn bad_value(merged: &str, at: Option<usize>, origins: &Origins) -> ConfigError {
+    let key = at.and_then(|at| {
+        let before = merged.get(..at)?;
+        let line = merged
+            .get(before.rfind('\n').map_or(0, |i| i + 1)..)?
+            .lines()
+            .next()?;
+        let (name, _) = line.split_once('=')?;
+        let section = before
+            .lines()
+            .rev()
+            .find_map(|l| l.trim().strip_prefix('[')?.strip_suffix(']'));
+        Some(match section {
+            Some(s) => format!("{s}.{}", name.trim()),
+            None => name.trim().to_owned(),
+        })
+    });
+    let origin = key.as_ref().and_then(|k| origins.get(k).copied());
+    ConfigError::BadValue { key, origin }
+}
+
+/// The effective value of every key, after defaults, as `dotted.key → value`: what `status` and
+/// `config get` show. Built from the schema, so no key can be left out.
 #[must_use]
-pub fn effective(config: &Config) -> BTreeMap<&'static str, String> {
-    let mut out = BTreeMap::new();
-    out.insert("network", config.network.as_str().to_owned());
-    out.insert("node_type", config.node_type.as_str().to_owned());
-    out.insert("index.enabled", config.index_enabled().to_string());
-    out.insert("iroh.serve", config.serve_mode().as_str().to_owned());
-    out.insert("iroh.relay.enabled", config.iroh.relay.enabled.to_string());
-    out.insert("http.public", config.http.public.to_string());
-    out.insert("archive.enabled", config.archive.enabled.to_string());
-    out.insert("snapshots.enabled", config.snapshots_enabled().to_string());
-    out
+pub fn effective(config: &Config) -> BTreeMap<String, String> {
+    toml::Table::try_from(config.resolved()).map_or_default(|t| {
+        overrides::leaves(&t)
+            .into_iter()
+            .map(|(k, v)| {
+                let text = v.as_str().map_or_else(|| v.to_string(), str::to_owned);
+                (k, text)
+            })
+            .collect()
+    })
 }
 
 #[cfg(test)]

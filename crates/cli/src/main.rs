@@ -1,21 +1,18 @@
 //! The process shell: reads the outside world, hands it to the library, prints the outcome.
 
-use std::io::Write as _;
+use std::io::{ErrorKind, Write as _};
 use std::process::ExitCode;
 
-use radix_babylon_node_rust::{Host, Outcome, program_name, run};
+use radix_babylon_node_rust::{Outcome, ReadError, exit, run};
 use radixd_i18n::{Catalog, Lang};
 
-struct System;
-
-impl Host for System {
-    fn read_file(&self, path: &str) -> Result<String, String> {
-        std::fs::read_to_string(path).map_err(|e| e.kind().to_string())
-    }
-
-    fn env(&self) -> Vec<(String, String)> {
-        std::env::vars().collect()
-    }
+fn read_file(path: &str) -> Result<String, ReadError> {
+    std::fs::read_to_string(path).map_err(|e| match e.kind() {
+        ErrorKind::NotFound => ReadError::NotFound,
+        ErrorKind::PermissionDenied => ReadError::PermissionDenied,
+        ErrorKind::InvalidData => ReadError::NotText,
+        _ => ReadError::Other,
+    })
 }
 
 fn locale() -> Option<String> {
@@ -25,13 +22,16 @@ fn locale() -> Option<String> {
 }
 
 fn main() -> ExitCode {
-    let argv: Vec<String> = std::env::args().collect();
-    let name = program_name(argv.first().map(String::as_str)).to_owned();
-    let args: Vec<&str> = argv.iter().skip(1).map(String::as_str).collect();
     let outcome = match Catalog::new(Lang::from_locale(locale().as_deref())) {
-        Ok(catalog) => run(&name, &args, &catalog, &System),
+        Ok(catalog) => run(
+            std::env::args_os().collect(),
+            std::env::vars_os().collect(),
+            &catalog,
+            &read_file,
+        ),
+        // Only reachable if a catalog compiled into the binary is broken; the tests load each.
         Err(err) => Outcome {
-            code: 1,
+            code: exit::CRITICAL,
             stdout: String::new(),
             stderr: format!("{err}\n"),
         },

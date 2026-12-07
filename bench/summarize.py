@@ -26,16 +26,26 @@ def stats(values):
     return {"p50": pct(values, 50), "p99": pct(values, 99), "max": max(values) if values else None, "n": len(values)}
 
 
+def usable(row):
+    """A sample of a running process with its memory read: a process that died between `ps` and
+    `cat` leaves a pid without a status, which is no sample at all."""
+    return bool(row.get("pid")) and "VmRSS" in row.get("status", {})
+
+
+def pairs(rows):
+    """Consecutive samples of the same process: a restart (new pid) starts a new segment."""
+    return [(a, b) for a, b in zip(rows, rows[1:]) if a["pid"] == b["pid"] and b["at"] > a["at"]]
+
+
 def rates(rows, get):
+    """Per-second rate of a counter. A pair where either side lacks the value (a failed scrape) or
+    the counter went down (a reset) is skipped, never read as zero."""
     out = []
-    for a, b in zip(rows, rows[1:]):
-        if a.get("pid") != b.get("pid"):
-            continue
+    for a, b in pairs(rows):
         va, vb = get(a), get(b)
-        dt = b["at"] - a["at"]
-        if va is None or vb is None or dt <= 0 or vb < va:
+        if va is None or vb is None or vb < va:
             continue
-        out.append((vb - va) / dt)
+        out.append((vb - va) / (b["at"] - a["at"]))
     return out
 
 
@@ -44,36 +54,45 @@ def metric(name):
 
 
 def commit_means(rows):
+    """Mean commit time per interval in ms, from the summary's sum and count. Both sides must
+    carry both series; a failed scrape would otherwise pass the lifetime mean off as an interval's."""
     out = []
-    for a, b in zip(rows, rows[1:]):
-        if a.get("pid") != b.get("pid"):
-            continue
+    keys = ("rn_ledger_commit_seconds_count", "rn_ledger_commit_seconds_sum")
+    for a, b in pairs(rows):
         ma, mb = a.get("metrics", {}), b.get("metrics", {})
-        dn = mb.get("rn_ledger_commit_seconds_count", 0) - ma.get("rn_ledger_commit_seconds_count", 0)
-        ds = mb.get("rn_ledger_commit_seconds_sum", 0) - ma.get("rn_ledger_commit_seconds_sum", 0)
+        if not all(k in ma and k in mb for k in keys):
+            continue
+        dn, ds = mb[keys[0]] - ma[keys[0]], mb[keys[1]] - ma[keys[1]]
         if dn > 0 and ds >= 0:
             out.append(ds / dn * 1000)
     return out
 
 
+def db_total(row):
+    sizes = [v for k, v in row.get("metrics", {}).items() if k.startswith("rn_raw_db_size")]
+    return sum(sizes) if sizes else None
+
+
 def summarize(rows):
-    rows = [r for r in rows if r.get("pid")]
+    rows = [r for r in rows if usable(r)]
     if len(rows) < 2:
         return {"error": "need at least two samples of a running process"}
-    db = [sum(v for k, v in r.get("metrics", {}).items() if k.startswith("rn_raw_db_size")) for r in rows]
-    startup = [r["metrics"].get("rn_misc_node_startup_seconds_sum") for r in rows if r.get("metrics")]
+    with_db = [(r["at"], db_total(r)) for r in rows if db_total(r) is not None]
+    startup = [r["metrics"]["rn_misc_node_startup_seconds_sum"] for r in rows
+               if "rn_misc_node_startup_seconds_sum" in r.get("metrics", {})]
+    days = (with_db[-1][0] - with_db[0][0]) / 86400 if len(with_db) > 1 else 0
     return {
         "window_hours": round((rows[-1]["at"] - rows[0]["at"]) / 3600, 2),
         "samples": len(rows),
         "restarts": sum(1 for a, b in zip(rows, rows[1:]) if a["pid"] != b["pid"]),
         "rss_gib": stats([r["status"]["VmRSS"] / 2**20 for r in rows]),
         "cpu_cores": stats(rates(rows, lambda r: r.get("cpu_seconds"))),
-        "fds": stats([r["fds"] for r in rows]),
-        "threads": stats([r["status"].get("Threads", 0) for r in rows]),
-        "db_total_gb_last": round(db[-1] / 1e9, 2),
-        "db_growth_gb_per_day": round((db[-1] - db[0]) / 1e9 / max((rows[-1]["at"] - rows[0]["at"]) / 86400, 1e-9), 3),
-        "read_kb_s": stats([x / 1024 for x in rates(rows, lambda r: r["io"].get("read_bytes"))]),
-        "write_kb_s": stats([x / 1024 for x in rates(rows, lambda r: r["io"].get("write_bytes"))]),
+        "fds": stats([r["fds"] for r in rows if "fds" in r]),
+        "threads": stats([r["status"]["Threads"] for r in rows if "Threads" in r["status"]]),
+        "db_total_gb_last": round(with_db[-1][1] / 1e9, 2) if with_db else None,
+        "db_growth_gb_per_day": round((with_db[-1][1] - with_db[0][1]) / 1e9 / days, 3) if days > 0 else None,
+        "read_kb_s": stats([x / 1024 for x in rates(rows, lambda r: r.get("io", {}).get("read_bytes"))]),
+        "write_kb_s": stats([x / 1024 for x in rates(rows, lambda r: r.get("io", {}).get("write_bytes"))]),
         "p2p_in_kb_s": stats([x / 1024 for x in rates(rows, metric("rn_networking_bytes_received_total"))]),
         "p2p_out_kb_s": stats([x / 1024 for x in rates(rows, metric("rn_networking_bytes_sent_total"))]),
         "versions_per_s": stats(rates(rows, metric("rn_ledger_state_version"))),
