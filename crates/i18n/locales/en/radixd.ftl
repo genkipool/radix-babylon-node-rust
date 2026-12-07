@@ -7,6 +7,7 @@ usage =
       config get <key> [file]          show a setting and where it comes from
       config set <key> <value> [file]  change a setting (checked first)
       run [file]              run the node (service)
+      systemd unit [--user=NAME] [file]  print the hardened systemd unit for radixd
       status [--json] [file]  the running node's state (exit 0 healthy, 1 warning, 2 critical)
 unknown-command = Unknown command: { $command }. Run "{ $name } help" for the list.
 arg-not-text = An argument is not valid text (UTF-8). Nothing was done.

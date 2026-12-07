@@ -15,12 +15,14 @@ mod files;
 mod launch;
 mod mcp_cmd;
 mod status_cmd;
+mod systemd_cmd;
 
 pub use config_cmd::load_config;
 use config_cmd::{config_get, config_set, report};
 pub use files::{AskError, DEFAULT_CONFIG, Host, ReadError, WriteError};
 pub use launch::{Launch, LaunchError, launch_refusal, plan_launch};
 pub use mcp_cmd::HostTools;
+pub use systemd_cmd::{UnitSpec, unit};
 
 /// Exit statuses, as plan §3.1 fixes them for scripts.
 pub mod exit {
@@ -140,6 +142,19 @@ fn command(
         ),
         // Only commands that read the configuration look at the environment, so a bad variable
         // never stops `version` or `help`.
+        ["systemd", "unit", rest @ ..] if rest.len() <= 2 => {
+            let (users, paths): (Vec<&str>, Vec<&str>) =
+                rest.iter().partition(|w| w.starts_with("--user="));
+            let user = users.first().map_or("radixd", |u| &u["--user=".len()..]);
+            let path = paths.first().copied().unwrap_or(DEFAULT_CONFIG);
+            if users.len() > 1 || paths.len() > 1 || user.is_empty() {
+                return Outcome::err(
+                    exit::USAGE,
+                    line(catalog.text("usage", &[("name", Arg::Text(name))])),
+                );
+            }
+            systemd_unit(path, user, vars, catalog, files)
+        }
         ["status"] => status_cmd::status(false, DEFAULT_CONFIG, vars, catalog, files),
         ["status", "--json"] => status_cmd::status(true, DEFAULT_CONFIG, vars, catalog, files),
         ["status", path] => status_cmd::status(false, path, vars, catalog, files),
@@ -169,6 +184,25 @@ fn command(
             )),
         ),
     }
+}
+
+fn systemd_unit(
+    path: &str,
+    user: &str,
+    vars: Vec<(OsString, OsString)>,
+    catalog: &Catalog,
+    files: &dyn Host,
+) -> Outcome {
+    let checked = match load_config(path, vars, catalog, &|p| files.read(p)) {
+        Ok(c) => c,
+        Err(refused) => return refused,
+    };
+    systemd_cmd::print_unit(&UnitSpec {
+        binary: "/usr/local/bin/radixd",
+        config: path,
+        user,
+        stop_grace_seconds: checked.config.stop_grace_seconds(),
+    })
 }
 
 pub(crate) fn count(n: usize) -> u64 {
