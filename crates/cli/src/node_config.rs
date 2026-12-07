@@ -14,6 +14,8 @@ pub(crate) struct NodeConfig {
     pub(crate) system_bind: Option<String>,
     /// `api.system.port`.
     pub(crate) system_port: Option<u16>,
+    /// Every `api.<name>.bind_address` the file sets, as `(name, address)`.
+    pub(crate) api_binds: Vec<(String, String)>,
 }
 
 /// The node's default System API port (`RadixNodeModule.java` at v1.4.0.0).
@@ -32,6 +34,16 @@ pub(crate) fn read_properties(text: &str) -> NodeConfig {
             continue;
         };
         let value = value.trim();
+        if let Some(api) = key
+            .trim()
+            .strip_prefix("api.")
+            .and_then(|r| r.strip_suffix(".bind_address"))
+        {
+            out.api_binds.retain(|(name, _)| name != api);
+            if !value.is_empty() {
+                out.api_binds.push((api.to_owned(), value.to_owned()));
+            }
+        }
         match key.trim() {
             "network.id" => out.network_id = value.parse().ok(),
             "consensus.validator_address" => out.validator = !value.is_empty(),

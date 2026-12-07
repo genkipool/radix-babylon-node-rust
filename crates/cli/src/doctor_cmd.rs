@@ -1,0 +1,221 @@
+//! `doctor [file]`: checks the installation and says what to fix (plan §3.1). Read-only: it
+//! changes nothing. Exit 0 when everything is fine, 1 with warnings, 2 with a critical finding.
+
+use std::ffi::OsString;
+
+use radixd_i18n::{Arg, Catalog};
+
+use crate::files::Host;
+use crate::launch::KEYSTORE_PASSWORD_VAR;
+use crate::node_config::{self, NodeConfig};
+use crate::{DEFAULT_CONFIG, Outcome, exit, line, load_config};
+
+/// Below this much free space where the ledger lives, a warning; below the second, critical.
+const FREE_WARN_BYTES: u64 = 20 * 1_000_000_000;
+const FREE_CRITICAL_BYTES: u64 = 5 * 1_000_000_000;
+
+/// How serious a finding is; the worst one is the exit status.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Level {
+    Ok,
+    Warning,
+    Critical,
+}
+
+impl Level {
+    const fn exit_code(self) -> u8 {
+        match self {
+            Self::Ok => exit::OK,
+            Self::Warning => exit::WARNING,
+            Self::Critical => exit::CRITICAL,
+        }
+    }
+
+    const fn label_id(self) -> &'static str {
+        match self {
+            Self::Ok => "doctor-level-ok",
+            Self::Warning => "doctor-level-warning",
+            Self::Critical => "doctor-level-critical",
+        }
+    }
+}
+
+/// One finding: its level, its sentence and the sentence's arguments.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Finding {
+    pub(crate) level: Level,
+    pub(crate) id: &'static str,
+    pub(crate) args: Vec<(&'static str, String)>,
+}
+
+fn finding(level: Level, id: &'static str, args: &[(&'static str, &str)]) -> Finding {
+    Finding {
+        level,
+        id,
+        args: args.iter().map(|(k, v)| (*k, (*v).to_owned())).collect(),
+    }
+}
+
+/// Whether an address only listens on this machine.
+fn is_loopback(address: &str) -> bool {
+    let a = address.trim_matches(['[', ']']);
+    a == "localhost" || a == "::1" || a.starts_with("127.")
+}
+
+/// The checks on the node's own `.config`: where its APIs listen.
+pub(crate) fn api_findings(node: &NodeConfig) -> Vec<Finding> {
+    let exposed: Vec<Finding> = node
+        .api_binds
+        .iter()
+        .filter(|(_, address)| !is_loopback(address))
+        .map(|(api, address)| {
+            finding(
+                Level::Warning,
+                "doctor-api-exposed",
+                &[("api", api), ("address", address)],
+            )
+        })
+        .collect();
+    if exposed.is_empty() {
+        vec![finding(Level::Ok, "doctor-apis-loopback", &[])]
+    } else {
+        exposed
+    }
+}
+
+/// The checks on the environment file: nobody else may read it, and the password should not
+/// be in it when a credential can hold it.
+pub(crate) fn environment_findings(path: &str, text: &str, mode: Option<u32>) -> Vec<Finding> {
+    let mut out = Vec::new();
+    match mode {
+        Some(m) if m & 0o077 != 0 => out.push(finding(
+            Level::Critical,
+            "doctor-env-readable",
+            &[("path", path), ("mode", &format!("{m:o}"))],
+        )),
+        _ => out.push(finding(Level::Ok, "doctor-env-private", &[("path", path)])),
+    }
+    let holds_password = text.lines().any(|l| {
+        l.trim_start()
+            .starts_with(&format!("{KEYSTORE_PASSWORD_VAR}="))
+    });
+    if holds_password {
+        out.push(finding(
+            Level::Warning,
+            "doctor-password-in-env",
+            &[("path", path)],
+        ));
+    }
+    out
+}
+
+/// The check on free space where the ledger lives.
+pub(crate) fn disk_finding(path: &str, free: Option<u64>) -> Finding {
+    let gb = |b: u64| (b / 1_000_000_000).to_string();
+    match free {
+        None => finding(Level::Warning, "doctor-disk-unknown", &[("path", path)]),
+        Some(b) if b < FREE_CRITICAL_BYTES => finding(
+            Level::Critical,
+            "doctor-disk-low",
+            &[("path", path), ("gb", &gb(b))],
+        ),
+        Some(b) if b < FREE_WARN_BYTES => finding(
+            Level::Warning,
+            "doctor-disk-low",
+            &[("path", path), ("gb", &gb(b))],
+        ),
+        Some(b) => finding(
+            Level::Ok,
+            "doctor-disk-ok",
+            &[("path", path), ("gb", &gb(b))],
+        ),
+    }
+}
+
+/// The check on the node's health answer.
+pub(crate) fn health_finding(url: &str, body: Option<&str>) -> Finding {
+    let status = body
+        .and_then(|b| serde_json::from_str::<serde_json::Value>(b).ok())
+        .and_then(|v| v.get("status")?.as_str().map(str::to_owned));
+    match status.as_deref() {
+        None => finding(
+            Level::Critical,
+            "doctor-health-unreachable",
+            &[("url", url)],
+        ),
+        Some("UP") => finding(Level::Ok, "doctor-health-up", &[]),
+        Some(other) => finding(Level::Warning, "doctor-health-other", &[("status", other)]),
+    }
+}
+
+pub(crate) fn doctor(
+    path: Option<&str>,
+    vars: Vec<(OsString, OsString)>,
+    catalog: &Catalog,
+    host: &dyn Host,
+) -> Outcome {
+    let path = path.unwrap_or(DEFAULT_CONFIG);
+    let checked = match load_config(path, vars, catalog, &|p| host.read(p)) {
+        Ok(c) => c,
+        Err(refused) => return refused,
+    };
+    let java = &checked.config.java;
+    let set = |v: &Option<String>| v.clone().filter(|s| !s.is_empty());
+    let mut findings = vec![if checked.warnings.is_empty() {
+        finding(Level::Ok, "doctor-config-ok", &[("path", path)])
+    } else {
+        finding(Level::Warning, "doctor-config-warnings", &[("path", path)])
+    }];
+    match set(&java.config_file) {
+        None => findings.push(finding(
+            Level::Critical,
+            "doctor-no-node-config",
+            &[("path", path)],
+        )),
+        Some(file) => match host.read(&file) {
+            Err(e) => findings.push(Finding {
+                level: Level::Critical,
+                id: e.message_id(),
+                args: vec![("path", file)],
+            }),
+            Ok(text) => {
+                let node = node_config::read_properties(&text);
+                findings.extend(api_findings(&node));
+                if let Some(db) = &node.db_location {
+                    findings.push(disk_finding(db, host.free_bytes(db)));
+                }
+            }
+        },
+    }
+    if let Some(env) = set(&java.environment_file) {
+        match host.read(&env) {
+            Ok(text) => findings.extend(environment_findings(&env, &text, host.mode(&env))),
+            Err(e) => findings.push(Finding {
+                level: Level::Critical,
+                id: e.message_id(),
+                args: vec![("path", env)],
+            }),
+        }
+    }
+    let url = checked.config.health_url();
+    findings.push(health_finding(url, host.get(url).as_deref()));
+    render(&findings, catalog)
+}
+
+fn render(findings: &[Finding], catalog: &Catalog) -> Outcome {
+    let mut out = String::new();
+    for f in findings {
+        let args: Vec<(&str, Arg<'_>)> = f.args.iter().map(|(k, v)| (*k, Arg::Text(v))).collect();
+        out.push_str(&line(format!(
+            "{} {}",
+            catalog.text(f.level.label_id(), &[]),
+            catalog.text(f.id, &args)
+        )));
+    }
+    let worst = findings.iter().map(|f| f.level).max().unwrap_or(Level::Ok);
+    Outcome::out(worst.exit_code(), out)
+}
+
+#[cfg(test)]
+#[path = "doctor_cmd_tests.rs"]
+mod tests;

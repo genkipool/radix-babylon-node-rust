@@ -66,6 +66,10 @@ pub trait Host {
     /// The body of an HTTP GET to one of the node's own APIs (a few seconds at most, 64 KiB at
     /// most). `None` when it does not answer with a success.
     fn get(&self, url: &str) -> Option<String>;
+    /// A file's permission bits (`0o777` part of its mode), if it can be looked at.
+    fn mode(&self, path: &str) -> Option<u32>;
+    /// Bytes an unprivileged user can still write on the file system holding `path`.
+    fn free_bytes(&self, path: &str) -> Option<u64>;
 }
 
 /// Why the service could not be asked.

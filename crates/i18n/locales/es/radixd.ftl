@@ -10,6 +10,7 @@ usage =
       systemd unit [--user=NOMBRE] [fichero]  muestra la unidad systemd endurecida para radixd
       import [--unit=FICHERO] imprime un radixd.toml para un nodo que babylon-nodecli lleva con systemd
       key info [fichero]      la clave pública y la dirección del nodo, para registrarlo como validador
+      doctor [fichero]        revisa la instalación y dice qué arreglar (no cambia nada)
       status [--json] [fichero]  estado del nodo en marcha (sale 0 sano, 1 aviso, 2 crítico)
 unknown-command = Orden desconocida: { $command }. Ejecuta «{ $name } help» para ver la lista.
 arg-not-text = Un argumento no es texto válido (UTF-8). No se ha hecho nada.
@@ -112,3 +113,20 @@ key-info =
     Para registrar este nodo como validador de { $network }, abre este enlace, elige { $network } en la consola y firma con tu billetera:
       https://radix-community.genkipool.com/es/console/validator-create?publicKey={ $key }
 key-info-unreachable = No se pudo leer la identidad del nodo en { $url }. ¿Está el nodo en marcha? La System API tiene que responder ahí.
+doctor-level-ok = [ok]
+doctor-level-warning = [aviso]
+doctor-level-critical = [crítico]
+doctor-config-ok = { $path } es válido.
+doctor-config-warnings = { $path } es válido pero tiene avisos: ejecuta "config check { $path }" para verlos.
+doctor-no-node-config = { $path } no indica el .config del nodo ([java] config_file), así que el nodo no puede arrancar.
+doctor-apis-loopback = Las API del nodo solo escuchan en esta máquina.
+doctor-api-exposed = La API { $api } escucha en { $address }, fuera de esta máquina. No tiene autenticación: déjala en 127.0.0.1, o limita con un cortafuegos quién puede llegar a ella.
+doctor-env-private = Solo su dueño puede leer { $path }.
+doctor-env-readable = Otros pueden leer { $path } (permisos { $mode }), y contiene secretos. Arréglalo con: chmod 600 { $path }
+doctor-password-in-env = { $path } guarda la contraseña del keystore en texto claro. Pásala a una credencial de systemd ([java] keystore_password_credential) y quita esa línea.
+doctor-disk-ok = { $gb } GB libres donde está el ledger ({ $path }).
+doctor-disk-low = Solo quedan { $gb } GB libres donde está el ledger ({ $path }). Libera espacio o poda.
+doctor-disk-unknown = No se pudo saber cuánto espacio libre hay en { $path }.
+doctor-health-up = El nodo responde y está al día con la red.
+doctor-health-other = El nodo responde, pero su salud es { $status }.
+doctor-health-unreachable = El nodo no responde a la comprobación de salud en { $url }. ¿Está en marcha?

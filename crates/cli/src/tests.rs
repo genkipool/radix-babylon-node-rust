@@ -31,6 +31,10 @@ pub(crate) struct FakeHost {
     pub(crate) fail_writes: bool,
     /// Bodies `get` answers, by URL.
     pub(crate) http: std::cell::RefCell<BTreeMap<String, String>>,
+    /// Permission bits `mode` answers, by path.
+    pub(crate) modes: std::cell::RefCell<BTreeMap<String, u32>>,
+    /// Free bytes `free_bytes` answers, by path.
+    pub(crate) free: std::cell::RefCell<BTreeMap<String, u64>>,
 }
 
 impl FakeHost {
@@ -45,6 +49,8 @@ impl FakeHost {
             fail_writes: false,
             answer: Err(AskError::NotRunning),
             http: std::cell::RefCell::new(BTreeMap::new()),
+            modes: std::cell::RefCell::new(BTreeMap::new()),
+            free: std::cell::RefCell::new(BTreeMap::new()),
         }
     }
 
@@ -78,6 +84,14 @@ impl Host for FakeHost {
 
     fn get(&self, url: &str) -> Option<String> {
         self.http.borrow().get(url).cloned()
+    }
+
+    fn mode(&self, path: &str) -> Option<u32> {
+        self.modes.borrow().get(path).copied()
+    }
+
+    fn free_bytes(&self, path: &str) -> Option<u64> {
+        self.free.borrow().get(path).copied()
     }
 
     fn replace(&self, path: &str, text: &str) -> Result<(), WriteError> {
