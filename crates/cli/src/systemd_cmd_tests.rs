@@ -7,6 +7,8 @@ fn the_unit_runs_radixd_with_an_orderly_stop_and_hardening() {
         config: "/etc/radixd/radixd.toml",
         user: "radixd",
         stop_grace_seconds: 60,
+        writable: &[],
+        state_directory: false,
     });
     for line in [
         "ExecStart=/usr/local/bin/radixd run /etc/radixd/radixd.toml",
@@ -16,6 +18,8 @@ fn the_unit_runs_radixd_with_an_orderly_stop_and_hardening() {
         "RuntimeDirectory=radixd",
         "NoNewPrivileges=true",
         "ProtectSystem=full",
+        "LimitNPROC=65536",
+        "LimitMEMLOCK=infinity",
     ] {
         assert!(text.lines().any(|l| l == line), "missing {line}");
     }
@@ -23,6 +27,7 @@ fn the_unit_runs_radixd_with_an_orderly_stop_and_hardening() {
         !text.contains("MemoryDenyWriteExecute"),
         "the JVM needs executable mappings"
     );
+    assert!(!text.contains("ReadWritePaths") && !text.contains("StateDirectory"));
 }
 
 #[test]
@@ -64,4 +69,76 @@ fn systemd_unit_takes_the_grace_from_the_configuration_and_the_user_from_the_env
             "{bad:?}"
         );
     }
+}
+
+#[test]
+fn the_unit_reopens_what_the_node_writes_under_protected_trees() {
+    use crate::tests::{FakeHost, argv, catalog};
+    use crate::{exit, run};
+    let host = FakeHost::new();
+    let config = |java: &str| {
+        format!("schema_version = 1\nnetwork = \"mainnet\"\nnode_type = \"full\"\n[java]\n{java}")
+    };
+    let put = |p: &str, t: &str| host.files.borrow_mut().insert(p.into(), Ok(t.into()));
+    put(
+        "/etc/radixd/a.toml",
+        &config(
+            "dist_dir = \"/etc/radixdlt/babylon/node/core\"\n\
+             config_file = \"/etc/node/default.config\"\n\
+             working_dir = \"/etc/node\"\n\
+             class_data_archive = \"/var/lib/radixd/classes.jsa\"\n",
+        ),
+    );
+    put(
+        "/etc/node/default.config",
+        "db.location=/etc/radixdlt/babylon/data\n",
+    );
+    let c = catalog(radixd_i18n::Lang::En);
+    let out = run(
+        argv(&["b", "systemd", "unit", "/etc/radixd/a.toml"]),
+        vec![],
+        &c,
+        &host,
+    );
+    assert_eq!(out.code, exit::OK, "{}", out.stderr);
+    assert!(
+        out.stdout
+            .contains("ReadWritePaths=-/etc/radixdlt/babylon/data -/etc/node\n")
+    );
+    assert!(
+        out.stdout
+            .contains("StateDirectory=radixd\nStateDirectoryMode=0700\n")
+    );
+
+    // Without a working directory the node runs from its dist; an archive elsewhere is reopened.
+    put(
+        "/etc/radixd/b.toml",
+        &config("dist_dir = \"/opt/core\"\nclass_data_archive = \"/srv/cds/classes.jsa\"\n"),
+    );
+    let out = run(
+        argv(&["b", "systemd", "unit", "/etc/radixd/b.toml"]),
+        vec![],
+        &c,
+        &host,
+    );
+    assert!(
+        out.stdout.contains("ReadWritePaths=-/opt/core -/srv/cds\n"),
+        "{}",
+        out.stdout
+    );
+    assert!(!out.stdout.contains("StateDirectory"));
+
+    // The node's .config must be readable.
+    put(
+        "/etc/radixd/c.toml",
+        &config("config_file = \"/missing.config\"\n"),
+    );
+    let out = run(
+        argv(&["b", "systemd", "unit", "/etc/radixd/c.toml"]),
+        vec![],
+        &c,
+        &host,
+    );
+    assert_eq!(out.code, exit::CRITICAL);
+    assert!(out.stderr.contains("/missing.config"));
 }

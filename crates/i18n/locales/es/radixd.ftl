@@ -8,6 +8,7 @@ usage =
       config set <clave> <valor> [fichero]   cambia un ajuste (se comprueba antes)
       run [fichero]           ejecuta el nodo (servicio)
       systemd unit [--user=NOMBRE] [fichero]  muestra la unidad systemd endurecida para radixd
+      import [--unit=FICHERO] imprime un radixd.toml para un nodo que babylon-nodecli lleva con systemd
       status [--json] [fichero]  estado del nodo en marcha (sale 0 sano, 1 aviso, 2 crítico)
 unknown-command = Orden desconocida: { $command }. Ejecuta «{ $name } help» para ver la lista.
 arg-not-text = Un argumento no es texto válido (UTF-8). No se ha hecho nada.
@@ -87,3 +88,18 @@ export-verify-failed = La verificación encontró { $findings } problemas en { $
 run-class-data-use = Arrancando el nodo con el archivo de datos de clases { $path }.
 run-class-data-make = El nodo escribirá el archivo de datos de clases { $path } al pararse; el siguiente arranque lo usará.
 run-class-data-off = No se usa el archivo de datos de clases { $path }: su directorio debe pertenecer a este usuario, nadie más puede escribirlo y la ruta no puede tener espacios.
+import-header =
+    radixd.toml creado por "babylon-nodecli-rust import" a partir de { $unit }. No se ha cambiado nada de la instalación anterior.
+    Guárdalo como /etc/radixd/radixd.toml, instala la unidad y cambia de servicio. El servicio viejo se para primero, para que nunca haya dos procesos con la misma clave:
+      sudo radixd systemd unit --user={ $user } /etc/radixd/radixd.toml | sudo tee /etc/systemd/system/radixd.service
+      sudo systemctl daemon-reload
+      sudo systemctl disable --now { $old } && sudo systemctl enable --now radixd
+    Para volver atrás:
+      sudo systemctl disable --now radixd && sudo systemctl enable --now { $old }
+import-no-unit = No hay ninguna unidad del nodo en los sitios habituales. Indícala con --unit=FICHERO (por ejemplo /etc/systemd/system/tu-nodo.service).
+import-no-exec-start = { $path } no tiene ExecStart en [Service]. No se ha hecho nada.
+import-not-the-node = { $path } no arranca el bin/core del nodo, así que no es una unidad de un nodo Radix. No se ha hecho nada.
+import-no-node-config = { $path } no tiene argumento -config= ni WorkingDirectory, así que no se encuentra el .config del nodo. No se ha hecho nada.
+import-inline-environment = { $path } fija variables con Environment=. radixd lee las variables del nodo de un solo fichero: pásalas al EnvironmentFile y vuelve a ejecutar import.
+import-several-environment-files = { $path } tiene más de un EnvironmentFile. radixd lee uno: júntalos y vuelve a ejecutar import.
+import-unknown-network = { $path } no tiene network.id, o tiene uno que radixd no conoce (1 mainnet, 2 stokenet, 240 localnet). No se ha hecho nada.

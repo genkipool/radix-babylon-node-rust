@@ -8,6 +8,7 @@ usage =
       config set <key> <value> [file]  change a setting (checked first)
       run [file]              run the node (service)
       systemd unit [--user=NAME] [file]  print the hardened systemd unit for radixd
+      import [--unit=FILE]    print a radixd.toml for a node babylon-nodecli runs under systemd
       status [--json] [file]  the running node's state (exit 0 healthy, 1 warning, 2 critical)
 unknown-command = Unknown command: { $command }. Run "{ $name } help" for the list.
 arg-not-text = An argument is not valid text (UTF-8). Nothing was done.
@@ -87,3 +88,18 @@ export-verify-failed = Export verification found { $findings } problems in { $se
 run-class-data-use = Starting the node with the class data archive { $path }.
 run-class-data-make = The node will write the class data archive { $path } when it stops; the next start uses it.
 run-class-data-off = The class data archive { $path } is not used: its directory must belong to this user, nobody else may write it, and the path may not contain spaces.
+import-header =
+    radixd.toml made by "babylon-nodecli-rust import" from { $unit }. Nothing of the old installation was changed.
+    Save it as /etc/radixd/radixd.toml, then install the unit and switch services. The old service stops first, so two processes never run the same key:
+      sudo radixd systemd unit --user={ $user } /etc/radixd/radixd.toml | sudo tee /etc/systemd/system/radixd.service
+      sudo systemctl daemon-reload
+      sudo systemctl disable --now { $old } && sudo systemctl enable --now radixd
+    To go back:
+      sudo systemctl disable --now radixd && sudo systemctl enable --now { $old }
+import-no-unit = No node unit found in the usual places. Name it with --unit=FILE (for example /etc/systemd/system/your-node.service).
+import-no-exec-start = { $path } has no ExecStart in [Service]. Nothing was done.
+import-not-the-node = { $path } does not run the node's bin/core, so it is not a Radix node unit. Nothing was done.
+import-no-node-config = { $path } has no -config= argument and no WorkingDirectory, so the node's .config cannot be found. Nothing was done.
+import-inline-environment = { $path } sets variables with Environment=. radixd reads the node's variables from one file: move them to the EnvironmentFile and run import again.
+import-several-environment-files = { $path } has more than one EnvironmentFile. radixd reads one: merge them and run import again.
+import-unknown-network = { $path } has no network.id, or one radixd does not know (1 mainnet, 2 stokenet, 240 localnet). Nothing was done.

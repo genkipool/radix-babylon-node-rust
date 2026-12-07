@@ -1,0 +1,77 @@
+//! The Java node's own `.config` file (Java properties), read for the few values radixd needs:
+//! the network, whether it is a validator, where the ledger is, and the System API address.
+
+/// The values radixd reads from the node's `.config`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct NodeConfig {
+    /// `network.id`.
+    pub(crate) network_id: Option<u32>,
+    /// `consensus.validator_address` is set.
+    pub(crate) validator: bool,
+    /// `db.location`.
+    pub(crate) db_location: Option<String>,
+    /// `api.system.bind_address`.
+    pub(crate) system_bind: Option<String>,
+    /// `api.system.port`.
+    pub(crate) system_port: Option<u16>,
+}
+
+/// The node's default System API port (`RadixNodeModule.java` at v1.4.0.0).
+const DEFAULT_SYSTEM_PORT: u16 = 3334;
+
+/// Reads the properties. As in Java, `#` and `!` start comments, `=` or `:` separate key and
+/// value, and a later key wins.
+#[must_use]
+pub(crate) fn read_properties(text: &str) -> NodeConfig {
+    let mut out = NodeConfig::default();
+    for line in text.lines().map(str::trim) {
+        if line.is_empty() || line.starts_with('#') || line.starts_with('!') {
+            continue;
+        }
+        let Some((key, value)) = line.split_once(['=', ':']) else {
+            continue;
+        };
+        let value = value.trim();
+        match key.trim() {
+            "network.id" => out.network_id = value.parse().ok(),
+            "consensus.validator_address" => out.validator = !value.is_empty(),
+            "db.location" => out.db_location = Some(value.to_owned()).filter(|v| !v.is_empty()),
+            "api.system.bind_address" => {
+                out.system_bind = Some(value.to_owned()).filter(|v| !v.is_empty());
+            }
+            "api.system.port" => out.system_port = value.parse().ok(),
+            _ => {}
+        }
+    }
+    out
+}
+
+impl NodeConfig {
+    /// Where radixd probes health: the System API, on loopback when it listens on every address.
+    #[must_use]
+    pub(crate) fn system_health_url(&self) -> String {
+        let host = match self.system_bind.as_deref() {
+            None | Some("0.0.0.0" | "localhost") => "127.0.0.1".to_owned(),
+            Some("::" | "[::]") => "[::1]".to_owned(),
+            Some(h) if h.contains(':') && !h.starts_with('[') => format!("[{h}]"),
+            Some(h) => h.to_owned(),
+        };
+        let port = self.system_port.unwrap_or(DEFAULT_SYSTEM_PORT);
+        format!("http://{host}:{port}/system/health")
+    }
+
+    /// The radixd network name of `network.id`.
+    #[must_use]
+    pub(crate) fn network(&self) -> Option<&'static str> {
+        match self.network_id? {
+            1 => Some("mainnet"),
+            2 => Some("stokenet"),
+            240 => Some("localnet"),
+            _ => None,
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "node_config_tests.rs"]
+mod tests;

@@ -1,0 +1,80 @@
+use super::*;
+
+#[test]
+fn the_values_radixd_needs_are_read_as_java_reads_them() {
+    let c = read_properties(
+        "# comment\n! also a comment\nnetwork.id=2\n\
+         consensus.validator_address = validator_tdx_2_1abc\n\
+         db.location: /srv/data\napi.system.bind_address=192.0.2.44\n\
+         api.system.port=3336\nnetwork.id=1\nno separator\nunrelated=x\n",
+    );
+    assert_eq!(
+        c,
+        NodeConfig {
+            network_id: Some(1),
+            validator: true,
+            db_location: Some("/srv/data".into()),
+            system_bind: Some("192.0.2.44".into()),
+            system_port: Some(3336),
+        }
+    );
+    assert_eq!(c.network(), Some("mainnet"));
+    assert_eq!(
+        c.system_health_url(),
+        "http://192.0.2.44:3336/system/health"
+    );
+}
+
+#[test]
+fn empty_values_count_as_unset() {
+    let c =
+        read_properties("consensus.validator_address=\ndb.location=\napi.system.bind_address=\n");
+    assert_eq!(c, NodeConfig::default());
+    assert_eq!(c.network(), None);
+}
+
+#[test]
+fn health_goes_to_loopback_when_the_api_listens_everywhere() {
+    let url = |bind: Option<&str>, port: Option<u16>| {
+        NodeConfig {
+            system_bind: bind.map(str::to_owned),
+            system_port: port,
+            ..NodeConfig::default()
+        }
+        .system_health_url()
+    };
+    assert_eq!(url(None, None), "http://127.0.0.1:3334/system/health");
+    assert_eq!(
+        url(Some("0.0.0.0"), Some(9)),
+        "http://127.0.0.1:9/system/health"
+    );
+    assert_eq!(
+        url(Some("localhost"), None),
+        "http://127.0.0.1:3334/system/health"
+    );
+    assert_eq!(url(Some("::"), None), "http://[::1]:3334/system/health");
+    assert_eq!(url(Some("[::]"), None), "http://[::1]:3334/system/health");
+    assert_eq!(
+        url(Some("fd00::5"), None),
+        "http://[fd00::5]:3334/system/health"
+    );
+    assert_eq!(
+        url(Some("[fd00::5]"), None),
+        "http://[fd00::5]:3334/system/health"
+    );
+}
+
+#[test]
+fn network_ids_map_to_radixd_names() {
+    let net = |id| {
+        NodeConfig {
+            network_id: Some(id),
+            ..NodeConfig::default()
+        }
+        .network()
+    };
+    assert_eq!(net(1), Some("mainnet"));
+    assert_eq!(net(2), Some("stokenet"));
+    assert_eq!(net(240), Some("localnet"));
+    assert_eq!(net(3), None);
+}
