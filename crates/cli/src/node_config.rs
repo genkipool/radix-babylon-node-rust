@@ -18,10 +18,14 @@ pub(crate) struct NodeConfig {
     pub(crate) api_binds: Vec<(String, String)>,
     /// `network.p2p.listen_port`.
     pub(crate) p2p_port: Option<u16>,
+    /// `api.prometheus.port`.
+    pub(crate) prometheus_port: Option<u16>,
 }
 
 /// The node's default System API port (`RadixNodeModule.java` at v1.4.0.0).
 const DEFAULT_SYSTEM_PORT: u16 = 3334;
+/// The node's default Prometheus API port (`RadixNodeModule.java` at v1.4.0.0).
+const DEFAULT_PROMETHEUS_PORT: u16 = 3335;
 /// The node's default P2P port (`P2PConfig.java` at v1.4.0.0).
 pub(crate) const DEFAULT_P2P_PORT: u16 = 30000;
 
@@ -57,6 +61,7 @@ pub(crate) fn read_properties(text: &str) -> NodeConfig {
             }
             "api.system.port" => out.system_port = value.parse().ok(),
             "network.p2p.listen_port" => out.p2p_port = value.parse().ok(),
+            "api.prometheus.port" => out.prometheus_port = value.parse().ok(),
             _ => {}
         }
     }
@@ -75,6 +80,24 @@ impl NodeConfig {
         };
         let port = self.system_port.unwrap_or(DEFAULT_SYSTEM_PORT);
         format!("http://{host}:{port}/system/health")
+    }
+
+    /// The node's metrics, on loopback when the API listens on every address.
+    #[must_use]
+    pub(crate) fn metrics_url(&self) -> String {
+        let bind = self
+            .api_binds
+            .iter()
+            .find(|(api, _)| api == "prometheus")
+            .map(|(_, a)| a.as_str());
+        let host = match bind {
+            None | Some("0.0.0.0" | "localhost") => "127.0.0.1".to_owned(),
+            Some("::" | "[::]") => "[::1]".to_owned(),
+            Some(h) if h.contains(':') && !h.starts_with('[') => format!("[{h}]"),
+            Some(h) => h.to_owned(),
+        };
+        let port = self.prometheus_port.unwrap_or(DEFAULT_PROMETHEUS_PORT);
+        format!("http://{host}:{port}/prometheus/metrics")
     }
 
     /// The radixd network name of `network.id`.

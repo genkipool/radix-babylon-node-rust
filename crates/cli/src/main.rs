@@ -10,9 +10,9 @@ use std::io::{ErrorKind, Write as _};
 use std::process::ExitCode;
 
 use radix_babylon_node_rust::{
-    AskError, DEFAULT_CONFIG, Host, KEYSTORE_PASSWORD_CREDENTIAL, KEYSTORE_PASSWORD_VAR, Outcome,
-    ReadError, WriteError, add_keystore_password, exit, launch_refusal, load_config, plan_launch,
-    run,
+    AskError, CreateError, DEFAULT_CONFIG, Host, KEYSTORE_PASSWORD_CREDENTIAL,
+    KEYSTORE_PASSWORD_VAR, Outcome, ReadError, WriteError, add_keystore_password, exit,
+    launch_refusal, load_config, plan_launch, run,
 };
 use radixd_i18n::{Arg, Catalog, Lang};
 
@@ -50,7 +50,7 @@ impl Host for RealHost {
             .ok()?
             .body_mut()
             .with_config()
-            .limit(64 * 1024)
+            .limit(4 * 1024 * 1024)
             .read_to_string()
             .ok()
     }
@@ -65,6 +65,24 @@ impl Host for RealHost {
     fn free_bytes(&self, path: &str) -> Option<u64> {
         let s = rustix::fs::statvfs(path).ok()?;
         Some(s.f_bavail.saturating_mul(s.f_frsize))
+    }
+
+    fn create_new(&self, path: &str, text: &str) -> Result<(), CreateError> {
+        use std::io::Write as _;
+        use std::os::unix::fs::OpenOptionsExt as _;
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(path)
+            .map_err(|e| match e.kind() {
+                ErrorKind::AlreadyExists => CreateError::Exists,
+                ErrorKind::PermissionDenied => CreateError::Write(WriteError::PermissionDenied),
+                _ => CreateError::Write(WriteError::Other),
+            })?;
+        file.write_all(text.as_bytes())
+            .and_then(|()| file.sync_all())
+            .map_err(|_| CreateError::Write(WriteError::Other))
     }
 
     fn now_unix(&self) -> u64 {

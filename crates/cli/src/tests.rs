@@ -100,6 +100,14 @@ impl Host for FakeHost {
         self.free.borrow().get(path).copied()
     }
 
+    fn create_new(&self, path: &str, text: &str) -> Result<(), crate::files::CreateError> {
+        if self.files.borrow().contains_key(path) {
+            return Err(crate::files::CreateError::Exists);
+        }
+        self.replace(path, text)
+            .map_err(crate::files::CreateError::Write)
+    }
+
     fn now_unix(&self) -> u64 {
         self.now
     }

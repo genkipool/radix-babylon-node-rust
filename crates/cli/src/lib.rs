@@ -20,13 +20,15 @@ mod key_cmd;
 mod launch;
 mod mcp_cmd;
 mod node_config;
+mod redact;
+mod report_cmd;
 mod status_cmd;
 mod storage_cmd;
 mod systemd_cmd;
 
 pub use config_cmd::load_config;
 use config_cmd::{config_get, config_set, report};
-pub use files::{AskError, DEFAULT_CONFIG, Host, ReadError, WriteError};
+pub use files::{AskError, CreateError, DEFAULT_CONFIG, Host, ReadError, WriteError};
 pub use launch::{
     KEYSTORE_PASSWORD_CREDENTIAL, KEYSTORE_PASSWORD_VAR, Launch, LaunchError,
     add_keystore_password, launch_refusal, plan_launch,
@@ -173,6 +175,10 @@ fn command(
             systemd_unit(path, user, vars, catalog, files)
         }
         ["doctor"] => doctor_cmd::doctor(false, None, vars, catalog, files),
+        ["doctor", "--report", out] => report_cmd::report(out, None, &vars, catalog, files),
+        ["doctor", "--report", out, path] => {
+            report_cmd::report(out, Some(path), &vars, catalog, files)
+        }
         ["doctor", "--json"] => doctor_cmd::doctor(true, None, vars, catalog, files),
         ["doctor", "--json", path] => doctor_cmd::doctor(true, Some(path), vars, catalog, files),
         ["doctor", path] => doctor_cmd::doctor(false, Some(path), vars, catalog, files),

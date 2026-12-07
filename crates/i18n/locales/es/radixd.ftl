@@ -11,6 +11,7 @@ usage =
       import [--unit=FICHERO] imprime un radixd.toml para un nodo que babylon-nodecli lleva con systemd
       key info [fichero]      la clave pública y la dirección del nodo, para registrarlo como validador
       doctor [--json] [fichero] revisa la instalación y la máquina, dice qué arreglar (no cambia nada)
+      doctor --report <salida> [fichero]  escribe un fichero de diagnóstico para pedir ayuda, sin secretos, IPs ni identificadores
       status [--json] [fichero]  estado del nodo en marcha (sale 0 sano, 1 aviso, 2 crítico)
       storage status [--json] [fichero]  espacio libre del ledger y cómo va la poda del historial
 unknown-command = Orden desconocida: { $command }. Ejecuta «{ $name } help» para ver la lista.
@@ -59,6 +60,7 @@ run-health = Salud del nodo Java: { $status }.
 run-no-signals = No se pueden vigilar las señales de parada; no se arranca.
 write-permission-denied = No se pudo escribir { $path }: permiso denegado. No se ha cambiado nada.
 write-other = No se pudo escribir { $path }. No se ha cambiado nada.
+create-exists = { $path } ya existe: elige otro nombre. No se ha cambiado nada.
 config-set-done = { $path }: { $key } cambiado. El fichero anterior se guarda como { $path }.bak.
 config-set-hidden = Ojo: la variable de entorno { $name } tapa { $key }, así que el valor en uso no cambia hasta que la quites.
 ask-not-running = radixd no está en marcha (nadie responde en { $socket }).
@@ -157,3 +159,6 @@ storage-pruning-done = Al día: no queda nada por debajo de la ventana.
 storage-pruning-last = Última poda hace { $minutes } min: { $pruned } transacciones en { $ms } ms.
 storage-pruning-none-yet = Nada podado desde que arrancó el nodo.
 storage-pruning-stale = La podadora pasó por última vez hace { $minutes } min: ¿está el nodo en marcha con la poda activada?
+report-written = Informe escrito en { $path } ({ $bytes } bytes). Se han quitado direcciones, claves y nombres; léelo antes de compartirlo.
+report-no-log = no se pudo leer el diario del servicio: ejecútalo como root o como miembro del grupo systemd-journal
+report-no-metrics = las métricas del nodo no respondieron
