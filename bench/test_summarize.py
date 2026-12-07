@@ -44,6 +44,19 @@ class Summary(unittest.TestCase):
         out = summarize([row(0), dead, row(600)])
         self.assertEqual(out["samples"], 2)
 
+    def test_disk_rates_and_latency_per_device(self):
+        a, b = row(0), row(10)
+        a["diskstats"] = [["8", "0", "sda", "100", "0", "800", "50", "10", "0", "80", "20", "0"],
+                          ["7", "0", "idle", "1", "0", "1", "1", "1", "0", "1", "1", "0"]]
+        b["diskstats"] = [["8", "0", "sda", "200", "0", "2800", "150", "20", "0", "100", "40", "0"],
+                          ["7", "0", "idle", "1", "0", "1", "1", "1", "0", "1", "1", "0"]]
+        d = summarize([a, b])["disks"]
+        self.assertEqual(list(d), ["sda"])
+        self.assertEqual(d["sda"]["r_iops"]["max"], 10.0)
+        self.assertEqual(d["sda"]["r_kb_s"]["max"], 100.0)
+        self.assertEqual(d["sda"]["r_ms"]["max"], 1.0)
+        self.assertEqual(d["sda"]["w_ms"]["max"], 2.0)
+
     def test_too_few_samples_says_so(self):
         self.assertIn("error", summarize([row(0)]))
 

@@ -105,17 +105,8 @@ pub fn run(
     else {
         return Outcome::err(exit::USAGE, line(catalog.text("arg-not-text", &[])));
     };
-    let env = match prefixed_env(vars) {
-        Ok(env) => env,
-        Err(bad) => {
-            return Outcome::err(
-                exit::CRITICAL,
-                line(catalog.text("env-not-text", &[("name", Arg::Text(&bad))])),
-            );
-        }
-    };
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
-    command(&name, &words, &env, catalog, read_file)
+    command(&name, &words, vars, catalog, read_file)
 }
 
 /// The `RADIXD_…` variables as text. Others are dropped unread, whatever their encoding; one of
@@ -139,7 +130,7 @@ fn prefixed_env(vars: Vec<(OsString, OsString)>) -> Result<Vec<(String, String)>
 fn command(
     name: &str,
     args: &[&str],
-    env: &[(String, String)],
+    vars: Vec<(OsString, OsString)>,
     catalog: &Catalog,
     read_file: &dyn Fn(&str) -> Result<String, ReadError>,
 ) -> Outcome {
@@ -158,7 +149,15 @@ fn command(
             exit::OK,
             line(catalog.text("usage", &[("name", Arg::Text(name))])),
         ),
-        ["config", "check", path] => config_check(path, env, catalog, read_file),
+        // Only commands that read the configuration look at the environment, so a bad variable
+        // never stops `version` or `help`.
+        ["config", "check", path] => match prefixed_env(vars) {
+            Ok(env) => config_check(path, &env, catalog, read_file),
+            Err(bad) => Outcome::err(
+                exit::CRITICAL,
+                line(catalog.text("env-not-text", &[("name", Arg::Text(&bad))])),
+            ),
+        },
         [other, ..] => Outcome::err(
             exit::USAGE,
             line(catalog.text(

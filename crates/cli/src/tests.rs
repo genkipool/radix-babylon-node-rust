@@ -205,9 +205,12 @@ fn non_utf8_arguments_and_our_variables_are_refused_others_ignored() {
     assert_eq!(run(argv.clone(), foreign, &c, &reader).code, exit::OK);
 
     let ours = vec![(OsString::from("RADIXD_NETWORK"), bad)];
-    let out = run(argv, ours, &c, &reader);
+    let out = run(argv, ours.clone(), &c, &reader);
     assert_eq!(out.code, exit::CRITICAL);
     assert!(out.stderr.contains("RADIXD_NETWORK"));
+    // A command that does not read the configuration is not stopped by it.
+    let version = run(vec!["radixd".into(), "--version".into()], ours, &c, &reader);
+    assert_eq!(version.code, exit::OK);
 }
 
 #[test]

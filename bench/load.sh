@@ -11,7 +11,8 @@ base=$1 net=$2 acct=$3 res=$4 out=$5 secs=${6:-20}
 SLO_P99=0.5
 mkdir -p "$out"
 top=$(curl -s -m10 -X POST "$base/core/status/network-status" -H 'Content-Type: application/json' \
-      -d "{\"network\":\"$net\"}" | jq -r '.current_state_identifier.state_version')
+      -d "{\"network\":\"$net\"}" | jq -r '.current_state_identifier.state_version' 2>/dev/null)
+case "$top" in ''|null|*[!0-9]*) echo "the node did not answer network-status at $base; nothing was loaded" >&2; exit 2 ;; esac
 declare -A body=(
   [status__network-status]="{\"network\":\"$net\"}"
   [lts__state__account-fungible-resource-balance]="{\"network\":\"$net\",\"account_address\":\"$acct\",\"resource_address\":\"$res\"}"
