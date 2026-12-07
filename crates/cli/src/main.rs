@@ -1,6 +1,7 @@
 //! The process shell: reads the outside world, hands it to the library, prints the outcome.
 
 mod admin_server;
+mod export_shell;
 mod shell;
 
 use std::ffi::OsString;
@@ -105,6 +106,10 @@ fn main() -> ExitCode {
             let argv: Vec<OsString> = std::env::args_os().collect();
             if argv.get(1).is_some_and(|a| a == "run") && argv.len() <= 3 {
                 serve(argv.get(2), &catalog)
+            } else if argv.get(1).is_some_and(|a| a == "export")
+                && argv.get(2).is_some_and(|a| a == "run")
+            {
+                export(&argv[3..], &catalog)
             } else if argv.get(1).is_some_and(|a| a == "mcp") && argv.len() <= 3 {
                 mcp(argv.get(2), &catalog)
             } else {
@@ -192,4 +197,35 @@ fn mcp(path: Option<&OsString>, catalog: &Catalog) -> Outcome {
         stdout: String::new(),
         stderr: String::new(),
     }
+}
+
+/// `export run --core-api URL --network NAME --out DIR [--max-segments N]`.
+fn export(words: &[OsString], catalog: &Catalog) -> Outcome {
+    let words: Vec<String> = words
+        .iter()
+        .map(|w| w.to_string_lossy().into_owned())
+        .collect();
+    let get = |flag: &str| {
+        words
+            .iter()
+            .find_map(|w| w.strip_prefix(&format!("--{flag}=")).map(str::to_owned))
+    };
+    let (Some(core_api), Some(network), Some(out)) = (get("core-api"), get("network"), get("out"))
+    else {
+        return refuse(catalog.text("export-usage", &[]));
+    };
+    let max_segments = get("max-segments")
+        .and_then(|m| m.parse().ok())
+        .unwrap_or(u64::MAX);
+    let retries = get("retries").and_then(|r| r.parse().ok()).unwrap_or(5);
+    export_shell::run(
+        &export_shell::ExportArgs {
+            core_api: &core_api,
+            network: &network,
+            out: &out,
+            max_segments,
+            retries,
+        },
+        catalog,
+    )
 }

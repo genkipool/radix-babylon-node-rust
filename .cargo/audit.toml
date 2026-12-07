@@ -1,0 +1,3 @@
+# Same exceptions as deny.toml, each with its reason there.
+[advisories]
+ignore = ["RUSTSEC-2026-0543"]

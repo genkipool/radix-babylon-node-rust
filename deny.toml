@@ -5,7 +5,11 @@ all-features = true
 
 [advisories]
 yanked = "deny"
-ignore = []
+ignore = [
+    # chrono: UNMAINTAINED, not vulnerable. Pulled in by arrow-array (Parquet export), which has no
+    # feature to drop it. Revisit when arrow moves off chrono.
+    "RUSTSEC-2026-0543",
+]
 
 [licenses]
 # Permissive only: a copyleft dependency would change what this node can be distributed as.
