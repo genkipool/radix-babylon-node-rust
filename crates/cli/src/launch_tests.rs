@@ -57,3 +57,36 @@ fn write_errors_have_their_own_sentences() {
         assert!(!text.starts_with("write-"), "{text}");
     }
 }
+
+#[test]
+fn the_keystore_password_comes_from_one_place_only() {
+    let text = "schema_version = 1\nnetwork = \"stokenet\"\nnode_type = \"full\"\n[java]\n\
+        dist_dir = \"/d\"\nconfig_file = \"/c\"\n";
+    let config = radixd_config::check(text, []).unwrap().config;
+    let mut launch = plan_launch(&config, Some("JAVA_OPTS=\"-Xmx2g\"\n")).unwrap();
+    add_keystore_password(&mut launch, "s3cret\n", false).unwrap();
+    assert_eq!(
+        launch.env.last().unwrap(),
+        &(KEYSTORE_PASSWORD_VAR.to_owned(), "s3cret".to_owned())
+    );
+    for (credential, password) in [("a\r\n", "a"), ("a", "a"), ("a\n\n", "a\n")] {
+        let mut l = plan_launch(&config, None).unwrap();
+        add_keystore_password(&mut l, credential, false).unwrap();
+        assert_eq!(l.env[0].1, password);
+    }
+    // Still in the environment file, or in radixd's own environment: refused.
+    let mut twice = plan_launch(&config, Some("RADIX_NODE_KEYSTORE_PASSWORD=old\n")).unwrap();
+    assert_eq!(
+        add_keystore_password(&mut twice, "new", false),
+        Err(LaunchError::PasswordTwice)
+    );
+    let mut inherited = plan_launch(&config, None).unwrap();
+    assert_eq!(
+        add_keystore_password(&mut inherited, "new", true),
+        Err(LaunchError::PasswordTwice)
+    );
+    for lang in [Lang::En, Lang::Es] {
+        let text = launch_refusal("/r.toml", &LaunchError::PasswordTwice, &catalog(lang));
+        assert!(text.contains("RADIX_NODE_KEYSTORE_PASSWORD") && text.contains("/r.toml"));
+    }
+}

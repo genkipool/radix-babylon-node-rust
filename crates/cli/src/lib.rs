@@ -23,7 +23,10 @@ mod systemd_cmd;
 pub use config_cmd::load_config;
 use config_cmd::{config_get, config_set, report};
 pub use files::{AskError, DEFAULT_CONFIG, Host, ReadError, WriteError};
-pub use launch::{Launch, LaunchError, launch_refusal, plan_launch};
+pub use launch::{
+    KEYSTORE_PASSWORD_CREDENTIAL, KEYSTORE_PASSWORD_VAR, Launch, LaunchError,
+    add_keystore_password, launch_refusal, plan_launch,
+};
 pub use mcp_cmd::HostTools;
 pub use systemd_cmd::{UnitSpec, unit};
 
@@ -247,6 +250,10 @@ fn systemd_unit(
         stop_grace_seconds: checked.config.stop_grace_seconds(),
         writable: &writable,
         state_directory,
+        keystore_password_credential: java
+            .keystore_password_credential
+            .as_deref()
+            .filter(|c| !c.is_empty()),
     })
 }
 

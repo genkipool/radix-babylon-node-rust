@@ -21,6 +21,8 @@ pub struct UnitSpec<'a> {
     pub writable: &'a [String],
     /// The class data archive is in `/var/lib/radixd`, which systemd then makes for the user.
     pub state_directory: bool,
+    /// The keystore password credential file, if the password is kept as a credential.
+    pub keystore_password_credential: Option<&'a str>,
 }
 
 /// The unit text.
@@ -40,6 +42,23 @@ pub fn unit(spec: &UnitSpec<'_>) -> String {
     if !spec.writable.is_empty() {
         let paths: Vec<String> = spec.writable.iter().map(|p| format!("-{p}")).collect();
         let _ = writeln!(extra, "ReadWritePaths={}", paths.join(" "));
+    }
+    if let Some(cred) = spec.keystore_password_credential {
+        // `*.cred` is what `systemd-creds encrypt` writes; anything else is a root-only plain
+        // file, for systemd before 250, which cannot decrypt.
+        let encrypted = std::path::Path::new(cred)
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("cred"));
+        let directive = if encrypted {
+            "LoadCredentialEncrypted"
+        } else {
+            "LoadCredential"
+        };
+        let _ = writeln!(
+            extra,
+            "{directive}={}:{cred}",
+            crate::KEYSTORE_PASSWORD_CREDENTIAL
+        );
     }
     if spec.state_directory {
         extra.push_str("StateDirectory=radixd\nStateDirectoryMode=0700\n");

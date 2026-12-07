@@ -9,6 +9,7 @@ fn the_unit_runs_radixd_with_an_orderly_stop_and_hardening() {
         stop_grace_seconds: 60,
         writable: &[],
         state_directory: false,
+        keystore_password_credential: None,
     });
     for line in [
         "ExecStart=/usr/local/bin/radixd run /etc/radixd/radixd.toml",
@@ -28,6 +29,28 @@ fn the_unit_runs_radixd_with_an_orderly_stop_and_hardening() {
         "the JVM needs executable mappings"
     );
     assert!(!text.contains("ReadWritePaths") && !text.contains("StateDirectory"));
+    assert!(!text.contains("LoadCredential"));
+    for (cred, line) in [
+        (
+            "/etc/radixd/keystore-password.cred",
+            "LoadCredentialEncrypted=keystore-password:/etc/radixd/keystore-password.cred",
+        ),
+        (
+            "/etc/radixd/keystore-password",
+            "LoadCredential=keystore-password:/etc/radixd/keystore-password",
+        ),
+    ] {
+        let text = unit(&UnitSpec {
+            binary: "/usr/local/bin/radixd",
+            config: "/etc/radixd/radixd.toml",
+            user: "radixd",
+            stop_grace_seconds: 60,
+            writable: &[],
+            state_directory: false,
+            keystore_password_credential: Some(cred),
+        });
+        assert!(text.lines().any(|l| l == line), "missing {line}");
+    }
 }
 
 #[test]
