@@ -80,7 +80,7 @@ status-pid = Process: { $pid }
 status-restarts = Restarts: { $restarts } in { $minutes } min
 run-no-socket = Could not open the administration socket { $socket } (another radixd running, or no permission); not starting.
 systemd-absolute-path = { $path } is relative: give the configuration's absolute path, because systemd starts the service from /.
-export-usage = Usage: export run --core-api=URL --network=NAME --out=DIR [--max-segments=N] [--retries=N] | export verify --out=DIR [--core-api=URL --network=NAME] [--sample=N]
+export-usage = Usage: export run --core-api=URL --network=NAME --out=DIR [--max-segments=N] [--retries=N] | export verify --out=DIR [--core-api=URL --network=NAME [--allow-pruning=FILE]] [--sample=N]
 export-segment = Segment { $index }: { $rows } versions, { $mb } MB, { $seconds } s.
 export-done = Export up to date: { $segments } segments in the manifest.
 export-bad-manifest = { $dir }/manifest.json is not a manifest of this network: nothing was written.
@@ -88,6 +88,10 @@ export-cannot-write = Could not write in { $dir }.
 export-failed = The export stopped (see the line above); run it again to resume from { $dir }/manifest.json.
 export-verify-ok = Export verified: { $segments } segments match the manifest (and the node, where asked).
 export-verify-failed = Export verification found { $findings } problems in { $segments } segments (listed above).
+export-allow-written = Pruning allowed below version { $version }: written to { $path }.
+export-allow-needs-node = --allow-pruning needs --core-api and --network: the copy must be checked against the node's own rows first. Nothing written.
+export-allow-network = The node is on { $network } but the copy is of { $manifest }. Nothing written.
+export-allow-no-start = The copy does not start at version 1, so it cannot stand for the history the node would delete. Nothing written.
 run-class-data-use = Starting the node with the class data archive { $path }.
 run-class-data-make = The node will write the class data archive { $path } when it stops; the next start uses it.
 run-class-data-off = The class data archive { $path } is not used: its directory must belong to this user, nobody else may write it, and the path may not contain spaces.

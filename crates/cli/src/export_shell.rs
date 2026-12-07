@@ -160,11 +160,22 @@ fn fail(catalog: &Catalog, id: &str, dir: &str) -> Outcome {
     }
 }
 
-/// `export verify`: every file against the manifest, and sampled rows against the node.
+/// Where and for which network `export verify` may give the node permission to prune.
+pub(crate) struct Allow<'a> {
+    /// The node's permission file (`RADIXDLT_HISTORY_PRUNING_ALLOWED_FILE`).
+    pub(crate) file: &'a str,
+    /// The network the node was asked about (`--network`).
+    pub(crate) network: &'a str,
+}
+
+/// `export verify`: every file against the manifest, and sampled rows against the node. With
+/// `allow`, and only when nothing was found, writes the node's pruning permission: one past the
+/// end of the gapless copy from version 1 (F4-10: never prune what is not safely copied).
 pub(crate) fn verify_export(
     out: &str,
     node: Option<&dyn LedgerPages>,
     sample: u32,
+    allow: Option<&Allow<'_>>,
     catalog: &Catalog,
 ) -> Outcome {
     let dir = Path::new(out);
@@ -174,6 +185,15 @@ pub(crate) fn verify_export(
     else {
         return fail(catalog, "export-bad-manifest", out);
     };
+    if let Some(a) = allow
+        && a.network != manifest.network
+    {
+        return refuse_allow(
+            catalog,
+            "export-allow-network",
+            &[("network", a.network), ("manifest", &manifest.network)],
+        );
+    }
     let findings = radixd_history_export::verify(dir, &manifest, node, sample);
     for f in &findings {
         eprintln!("{f:?}");
@@ -190,13 +210,47 @@ pub(crate) fn verify_export(
             ("findings", Arg::Count(findings.len() as u64)),
         ],
     );
+    let mut stdout = format!("{text}\n");
+    if let (Some(a), true) = (allow, findings.is_empty()) {
+        let Some(below) = manifest.prunable_below() else {
+            return refuse_allow(catalog, "export-allow-no-start", &[]);
+        };
+        let below_text = below.to_string();
+        if write_atomically(Path::new(a.file), &format!("{below}\n")).is_err() {
+            return refuse_allow(catalog, "write-other", &[("path", a.file)]);
+        }
+        stdout.push_str(&catalog.text(
+            "export-allow-written",
+            &[
+                ("version", Arg::Text(&below_text)),
+                ("path", Arg::Text(a.file)),
+            ],
+        ));
+        stdout.push('\n');
+    }
     Outcome {
         code: if findings.is_empty() {
             exit::OK
         } else {
             exit::CRITICAL
         },
-        stdout: format!("{text}\n"),
+        stdout,
         stderr: String::new(),
     }
+}
+
+fn refuse_allow(catalog: &Catalog, id: &str, args: &[(&str, &str)]) -> Outcome {
+    let args: Vec<(&str, Arg<'_>)> = args.iter().map(|(k, v)| (*k, Arg::Text(v))).collect();
+    Outcome {
+        code: exit::CRITICAL,
+        stdout: String::new(),
+        stderr: format!("{}\n", catalog.text(id, &args)),
+    }
+}
+
+/// Through a temporary file and a rename: the node never reads half a number.
+fn write_atomically(path: &Path, text: &str) -> std::io::Result<()> {
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, text)?;
+    std::fs::rename(&tmp, path)
 }

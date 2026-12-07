@@ -313,7 +313,7 @@ fn export(words: &[OsString], catalog: &Catalog) -> Outcome {
     )
 }
 
-/// `export verify --out=DIR [--core-api=URL --network=NAME] [--sample=N]`.
+/// `export verify --out=DIR [--core-api=URL --network=NAME [--allow-pruning=FILE]] [--sample=N]`.
 fn export_verify(words: &[OsString], catalog: &Catalog) -> Outcome {
     let words: Vec<String> = words
         .iter()
@@ -328,15 +328,24 @@ fn export_verify(words: &[OsString], catalog: &Catalog) -> Outcome {
         return refuse(catalog.text("export-usage", &[]));
     };
     let sample = get("sample").and_then(|s| s.parse().ok()).unwrap_or(1000);
-    let node = match (get("core-api"), get("network")) {
-        (Some(api), Some(net)) => Some(export_shell::http_pages(&api, &net, 3)),
+    let network = get("network");
+    let node = match (get("core-api"), &network) {
+        (Some(api), Some(net)) => Some(export_shell::http_pages(&api, net, 3)),
         _ => None,
+    };
+    let allow_file = get("allow-pruning");
+    // Permission to prune needs the copy checked against the node's own rows.
+    let allow = match (&allow_file, &node, &network) {
+        (None, ..) => None,
+        (Some(file), Some(_), Some(net)) => Some(export_shell::Allow { file, network: net }),
+        (Some(_), ..) => return refuse(catalog.text("export-allow-needs-node", &[])),
     };
     export_shell::verify_export(
         &out,
         node.as_ref()
             .map(|n| n as &dyn radixd_history_export::LedgerPages),
         sample,
+        allow.as_ref(),
         catalog,
     )
 }

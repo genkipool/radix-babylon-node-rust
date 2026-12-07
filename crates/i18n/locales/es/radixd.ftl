@@ -80,7 +80,7 @@ status-pid = Proceso: { $pid }
 status-restarts = Reinicios: { $restarts } en { $minutes } min
 run-no-socket = No se pudo abrir el socket de administración { $socket } (otro radixd en marcha, o sin permiso); no se arranca.
 systemd-absolute-path = { $path } es una ruta relativa: indica la ruta absoluta de la configuración, porque systemd arranca el servicio desde /.
-export-usage = Uso: export run --core-api=URL --network=RED --out=DIR [--max-segments=N] [--retries=N] | export verify --out=DIR [--core-api=URL --network=RED] [--sample=N]
+export-usage = Uso: export run --core-api=URL --network=RED --out=DIR [--max-segments=N] [--retries=N] | export verify --out=DIR [--core-api=URL --network=RED [--allow-pruning=FICHERO]] [--sample=N]
 export-segment = Segmento { $index }: { $rows } versiones, { $mb } MB, { $seconds } s.
 export-done = Exportación al día: { $segments } segmentos en el manifiesto.
 export-bad-manifest = { $dir }/manifest.json no es un manifiesto de esta red: no se ha escrito nada.
@@ -88,6 +88,10 @@ export-cannot-write = No se pudo escribir en { $dir }.
 export-failed = La exportación se ha parado (ver la línea anterior); vuelve a ejecutarla para seguir desde { $dir }/manifest.json.
 export-verify-ok = Exportación verificada: { $segments } segmentos coinciden con el manifiesto (y con el nodo, si se pidió).
 export-verify-failed = La verificación encontró { $findings } problemas en { $segments } segmentos (lista arriba).
+export-allow-written = Poda permitida por debajo de la versión { $version }: escrito en { $path }.
+export-allow-needs-node = --allow-pruning necesita --core-api y --network: antes hay que comprobar la copia con las filas del propio nodo. No se ha escrito nada.
+export-allow-network = El nodo es de { $network } pero la copia es de { $manifest }. No se ha escrito nada.
+export-allow-no-start = La copia no empieza en la versión 1, así que no puede sustituir al historial que el nodo borraría. No se ha escrito nada.
 run-class-data-use = Arrancando el nodo con el archivo de datos de clases { $path }.
 run-class-data-make = El nodo escribirá el archivo de datos de clases { $path } al pararse; el siguiente arranque lo usará.
 run-class-data-off = No se usa el archivo de datos de clases { $path }: su directorio debe pertenecer a este usuario, nadie más puede escribirlo y la ruta no puede tener espacios.

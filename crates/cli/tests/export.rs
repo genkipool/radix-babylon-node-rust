@@ -164,6 +164,26 @@ fn verify_checks_files_and_compares_with_the_node() {
         String::from_utf8_lossy(&out.stderr)
     );
     assert!(String::from_utf8_lossy(&out.stdout).contains("1 segments match"));
+
+    // Permission to prune: only after checking against the node, for the copy's network.
+    let allowed = dir.path().join("history_pruning_allowed");
+    let allow = format!("--allow-pruning={}", allowed.display());
+    let api = format!("--core-api={url}");
+    let out = verify(&[&api, "--network=localnet", "--sample=50", &allow]);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(std::fs::read_to_string(&allowed).unwrap(), "1000001\n");
+    assert!(String::from_utf8_lossy(&out.stdout).contains("Pruning allowed below version 1000001"));
+    std::fs::remove_file(&allowed).unwrap();
+    let out = verify(&[&allow]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("needs --core-api and --network"));
+    let out = verify(&[&api, "--network=mainnet", &allow]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("is on mainnet but the copy is of localnet")
+    );
+    assert!(!allowed.exists());
+
     std::fs::write(
         dir.path()
             .join("localnet-000000000001-000001000000.parquet"),
@@ -173,6 +193,10 @@ fn verify_checks_files_and_compares_with_the_node() {
     let out = verify(&[]);
     assert_eq!(out.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&out.stderr).contains("HashMismatch"));
+    // A copy with problems never gives permission.
+    let out = verify(&[&api, "--network=localnet", "--sample=50", &allow]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(!allowed.exists());
     let empty = tempfile::tempdir().unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_radixd"))
         .args([
