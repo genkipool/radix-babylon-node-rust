@@ -1,0 +1,21 @@
+[package]
+name = "radix-babylon-node-rust"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+radixd-config = { version = "0.0.1", path = "../config" }
+radixd-i18n = { version = "0.0.1", path = "../i18n" }
+
+[lints]
+workspace = true
+
+# One binary, two names (like busybox): `radixd` is the service, `babylon-nodecli-rust` (a link to
+# the same file) is the administration CLI.
+[[bin]]
+name = "radixd"
+path = "src/main.rs"

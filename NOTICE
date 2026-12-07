@@ -1,0 +1,15 @@
+radix-babylon-node-rust
+
+This project is licensed under the Radix License, Version 1.0 (see LICENSE).
+
+It derives from, and will incorporate code of, the following projects, whose notices and
+attribution are kept:
+
+- babylon-node (Radix Publishing Limited), Radix License 1.0
+  https://github.com/radixdlt/babylon-node
+- radixdlt-scrypto (Radix Publishing Limited), Radix License 1.0
+  https://github.com/radixdlt/radixdlt-scrypto
+- hyperscale-rs (The Hyperscale Contributors), MIT or Apache-2.0, used as design reference
+  https://github.com/hyperscalers/hyperscale-rs
+
+Third-party Rust dependencies carry their own licences, checked by `cargo deny` (deny.toml).

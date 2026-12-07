@@ -1,0 +1,5 @@
+[toolchain]
+# Current stable at the start of F0 (2026-12-07). Raised deliberately, never by drift.
+channel = "1.100.1"
+components = ["rustfmt", "clippy", "llvm-tools-preview"]
+profile = "minimal"
