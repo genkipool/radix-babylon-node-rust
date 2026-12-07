@@ -8,7 +8,15 @@ cd "$(dirname "$0")/../.." || exit 1
 PURE=(config i18n supervisor admin-core mcp)
 GLOBAL_MIN=95
 OUT=target/qa/coverage; mkdir -p "$OUT"
-cargo llvm-cov --workspace --all-features --ignore-filename-regex '(main|tests)\.rs$' \
+# Same isolation as the tests: no route out, loopback up for the local fake servers.
+loopback() {
+    if unshare -rn true 2>/dev/null; then
+        unshare -rn sh -c 'ip link set lo up && exec "$@"' -- "$@"
+    else
+        "$@"
+    fi
+}
+loopback cargo llvm-cov --workspace --all-features --ignore-filename-regex '(main|tests)\.rs$' \
     --summary-only --json --output-path "$OUT/coverage.json" >/dev/null 2>&1 || { echo "coverage run failed" >&2; exit 1; }
 cargo llvm-cov report --ignore-filename-regex '(main|tests)\.rs$' --summary-only | tee "$OUT/summary.txt"
 fail=0

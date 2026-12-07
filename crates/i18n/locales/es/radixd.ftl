@@ -76,3 +76,9 @@ status-pid = Proceso: { $pid }
 status-restarts = Reinicios: { $restarts } en { $minutes } min
 run-no-socket = No se pudo abrir el socket de administración { $socket } (otro radixd en marcha, o sin permiso); no se arranca.
 systemd-absolute-path = { $path } es una ruta relativa: indica la ruta absoluta de la configuración, porque systemd arranca el servicio desde /.
+export-usage = Uso: export run --core-api=URL --network=RED --out=DIR [--max-segments=N]
+export-segment = Segmento { $index }: { $rows } versiones, { $mb } MB, { $seconds } s.
+export-done = Exportación al día: { $segments } segmentos en el manifiesto.
+export-bad-manifest = { $dir }/manifest.json no es un manifiesto de esta red: no se ha escrito nada.
+export-cannot-write = No se pudo escribir en { $dir }.
+export-failed = La exportación se ha parado (ver la línea anterior); vuelve a ejecutarla para seguir desde { $dir }/manifest.json.
