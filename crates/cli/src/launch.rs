@@ -11,7 +11,7 @@ pub struct Launch {
     pub program: String,
     /// `-config=<config_file>`.
     pub args: Vec<String>,
-    /// The working directory: the distribution directory, as the stock unit sets it.
+    /// The working directory: `[java] working_dir`, else the distribution directory.
     pub cwd: String,
     /// Added to the supervisor's own environment, in order.
     pub env: Vec<(String, String)>,
@@ -63,7 +63,13 @@ pub fn plan_launch(
     Ok(Launch {
         program: format!("{}/bin/core", dist.trim_end_matches('/')),
         args: vec![format!("-config={node_config}")],
-        cwd: dist.to_owned(),
+        cwd: config
+            .java
+            .working_dir
+            .as_deref()
+            .filter(|w| !w.is_empty())
+            .unwrap_or(dist)
+            .to_owned(),
         env,
         health_url: config.health_url().to_owned(),
         stop_grace_ms: u64::from(config.stop_grace_seconds()) * 1000,

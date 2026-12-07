@@ -116,6 +116,10 @@ pub struct JavaSection {
     /// The JVM class data archive (`AppCDS`): made on one run, used on the next ones to start
     /// faster. Unset, no archive is made or used. Its directory must belong to the node's user.
     pub class_data_archive: Option<String>,
+    /// The node's working directory, where its relative paths (such as `logs/`) start. Unset,
+    /// the distribution directory, as in the node's image; a node installed by `babylonnode`
+    /// runs from its configuration directory instead.
+    pub working_dir: Option<String>,
 }
 
 /// `[admin]`: the local administration socket (plan §3.1).
@@ -256,6 +260,7 @@ impl Config {
                 health_url: Some(String::new()),
                 stop_grace_seconds: Some(0),
                 class_data_archive: Some(String::new()),
+                working_dir: Some(String::new()),
             },
             admin: AdminSection {
                 socket: Some(String::new()),
