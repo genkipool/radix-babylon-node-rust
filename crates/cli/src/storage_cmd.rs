@@ -135,20 +135,27 @@ pub(crate) fn render(s: &Storage, catalog: &Catalog) -> String {
             }
         }
     }
-    let minutes = s.now_unix.saturating_sub(num("updated_unix").unwrap_or(0)) / 60;
-    let id = if stale(s) {
-        "storage-pruning-stale"
+    let ago = |unix: u64| Arg::Count(s.now_unix.saturating_sub(unix) / 60);
+    let last = p.get("last_prune").filter(|l| !l.is_null());
+    let last_num = |k: &str| last.and_then(|l| l.get(k)?.as_u64()).unwrap_or(0);
+    if last.is_some() {
+        out.push_str(&text(
+            "storage-pruning-last",
+            &[
+                ("minutes", ago(last_num("unix"))),
+                ("pruned", Arg::Count(last_num("transactions"))),
+                ("ms", Arg::Count(last_num("ms"))),
+            ],
+        ));
     } else {
-        "storage-pruning-last"
-    };
-    out.push_str(&text(
-        id,
-        &[
-            ("minutes", Arg::Count(minutes)),
-            ("pruned", Arg::Count(num("last_run_pruned").unwrap_or(0))),
-            ("ms", Arg::Count(num("last_run_ms").unwrap_or(0))),
-        ],
-    ));
+        out.push_str(&text("storage-pruning-none-yet", &[]));
+    }
+    if stale(s) {
+        out.push_str(&text(
+            "storage-pruning-stale",
+            &[("minutes", ago(num("updated_unix").unwrap_or(0)))],
+        ));
+    }
     out
 }
 
