@@ -84,3 +84,6 @@ export-cannot-write = Could not write in { $dir }.
 export-failed = The export stopped (see the line above); run it again to resume from { $dir }/manifest.json.
 export-verify-ok = Export verified: { $segments } segments match the manifest (and the node, where asked).
 export-verify-failed = Export verification found { $findings } problems in { $segments } segments (listed above).
+run-class-data-use = Starting the node with the class data archive { $path }.
+run-class-data-make = The node will write the class data archive { $path } when it stops; the next start uses it.
+run-class-data-off = The class data archive { $path } is not used: its directory must belong to this user, nobody else may write it, and the path may not contain spaces.

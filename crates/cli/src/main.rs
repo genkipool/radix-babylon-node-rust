@@ -1,6 +1,7 @@
 //! The process shell: reads the outside world, hands it to the library, prints the outcome.
 
 mod admin_server;
+mod class_data_fs;
 mod export_shell;
 mod shell;
 
@@ -153,7 +154,12 @@ fn serve(path: Option<&OsString>, catalog: &Catalog) -> Outcome {
         _ => None,
     };
     match plan_launch(&checked.config, env_text.as_deref()) {
-        Ok(launch) => shell::run(&launch, checked.config.admin_socket(), catalog),
+        Ok(mut launch) => {
+            if let Some(archive) = checked.config.java.class_data_archive.as_deref() {
+                class_data_fs::prepare(archive, &mut launch, catalog);
+            }
+            shell::run(&launch, checked.config.admin_socket(), catalog)
+        }
         Err(e) => refuse(launch_refusal(&path, &e, catalog)),
     }
 }

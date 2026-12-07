@@ -113,6 +113,9 @@ pub struct JavaSection {
     pub health_url: Option<String>,
     /// Seconds a stopping node gets before it is killed.
     pub stop_grace_seconds: Option<u32>,
+    /// The JVM class data archive (`AppCDS`): made on one run, used on the next ones to start
+    /// faster. Unset, no archive is made or used. Its directory must belong to the node's user.
+    pub class_data_archive: Option<String>,
 }
 
 /// `[admin]`: the local administration socket (plan §3.1).
@@ -252,6 +255,7 @@ impl Config {
                 environment_file: Some(String::new()),
                 health_url: Some(String::new()),
                 stop_grace_seconds: Some(0),
+                class_data_archive: Some(String::new()),
             },
             admin: AdminSection {
                 socket: Some(String::new()),
