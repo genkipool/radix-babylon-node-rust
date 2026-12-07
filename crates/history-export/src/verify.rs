@@ -33,11 +33,17 @@ pub enum Finding {
 /// # Errors
 /// When the file cannot be read as a segment.
 pub fn read_rows(path: &Path) -> Result<Vec<Row>, String> {
+    let mut rows = Vec::new();
+    for_each_row(path, |row| rows.push(row))?;
+    Ok(rows)
+}
+
+/// Hands every row of a segment file to `visit`, one record batch in memory at a time.
+fn for_each_row(path: &Path, mut visit: impl FnMut(Row)) -> Result<(), String> {
     let file = File::open(path).map_err(|e| e.to_string())?;
     let reader = ParquetRecordBatchReaderBuilder::try_new(file)
         .and_then(parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder::build)
         .map_err(|e| e.to_string())?;
-    let mut rows = Vec::new();
     for batch in reader {
         let batch = batch.map_err(|e| e.to_string())?;
         let col = |i: usize| {
@@ -54,7 +60,7 @@ pub fn read_rows(path: &Path) -> Result<Vec<Row>, String> {
             .ok_or("column type")?;
         let (raw, receipt, ids) = (col(1)?, col(2)?, col(3)?);
         for i in 0..batch.num_rows() {
-            rows.push(Row {
+            visit(Row {
                 state_version: versions.value(i),
                 raw_ledger_transaction: raw.value(i).to_vec(),
                 ledger_receipt_sbor: receipt.value(i).to_vec(),
@@ -62,7 +68,34 @@ pub fn read_rows(path: &Path) -> Result<Vec<Row>, String> {
             });
         }
     }
-    Ok(rows)
+    Ok(())
+}
+
+/// What one pass over a segment's rows found: the first version out of place, how many rows
+/// there were, and the first rows, kept for the comparison with the node.
+struct Scan {
+    first_misplaced: Option<(u64, u64)>,
+    count: u64,
+    head: Vec<Row>,
+}
+
+fn scan(path: &Path, first_version: u64, keep: usize) -> Result<Scan, String> {
+    let mut out = Scan {
+        first_misplaced: None,
+        count: 0,
+        head: Vec::with_capacity(keep),
+    };
+    for_each_row(path, |row| {
+        let expected = first_version + out.count;
+        if out.first_misplaced.is_none() && row.state_version != expected {
+            out.first_misplaced = Some((expected, row.state_version));
+        }
+        out.count += 1;
+        if out.head.len() < keep {
+            out.head.push(row);
+        }
+    })?;
+    Ok(out)
 }
 
 /// Checks every segment of `dir` against the manifest; with `node`, compares `sample` rows at
@@ -92,25 +125,22 @@ pub fn verify(
                 continue;
             }
         }
-        let Ok(rows) = read_rows(&path) else {
+        let keep = if node.is_some() { sample as usize } else { 0 };
+        let Ok(scan) = scan(&path, entry.first_version, keep) else {
             findings.push(Finding::Unreadable {
                 file: entry.file.clone(),
             });
             continue;
         };
-        if let Some((expected, found)) = (entry.first_version..)
-            .zip(rows.iter().map(|r| r.state_version))
-            .find(|(e, f)| e != f)
-            .or_else(|| {
-                let count = entry.last_version - entry.first_version + 1;
-                (rows.len() as u64 != count).then(|| {
-                    (
-                        entry.first_version + count,
-                        entry.first_version + rows.len() as u64,
-                    )
-                })
+        let count = entry.last_version - entry.first_version + 1;
+        if let Some((expected, found)) = scan.first_misplaced.or_else(|| {
+            (scan.count != count).then(|| {
+                (
+                    entry.first_version + count,
+                    entry.first_version + scan.count,
+                )
             })
-        {
+        }) {
             findings.push(Finding::BadVersions {
                 file: entry.file.clone(),
                 expected,
@@ -122,7 +152,7 @@ pub fn verify(
             compare_with_node(
                 node,
                 entry.file.as_str(),
-                &rows,
+                &scan.head,
                 entry.first_version,
                 sample,
                 &mut findings,
