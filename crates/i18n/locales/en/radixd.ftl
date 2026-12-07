@@ -10,6 +10,7 @@ usage =
       systemd unit [--user=NAME] [file]  print the hardened systemd unit for radixd
       import [--unit=FILE]    print a radixd.toml for a node babylon-nodecli runs under systemd
       key info [file]         the node's public key and address, to register it as a validator
+      doctor [file]           check the installation and say what to fix (changes nothing)
       status [--json] [file]  the running node's state (exit 0 healthy, 1 warning, 2 critical)
 unknown-command = Unknown command: { $command }. Run "{ $name } help" for the list.
 arg-not-text = An argument is not valid text (UTF-8). Nothing was done.
@@ -112,3 +113,20 @@ key-info =
     To register this node as a { $network } validator, open this link, choose { $network } in the console and sign with your wallet:
       https://radix-community.genkipool.com/en/console/validator-create?publicKey={ $key }
 key-info-unreachable = Could not read the node's identity from { $url }. Is the node running? The System API must answer there.
+doctor-level-ok = [ok]
+doctor-level-warning = [warning]
+doctor-level-critical = [critical]
+doctor-config-ok = { $path } is valid.
+doctor-config-warnings = { $path } is valid but has warnings: run "config check { $path }" to see them.
+doctor-no-node-config = { $path } does not name the node's .config ([java] config_file), so the node cannot start.
+doctor-apis-loopback = The node's APIs listen only on this machine.
+doctor-api-exposed = The { $api } API listens on { $address }, outside this machine. It has no authentication: keep it on 127.0.0.1, or limit who can reach it with a firewall.
+doctor-env-private = Only its owner can read { $path }.
+doctor-env-readable = Others can read { $path } (permissions { $mode }), and it holds secrets. Fix it with: chmod 600 { $path }
+doctor-password-in-env = { $path } holds the keystore password in plain text. Move it to a systemd credential ([java] keystore_password_credential) and remove that line.
+doctor-disk-ok = { $gb } GB free where the ledger lives ({ $path }).
+doctor-disk-low = Only { $gb } GB free where the ledger lives ({ $path }). Free space, or prune.
+doctor-disk-unknown = Could not tell how much space is free at { $path }.
+doctor-health-up = The node answers and is up to date with the network.
+doctor-health-other = The node answers, but its health is { $status }.
+doctor-health-unreachable = The node does not answer its health check at { $url }. Is it running?

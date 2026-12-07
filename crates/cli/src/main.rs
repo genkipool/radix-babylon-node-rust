@@ -55,6 +55,18 @@ impl Host for RealHost {
             .ok()
     }
 
+    fn mode(&self, path: &str) -> Option<u32> {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::metadata(path)
+            .ok()
+            .map(|m| m.permissions().mode() & 0o777)
+    }
+
+    fn free_bytes(&self, path: &str) -> Option<u64> {
+        let s = rustix::fs::statvfs(path).ok()?;
+        Some(s.f_bavail.saturating_mul(s.f_frsize))
+    }
+
     fn replace(&self, path: &str, text: &str) -> Result<(), WriteError> {
         replace_atomically(std::path::Path::new(path), text).map_err(|e| match e.kind() {
             ErrorKind::PermissionDenied => WriteError::PermissionDenied,

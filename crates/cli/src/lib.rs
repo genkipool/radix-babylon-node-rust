@@ -12,6 +12,7 @@ use radixd_i18n::{Arg, Catalog};
 
 pub mod class_data;
 mod config_cmd;
+mod doctor_cmd;
 mod files;
 mod import_cmd;
 mod key_cmd;
@@ -169,6 +170,8 @@ fn command(
             }
             systemd_unit(path, user, vars, catalog, files)
         }
+        ["doctor"] => doctor_cmd::doctor(None, vars, catalog, files),
+        ["doctor", path] => doctor_cmd::doctor(Some(path), vars, catalog, files),
         ["key", "info"] => key_cmd::key_info(None, vars, catalog, files),
         ["key", "info", path] => key_cmd::key_info(Some(path), vars, catalog, files),
         ["import"] => import_cmd::import(None, catalog, files),

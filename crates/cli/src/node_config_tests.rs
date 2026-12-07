@@ -16,6 +16,7 @@ fn the_values_radixd_needs_are_read_as_java_reads_them() {
             db_location: Some("/srv/data".into()),
             system_bind: Some("192.0.2.44".into()),
             system_port: Some(3336),
+            api_binds: vec![("system".into(), "192.0.2.44".into())],
         }
     );
     assert_eq!(c.network(), Some("mainnet"));
@@ -77,4 +78,19 @@ fn network_ids_map_to_radixd_names() {
     assert_eq!(net(2), Some("stokenet"));
     assert_eq!(net(240), Some("localnet"));
     assert_eq!(net(3), None);
+}
+
+#[test]
+fn every_api_bind_address_is_collected_and_a_later_one_wins() {
+    let c = read_properties(
+        "api.core.bind_address=0.0.0.0\napi.prometheus.bind_address=127.0.0.1\n\
+         api.core.bind_address=192.0.2.1\napi.engine_state.bind_address=\napi.core.port=1\n",
+    );
+    assert_eq!(
+        c.api_binds,
+        vec![
+            ("prometheus".to_owned(), "127.0.0.1".to_owned()),
+            ("core".to_owned(), "192.0.2.1".to_owned()),
+        ]
+    );
 }
