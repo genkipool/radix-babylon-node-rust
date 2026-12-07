@@ -14,6 +14,7 @@ pub mod class_data;
 mod config_cmd;
 mod files;
 mod import_cmd;
+mod key_cmd;
 mod launch;
 mod mcp_cmd;
 mod node_config;
@@ -168,6 +169,8 @@ fn command(
             }
             systemd_unit(path, user, vars, catalog, files)
         }
+        ["key", "info"] => key_cmd::key_info(None, vars, catalog, files),
+        ["key", "info", path] => key_cmd::key_info(Some(path), vars, catalog, files),
         ["import"] => import_cmd::import(None, catalog, files),
         ["import", unit] if unit.starts_with("--unit=") => {
             import_cmd::import(Some(&unit["--unit=".len()..]), catalog, files)
