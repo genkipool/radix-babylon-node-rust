@@ -253,7 +253,7 @@ fn export_verify(words: &[OsString], catalog: &Catalog) -> Outcome {
         (Some(api), Some(net)) => Some(export_shell::http_pages(&api, &net, 3)),
         _ => None,
     };
-    export_shell::verify(
+    export_shell::verify_export(
         &out,
         node.as_ref()
             .map(|n| n as &dyn radixd_history_export::LedgerPages),

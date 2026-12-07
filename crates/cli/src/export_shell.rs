@@ -161,7 +161,7 @@ fn fail(catalog: &Catalog, id: &str, dir: &str) -> Outcome {
 }
 
 /// `export verify`: every file against the manifest, and sampled rows against the node.
-pub(crate) fn verify(
+pub(crate) fn verify_export(
     out: &str,
     node: Option<&dyn LedgerPages>,
     sample: u32,
