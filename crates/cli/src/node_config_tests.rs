@@ -18,6 +18,7 @@ fn the_values_radixd_needs_are_read_as_java_reads_them() {
             system_port: Some(3336),
             api_binds: vec![("system".into(), "192.0.2.44".into())],
             p2p_port: Some(30001),
+            prometheus_port: None,
         }
     );
     assert_eq!(c.network(), Some("mainnet"));
@@ -94,4 +95,25 @@ fn every_api_bind_address_is_collected_and_a_later_one_wins() {
             ("core".to_owned(), "192.0.2.1".to_owned()),
         ]
     );
+}
+
+#[test]
+fn the_metrics_url_follows_the_prometheus_api() {
+    assert_eq!(
+        read_properties("").metrics_url(),
+        "http://127.0.0.1:3335/prometheus/metrics"
+    );
+    let c = read_properties("api.prometheus.bind_address=192.0.2.4\napi.prometheus.port=3337\n");
+    assert_eq!(c.metrics_url(), "http://192.0.2.4:3337/prometheus/metrics");
+    for (bind, host) in [
+        ("::", "[::1]"),
+        ("2001:db8::1", "[2001:db8::1]"),
+        ("0.0.0.0", "127.0.0.1"),
+    ] {
+        let c = read_properties(&format!("api.prometheus.bind_address={bind}\n"));
+        assert!(
+            c.metrics_url().starts_with(&format!("http://{host}:3335")),
+            "{bind}"
+        );
+    }
 }

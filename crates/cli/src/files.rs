@@ -63,8 +63,8 @@ pub trait Host {
     /// # Errors
     /// Why the service could not be asked.
     fn ask(&self, socket: &str, request: &str) -> Result<String, AskError>;
-    /// The body of an HTTP GET to one of the node's own APIs (a few seconds at most, 64 KiB at
-    /// most). `None` when it does not answer with a success.
+    /// The body of an HTTP GET to one of the node's own APIs (a few seconds at most, 4 MiB at
+    /// most: the metrics page is the largest). `None` when it does not answer with a success.
     fn get(&self, url: &str) -> Option<String>;
     /// A file's permission bits (`0o777` part of its mode), if it can be looked at.
     fn mode(&self, path: &str) -> Option<u32>;
@@ -72,8 +72,33 @@ pub trait Host {
     fn free_bytes(&self, path: &str) -> Option<u64>;
     /// The standard output of a short command, when it ran and succeeded.
     fn command(&self, program: &str, args: &[&str]) -> Option<String>;
+    /// Writes a new file only its owner may read (mode 0600); never replaces one.
+    ///
+    /// # Errors
+    /// Why it could not be written, `Exists` when the path is taken.
+    fn create_new(&self, path: &str, text: &str) -> Result<(), CreateError>;
     /// Seconds since the Unix epoch.
     fn now_unix(&self) -> u64;
+}
+
+/// Why a new file could not be written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CreateError {
+    /// Something is already there.
+    Exists,
+    /// It could not be written, as [`WriteError`] says.
+    Write(WriteError),
+}
+
+impl CreateError {
+    /// The catalog id of this error's sentence (it takes a `path` argument).
+    #[must_use]
+    pub const fn message_id(self) -> &'static str {
+        match self {
+            Self::Exists => "create-exists",
+            Self::Write(e) => e.message_id(),
+        }
+    }
 }
 
 /// Why the service could not be asked.

@@ -11,6 +11,7 @@ usage =
       import [--unit=FILE]    print a radixd.toml for a node babylon-nodecli runs under systemd
       key info [file]         the node's public key and address, to register it as a validator
       doctor [--json] [file]  check the installation and the machine, say what to fix (changes nothing)
+      doctor --report <out> [file]  write a diagnostic file to ask for help, without secrets, IPs or identifiers
       status [--json] [file]  the running node's state (exit 0 healthy, 1 warning, 2 critical)
       storage status [--json] [file]  ledger free space and how far history pruning has got
 unknown-command = Unknown command: { $command }. Run "{ $name } help" for the list.
@@ -59,6 +60,7 @@ run-health = Java node health: { $status }.
 run-no-signals = Could not watch for stop signals; not starting.
 write-permission-denied = Could not write { $path }: permission denied. Nothing was changed.
 write-other = Could not write { $path }. Nothing was changed.
+create-exists = { $path } already exists: choose another name. Nothing was changed.
 config-set-done = { $path }: { $key } changed. The previous file is kept as { $path }.bak.
 config-set-hidden = Note: the environment variable { $name } overrides { $key }, so the running value does not change until it is removed.
 ask-not-running = radixd is not running (nothing answers on { $socket }).
@@ -157,3 +159,6 @@ storage-pruning-done = Up to date: nothing below the window is left.
 storage-pruning-last = Last pruning { $minutes } min ago: { $pruned } transactions in { $ms } ms.
 storage-pruning-none-yet = Nothing pruned since the node started.
 storage-pruning-stale = The pruner last ran { $minutes } min ago: is the node running with pruning on?
+report-written = Report written to { $path } ({ $bytes } bytes). Addresses, keys and names are taken out; read it before you share it.
+report-no-log = the service's journal could not be read: run as root or as a member of the systemd-journal group
+report-no-metrics = the node's metrics did not answer
