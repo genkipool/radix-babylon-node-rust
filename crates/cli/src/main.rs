@@ -110,6 +110,10 @@ fn main() -> ExitCode {
                 && argv.get(2).is_some_and(|a| a == "run")
             {
                 export(&argv[3..], &catalog)
+            } else if argv.get(1).is_some_and(|a| a == "export")
+                && argv.get(2).is_some_and(|a| a == "verify")
+            {
+                export_verify(&argv[3..], &catalog)
             } else if argv.get(1).is_some_and(|a| a == "mcp") && argv.len() <= 3 {
                 mcp(argv.get(2), &catalog)
             } else {
@@ -226,6 +230,34 @@ fn export(words: &[OsString], catalog: &Catalog) -> Outcome {
             max_segments,
             retries,
         },
+        catalog,
+    )
+}
+
+/// `export verify --out=DIR [--core-api=URL --network=NAME] [--sample=N]`.
+fn export_verify(words: &[OsString], catalog: &Catalog) -> Outcome {
+    let words: Vec<String> = words
+        .iter()
+        .map(|w| w.to_string_lossy().into_owned())
+        .collect();
+    let get = |flag: &str| {
+        words
+            .iter()
+            .find_map(|w| w.strip_prefix(&format!("--{flag}=")).map(str::to_owned))
+    };
+    let Some(out) = get("out") else {
+        return refuse(catalog.text("export-usage", &[]));
+    };
+    let sample = get("sample").and_then(|s| s.parse().ok()).unwrap_or(1000);
+    let node = match (get("core-api"), get("network")) {
+        (Some(api), Some(net)) => Some(export_shell::http_pages(&api, &net, 3)),
+        _ => None,
+    };
+    export_shell::verify(
+        &out,
+        node.as_ref()
+            .map(|n| n as &dyn radixd_history_export::LedgerPages),
+        sample,
         catalog,
     )
 }

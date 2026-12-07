@@ -13,10 +13,12 @@
 
 mod manifest;
 mod page;
+mod verify;
 mod writer;
 
 pub use manifest::{Manifest, SegmentEntry};
 pub use page::{LedgerPages, Page, PageError, Row, decode_page};
+pub use verify::{Finding, read_rows, verify};
 pub use writer::{SegmentWriter, WriteError};
 
 /// Versions per segment file.

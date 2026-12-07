@@ -154,3 +154,135 @@ fn the_manifest_only_grows_in_order_and_round_trips() {
     assert_eq!(Manifest::parse(&m.to_json()).unwrap(), m);
     assert!(Manifest::parse("{}").is_err());
 }
+
+fn exported(top: u64) -> (tempfile::TempDir, Manifest, FakeNode) {
+    let dir = tempfile::tempdir().unwrap();
+    let node = FakeNode {
+        top,
+        calls: Cell::new(0),
+    };
+    let mut manifest = Manifest::new("localnet");
+    let SegmentOutcome::Written(entry) =
+        export_segment(&node, dir.path(), "localnet", 0, 1000).unwrap()
+    else {
+        panic!()
+    };
+    manifest.push(entry).unwrap();
+    (dir, manifest, node)
+}
+
+#[test]
+fn verify_passes_a_clean_export_and_matches_the_node() {
+    let (dir, manifest, node) = exported(SEGMENT_VERSIONS);
+    assert_eq!(verify(dir.path(), &manifest, Some(&node), 100), []);
+    assert_eq!(
+        read_rows(&dir.path().join(&manifest.segments[0].file))
+            .unwrap()
+            .len() as u64,
+        SEGMENT_VERSIONS
+    );
+}
+
+#[test]
+fn verify_finds_changed_missing_and_foreign_files() {
+    let (dir, mut manifest, _) = exported(SEGMENT_VERSIONS);
+    let file = manifest.segments[0].file.clone();
+    manifest.segments[0].sha256 = "00".into();
+    assert_eq!(
+        verify(dir.path(), &manifest, None, 1),
+        [Finding::HashMismatch { file: file.clone() }]
+    );
+    std::fs::remove_file(dir.path().join(&file)).unwrap();
+    assert_eq!(
+        verify(dir.path(), &manifest, None, 1),
+        [Finding::Unreadable { file }]
+    );
+}
+
+/// A node whose bytes differ from the export, or that is down.
+struct OtherNode {
+    down: bool,
+}
+
+impl LedgerPages for OtherNode {
+    fn page(&self, from: u64, _limit: u32) -> Result<Page, PageError> {
+        if self.down {
+            return Err(PageError::Http("down".into()));
+        }
+        Page::parse(&format!(
+            r#"{{"max_ledger_state_version":{from},"next_state_version":null,"transactions":[{{"state_version":{from},"raw_ledger_transaction_hex":"ff","ledger_receipt_sbor_hex":"ff","identifiers_sbor_hex":"ff"}}]}}"#
+        ))
+    }
+}
+
+#[test]
+fn verify_reports_rows_that_differ_from_the_node_or_a_node_that_is_down() {
+    let (dir, manifest, _) = exported(SEGMENT_VERSIONS);
+    let file = manifest.segments[0].file.clone();
+    assert_eq!(
+        verify(dir.path(), &manifest, Some(&OtherNode { down: false }), 10),
+        [Finding::DiffersFromNode { file, version: 1 }]
+    );
+    assert_eq!(
+        verify(dir.path(), &manifest, Some(&OtherNode { down: true }), 10),
+        [Finding::NodeUnavailable { version: 1 }]
+    );
+}
+
+#[test]
+fn verify_finds_a_segment_whose_versions_are_not_its_own() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut w = SegmentWriter::create(dir.path(), "x.parquet").unwrap();
+    let rows: Vec<Row> = [1u64, 2, 4]
+        .iter()
+        .map(|&v| Row {
+            state_version: v,
+            raw_ledger_transaction: vec![],
+            ledger_receipt_sbor: vec![],
+            identifiers_sbor: vec![],
+        })
+        .collect();
+    w.append(&rows).unwrap();
+    let (n, bytes, sha256) = w.finish().unwrap();
+    let mut manifest = Manifest::new("localnet");
+    manifest
+        .push(SegmentEntry {
+            index: 0,
+            first_version: 1,
+            last_version: SEGMENT_VERSIONS,
+            rows: n,
+            file: "x.parquet".into(),
+            bytes,
+            sha256,
+        })
+        .unwrap();
+    assert_eq!(
+        verify(dir.path(), &manifest, None, 1),
+        [Finding::BadVersions {
+            file: "x.parquet".into(),
+            expected: 3,
+            found: 4
+        }]
+    );
+    // Right order but too few rows.
+    let mut w = SegmentWriter::create(dir.path(), "y.parquet").unwrap();
+    w.append(&rows[..2]).unwrap();
+    let (n, bytes, sha256) = w.finish().unwrap();
+    let mut manifest = Manifest::new("localnet");
+    manifest
+        .push(SegmentEntry {
+            index: 0,
+            first_version: 1,
+            last_version: SEGMENT_VERSIONS,
+            rows: n,
+            file: "y.parquet".into(),
+            bytes,
+            sha256,
+        })
+        .unwrap();
+    assert!(matches!(
+        verify(dir.path(), &manifest, None, 1)[0],
+        Finding::BadVersions { found: 3, .. }
+    ));
+    assert!(read_rows(&dir.path().join("missing")).is_err());
+}
