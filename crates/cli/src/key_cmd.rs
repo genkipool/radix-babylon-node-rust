@@ -49,7 +49,11 @@ pub(crate) fn key_info(
         exit::OK,
         line(catalog.text(
             "key-info",
-            &[("key", Arg::Text(&key)), ("address", Arg::Text(&address))],
+            &[
+                ("key", Arg::Text(&key)),
+                ("address", Arg::Text(&address)),
+                ("network", Arg::Text(checked.config.network.name())),
+            ],
         )),
     )
 }

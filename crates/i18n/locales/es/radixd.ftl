@@ -109,6 +109,6 @@ run-no-credentials = { $path } toma la contraseña del keystore de una credencia
 key-info =
     Clave pública del nodo: { $key }
     Dirección del nodo:     { $address }
-    Para registrar este nodo como validador, firma con tu billetera en:
-      https://radix-community.genkipool.com/es/console/validator-create
+    Para registrar este nodo como validador de { $network }, abre este enlace, elige { $network } en la consola y firma con tu billetera:
+      https://radix-community.genkipool.com/es/console/validator-create?publicKey={ $key }
 key-info-unreachable = No se pudo leer la identidad del nodo en { $url }. ¿Está el nodo en marcha? La System API tiene que responder ahí.

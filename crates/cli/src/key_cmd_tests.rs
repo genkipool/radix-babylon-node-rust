@@ -58,7 +58,12 @@ fn key_info_prints_the_key_the_address_and_where_to_register() {
         assert_eq!(out.code, exit::OK, "{}", out.stderr);
         assert!(out.stdout.contains(KEY), "lowercase key: {}", out.stdout);
         assert!(out.stdout.contains("node_tdx_2_1x"));
-        assert!(out.stdout.contains(page), "{}", out.stdout);
+        assert!(
+            out.stdout.contains(&format!("{page}?publicKey={KEY}")),
+            "{}",
+            out.stdout
+        );
+        assert!(out.stdout.contains("stokenet"));
     }
 }
 
