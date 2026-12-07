@@ -65,6 +65,23 @@ impl Manifest {
         Ok(())
     }
 
+    /// The state version the node may prune below, given this copy: one past the end of the
+    /// segments that run without a gap from version 1. `None` when the copy does not start at 1.
+    /// A gap stops it there, so nothing that is not in the copy is ever allowed.
+    #[must_use]
+    pub fn prunable_below(&self) -> Option<u64> {
+        let mut segments: Vec<&SegmentEntry> = self.segments.iter().collect();
+        segments.sort_by_key(|s| s.first_version);
+        let mut next = 1;
+        for s in segments {
+            if s.first_version != next || s.last_version < s.first_version {
+                break;
+            }
+            next = s.last_version + 1;
+        }
+        (next > 1).then_some(next)
+    }
+
     /// Parses `manifest.json`.
     ///
     /// # Errors

@@ -286,3 +286,29 @@ fn verify_finds_a_segment_whose_versions_are_not_its_own() {
     ));
     assert!(read_rows(&dir.path().join("missing")).is_err());
 }
+
+fn segment(index: u64, first: u64, last: u64) -> SegmentEntry {
+    SegmentEntry {
+        index,
+        first_version: first,
+        last_version: last,
+        rows: (last + 1).saturating_sub(first),
+        file: format!("s{index}.parquet"),
+        bytes: 1,
+        sha256: String::new(),
+    }
+}
+
+#[test]
+fn pruning_is_allowed_only_below_the_gapless_copy_from_version_one() {
+    let mut m = Manifest::new("stokenet");
+    assert_eq!(m.prunable_below(), None);
+    m.segments = vec![segment(1, 11, 20), segment(0, 1, 10)];
+    assert_eq!(m.prunable_below(), Some(21), "order does not matter");
+    m.segments.push(segment(3, 31, 40));
+    assert_eq!(m.prunable_below(), Some(21), "a gap stops it");
+    m.segments = vec![segment(0, 5, 10)];
+    assert_eq!(m.prunable_below(), None, "must start at version 1");
+    m.segments = vec![segment(0, 1, 10), segment(1, 11, 5)];
+    assert_eq!(m.prunable_below(), Some(11), "a malformed segment stops it");
+}
