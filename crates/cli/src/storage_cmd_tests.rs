@@ -29,7 +29,9 @@ fn host(env: &str, status_at: &str, status: Option<&str>) -> FakeHost {
 fn status(first: u64, floor: &str, allowed: &str, age: u64) -> String {
     format!(
         "{{\"schema\":1,\"keep_epochs\":8784,\"first_kept_version\":{first},\"floor\":{floor},\
-         \"allowed\":{allowed},\"last_run_pruned\":801,\"last_run_ms\":303,\"updated_unix\":{}}}",
+         \"allowed\":{allowed},\"last_prune\":{{\"transactions\":801,\"ms\":303,\"unix\":{}}},\
+         \"updated_unix\":{}}}",
+        NOW - age - 60,
         NOW - age
     )
 }
@@ -76,7 +78,7 @@ fn pruning_progress_is_told_in_words_and_in_json() {
         "Ledger at /srv/data/: 250 GB free.",
         "keeps 8784 epochs; history is kept from version 1000.",
         "3000 versions left to prune, up to version 4000.",
-        "Last run 2 min ago: 801 transactions in 303 ms.",
+        "Last pruning 3 min ago: 801 transactions in 303 ms.",
     ] {
         assert!(out.stdout.contains(text), "missing {text}:\n{}", out.stdout);
     }
@@ -115,7 +117,23 @@ fn each_pruning_state_has_its_sentence_and_a_stopped_pruner_warns() {
     );
     let out = run(&old, Lang::En, &[]);
     assert_eq!(out.code, exit::WARNING);
-    assert!(out.stdout.contains("60 min ago"), "{}", out.stdout);
+    assert!(out.stdout.contains("last ran 60 min ago"), "{}", out.stdout);
+    // Nothing pruned yet since the node started.
+    let fresh = host(
+        "",
+        "/srv/data/history_pruning_status.json",
+        Some(&status(1000, "5000", "null", 0).replace(
+            &format!("{{\"transactions\":801,\"ms\":303,\"unix\":{}}}", NOW - 60),
+            "null",
+        )),
+    );
+    let out = run(&fresh, Lang::Es, &[]);
+    assert!(
+        out.stdout.contains("Nada podado desde que arrancó"),
+        "{}",
+        out.stdout
+    );
+    assert_eq!(out.code, exit::OK);
 }
 
 #[test]
