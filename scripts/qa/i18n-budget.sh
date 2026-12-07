@@ -16,7 +16,7 @@ sentence = spanish = 0
 for root, dirs, files in os.walk("crates"):
     dirs[:] = [d for d in dirs if d not in ("target", "tests", "benches")]
     for f in files:
-        if not f.endswith(".rs") or f == "tests.rs":
+        if not f.endswith(".rs") or f == "tests.rs" or f.endswith("_tests.rs"):
             continue
         text = open(os.path.join(root, f), encoding="utf-8").read()
         # Tests live in tests.rs files (skipped above); every other line counts.

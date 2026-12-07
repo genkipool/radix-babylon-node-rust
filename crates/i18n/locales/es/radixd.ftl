@@ -1,9 +1,12 @@
-# Texto para personas, en español. Cada mensaje existe también en los demás catálogos.
+# Text a person reads, in Spanish. Every message here exists in every other catalog too.
 version = { $name } { $version }
 usage =
     Uso: { $name } <orden>
       version                 muestra la versión
       config check <fichero>  comprueba radixd.toml sin aplicarlo
+      config get <clave> [fichero]           muestra un ajuste y de dónde sale
+      config set <clave> <valor> [fichero]   cambia un ajuste (se comprueba antes)
+      run [fichero]           ejecuta el nodo (servicio)
 unknown-command = Orden desconocida: { $command }. Ejecuta «{ $name } help» para ver la lista.
 arg-not-text = Un argumento no es texto válido (UTF-8). No se ha hecho nada.
 env-not-text = La variable de entorno { $name } no es texto válido (UTF-8). Corrígela o quítala.
@@ -48,3 +51,7 @@ run-stopping = Parando el nodo Java.
 run-killed = El nodo Java no se paró a tiempo y se ha forzado su cierre.
 run-health = Salud del nodo Java: { $status }.
 run-no-signals = No se pueden vigilar las señales de parada; no se arranca.
+write-permission-denied = No se pudo escribir { $path }: permiso denegado. No se ha cambiado nada.
+write-other = No se pudo escribir { $path }. No se ha cambiado nada.
+config-set-done = { $path }: { $key } cambiado. El fichero anterior se guarda como { $path }.bak.
+config-set-hidden = Ojo: la variable de entorno { $name } tapa { $key }, así que el valor en uso no cambia hasta que la quites.

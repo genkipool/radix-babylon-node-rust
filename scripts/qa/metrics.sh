@@ -11,7 +11,7 @@ while read -r n f; do
     [ "$n" -gt "$MAX_RUST_FILE_LINES" ] && { echo "  $f: $n lines" >&2; fail=1; }
 done < <(find crates -name '*.rs' -not -path '*/target/*' -exec wc -l {} + | grep -v ' total$')
 echo "== functions defined in more than one crate =="
-sources=$(find crates/*/src -name '*.rs' -not -name 'tests.rs' -not -path '*/tests/*' | sort)
+sources=$(find crates/*/src -name '*.rs' -not -name 'tests.rs' -not -name '*_tests.rs' -not -path '*/tests/*' | sort)
 dupes=$(xargs grep -hoE '^\s*(pub(\([a-z]+\))? )?(const )?(async )?fn [a-z_0-9]+' <<<"$sources" \
     | sed -E 's/.*fn //' | grep -vE '^(main|run|new|default|fmt|from|drop|clone|next|as_str|code|tag|source|ok|fail)$' | sort | uniq -d)
 while read -r name; do
@@ -22,7 +22,9 @@ while read -r name; do
     fi
 done <<<"$dupes"
 echo "== comments in English =="
-spanish=$( (find crates -name '*.rs'; find scripts -name '*.sh') | xargs grep -nE '^\s*(//|#)' \
+# Rust and shell comments, and the comments of every message catalog (a translated catalog
+# still keeps its notes in English for whoever edits it).
+spanish=$( (find crates -name '*.rs'; find scripts -name '*.sh'; find crates -name '*.ftl') | xargs grep -nE '^\s*(//|#)' \
     | grep -vE '#\[|#!\[|#!/' | grep -v '«' \
     | grep -icE '\b(el|la|los|las|una|que|para|con|por|desde|cuando|porque)\b.*\b(el|la|los|las|una|que|para|con|por)\b' || true)
 [ "$spanish" -gt 0 ] && { echo "  $spanish comment lines look Spanish" >&2; fail=1; }
