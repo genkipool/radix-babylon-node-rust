@@ -150,7 +150,7 @@ impl Runner<'_> {
             self.last_health = Some(health);
             self.say(
                 "run-health",
-                &[("status", Arg::Text(&format!("{health:?}")))],
+                &[("status", Arg::Text(radixd_admin_core::health_name(health)))],
             );
         }
         Some(Event::Probe { at, health })
