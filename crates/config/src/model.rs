@@ -120,6 +120,10 @@ pub struct JavaSection {
     /// the distribution directory, as in the node's image; a node installed by `babylonnode`
     /// runs from its configuration directory instead.
     pub working_dir: Option<String>,
+    /// The keystore password as a systemd credential: the file the unit loads (`*.cred`,
+    /// encrypted by `systemd-creds`, or a root-only plain file). radixd hands it to the node, so
+    /// it is no longer in the environment file. Unset, the environment file holds it.
+    pub keystore_password_credential: Option<String>,
 }
 
 /// `[admin]`: the local administration socket (plan §3.1).
@@ -261,6 +265,7 @@ impl Config {
                 stop_grace_seconds: Some(0),
                 class_data_archive: Some(String::new()),
                 working_dir: Some(String::new()),
+                keystore_password_credential: Some(String::new()),
             },
             admin: AdminSection {
                 socket: Some(String::new()),

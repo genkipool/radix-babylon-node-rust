@@ -10,8 +10,9 @@ use std::io::{ErrorKind, Write as _};
 use std::process::ExitCode;
 
 use radix_babylon_node_rust::{
-    AskError, DEFAULT_CONFIG, Host, Outcome, ReadError, WriteError, exit, launch_refusal,
-    load_config, plan_launch, run,
+    AskError, DEFAULT_CONFIG, Host, KEYSTORE_PASSWORD_CREDENTIAL, KEYSTORE_PASSWORD_VAR, Outcome,
+    ReadError, WriteError, add_keystore_password, exit, launch_refusal, load_config, plan_launch,
+    run,
 };
 use radixd_i18n::{Arg, Catalog, Lang};
 
@@ -155,6 +156,32 @@ fn serve(path: Option<&OsString>, catalog: &Catalog) -> Outcome {
     };
     match plan_launch(&checked.config, env_text.as_deref()) {
         Ok(mut launch) => {
+            if checked
+                .config
+                .java
+                .keystore_password_credential
+                .as_deref()
+                .is_some_and(|c| !c.is_empty())
+            {
+                // systemd puts the unit's credentials in a private, memory-only directory.
+                let Some(dir) = std::env::var_os("CREDENTIALS_DIRECTORY") else {
+                    return refuse(
+                        catalog.text("run-no-credentials", &[("path", Arg::Text(&path))]),
+                    );
+                };
+                let file = std::path::Path::new(&dir).join(KEYSTORE_PASSWORD_CREDENTIAL);
+                let file = file.to_string_lossy();
+                let credential = match read_file(&file) {
+                    Ok(text) => text,
+                    Err(e) => {
+                        return refuse(catalog.text(e.message_id(), &[("path", Arg::Text(&file))]));
+                    }
+                };
+                let inherited = std::env::var_os(KEYSTORE_PASSWORD_VAR).is_some();
+                if let Err(e) = add_keystore_password(&mut launch, &credential, inherited) {
+                    return refuse(launch_refusal(&path, &e, catalog));
+                }
+            }
             if let Some(archive) = checked.config.java.class_data_archive.as_deref() {
                 class_data_fs::prepare(archive, &mut launch, catalog);
             }

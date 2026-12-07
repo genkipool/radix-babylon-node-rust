@@ -33,6 +33,37 @@ pub enum LaunchError {
         /// 1-based line.
         line: usize,
     },
+    /// The keystore password comes from a credential, but the environment also sets it.
+    PasswordTwice,
+}
+
+/// The systemd credential that holds the keystore password.
+pub const KEYSTORE_PASSWORD_CREDENTIAL: &str = "keystore-password";
+/// The variable the node reads its keystore password from (`Keys.java`).
+pub const KEYSTORE_PASSWORD_VAR: &str = "RADIX_NODE_KEYSTORE_PASSWORD";
+
+/// Gives the node the keystore password read from the credential. A single trailing newline, as
+/// an editor or `echo` leaves it, is not part of the password.
+///
+/// # Errors
+/// [`LaunchError::PasswordTwice`] when the environment file or radixd's own environment
+/// (`inherited`) already sets it: one source only, so the plain copy cannot linger unnoticed.
+pub fn add_keystore_password(
+    launch: &mut Launch,
+    credential: &str,
+    inherited: bool,
+) -> Result<(), LaunchError> {
+    if inherited || launch.env.iter().any(|(k, _)| k == KEYSTORE_PASSWORD_VAR) {
+        return Err(LaunchError::PasswordTwice);
+    }
+    let password = credential
+        .strip_suffix("\r\n")
+        .or_else(|| credential.strip_suffix('\n'))
+        .unwrap_or(credential);
+    launch
+        .env
+        .push((KEYSTORE_PASSWORD_VAR.to_owned(), password.to_owned()));
+    Ok(())
 }
 
 /// Works out the launch. `env_file` is the text of `[java] environment_file` when one is set.
@@ -87,6 +118,7 @@ pub fn launch_refusal(path: &str, err: &LaunchError, catalog: &Catalog) -> Strin
             "run-env-file-line",
             &[p, ("line", Arg::Count(count(*line)))],
         ),
+        LaunchError::PasswordTwice => catalog.text("run-password-twice", &[p]),
     }
 }
 
