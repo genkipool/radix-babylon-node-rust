@@ -1,5 +1,6 @@
 //! The process shell: reads the outside world, hands it to the library, prints the outcome.
 
+mod admin_server;
 mod shell;
 
 use std::ffi::OsString;
@@ -7,8 +8,8 @@ use std::io::{ErrorKind, Write as _};
 use std::process::ExitCode;
 
 use radix_babylon_node_rust::{
-    DEFAULT_CONFIG, Files, Outcome, ReadError, WriteError, exit, launch_refusal, load_config,
-    plan_launch, run,
+    AskError, DEFAULT_CONFIG, Host, Outcome, ReadError, WriteError, exit, launch_refusal,
+    load_config, plan_launch, run,
 };
 use radixd_i18n::{Arg, Catalog, Lang};
 
@@ -24,11 +25,15 @@ fn read_file(path: &str) -> Result<String, ReadError> {
 /// The real file system. A replacement is atomic: the new text goes to a temporary file in the
 /// same directory with the old file's permissions, is synced, the old file is kept as `.bak`, and
 /// the temporary file is renamed over it; a crash leaves either the old or the new file.
-struct RealFiles;
+struct RealHost;
 
-impl Files for RealFiles {
+impl Host for RealHost {
     fn read(&self, path: &str) -> Result<String, ReadError> {
         read_file(path)
+    }
+
+    fn ask(&self, socket: &str, request: &str) -> Result<String, AskError> {
+        ask_socket(socket, request)
     }
 
     fn replace(&self, path: &str, text: &str) -> Result<(), WriteError> {
@@ -37,6 +42,34 @@ impl Files for RealFiles {
             _ => WriteError::Other,
         })
     }
+}
+
+/// One request line out, one answer line back, five seconds at most, 64 KiB at most.
+fn ask_socket(socket: &str, request: &str) -> Result<String, AskError> {
+    use std::io::{BufRead as _, Read as _, Write as _};
+    let mut stream =
+        std::os::unix::net::UnixStream::connect(socket).map_err(|e| match e.kind() {
+            ErrorKind::PermissionDenied => AskError::PermissionDenied,
+            _ => AskError::NotRunning,
+        })?;
+    let limit = Some(std::time::Duration::from_secs(5));
+    stream
+        .set_read_timeout(limit)
+        .map_err(|_| AskError::NoAnswer)?;
+    stream
+        .set_write_timeout(limit)
+        .map_err(|_| AskError::NoAnswer)?;
+    stream
+        .write_all(format!("{request}\n").as_bytes())
+        .map_err(|_| AskError::NoAnswer)?;
+    let mut answer = String::new();
+    std::io::BufReader::new(stream.take(64 * 1024))
+        .read_line(&mut answer)
+        .map_err(|_| AskError::NoAnswer)?;
+    if answer.is_empty() {
+        return Err(AskError::NoAnswer);
+    }
+    Ok(answer.trim_end().to_owned())
 }
 
 fn replace_atomically(path: &std::path::Path, text: &str) -> std::io::Result<()> {
@@ -73,7 +106,7 @@ fn main() -> ExitCode {
             if argv.get(1).is_some_and(|a| a == "run") && argv.len() <= 3 {
                 serve(argv.get(2), &catalog)
             } else {
-                run(argv, std::env::vars_os().collect(), &catalog, &RealFiles)
+                run(argv, std::env::vars_os().collect(), &catalog, &RealHost)
             }
         }
         // Only reachable if a catalog compiled into the binary is broken; the tests load each.
@@ -109,7 +142,7 @@ fn serve(path: Option<&OsString>, catalog: &Catalog) -> Outcome {
         _ => None,
     };
     match plan_launch(&checked.config, env_text.as_deref()) {
-        Ok(launch) => shell::run(&launch, catalog),
+        Ok(launch) => shell::run(&launch, checked.config.admin_socket(), catalog),
         Err(e) => refuse(launch_refusal(&path, &e, catalog)),
     }
 }

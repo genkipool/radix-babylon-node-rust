@@ -6,14 +6,14 @@ use std::fmt::Write as _;
 use radixd_config::{ConfigError, Origin};
 use radixd_i18n::{Arg, Catalog};
 
-use crate::{Files, Outcome, ReadError, count, exit, line, prefixed_env};
+use crate::{Host, Outcome, ReadError, count, exit, line, prefixed_env};
 
 pub(crate) fn config_get(
     key: &str,
     path: &str,
     vars: Vec<(OsString, OsString)>,
     catalog: &Catalog,
-    files: &dyn Files,
+    files: &dyn Host,
 ) -> Outcome {
     let checked = match load_config(path, vars, catalog, &|p| files.read(p)) {
         Ok(c) => c,
@@ -40,7 +40,7 @@ pub(crate) fn config_set(
     path: &str,
     vars: Vec<(OsString, OsString)>,
     catalog: &Catalog,
-    files: &dyn Files,
+    files: &dyn Host,
 ) -> Outcome {
     let env = match prefixed_env(vars) {
         Ok(env) => env,

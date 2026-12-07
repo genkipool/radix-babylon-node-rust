@@ -18,9 +18,9 @@ mod warnings;
 
 pub use edit::{Edited, set_key};
 pub use model::{
-    ArchiveSection, Config, DEFAULT_HEALTH_URL, DEFAULT_STOP_GRACE_SECONDS, Destination,
-    IndexSection, IrohSection, JavaSection, Network, NodeType, RelaySection, ServeMode,
-    SnapshotsSection,
+    AdminSection, ArchiveSection, Config, DEFAULT_ADMIN_SOCKET, DEFAULT_HEALTH_URL,
+    DEFAULT_STOP_GRACE_SECONDS, Destination, IndexSection, IrohSection, JavaSection, Network,
+    NodeType, RelaySection, ServeMode, SnapshotsSection,
 };
 pub use overrides::{ENV_PREFIX, Origin, Origins};
 pub use warnings::Warning;

@@ -7,6 +7,7 @@ usage =
       config get <key> [file]          show a setting and where it comes from
       config set <key> <value> [file]  change a setting (checked first)
       run [file]              run the node (service)
+      status [--json] [file]  the running node's state (exit 0 healthy, 1 warning, 2 critical)
 unknown-command = Unknown command: { $command }. Run "{ $name } help" for the list.
 arg-not-text = An argument is not valid text (UTF-8). Nothing was done.
 env-not-text = The environment variable { $name } is not valid text (UTF-8). Fix or unset it.
@@ -55,3 +56,21 @@ write-permission-denied = Could not write { $path }: permission denied. Nothing 
 write-other = Could not write { $path }. Nothing was changed.
 config-set-done = { $path }: { $key } changed. The previous file is kept as { $path }.bak.
 config-set-hidden = Note: the environment variable { $name } overrides { $key }, so the running value does not change until it is removed.
+ask-not-running = radixd is not running (nothing answers on { $socket }).
+ask-permission-denied = Not allowed to talk to radixd on { $socket }: run as the node's user or with sudo.
+ask-no-answer = radixd did not answer on { $socket } in time.
+ask-refused = radixd refused the request ({ $code }).
+status-phase-waiting = radixd { $version }: the Java node is stopped and will be started again shortly.
+status-phase-booting = radixd { $version }: the Java node is starting.
+status-phase-running = radixd { $version }: the Java node is running.
+status-phase-stopping = radixd { $version }: the Java node is stopping.
+status-phase-stopped = radixd { $version }: stopped.
+status-health-up = Health: up to date.
+status-health-syncing = Health: catching up with the network.
+status-health-out_of_sync = Health: behind the network.
+status-health-booting_pre_genesis = Health: before genesis.
+status-health-unknown = Health: answered with a state this version does not know.
+status-health-unreachable = Health: not answering.
+status-pid = Process: { $pid }
+status-restarts = Restarts: { $restarts } in { $minutes } min
+run-no-socket = Could not open the administration socket { $socket } (another radixd running, or no permission); not starting.

@@ -4,7 +4,7 @@ use std::os::unix::ffi::OsStringExt as _;
 use radixd_config::{ConfigError, Warning};
 use radixd_i18n::Lang;
 
-use crate::tests::{FULL, FakeFiles, argv, catalog, invoke};
+use crate::tests::{FULL, FakeHost, argv, catalog, invoke};
 use crate::*;
 
 use super::refusal;
@@ -139,7 +139,7 @@ fn every_config_error_has_its_own_sentence() {
 
 #[test]
 fn config_get_shows_a_value_and_its_origin() {
-    let files = FakeFiles::of(FULL);
+    let files = FakeHost::of(FULL);
     let c = catalog(Lang::En);
     let out = run(
         argv(&["radixd", "config", "get", "iroh.serve", "f"]),
@@ -187,7 +187,7 @@ fn config_get_shows_a_value_and_its_origin() {
 
 #[test]
 fn config_set_writes_only_a_valid_result_and_reports_warnings_and_hiding() {
-    let files = FakeFiles::of(FULL);
+    let files = FakeHost::of(FULL);
     let c = catalog(Lang::En);
     let out = run(
         argv(&["radixd", "config", "set", "iroh.serve", "public", "f"]),
@@ -239,7 +239,7 @@ fn config_set_writes_only_a_valid_result_and_reports_warnings_and_hiding() {
 #[test]
 fn config_set_failures_change_nothing() {
     let c = catalog(Lang::Es);
-    let mut files = FakeFiles::of(FULL);
+    let mut files = FakeHost::of(FULL);
     files.fail_writes = true;
     let out = run(
         argv(&["radixd", "config", "set", "iroh.serve", "public", "f"]),

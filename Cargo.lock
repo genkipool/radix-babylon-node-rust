@@ -226,13 +226,24 @@ checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
 name = "radix-babylon-node-rust"
 version = "0.0.1"
 dependencies = [
+ "radixd-admin-core",
  "radixd-config",
  "radixd-i18n",
  "radixd-supervisor",
  "rustix",
+ "serde_json",
  "signal-hook",
  "tempfile",
  "ureq",
+]
+
+[[package]]
+name = "radixd-admin-core"
+version = "0.0.1"
+dependencies = [
+ "radixd-supervisor",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

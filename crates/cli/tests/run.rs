@@ -26,7 +26,8 @@ fn radixd(dir: &std::path::Path, grace: u32) -> Child {
         format!(
             "schema_version = 1\nnetwork = \"localnet\"\nnode_type = \"full\"\n[java]\n\
              dist_dir = \"{d}\"\nconfig_file = \"{d}/node.config\"\nenvironment_file = \"{e}\"\n\
-             health_url = \"http://127.0.0.1:9/system/health\"\nstop_grace_seconds = {grace}\n",
+             health_url = \"http://127.0.0.1:9/system/health\"\nstop_grace_seconds = {grace}\n\
+             [admin]\nsocket = \"{d}/admin.sock\"\n",
             d = dir.display(),
             e = env_file.display()
         ),
@@ -181,4 +182,68 @@ fn config_set_replaces_the_real_file_atomically_with_a_backup_and_the_same_mode(
     let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode, 0o640);
     assert!(!dir.path().join(".radixd.toml.tmp").exists());
+}
+
+#[test]
+fn status_asks_the_running_service_over_its_socket() {
+    let dir = tempfile::tempdir().unwrap();
+    fake_node(
+        dir.path(),
+        "trap 'exit 0' TERM; while :; do sleep 0.1; done",
+    );
+    let child = radixd(dir.path(), 5);
+    let socket = dir.path().join("admin.sock");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !socket.exists() {
+        assert!(Instant::now() < deadline, "no socket");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let mode = std::fs::metadata(&socket).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600);
+    std::thread::sleep(Duration::from_millis(700));
+    let out = Command::new(env!("CARGO_BIN_EXE_radixd"))
+        .args([
+            "status",
+            "--json",
+            dir.path().join("radixd.toml").to_str().unwrap(),
+        ])
+        .env("LANG", "C")
+        .output()
+        .unwrap();
+    // Booting (the fake node never answers health): a warning, with its pid.
+    assert_eq!(
+        out.status.code(),
+        Some(1),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["phase"], "booting");
+    assert!(v["pid"].as_u64().is_some());
+    term(&child);
+    let (code, err) = finish(child, Duration::from_secs(5));
+    assert_eq!(code, 0, "{err}");
+    assert!(!socket.exists(), "the socket is removed on exit");
+}
+
+#[test]
+fn a_stale_socket_is_replaced_and_a_second_radixd_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    fake_node(
+        dir.path(),
+        "trap 'exit 0' TERM; while :; do sleep 0.1; done",
+    );
+    // A socket file left by a crash: nobody listens on it.
+    let socket = dir.path().join("admin.sock");
+    drop(std::os::unix::net::UnixListener::bind(&socket).unwrap());
+    assert!(socket.exists());
+    let first = radixd(dir.path(), 5);
+    std::thread::sleep(Duration::from_millis(800));
+    let second = radixd(dir.path(), 5);
+    let (code, err) = finish(second, Duration::from_secs(5));
+    assert_eq!(code, 2, "{err}");
+    assert!(err.contains("another radixd running"), "{err}");
+    term(&first);
+    let (code, err) = finish(first, Duration::from_secs(5));
+    assert_eq!(code, 0, "{err}");
 }

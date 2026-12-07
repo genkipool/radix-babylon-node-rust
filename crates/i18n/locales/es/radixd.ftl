@@ -7,6 +7,7 @@ usage =
       config get <clave> [fichero]           muestra un ajuste y de dónde sale
       config set <clave> <valor> [fichero]   cambia un ajuste (se comprueba antes)
       run [fichero]           ejecuta el nodo (servicio)
+      status [--json] [fichero]  estado del nodo en marcha (sale 0 sano, 1 aviso, 2 crítico)
 unknown-command = Orden desconocida: { $command }. Ejecuta «{ $name } help» para ver la lista.
 arg-not-text = Un argumento no es texto válido (UTF-8). No se ha hecho nada.
 env-not-text = La variable de entorno { $name } no es texto válido (UTF-8). Corrígela o quítala.
@@ -55,3 +56,21 @@ write-permission-denied = No se pudo escribir { $path }: permiso denegado. No se
 write-other = No se pudo escribir { $path }. No se ha cambiado nada.
 config-set-done = { $path }: { $key } cambiado. El fichero anterior se guarda como { $path }.bak.
 config-set-hidden = Ojo: la variable de entorno { $name } tapa { $key }, así que el valor en uso no cambia hasta que la quites.
+ask-not-running = radixd no está en marcha (nadie responde en { $socket }).
+ask-permission-denied = Sin permiso para hablar con radixd en { $socket }: ejecútalo como el usuario del nodo o con sudo.
+ask-no-answer = radixd no respondió a tiempo en { $socket }.
+ask-refused = radixd rechazó la petición ({ $code }).
+status-phase-waiting = radixd { $version }: el nodo Java está parado y se volverá a arrancar en breve.
+status-phase-booting = radixd { $version }: el nodo Java está arrancando.
+status-phase-running = radixd { $version }: el nodo Java está en marcha.
+status-phase-stopping = radixd { $version }: el nodo Java se está parando.
+status-phase-stopped = radixd { $version }: parado.
+status-health-up = Salud: al día.
+status-health-syncing = Salud: poniéndose al día con la red.
+status-health-out_of_sync = Salud: por detrás de la red.
+status-health-booting_pre_genesis = Salud: antes de la génesis.
+status-health-unknown = Salud: respondió con un estado que esta versión no conoce.
+status-health-unreachable = Salud: no responde.
+status-pid = Proceso: { $pid }
+status-restarts = Reinicios: { $restarts } en { $minutes } min
+run-no-socket = No se pudo abrir el socket de administración { $socket } (otro radixd en marcha, o sin permiso); no se arranca.

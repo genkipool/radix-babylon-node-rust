@@ -5,7 +5,7 @@
 set -uo pipefail
 export LC_ALL=C
 cd "$(dirname "$0")/../.." || exit 1
-PEDANTIC=(config i18n cli supervisor)
+PEDANTIC=(config i18n cli supervisor admin-core)
 fail=0
 for toml in crates/*/Cargo.toml; do
     if ! python3 -I - "$toml" <<'PY'

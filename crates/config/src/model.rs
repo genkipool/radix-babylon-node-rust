@@ -115,6 +115,17 @@ pub struct JavaSection {
     pub stop_grace_seconds: Option<u32>,
 }
 
+/// `[admin]`: the local administration socket (plan §3.1).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AdminSection {
+    /// Path of the Unix socket the CLI talks to; it is created 0600.
+    pub socket: Option<String>,
+}
+
+/// Default administration socket.
+pub const DEFAULT_ADMIN_SOCKET: &str = "/run/radixd/admin.sock";
+
 /// Default System API health URL of a node on this machine.
 pub const DEFAULT_HEALTH_URL: &str = "http://127.0.0.1:3336/system/health";
 /// Default stop grace.
@@ -149,6 +160,9 @@ pub struct Config {
     /// `[java]`.
     #[serde(default)]
     pub java: JavaSection,
+    /// `[admin]`.
+    #[serde(default)]
+    pub admin: AdminSection,
 }
 
 impl Config {
@@ -181,6 +195,12 @@ impl Config {
             .unwrap_or(DEFAULT_HEALTH_URL)
     }
 
+    /// The administration socket, after the default.
+    #[must_use]
+    pub fn admin_socket(&self) -> &str {
+        self.admin.socket.as_deref().unwrap_or(DEFAULT_ADMIN_SOCKET)
+    }
+
     /// The Java node's stop grace, after the default.
     #[must_use]
     pub fn stop_grace_seconds(&self) -> u32 {
@@ -198,6 +218,7 @@ impl Config {
         out.snapshots.enabled = Some(self.snapshots_enabled());
         out.java.health_url = Some(self.health_url().to_owned());
         out.java.stop_grace_seconds = Some(self.stop_grace_seconds());
+        out.admin.socket = Some(self.admin_socket().to_owned());
         out
     }
 
@@ -230,6 +251,9 @@ impl Config {
                 environment_file: Some(String::new()),
                 health_url: Some(String::new()),
                 stop_grace_seconds: Some(0),
+            },
+            admin: AdminSection {
+                socket: Some(String::new()),
             },
         }
     }

@@ -1,0 +1,111 @@
+use super::*;
+
+fn status(phase: &str, health: Option<&str>) -> Status {
+    Status {
+        schema: SCHEMA,
+        version: "0.0.1".into(),
+        phase: phase.into(),
+        health: health.map(str::to_owned),
+        pid: Some(42),
+        restarts: 0,
+        uptime_seconds: 5,
+    }
+}
+
+#[test]
+fn requests_are_read_and_anything_else_is_refused() {
+    assert_eq!(parse_request(r#"{"method":"status"}"#), Ok(Request::Status));
+    assert_eq!(
+        parse_request(" {\"method\":\"status\"}\n"),
+        Ok(Request::Status)
+    );
+    for bad in [
+        "",
+        "status",
+        r#"{"method":"shutdown"}"#,
+        r#"{"method":"status","x":1}"#,
+    ] {
+        assert_eq!(
+            parse_request(bad).unwrap_err().error,
+            "bad-request",
+            "{bad}"
+        );
+    }
+    let long = format!(
+        r#"{{"method":"status","pad":"{}"}}"#,
+        "x".repeat(MAX_REQUEST_BYTES)
+    );
+    assert_eq!(parse_request(&long).unwrap_err().error, "too-long");
+}
+
+#[test]
+fn a_status_round_trips_and_refusals_are_told_apart() {
+    let s = status("running", Some("up"));
+    assert_eq!(parse_status(&encode(&s)), Ok(s));
+    assert_eq!(
+        parse_status(&encode(&refuse_with("too-long"))),
+        Err("too-long".into())
+    );
+    assert_eq!(parse_status("garbage"), Err("bad-answer".into()));
+}
+
+#[test]
+fn verdicts_follow_the_plan_exit_codes() {
+    assert_eq!(verdict(&status("running", Some("up"))), Verdict::Healthy);
+    for (p, h) in [
+        ("running", Some("syncing")),
+        ("booting", None),
+        ("waiting", None),
+        ("running", Some("unknown")),
+    ] {
+        assert_eq!(verdict(&status(p, h)), Verdict::Warning, "{p} {h:?}");
+    }
+    for (p, h) in [
+        ("running", Some("out_of_sync")),
+        ("running", Some("unreachable")),
+        ("stopped", None),
+        ("stopping", Some("up")),
+    ] {
+        assert_eq!(verdict(&status(p, h)), Verdict::Critical, "{p} {h:?}");
+    }
+    assert_eq!(Verdict::Critical as u8, 2);
+}
+
+#[test]
+fn every_phase_and_health_has_a_name() {
+    let phases = [
+        Phase::Waiting { start_at: 0 },
+        Phase::Booting,
+        Phase::Running { last: Health::Up },
+        Phase::Stopping {
+            since: 0,
+            shutdown: true,
+        },
+        Phase::Stopped,
+    ];
+    let names: Vec<&str> = phases.into_iter().map(phase_name).collect();
+    assert_eq!(
+        names,
+        ["waiting", "booting", "running", "stopping", "stopped"]
+    );
+    let healths = [
+        Health::Up,
+        Health::Syncing,
+        Health::OutOfSync,
+        Health::BootingPreGenesis,
+        Health::Unknown,
+        Health::Unreachable,
+    ];
+    let names: Vec<&str> = healths.into_iter().map(health_name).collect();
+    assert_eq!(
+        names,
+        [
+            "up",
+            "syncing",
+            "out_of_sync",
+            "booting_pre_genesis",
+            "unknown",
+            "unreachable"
+        ]
+    );
+}
