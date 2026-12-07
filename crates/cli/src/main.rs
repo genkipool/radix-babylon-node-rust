@@ -105,6 +105,8 @@ fn main() -> ExitCode {
             let argv: Vec<OsString> = std::env::args_os().collect();
             if argv.get(1).is_some_and(|a| a == "run") && argv.len() <= 3 {
                 serve(argv.get(2), &catalog)
+            } else if argv.get(1).is_some_and(|a| a == "mcp") && argv.len() <= 3 {
+                mcp(argv.get(2), &catalog)
             } else {
                 run(argv, std::env::vars_os().collect(), &catalog, &RealHost)
             }
@@ -152,5 +154,42 @@ fn refuse(text: String) -> Outcome {
         code: exit::CRITICAL,
         stdout: String::new(),
         stderr: format!("{text}\n"),
+    }
+}
+
+/// `babylon-nodecli-rust mcp [config]`: the MCP server on stdin/stdout, one JSON line each way.
+fn mcp(path: Option<&OsString>, catalog: &Catalog) -> Outcome {
+    use std::io::{BufRead as _, Read as _, Write as _};
+    let tools = radix_babylon_node_rust::HostTools {
+        host: &RealHost,
+        path: path.map_or_else(
+            || DEFAULT_CONFIG.to_owned(),
+            |p| p.to_string_lossy().into_owned(),
+        ),
+        vars: std::env::vars_os().collect(),
+        catalog,
+    };
+    let limit = u64::try_from(radixd_mcp::MAX_LINE_BYTES + 2).unwrap_or(u64::MAX);
+    let mut input = std::io::stdin().lock();
+    let mut out = std::io::stdout().lock();
+    loop {
+        let mut line = String::new();
+        // A line longer than the limit arrives cut and is answered as an invalid request.
+        match (&mut input).take(limit).read_line(&mut line) {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {}
+        }
+        if let Some(answer) = radixd_mcp::handle(line.trim_end(), &tools)
+            && writeln!(out, "{answer}")
+                .and_then(|()| out.flush())
+                .is_err()
+        {
+            break;
+        }
+    }
+    Outcome {
+        code: exit::OK,
+        stdout: String::new(),
+        stderr: String::new(),
     }
 }
