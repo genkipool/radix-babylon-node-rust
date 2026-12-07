@@ -19,7 +19,30 @@ fn host(node_config: &str, env: &str, env_mode: u32) -> FakeHost {
     h.modes
         .borrow_mut()
         .insert("/srv/environment".into(), env_mode);
+    // A sound machine: memory to spare, clock synchronised, P2P port 30000 (7530) listening,
+    // and a running node (process 42) allowed 65536 files.
+    put(
+        "/proc/meminfo",
+        "MemTotal: 16000000 kB\nMemAvailable: 8000000 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n",
+    );
+    put(
+        "/proc/net/tcp",
+        "  sl  local_address rem_address   st\n   0: 00000000:7530 00000000:0000 0A\n",
+    );
+    put(
+        "/proc/42/limits",
+        "Max open files            65536                65536                files\n",
+    );
+    h.commands.borrow_mut().insert(
+        "timedatectl show -p NTPSynchronized --value".into(),
+        "yes\n".into(),
+    );
     h
+}
+
+/// The service's status answer for a node running as process 42.
+fn running_42() -> String {
+    r#"{"schema":1,"version":"0","phase":"running","health":"up","pid":42,"restarts":0,"uptime_seconds":1}"#.into()
 }
 
 fn run(h: &FakeHost, lang: Lang) -> Outcome {
@@ -33,11 +56,12 @@ fn run(h: &FakeHost, lang: Lang) -> Outcome {
 
 #[test]
 fn a_healthy_installation_is_all_ok() {
-    let h = host(
+    let mut h = host(
         "network.id=2\ndb.location=/srv/data\napi.core.bind_address=127.0.0.1\n",
         "JAVA_OPTS=\"-Xmx2g\"\n",
         0o600,
     );
+    h.answer = Ok(running_42());
     h.free
         .borrow_mut()
         .insert("/srv/data".into(), 100_000_000_000);
@@ -52,6 +76,60 @@ fn a_healthy_installation_is_all_ok() {
         out.stdout
     );
     assert!(out.stdout.contains("100 GB free"));
+    for text in [
+        "clock is synchronised",
+        "P2P port 30000",
+        "open 65536 files",
+        "15.2 GiB in all",
+    ] {
+        assert!(out.stdout.contains(text), "missing {text}:\n{}", out.stdout);
+    }
+}
+
+#[test]
+fn json_lists_every_finding_with_its_level_id_and_sentence() {
+    let mut h = host(
+        "network.p2p.listen_port=30001\ndb.location=/srv/data\n",
+        "",
+        0o600,
+    );
+    h.answer = Ok(running_42());
+    h.http
+        .borrow_mut()
+        .insert(HEALTH.into(), r#"{"status":"UP"}"#.into());
+    h.files.borrow_mut().insert(
+        "/proc/42/limits".into(),
+        Ok("Max open files            1024                 4096                 files\n".into()),
+    );
+    let out = crate::run(
+        argv(&["b", "doctor", "--json", "/etc/radixd/radixd.toml"]),
+        vec![],
+        &catalog(Lang::Es),
+        &h,
+    );
+    assert_eq!(out.code, exit::WARNING, "{}", out.stdout);
+    let doc: serde_json::Value = serde_json::from_str(&out.stdout).unwrap();
+    assert_eq!(doc["worst"], "warning");
+    let items = doc["findings"].as_array().unwrap();
+    let by_id = |id: &str| items.iter().find(|f| f["id"] == id).cloned().unwrap();
+    assert_eq!(by_id("doctor-p2p-closed")["args"]["port"], "30001");
+    assert_eq!(by_id("doctor-files-low")["level"], "warning");
+    assert!(
+        by_id("doctor-files-low")["message"]
+            .as_str()
+            .unwrap()
+            .contains("LimitNOFILE=65536")
+    );
+    // With the default path too; nothing that does not answer is probed for P2P or files.
+    let quiet = host("", "", 0o600);
+    let out = crate::run(
+        argv(&["b", "doctor", "--json"]),
+        vec![],
+        &catalog(Lang::En),
+        &quiet,
+    );
+    assert_eq!(out.code, exit::CRITICAL);
+    assert!(!out.stdout.contains("doctor-p2p") && !out.stdout.contains("doctor-files"));
 }
 
 #[test]

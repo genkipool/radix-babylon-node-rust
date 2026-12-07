@@ -10,7 +10,7 @@ usage =
       systemd unit [--user=NOMBRE] [fichero]  muestra la unidad systemd endurecida para radixd
       import [--unit=FICHERO] imprime un radixd.toml para un nodo que babylon-nodecli lleva con systemd
       key info [fichero]      la clave pública y la dirección del nodo, para registrarlo como validador
-      doctor [fichero]        revisa la instalación y dice qué arreglar (no cambia nada)
+      doctor [--json] [fichero] revisa la instalación y la máquina, dice qué arreglar (no cambia nada)
       status [--json] [fichero]  estado del nodo en marcha (sale 0 sano, 1 aviso, 2 crítico)
 unknown-command = Orden desconocida: { $command }. Ejecuta «{ $name } help» para ver la lista.
 arg-not-text = Un argumento no es texto válido (UTF-8). No se ha hecho nada.
@@ -130,3 +130,14 @@ doctor-disk-unknown = No se pudo saber cuánto espacio libre hay en { $path }.
 doctor-health-up = El nodo responde y está al día con la red.
 doctor-health-other = El nodo responde, pero su salud es { $status }.
 doctor-health-unreachable = El nodo no responde a la comprobación de salud en { $url }. ¿Está en marcha?
+doctor-memory = Memoria: { $total } GiB en total, { $available } GiB disponibles, { $swap } GiB de swap en uso.
+doctor-memory-low = Queda menos del 10 % de la memoria disponible ({ $available } de { $total } GiB). Baja el heap de Java u otros servicios, o añade memoria.
+doctor-swap-high = Más de la mitad del swap está en uso ({ $swap } GiB): un nodo que usa swap se queda atrás. Añade memoria o baja el heap de Java.
+doctor-clock-synced = El reloj está sincronizado (NTP).
+doctor-clock-unsynced = El reloj no está sincronizado: un validador con la hora mal propone tarde o lo ignoran. Activa NTP: timedatectl set-ntp true
+doctor-clock-unknown = No se pudo saber si el reloj está sincronizado (timedatectl no respondió). Comprueba que NTP o chrony están en marcha.
+doctor-p2p-listens = El nodo escucha en el puerto P2P { $port }. Desde fuera, comprueba que el cortafuegos deja llegar a los pares.
+doctor-p2p-closed = Nadie escucha en el puerto P2P { $port }: los pares no pueden conectar. Revisa network.p2p.listen_port en el .config del nodo.
+doctor-files-ok = El nodo puede abrir { $limit } archivos.
+doctor-files-low = El nodo solo puede abrir { $limit } archivos; RocksDB necesita al menos { $min }. Pon LimitNOFILE={ $min } en su unidad systemd ("systemd unit" lo escribe).
+doctor-files-unknown = No se pudo leer el límite de archivos abiertos del nodo (proceso { $pid }). Ejecuta doctor como root o como el usuario del nodo.

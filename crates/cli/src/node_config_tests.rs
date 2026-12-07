@@ -6,7 +6,7 @@ fn the_values_radixd_needs_are_read_as_java_reads_them() {
         "# comment\n! also a comment\nnetwork.id=2\n\
          consensus.validator_address = validator_tdx_2_1abc\n\
          db.location: /srv/data\napi.system.bind_address=192.0.2.44\n\
-         api.system.port=3336\nnetwork.id=1\nno separator\nunrelated=x\n",
+         api.system.port=3336\nnetwork.id=1\nnetwork.p2p.listen_port=30001\nno separator\nunrelated=x\n",
     );
     assert_eq!(
         c,
@@ -17,6 +17,7 @@ fn the_values_radixd_needs_are_read_as_java_reads_them() {
             system_bind: Some("192.0.2.44".into()),
             system_port: Some(3336),
             api_binds: vec![("system".into(), "192.0.2.44".into())],
+            p2p_port: Some(30001),
         }
     );
     assert_eq!(c.network(), Some("mainnet"));
