@@ -54,6 +54,12 @@ impl radixd_mcp::Tools for HostTools<'_> {
         serde_json::to_value(status).map_err(|_| "encode".to_owned())
     }
 
+    fn storage(&self) -> Result<Value, String> {
+        crate::storage_cmd::gather(&self.path, self.vars.clone(), self.catalog, self.host)
+            .map(|s| crate::storage_cmd::storage_json(&s))
+            .map_err(|refused| refused.stderr.trim_end().to_owned())
+    }
+
     fn config(&self) -> Result<Value, String> {
         let checked = self.checked()?;
         let values: serde_json::Map<String, Value> = radixd_config::effective(&checked.config)

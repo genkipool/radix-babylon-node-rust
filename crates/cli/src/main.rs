@@ -67,6 +67,12 @@ impl Host for RealHost {
         Some(s.f_bavail.saturating_mul(s.f_frsize))
     }
 
+    fn now_unix(&self) -> u64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs())
+    }
+
     fn command(&self, program: &str, args: &[&str]) -> Option<String> {
         let out = std::process::Command::new(program)
             .args(args)

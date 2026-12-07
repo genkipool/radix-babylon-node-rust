@@ -72,6 +72,8 @@ pub trait Host {
     fn free_bytes(&self, path: &str) -> Option<u64>;
     /// The standard output of a short command, when it ran and succeeded.
     fn command(&self, program: &str, args: &[&str]) -> Option<String>;
+    /// Seconds since the Unix epoch.
+    fn now_unix(&self) -> u64;
 }
 
 /// Why the service could not be asked.

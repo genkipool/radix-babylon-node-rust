@@ -12,6 +12,7 @@ usage =
       key info [file]         the node's public key and address, to register it as a validator
       doctor [--json] [file]  check the installation and the machine, say what to fix (changes nothing)
       status [--json] [file]  the running node's state (exit 0 healthy, 1 warning, 2 critical)
+      storage status [--json] [file]  ledger free space and how far history pruning has got
 unknown-command = Unknown command: { $command }. Run "{ $name } help" for the list.
 arg-not-text = An argument is not valid text (UTF-8). Nothing was done.
 env-not-text = The environment variable { $name } is not valid text (UTF-8). Fix or unset it.
@@ -141,3 +142,13 @@ doctor-p2p-closed = Nothing listens on the P2P port { $port }: peers cannot conn
 doctor-files-ok = The node may open { $limit } files.
 doctor-files-low = The node may open only { $limit } files; RocksDB needs at least { $min }. Set LimitNOFILE={ $min } in its systemd unit ("systemd unit" writes it).
 doctor-files-unknown = Could not read the open-files limit of the node (process { $pid }). Run doctor as root or as the node's user.
+storage-ledger = Ledger at { $path }: { $gb } GB free.
+storage-ledger-unknown = The node's .config does not say where the ledger is (db.location).
+storage-pruning-off = History pruning: no status at { $path }. Pruning is off, or the node has not run it yet.
+storage-pruning-kept = History pruning keeps { $epochs } epochs; history is kept from version { $first }.
+storage-pruning-no-permission = It waits for permission: radixd gives it once the exported copies of that history are verified.
+storage-pruning-young = The ledger is younger than the kept window: nothing to prune yet.
+storage-pruning-left = { $left } versions left to prune, up to version { $target }.
+storage-pruning-done = Up to date: nothing below the window is left.
+storage-pruning-last = Last run { $minutes } min ago: { $pruned } transactions in { $ms } ms.
+storage-pruning-stale = The last run was { $minutes } min ago ({ $pruned } transactions in { $ms } ms): is the node running with pruning on?

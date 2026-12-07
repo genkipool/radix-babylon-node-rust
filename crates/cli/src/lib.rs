@@ -21,6 +21,7 @@ mod launch;
 mod mcp_cmd;
 mod node_config;
 mod status_cmd;
+mod storage_cmd;
 mod systemd_cmd;
 
 pub use config_cmd::load_config;
@@ -175,6 +176,16 @@ fn command(
         ["doctor", "--json"] => doctor_cmd::doctor(true, None, vars, catalog, files),
         ["doctor", "--json", path] => doctor_cmd::doctor(true, Some(path), vars, catalog, files),
         ["doctor", path] => doctor_cmd::doctor(false, Some(path), vars, catalog, files),
+        ["storage", "status"] => storage_cmd::storage_status(false, None, vars, catalog, files),
+        ["storage", "status", "--json"] => {
+            storage_cmd::storage_status(true, None, vars, catalog, files)
+        }
+        ["storage", "status", "--json", path] => {
+            storage_cmd::storage_status(true, Some(path), vars, catalog, files)
+        }
+        ["storage", "status", path] => {
+            storage_cmd::storage_status(false, Some(path), vars, catalog, files)
+        }
         ["key", "info"] => key_cmd::key_info(None, vars, catalog, files),
         ["key", "info", path] => key_cmd::key_info(Some(path), vars, catalog, files),
         ["import"] => import_cmd::import(None, catalog, files),

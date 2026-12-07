@@ -25,7 +25,8 @@ const INVALID_REQUEST: i64 = -32600;
 pub const MAX_LINE_BYTES: usize = 64 * 1024;
 
 const INSTRUCTIONS: &str = "Read-only view of a Radix node run by radixd: use node_status for \
-health, restarts and phase, and config_effective for every setting with its origin.";
+health, restarts and phase, config_effective for every setting with its origin, and \
+storage_status for the ledger's free space and how far history pruning has got.";
 
 /// What the tools read. The binary asks the running service and reads `radixd.toml`.
 pub trait Tools {
@@ -39,6 +40,11 @@ pub trait Tools {
     /// # Errors
     /// A short reason, shown to the model as a tool error.
     fn config(&self) -> Result<Value, String>;
+    /// Where the ledger is, its free space and the history pruning status, or why not.
+    ///
+    /// # Errors
+    /// A short reason, shown to the model as a tool error.
+    fn storage(&self) -> Result<Value, String>;
 }
 
 /// Handles one line. `None` for notifications, which get no answer.
@@ -126,6 +132,12 @@ fn tools_list() -> Value {
                 "description": "Every radixd.toml setting after defaults, with where each value comes from, and the warnings the configuration deserves.",
                 "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
                 "annotations": read_only,
+            },
+            {
+                "name": "storage_status",
+                "description": "Where the ledger is, its free space, and the node's history pruning: versions kept, the permitted and window limits, and the last run.",
+                "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
+                "annotations": read_only,
             }
         ],
         "ttlMs": 0,
@@ -141,7 +153,8 @@ fn call(id: &Value, params: &Value, tools: &dyn Tools) -> String {
     let outcome = match (name, args_empty) {
         (Some("node_status"), true) => tools.status(),
         (Some("config_effective"), true) => tools.config(),
-        (Some("node_status" | "config_effective"), false) => {
+        (Some("storage_status"), true) => tools.storage(),
+        (Some("node_status" | "config_effective" | "storage_status"), false) => {
             Err("this tool takes no arguments".to_owned())
         }
         _ => return error(id, INVALID_PARAMS, "unknown tool", None),
