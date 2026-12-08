@@ -228,3 +228,4 @@ api-health-followed = radixd now checks the node's health at { $url }, the Syste
 systemd-start-slow = The service started but the node does not answer at { $url } yet. Look at journalctl -u { $unit }.
 systemd-service-down = The service { $unit } is not running. Nothing more to wait for; look at journalctl -u { $unit } -n 50 to see why.
 systemd-node-stopped = The Java node stopped while starting, and radixd is restarting it. Nothing more to wait for; look at journalctl -u { $unit } -n 100 to see why (a full disk, a wrong path or the keystore password, say).
+init-no-processor = There is no official node library for this processor ({ $arch }): the release has one for x86_64 and aarch64 on Linux. Nothing was written; give a distribution built for it with --dist.

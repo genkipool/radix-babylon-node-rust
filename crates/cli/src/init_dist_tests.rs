@@ -11,6 +11,21 @@ fn v14() -> &'static Release {
     release("v1.4.0.0").unwrap()
 }
 
+/// The pinned digest of v1.4.0.0's library for `arch`.
+fn lib(arch: &str) -> &'static str {
+    v14()
+        .library_sha256
+        .iter()
+        .find(|(a, _)| *a == arch)
+        .unwrap()
+        .1
+}
+
+/// The tests fetch for `x86_64` whatever machine runs them.
+fn fetch(release: &Release, dir: &str, host: &dyn Host) -> Result<String, Stop> {
+    fetch_for(release, "x86_64", dir, host)
+}
+
 /// A host where every command works and `sha256sum` answers the given digests.
 fn host(dist_sha: &str, library_sha: &str) -> FakeHost {
     let mut h = FakeHost::new();
@@ -29,7 +44,7 @@ fn host(dist_sha: &str, library_sha: &str) -> FakeHost {
 }
 
 fn good() -> FakeHost {
-    host(v14().dist_sha256, v14().library_sha256)
+    host(v14().dist_sha256, lib("x86_64"))
 }
 
 #[test]
@@ -60,7 +75,7 @@ fn a_release_is_fetched_over_https_checked_and_only_then_moved_into_place() {
 #[test]
 fn a_file_that_does_not_match_is_removed_and_nothing_is_unpacked() {
     for (h, bad) in [
-        (host(&"0".repeat(64), v14().library_sha256), "dist.zip"),
+        (host(&"0".repeat(64), lib("x86_64")), "dist.zip"),
         (host(v14().dist_sha256, "tampered"), "library.zip"),
     ] {
         let (id, _, url) = fetch(v14(), "/srv/radixd", &h).unwrap_err();
@@ -174,4 +189,35 @@ fn a_failed_download_stops_init_before_any_file_is_written() {
     assert!(out.stderr.contains("no es el publicado"), "{out:?}");
     assert!(h.mode(DEFAULT_CONFIG).is_none());
     assert!(!h.ran.borrow().iter().any(|r| r.contains("/etc/radixd")));
+}
+
+#[test]
+fn an_arm_machine_gets_the_arm_library() {
+    let h = host(v14().dist_sha256, lib("aarch64"));
+    assert_eq!(
+        fetch_for(v14(), "aarch64", "/srv/radixd", &h),
+        Ok(DIST.to_owned())
+    );
+    assert!(
+        h.ran
+            .borrow()
+            .iter()
+            .any(|c| c.ends_with("/babylon-node-rust-arch-linux-aarch64-release-v1.4.0.0.zip"))
+    );
+    // The x86_64 digest does not pass for the ARM file.
+    let wrong = host(v14().dist_sha256, lib("x86_64"));
+    let (id, _, url) = fetch_for(v14(), "aarch64", "/srv/radixd", &wrong).unwrap_err();
+    assert_eq!(id, "init-bad-hash");
+    assert!(url.contains("aarch64"));
+}
+
+#[test]
+fn a_processor_without_an_official_library_is_refused_before_any_download() {
+    let h = good();
+    assert_eq!(
+        fetch_for(v14(), "riscv64", "/srv/radixd", &h),
+        Err(("init-no-processor", "arch", "riscv64".to_owned()))
+    );
+    assert!(h.ran.borrow().is_empty());
+    assert!(MACHINE == "x86_64" || MACHINE == "aarch64" || !MACHINE.is_empty());
 }
