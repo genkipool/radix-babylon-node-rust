@@ -37,7 +37,14 @@ pub struct UnitSpec<'a> {
 ///   whatever is left after the timeout is killed.
 /// - `TimeoutStopSec` covers the node's grace plus margin, so systemd never cuts the orderly stop.
 /// - `RuntimeDirectory` makes `/run/radixd`, where the 0600 administration socket lives.
-/// - The JVM needs to map executable memory, so `MemoryDenyWriteExecute` is not set.
+/// - The JVM needs to map executable memory, so `MemoryDenyWriteExecute` is not set; it reads
+///   `/proc/meminfo` and `/proc/cpuinfo` to size itself, so `ProcSubset=pid` is not set either.
+/// - `ProtectSystem=strict`: the whole tree is read-only but for `ReadWritePaths` (the ledger,
+///   the node's working directory, the class data archive, the audit log and radixd.toml's own
+///   folder, where the service may change its settings if the file's owner lets it).
+/// - `LimitCORE=0`: the Java process holds the keystore password; no core dump keeps it.
+/// - `MemoryMax=90%` of the machine: a runaway node is stopped before the host's other
+///   services are starved; the node's own limits (`-Xmx`, direct memory) are far below.
 /// - `ReadWritePaths` reopens what the node writes under the protected trees (`babylon-nodecli`
 ///   puts the ledger in `/home` or `/etc`); a `-` prefix skips a directory that does not exist yet.
 /// - `LimitNPROC` and `LimitMEMLOCK` are those of the node's own unit.
@@ -117,16 +124,32 @@ RuntimeDirectoryMode=0750
 LimitNOFILE=65536
 LimitNPROC=65536
 LimitMEMLOCK=infinity
+LimitCORE=0
+MemoryMax=90%
+UMask=0027
 NoNewPrivileges=true
+CapabilityBoundingSet=
+AmbientCapabilities=
 PrivateTmp=true
-ProtectSystem=full
+PrivateDevices=true
+ProtectSystem=strict
 ProtectHome=read-only
 ProtectKernelTunables=true
 ProtectKernelModules=true
+ProtectKernelLogs=true
 ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+ProtectProc=invisible
 RestrictSUIDSGID=true
-LockPersonality=true
+RestrictNamespaces=true
 RestrictRealtime=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+LockPersonality=true
+RemoveIPC=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
 {extra}
 [Install]
 WantedBy=multi-user.target

@@ -331,6 +331,9 @@ fn systemd_unit(
     {
         writable.push(dir);
     }
+    writable.extend(data_folder(checked.config.audit_log()));
+    // The service may change its own settings where the file's owner lets it (see `config_set`).
+    writable.extend(data_folder(path));
     writable.dedup();
     let prompt = catalog.text("keystore-prompt", &[]);
     systemd_cmd::print_unit(&UnitSpec {
@@ -356,6 +359,14 @@ pub(crate) fn count(n: usize) -> u64 {
 pub(crate) fn line(mut text: String) -> String {
     text.push('\n');
     text
+}
+
+/// The folder of `file`, when it is one a unit may open for writing: absolute and at least two
+/// levels deep, so `/etc` or `/var` themselves are never reopened, only a folder of their own.
+fn data_folder(file: &str) -> Option<String> {
+    let (dir, _) = file.rsplit_once('/')?;
+    (dir.starts_with('/') && dir.matches('/').count() >= 2 && !dir.contains("/../"))
+        .then(|| dir.to_owned())
 }
 
 #[cfg(test)]
