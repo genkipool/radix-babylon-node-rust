@@ -1,0 +1,263 @@
+use std::ffi::OsString;
+use std::os::unix::ffi::OsStringExt as _;
+
+use radixd_i18n::Lang;
+
+use super::*;
+use crate::tests::{FakeHost, catalog};
+
+const OLD: &str = "/srv/radixd/dist/v1.3.0.5";
+const NEW: &str = "/srv/radixd/dist/v1.4.0.0";
+const VERSION_URL: &str = "http://127.0.0.1:3334/system/version";
+
+fn toml(kind: &str) -> String {
+    format!(
+        "schema_version = 1\nnetwork = \"stokenet\"\nnode_type = \"{kind}\"\n[java]\n\
+         dist_dir = \"{OLD}\"\nconfig_file = \"/n.config\"\nenvironment_file = \"/env\"\n"
+    )
+}
+
+fn env_text(library: &str) -> String {
+    format!(
+        "MALLOC_ARENA_MAX=2\nJAVA_OPTS=\"-Djava.library.path={library}:/usr/lib/jni -server\"\n"
+    )
+}
+
+/// A machine whose node answers `running`, with v1.4.0.0 already downloaded, where every
+/// command works.
+fn host(kind: &str, running: Option<&str>) -> FakeHost {
+    let mut h = FakeHost::new();
+    h.commands_succeed = true;
+    let mut f = h.files.borrow_mut();
+    f.insert(crate::DEFAULT_CONFIG.into(), Ok(toml(kind)));
+    f.insert("/env".into(), Ok(env_text(OLD)));
+    f.insert(format!("{NEW}/bin/core"), Ok("#!/bin/sh\n".into()));
+    drop(f);
+    h.http.borrow_mut().insert(
+        radixd_config::DEFAULT_HEALTH_URL.into(),
+        r#"{"status":"SYNCING"}"#.into(),
+    );
+    if let Some(v) = running {
+        h.http
+            .borrow_mut()
+            .insert(VERSION_URL.into(), format!(r#"{{"version":"{v}"}}"#));
+    }
+    h
+}
+
+fn apply(h: &FakeHost, words: &[&str]) -> Outcome {
+    update_apply("radix-cli", words, Vec::new(), &catalog(Lang::En), h)
+}
+
+#[test]
+fn the_library_path_s_first_folder_is_found_and_replaced() {
+    let env = env_text(OLD);
+    assert_eq!(library_dir(&env).map(|(_, d)| d), Some(OLD));
+    assert_eq!(with_library(&env, NEW), env_text(NEW));
+    assert_eq!(
+        library_dir("JAVA_OPTS=-Djava.library.path=/a/b"),
+        Some((30, "/a/b"))
+    );
+    assert_eq!(library_dir("X=1\n"), None);
+    assert_eq!(with_library("X=1\n", NEW), "X=1\n");
+    assert_eq!(release_base("/srv/radixd/dist/v1.3.0.5/"), "/srv/radixd");
+    assert_eq!(
+        release_base("/etc/radixdlt/babylon/node/core"),
+        "/var/lib/radixd"
+    );
+    assert_eq!(release_base("core"), "/var/lib/radixd");
+}
+
+#[test]
+fn an_update_switches_both_files_and_restarts() {
+    let h = host("full", Some("v1.4.0.0"));
+    let out = apply(&h, &["v1.4.0.0"]);
+    assert_eq!(out.code, exit::OK, "{}", out.stderr);
+    assert!(out.stdout.starts_with("Updated to v1.4.0.0"));
+    assert!(out.stdout.contains(OLD));
+    assert!(
+        h.get(crate::DEFAULT_CONFIG)
+            .contains(&format!("dist_dir = \"{NEW}\""))
+    );
+    assert_eq!(h.get("/env"), env_text(NEW));
+    assert!(
+        h.ran
+            .borrow()
+            .contains(&"systemctl restart radixd".to_owned())
+    );
+}
+
+#[test]
+fn a_node_that_does_not_come_back_on_the_new_version_goes_back() {
+    let h = host("full", Some("v1.3.0.5"));
+    let out = apply(&h, &["v1.4.0.0"]);
+    assert_eq!(out.code, exit::CRITICAL);
+    assert!(
+        out.stderr.contains("so the node is back on"),
+        "{}",
+        out.stderr
+    );
+    assert_eq!(h.get(crate::DEFAULT_CONFIG), toml("full"));
+    assert_eq!(h.get("/env"), env_text(OLD));
+    let restarts = h
+        .ran
+        .borrow()
+        .iter()
+        .filter(|c| *c == "systemctl restart radixd")
+        .count();
+    assert_eq!(restarts, 2);
+}
+
+#[test]
+fn a_failed_way_back_says_how_to_put_it_back_by_hand() {
+    let h = host("full", None);
+    h.http.borrow_mut().clear();
+    let out = apply(&h, &["v1.4.0.0"]);
+    assert_eq!(out.code, exit::CRITICAL);
+    assert!(
+        out.stderr.contains("going back failed too"),
+        "{}",
+        out.stderr
+    );
+    assert!(out.stderr.contains(&format!("dist_dir = {OLD}")));
+    let mut ro = host("full", Some("v1.3.0.5"));
+    ro.fail_writes = true;
+    let out = apply(&ro, &["v1.4.0.0"]);
+    assert_eq!(out.code, exit::CRITICAL);
+    assert_eq!(ro.get(crate::DEFAULT_CONFIG), toml("full"));
+}
+
+#[test]
+fn requests_that_must_not_switch_change_nothing() {
+    let cases: [(&str, Option<&str>, &[&str], &str); 6] = [
+        ("full", Some("v1.4.0.0"), &[], "Usage: update"),
+        (
+            "full",
+            Some("v1.4.0.0"),
+            &["v9.9.9.9"],
+            "does not carry the checksums of v9.9.9.9",
+        ),
+        (
+            "validator",
+            Some("v1.3.0.5"),
+            &["v1.4.0.0"],
+            "This is a validator",
+        ),
+        (
+            "full",
+            Some("v1.5.0.0"),
+            &["v1.4.0.0"],
+            "older than the running version",
+        ),
+        ("full", Some("v1.4.0.0"), &["a", "b", "c"], "Usage: update"),
+        (
+            "full",
+            Some("v1.3.0.5"),
+            &["v1.4.0.0", "/nothing.toml"],
+            "/nothing.toml",
+        ),
+    ];
+    for (kind, running, words, says) in cases {
+        let h = host(kind, running);
+        let out = apply(&h, words);
+        assert_ne!(out.code, exit::OK, "{words:?}");
+        assert!(out.stderr.contains(says), "{words:?}: {}", out.stderr);
+        assert_eq!(h.get(crate::DEFAULT_CONFIG), toml(kind));
+        assert!(h.ran.borrow().is_empty(), "{words:?}");
+    }
+    // A validator goes ahead with --yes.
+    let h = host("validator", Some("v1.4.0.0"));
+    assert_eq!(apply(&h, &["--yes", "v1.4.0.0"]).code, exit::OK);
+}
+
+#[test]
+fn the_same_version_is_not_installed_twice() {
+    let h = host("full", Some("v1.4.0.0"));
+    h.files.borrow_mut().insert(
+        crate::DEFAULT_CONFIG.into(),
+        Ok(toml("full").replace(OLD, NEW)),
+    );
+    let out = apply(&h, &["v1.4.0.0"]);
+    assert_eq!(out.code, exit::OK);
+    assert!(out.stdout.contains("already runs v1.4.0.0"));
+}
+
+#[test]
+fn a_library_loaded_from_elsewhere_is_left_alone() {
+    for env in [env_text("/opt/fork"), "X=1\n".to_owned()] {
+        let h = host("full", Some("v1.3.0.5"));
+        h.files.borrow_mut().insert("/env".into(), Ok(env.clone()));
+        let out = apply(&h, &["v1.4.0.0"]);
+        assert_eq!(out.code, exit::USAGE);
+        assert!(out.stderr.contains("native library"), "{}", out.stderr);
+        assert_eq!(h.get("/env"), env);
+    }
+    let h = host("full", Some("v1.3.0.5"));
+    h.files.borrow_mut().remove("/env");
+    assert_eq!(apply(&h, &["v1.4.0.0"]).code, exit::CRITICAL);
+}
+
+#[test]
+fn a_release_the_node_s_user_cannot_open_is_not_switched_to() {
+    let mut h = host("full", Some("v1.3.0.5"));
+    h.commands_succeed = false;
+    h.commands.borrow_mut().insert(
+        "systemctl show -p User --value radixd".into(),
+        "radixd\n".into(),
+    );
+    let out = apply(&h, &["v1.4.0.0"]);
+    assert_eq!(out.code, exit::CRITICAL);
+    assert!(out.stderr.contains("cannot open"), "{}", out.stderr);
+    assert_eq!(h.get(crate::DEFAULT_CONFIG), toml("full"));
+}
+
+#[test]
+fn a_failed_download_switches_nothing() {
+    let mut h = host("full", Some("v1.3.0.5"));
+    h.commands_succeed = false;
+    h.files.borrow_mut().remove(&format!("{NEW}/bin/core"));
+    let out = apply(&h, &["v1.4.0.0"]);
+    assert_eq!(out.code, exit::CRITICAL);
+    assert_eq!(h.get(crate::DEFAULT_CONFIG), toml("full"));
+}
+
+#[test]
+fn a_variable_that_is_not_text_stops_update() {
+    let h = host("full", Some("v1.3.0.5"));
+    let vars = vec![(OsString::from("RADIXD_X"), OsString::from_vec(vec![0xff]))];
+    let out = update_apply(
+        "radix-cli",
+        &["v1.4.0.0", crate::DEFAULT_CONFIG],
+        vars,
+        &catalog(Lang::En),
+        &h,
+    );
+    assert_eq!(out.code, exit::CRITICAL);
+}
+
+#[test]
+fn the_second_node_s_unit_is_the_one_restarted() {
+    assert_eq!(
+        Service::of("/etc/radixd/validator.toml"),
+        Some(Service::Second("validator"))
+    );
+    assert_eq!(Service::of(crate::DEFAULT_CONFIG), Some(Service::First));
+    assert_eq!(Service::of("/tmp/x.toml"), None);
+    let h = host("full", Some("v1.4.0.0"));
+    let text = h.get(crate::DEFAULT_CONFIG);
+    h.files
+        .borrow_mut()
+        .insert("/etc/radixd/full.toml".into(), Ok(text));
+    let out = apply(&h, &["v1.4.0.0", "/etc/radixd/full.toml"]);
+    assert_eq!(out.code, exit::OK, "{}", out.stderr);
+    assert!(
+        h.ran
+            .borrow()
+            .contains(&"systemctl restart radixd-full".to_owned())
+    );
+    assert!(
+        h.ran
+            .borrow()
+            .contains(&"systemctl show -p User --value radixd-full".to_owned())
+    );
+}

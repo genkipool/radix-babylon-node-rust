@@ -19,6 +19,8 @@ usage =
       storage status [--json] [fichero]  espacio libre del ledger y cómo va la poda del historial
       api [fichero]           dónde escucha cada API y si la red puede llegar a ella
       api set <api> <IP[:puerto]> [--yes] [fichero]  cambia una API (core, system, prometheus, engine_state, metrics); abrirla a la red pide --yes
+      update check [fichero]  la versión del nodo frente a la última versión oficial
+      update apply <versión> [--yes] [fichero]  instala una versión junto a la actual y cambia a ella; vuelve a la anterior si el nodo no arranca sano
 unknown-command = Orden desconocida: { $command }. Ejecuta «{ $name } help» para ver la lista.
 arg-not-text = Un argumento no es texto válido (UTF-8). No se ha hecho nada.
 env-not-text = La variable de entorno { $name } no es texto válido (UTF-8). Corrígela o quítala.
@@ -235,3 +237,22 @@ run-reload-pending = Recargado: { $keys } ha cambiado en el fichero y se aplica 
 run-reload-same = Recargado: no ha cambiado nada.
 status-pending-restart = Pendiente de reinicio: { $keys } (sudo radix-cli systemd restart).
 config-set-reload = Aplícalo con sudo systemctl reload radixd: algunos ajustes se aplican al momento; radix-cli status lista los que esperan a un reinicio.
+update-installed = Instalada: { $version }
+update-installed-unknown = Instalada: desconocida (el nodo no responde en { $url }).
+update-latest = Última versión oficial: { $version } ({ $date }).
+update-latest-unknown = No se pudo preguntar a GitHub por la última versión (sin red, o GitHub lo rechazó).
+update-up-to-date = Al día.
+update-available = Hay una actualización: sudo radix-cli update apply { $version }
+update-not-pinned = Hay una actualización ({ $version }), pero este radix-cli aún no trae sus sumas de comprobación: actualiza primero radix-cli.
+update-fork = El nodo usa el fork de radixd: una versión oficial lo sustituye, junto con sus mejoras, hasta que el fork se rehaga sobre esa versión.
+update-usage = Uso: update check [fichero] | update apply <versión> [--yes] [fichero]. No se ha cambiado nada.
+update-unknown-version = Este radix-cli no trae las sumas de comprobación de { $version } (conoce { $known }). No se ha cambiado nada.
+update-already = El nodo ya usa { $version } desde { $path }. No se ha cambiado nada.
+update-library-elsewhere = El nodo carga su librería nativa desde { $path }, no desde su distribución, así que una actualización podría dejar el código Java y la librería en versiones distintas. No se ha cambiado nada; haz que -Djava.library.path en { $env } empiece por la carpeta de la distribución.
+update-validator-needs-yes = Es un validador: la actualización lo reinicia, unos 10 segundos sin propuestas. No se ha cambiado nada; repítelo con --yes, mejor justo después de una de sus propuestas.
+update-older-needs-yes = { $version } es anterior a la versión en marcha. No se ha cambiado nada; repítelo con --yes para volver a ella.
+update-not-for-user = El usuario del nodo no puede abrir { $path }. No se ha cambiado de versión; la descarga queda ahí.
+update-done = Actualizado a { $version }; el nodo responde. La distribución anterior queda en { $old }.
+update-rolled-back = { $version } no arrancó sano, así que el nodo ha vuelto a { $old }. Lo que dijo el reinicio: { $reason }
+update-rollback-failed = { $version } no arrancó sano y la vuelta atrás también falló ({ $reason }). Restáuralo a mano: dist_dir = { $old } en { $path } y la misma carpeta en -Djava.library.path de { $env }; después sudo radix-cli systemd restart.
+update-not-a-service = { $path } no lo arranca ninguna unidad de radixd (/etc/radixd/radixd.toml, full.toml o validator.toml), así que update no puede reiniciarlo. No se ha cambiado nada.
