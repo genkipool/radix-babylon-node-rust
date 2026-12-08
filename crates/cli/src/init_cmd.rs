@@ -40,6 +40,7 @@ struct InitArgs {
 fn init_args(args: &[&str]) -> Option<InitArgs> {
     let mut network = None;
     let mut tpm2_asked = false;
+    let mut indexes = Some(true);
     let mut node_type = Some(InitType::Full);
     let (mut dist, mut dir, mut host_ip, mut user, mut version) = (None, None, None, None, None);
     for a in args {
@@ -51,6 +52,13 @@ fn init_args(args: &[&str]) -> Option<InitArgs> {
         match key {
             "--network" => network = InitNetwork::from_arg(value),
             "--type" => node_type = InitType::from_arg(value),
+            "--indexes" => {
+                indexes = match value {
+                    "on" => Some(true),
+                    "off" => Some(false),
+                    _ => None,
+                };
+            }
             "--dist" => dist = Some(value.to_owned()),
             "--version" => version = Some(value.to_owned()),
             "--dir" => dir = Some(value.to_owned()),
@@ -77,6 +85,7 @@ fn init_args(args: &[&str]) -> Option<InitArgs> {
         dir,
         dist: dist.trim_end_matches('/').to_owned(),
         host_ip: host_ip.filter(|h| !h.is_empty()),
+        indexes: indexes?,
         shared: None,
     };
     let tpm2 = match (tpm2_asked, spec.node_type) {
@@ -239,6 +248,13 @@ pub(crate) fn init(name: &str, args: &[&str], catalog: &Catalog, host: &dyn Host
         Ok(None) => {}
         // Beside the first node: its directory, its user (who owns the ledger), its ledger.
         Ok(Some(first)) => {
+            // Only what the shared ledger already has: the node refuses to change it.
+            let asked = args.iter().find_map(|a| a.strip_prefix("--indexes="));
+            let has = first.ledger.execution_index;
+            if asked.is_some_and(|a| (a == "on") != has) {
+                let state = if has { "on" } else { "off" };
+                return failed(("init-shared-indexes", "state", state.to_owned()));
+            }
             spec.dir = first.dir;
             user = first.user;
             spec.shared = Some(first.ledger);

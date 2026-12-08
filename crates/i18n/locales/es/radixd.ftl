@@ -7,7 +7,7 @@ usage =
       config get <clave> [fichero]           muestra un ajuste y de dónde sale
       config set <clave> <valor> [fichero]   cambia un ajuste (se comprueba antes)
       run [fichero]           ejecuta el nodo (servicio)
-      init --network=stokenet|mainnet --dist=DIR|--version=VERSIÓN [--type=full|validator] [--dir=DIR] [--host-ip=IP] [--user=NOMBRE] [--tpm2]
+      init --network=stokenet|mainnet --dist=DIR|--version=VERSIÓN [--type=full|validator] [--indexes=on|off] [--dir=DIR] [--host-ip=IP] [--user=NOMBRE] [--tpm2]
                               un nodo nuevo desde cero (como root): usuario, ficheros, credencial y unidad
       systemd start|stop|restart [--type=full|validator]  el servicio radixd; start espera a que el nodo responda
       systemd unit [--user=NOMBRE] [fichero]  muestra la unidad systemd endurecida para radixd
@@ -179,6 +179,7 @@ init-no-ledger = { $path } no fija db.location: no se sabe qué ledger compartir
 init-no-unit-user = { $path } no dice qué usuario ejecuta el nodo (User=): el segundo nodo debe correr como el dueño del ledger compartido.
 init-next-pair = Siguiente: { $name } systemd start --type={ $type }. Comparte el ledger del nodo que ya hay: arrancar uno para el otro, y nunca corren a la vez. Tras un reinicio vuelve el primero.
 systemd-no-type = Esta máquina no tiene un nodo { $type } instalado con init. Los tipos son full y validator.
+init-shared-indexes = El ledger compartido tiene los índices en { $state }, y el nodo nunca los cambia sobre un ledger: ejecuta init sin --indexes, o con --indexes={ $state }.
 init-no-dist = No hay distribución del nodo en { $path }: debe contener bin/core.
 init-no-library = Falta la librería nativa del nodo: { $path }. Pon libcorerust.so junto a bin/ en la distribución.
 init-exists = { $path } ya existe: init nunca sustituye una instalación. Para un nodo que lleva babylon-nodecli, usa import.
