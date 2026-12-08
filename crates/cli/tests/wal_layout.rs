@@ -1,0 +1,80 @@
+//! `radixd run` puts write-ahead logs an earlier fork build left in `state_manager/wal` back where
+//! every node build replays them before it starts the node, and refuses to start on a conflict.
+#![allow(
+    clippy::unwrap_used,
+    reason = "test helpers outside #[test] functions: a failure there is the test failing"
+)]
+
+use std::io::Read as _;
+use std::os::unix::fs::PermissionsExt as _;
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::time::Duration;
+
+/// Runs radixd for a moment over a fake node whose ledger is `<dir>/ledger`; its stderr, and
+/// whether the fake node was started.
+fn run_briefly(dir: &Path) -> (String, bool) {
+    let bin = dir.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let started = dir.join("started");
+    let core = bin.join("core");
+    let script = format!("#!/bin/sh\ntouch {}\nsleep 5\n", started.display());
+    std::fs::write(&core, script).unwrap();
+    std::fs::set_permissions(&core, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let node_config = format!("db.location={}/ledger\n", dir.display());
+    std::fs::write(dir.join("node.config"), node_config).unwrap();
+    let config = dir.join("radixd.toml");
+    let text = format!(
+        "schema_version = 1\nnetwork = \"localnet\"\nnode_type = \"full\"\n[java]\n\
+         dist_dir = \"{d}\"\nconfig_file = \"{d}/node.config\"\n\
+         health_url = \"http://127.0.0.1:9/system/health\"\nstop_grace_seconds = 1\n\
+         [admin]\nsocket = \"{d}/admin.sock\"\n",
+        d = dir.display()
+    );
+    std::fs::write(&config, text).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_radixd"))
+        .args(["run", config.to_str().unwrap()])
+        .env("LANG", "C")
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(1500));
+    let pid = rustix::process::Pid::from_child(&child);
+    rustix::process::kill_process(pid, rustix::process::Signal::TERM).unwrap();
+    let _ = child.wait().unwrap();
+    let mut err = String::new();
+    child
+        .stderr
+        .take()
+        .unwrap()
+        .read_to_string(&mut err)
+        .unwrap();
+    (err, started.exists())
+}
+
+#[test]
+fn logs_in_the_old_folder_are_moved_back_before_the_node_starts() {
+    let dir = tempfile::tempdir().unwrap();
+    let wal = dir.path().join("ledger/state_manager/wal");
+    std::fs::create_dir_all(&wal).unwrap();
+    std::fs::write(wal.join("000009.log"), b"unflushed").unwrap();
+    let (err, started) = run_briefly(dir.path());
+    assert!(started, "{err}");
+    assert!(err.contains("Moved 1 write-ahead log"), "{err}");
+    let moved = dir.path().join("ledger/state_manager/000009.log");
+    assert_eq!(std::fs::read(moved).unwrap(), b"unflushed");
+    assert!(!wal.exists());
+}
+
+#[test]
+fn a_log_in_both_places_keeps_the_node_stopped() {
+    let dir = tempfile::tempdir().unwrap();
+    let wal = dir.path().join("ledger/state_manager/wal");
+    std::fs::create_dir_all(&wal).unwrap();
+    std::fs::write(wal.join("000009.log"), b"a").unwrap();
+    std::fs::write(dir.path().join("ledger/state_manager/000009.log"), b"b").unwrap();
+    let (err, started) = run_briefly(dir.path());
+    assert!(!started, "{err}");
+    assert!(err.contains("was not started"), "{err}");
+    assert_eq!(std::fs::read(wal.join("000009.log")).unwrap(), b"a");
+}
