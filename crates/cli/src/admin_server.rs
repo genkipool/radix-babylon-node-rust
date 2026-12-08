@@ -39,6 +39,17 @@ impl AdminServer {
         Ok(Self { listener, path })
     }
 
+    /// Waits up to `timeout` for a client: true when one is waiting. A signal or an error ends
+    /// the wait early (false), so the caller looks at its flags at once.
+    pub(crate) fn wait(&self, timeout: std::time::Duration) -> bool {
+        use rustix::event::{PollFd, PollFlags, Timespec, poll};
+        let Ok(timeout) = Timespec::try_from(timeout) else {
+            return false;
+        };
+        let mut fds = [PollFd::new(&self.listener, PollFlags::IN)];
+        matches!(poll(&mut fds, Some(&timeout)), Ok(n) if n > 0)
+    }
+
     /// The requests waiting now, up to a few per tick, each with the kernel's word on who sent it.
     /// A client that sends nothing readable in time is dropped.
     pub(crate) fn pending(&self) -> Vec<Pending> {

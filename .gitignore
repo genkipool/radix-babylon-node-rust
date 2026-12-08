@@ -2,3 +2,4 @@
 *.profraw
 core
 core.*
+dhat-heap.json

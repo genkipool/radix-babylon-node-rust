@@ -50,7 +50,7 @@ pub use config_cmd::load_config;
 use config_cmd::{config_get, config_set, report};
 pub use files::{
     AskError, CreateError, DEFAULT_CONFIG, Host, ReadError, WriteError, list_dir,
-    replace_atomically,
+    replace_atomically, write_whole,
 };
 pub use launch::{
     KEYSTORE_PASSWORD_CREDENTIAL, KEYSTORE_PASSWORD_FILE_VAR, KEYSTORE_PASSWORD_VAR, Launch,

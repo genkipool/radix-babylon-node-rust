@@ -2,8 +2,7 @@
 //! to use, and the stamp written before a run that makes it.
 
 use std::fs;
-use std::io::Write as _;
-use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _, OpenOptionsExt as _};
+use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _};
 use std::path::{Path, PathBuf};
 
 use radix_babylon_node_rust::Launch;
@@ -21,7 +20,7 @@ pub(crate) fn prepare(archive: &str, launch: &mut Launch, catalog: &Catalog) -> 
     let mut choice = decide(archive, fingerprint.as_deref(), &state);
     if choice == ClassData::Make {
         let stamp = fingerprint.as_deref().unwrap_or_default();
-        if write_stamp(&stamp_path(path), stamp).is_err() {
+        if radix_babylon_node_rust::write_whole(&stamp_path(path), stamp, 0o600).is_err() {
             choice = ClassData::Off;
         } else if let Err(e) = fs::remove_file(path)
             && e.kind() != std::io::ErrorKind::NotFound
@@ -142,20 +141,4 @@ fn archive_state(archive: &Path) -> ArchiveState {
         archive_after_stamp,
         private,
     }
-}
-
-/// Written whole or not at all: a temporary file, synced, renamed over the stamp.
-fn write_stamp(path: &Path, text: &str) -> std::io::Result<()> {
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".tmp");
-    let tmp = PathBuf::from(tmp);
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(&tmp)?;
-    file.write_all(text.as_bytes())?;
-    file.sync_all()?;
-    fs::rename(&tmp, path)
 }

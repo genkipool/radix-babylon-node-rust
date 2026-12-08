@@ -179,6 +179,35 @@ pub fn replace_atomically(path: &std::path::Path, text: &str) -> std::io::Result
     std::fs::File::open(dir)?.sync_all()
 }
 
+/// Writes `path` whole or not at all, created with `mode` if it is new: a temporary file beside
+/// it, synced, renamed over it, then the folder synced, so after a crash the file is the old one
+/// or the new one and the rename itself survives. For files whose loss or half-write matters
+/// (the permission to prune history, an export manifest, a stamp).
+///
+/// # Errors
+/// When the temporary file cannot be written or renamed; `path` is then untouched.
+pub fn write_whole(path: &std::path::Path, text: &str, mode: u32) -> std::io::Result<()> {
+    use std::io::Write as _;
+    use std::os::unix::fs::OpenOptionsExt as _;
+    let dir = path
+        .parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .unwrap_or(std::path::Path::new("."));
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = std::path::PathBuf::from(tmp);
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(mode)
+        .open(&tmp)?;
+    file.write_all(text.as_bytes())?;
+    file.sync_all()?;
+    std::fs::rename(&tmp, path)?;
+    std::fs::File::open(dir)?.sync_all()
+}
+
 /// Gives `path` the owner and group of `like`, when they differ (only root can, and only root
 /// meets a file of another user it may write).
 fn keep_owner(path: &std::path::Path, like: &std::fs::Metadata) -> std::io::Result<()> {

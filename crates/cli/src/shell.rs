@@ -183,7 +183,21 @@ impl Runner<'_> {
             if self.act(action, at) {
                 return done();
             }
-            std::thread::sleep(TICK);
+            self.idle(TICK);
+        }
+    }
+
+    /// Spends one tick answering the admin socket as clients arrive, instead of sleeping: a
+    /// request is answered at once, not at the next tick. Returns early on a signal.
+    fn idle(&mut self, tick: Duration) {
+        let until = Instant::now() + tick;
+        loop {
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() || !self.admin.wait(left) {
+                return;
+            }
+            let at = self.now();
+            self.serve_admin(at);
         }
     }
 
