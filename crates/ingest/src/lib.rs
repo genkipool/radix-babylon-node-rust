@@ -6,6 +6,10 @@ use radix_engine_interface::api::ModuleId;
 use radix_engine_interface::types::Emitter;
 use radixd_ledger_types::LedgerTransactionReceipt;
 
+mod balances;
+
+pub use balances::{BalanceError, VaultChange, fungible_vault_changes, fungible_vault_deltas};
+
 /// The event a fungible vault emits when it pays a fee at finalization (radix-engine
 /// `blueprints/resource/events/fungible_vault.rs`), mirrored so it decodes the same.
 #[derive(Debug, Clone, PartialEq, Eq, ScryptoSbor)]

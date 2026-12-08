@@ -1,0 +1,132 @@
+//! Fungible vault balances as the signed state changes move them.
+
+use radix_common::prelude::*;
+use radixd_ledger_types::{LedgerTransactionReceipt, SubstateChangeAction};
+
+/// A fungible vault's balance field (`FieldSubstate::V1` of the versioned
+/// `LiquidFungibleResource`), mirrored so it decodes the same.
+#[derive(Debug, Clone, PartialEq, Eq, ScryptoSbor)]
+enum BalanceField {
+    V1(BalanceFieldV1),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, ScryptoSbor)]
+struct BalanceFieldV1 {
+    payload: VersionedBalance,
+    lock_status: LockStatus,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, ScryptoSbor)]
+enum VersionedBalance {
+    V1(Decimal),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, ScryptoSbor)]
+enum LockStatus {
+    Unlocked,
+    Locked,
+}
+
+/// The vault's main partition and its balance field.
+const MAIN_PARTITION: PartitionNumber = PartitionNumber(64);
+const BALANCE_FIELD: u8 = 0;
+
+/// Why the balances of a receipt cannot be read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BalanceError {
+    /// A vault balance that does not decode.
+    Undecodable(NodeId),
+    /// A delta that does not fit a `Decimal`.
+    Overflow(NodeId),
+}
+
+fn amount(node: &NodeId, bytes: &[u8]) -> Result<Decimal, BalanceError> {
+    match scrypto_decode::<BalanceField>(bytes) {
+        Ok(BalanceField::V1(BalanceFieldV1 {
+            payload: VersionedBalance::V1(amount),
+            ..
+        })) => Ok(amount),
+        Err(_) => Err(BalanceError::Undecodable(*node)),
+    }
+}
+
+/// A fungible vault's balance before and after a transaction (`None`: the vault did not exist).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VaultChange {
+    pub previous: Option<Decimal>,
+    pub new: Option<Decimal>,
+}
+
+impl VaultChange {
+    /// New minus previous, counting a missing side as zero.
+    ///
+    /// # Errors
+    /// The vault's id, when the difference overflows.
+    pub fn delta(&self, vault: &NodeId) -> Result<Decimal, BalanceError> {
+        let zero = Decimal::ZERO;
+        self.new
+            .unwrap_or(zero)
+            .checked_sub(self.previous.unwrap_or(zero))
+            .ok_or(BalanceError::Overflow(*vault))
+    }
+}
+
+/// Every fungible vault balance a transaction wrote, before and after. A vault's partition
+/// dropped whole is not listed: the engine only drops empty vaults.
+///
+/// # Errors
+/// A balance that does not decode.
+pub fn fungible_vault_changes(
+    receipt: &LedgerTransactionReceipt,
+) -> Result<IndexMap<NodeId, VaultChange>, BalanceError> {
+    let mut changes = index_map_new();
+    for (node, partitions) in &receipt.state_changes.substate_level_changes.by_node_id {
+        if node.entity_type() != Some(EntityType::InternalFungibleVault) {
+            continue;
+        }
+        let Some(fields) = partitions.get(&MAIN_PARTITION) else {
+            continue;
+        };
+        let Some(change) = fields.get(&SubstateKey::Field(BALANCE_FIELD)) else {
+            continue;
+        };
+        let change = match change {
+            SubstateChangeAction::Create { new } => VaultChange {
+                previous: None,
+                new: Some(amount(node, new)?),
+            },
+            SubstateChangeAction::Update { new, previous } => VaultChange {
+                previous: Some(amount(node, previous)?),
+                new: Some(amount(node, new)?),
+            },
+            SubstateChangeAction::Delete { previous } => VaultChange {
+                previous: Some(amount(node, previous)?),
+                new: None,
+            },
+        };
+        changes.insert(*node, change);
+    }
+    Ok(changes)
+}
+
+/// How much each fungible vault's balance moved in a transaction; vaults that did not move are
+/// left out.
+///
+/// # Errors
+/// A balance that does not decode, or a delta that overflows.
+pub fn fungible_vault_deltas(
+    receipt: &LedgerTransactionReceipt,
+) -> Result<IndexMap<NodeId, Decimal>, BalanceError> {
+    let mut deltas = index_map_new();
+    for (vault, change) in fungible_vault_changes(receipt)? {
+        let delta = change.delta(&vault)?;
+        if !delta.is_zero() {
+            deltas.insert(vault, delta);
+        }
+    }
+    Ok(deltas)
+}
+
+#[cfg(test)]
+#[path = "balances_tests.rs"]
+mod tests;

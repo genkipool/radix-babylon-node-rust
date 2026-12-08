@@ -8,13 +8,13 @@ use radixd_ledger_types::{
 
 use super::{AmountEvent, FeeError, PayFeeEvent, fee_paid, tip_paid};
 
-fn node(kind: EntityType, n: u8) -> NodeId {
+pub(crate) fn node(kind: EntityType, n: u8) -> NodeId {
     let mut bytes = [n; NodeId::LENGTH];
     bytes[0] = kind as u8;
     NodeId(bytes)
 }
 
-fn event(emitter: Emitter, name: &str, data: Vec<u8>) -> ApplicationEvent {
+pub(crate) fn event(emitter: Emitter, name: &str, data: Vec<u8>) -> ApplicationEvent {
     ApplicationEvent {
         type_id: EventTypeIdentifier(emitter, name.to_string()),
         data,
@@ -29,7 +29,7 @@ fn pay(vault: NodeId, amount: &str) -> ApplicationEvent {
     event(Emitter::Method(vault, ModuleId::Main), "PayFeeEvent", data)
 }
 
-fn receipt(events: Vec<ApplicationEvent>) -> LedgerTransactionReceipt {
+pub(crate) fn receipt(events: Vec<ApplicationEvent>) -> LedgerTransactionReceipt {
     LedgerTransactionReceipt {
         outcome: LedgerTransactionOutcome::Failure,
         state_changes: LedgerStateChanges {
@@ -127,7 +127,7 @@ fn an_overflowing_sum_is_an_error() {
     assert_eq!(fee_paid(&receipt(vec![e(), e()])), Err(FeeError::Overflow));
 }
 
-fn dec(text: &str) -> Decimal {
+pub(crate) fn dec(text: &str) -> Decimal {
     Decimal::try_from(text).unwrap()
 }
 
