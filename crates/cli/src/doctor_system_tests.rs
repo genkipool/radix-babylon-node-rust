@@ -108,3 +108,35 @@ fn memory_reads_with_the_decimal_mark_only_in_text() {
     assert!(es.text(found[0].id, &args).contains("31,2 GiB"));
     assert_eq!(found[0].args[0].1.as_str(), "31.2");
 }
+
+fn peers_body(types: &[&str]) -> String {
+    let channels: Vec<String> = types
+        .iter()
+        .map(|t| format!(r#"{{"type":"{t}"}}"#))
+        .collect();
+    format!(
+        r#"{{"peers":[{{"channels":[{}]}},{{}}]}}"#,
+        channels.join(",")
+    )
+}
+
+#[test]
+fn a_mainnet_node_nobody_reaches_is_warned_a_test_network_only_counted() {
+    let unreached = peers_body(&["OUT", "OUT", "OTHER"]);
+    let w = peers_finding(30000, true, Some(&unreached)).unwrap();
+    assert_eq!((w.level, w.id), (Level::Warning, "doctor-p2p-no-inbound"));
+    assert!(w.args.contains(&("out", Value::Text("2".to_owned()))));
+    let stokenet = peers_finding(30000, false, Some(&unreached)).unwrap();
+    assert_eq!(
+        (stokenet.level, stokenet.id),
+        (Level::Ok, "doctor-p2p-peers")
+    );
+    let reached = peers_finding(30000, true, Some(&peers_body(&["IN", "OUT"]))).unwrap();
+    assert_eq!(reached.level, Level::Ok);
+    assert!(reached.args.contains(&("in", Value::Text("1".to_owned()))));
+    let alone = peers_finding(30000, true, Some(&peers_body(&[]))).unwrap();
+    assert_eq!(alone.level, Level::Ok);
+    assert_eq!(peers_finding(30000, true, None), None);
+    assert_eq!(peers_finding(30000, true, Some("not json")), None);
+    assert_eq!(peers_finding(30000, true, Some("{}")), None);
+}

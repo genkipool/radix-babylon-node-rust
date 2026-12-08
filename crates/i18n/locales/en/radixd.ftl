@@ -147,6 +147,8 @@ doctor-clock-unsynced = The clock is not synchronised: a validator with a wrong 
 doctor-clock-unknown = Could not tell whether the clock is synchronised (timedatectl did not answer). Make sure NTP or chrony runs.
 doctor-p2p-listens = The node listens on the P2P port { $port }. From outside, check that the firewall lets peers reach it.
 doctor-p2p-closed = Nothing listens on the P2P port { $port }: peers cannot connect. Check network.p2p.listen_port in the node's .config.
+doctor-p2p-peers = P2P connections: { $out } outgoing, { $in } incoming.
+doctor-p2p-no-inbound = No other node has connected in ({ $out } outgoing, none incoming): port { $port } is likely closed from the Internet by a firewall or NAT. A node others cannot reach does not relay for the network; open or forward the port.
 doctor-files-ok = The node may open { $limit } files.
 doctor-files-low = The node may open only { $limit } files; RocksDB needs at least { $min }. Set LimitNOFILE={ $min } in its systemd unit ("systemd unit" writes it).
 doctor-files-unknown = Could not read the open-files limit of the node (process { $pid }). Run doctor as root or as the node's user.

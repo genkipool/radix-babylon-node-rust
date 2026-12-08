@@ -147,6 +147,8 @@ doctor-clock-unsynced = El reloj no está sincronizado: un validador con la hora
 doctor-clock-unknown = No se pudo saber si el reloj está sincronizado (timedatectl no respondió). Comprueba que NTP o chrony están en marcha.
 doctor-p2p-listens = El nodo escucha en el puerto P2P { $port }. Desde fuera, comprueba que el cortafuegos deja llegar a los pares.
 doctor-p2p-closed = Nadie escucha en el puerto P2P { $port }: los pares no pueden conectar. Revisa network.p2p.listen_port en el .config del nodo.
+doctor-p2p-peers = Conexiones P2P: { $out } salientes, { $in } entrantes.
+doctor-p2p-no-inbound = Ningún otro nodo ha conectado hacia este ({ $out } salientes, ninguna entrante): el puerto { $port } probablemente está cerrado desde Internet por un cortafuegos o NAT. Un nodo al que los demás no llegan no reenvía para la red; abre o redirige el puerto.
 doctor-files-ok = El nodo puede abrir { $limit } archivos.
 doctor-files-low = El nodo solo puede abrir { $limit } archivos; RocksDB necesita al menos { $min }. Pon LimitNOFILE={ $min } en su unidad systemd ("systemd unit" lo escribe).
 doctor-files-unknown = No se pudo leer el límite de archivos abiertos del nodo (proceso { $pid }). Ejecuta doctor como root o como el usuario del nodo.

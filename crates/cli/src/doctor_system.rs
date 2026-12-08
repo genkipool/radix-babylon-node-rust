@@ -92,6 +92,39 @@ pub(crate) fn p2p_finding(port: u16, tcp: Option<&str>, tcp6: Option<&str>) -> O
     })
 }
 
+/// The check on who connects to whom, from the System API's `/system/peers`: a mainnet node that
+/// reaches out but that nobody reaches is likely behind a closed firewall or NAT. Small test
+/// networks may leave every node without inbound peers, so there it is only counted.
+pub(crate) fn peers_finding(port: u16, mainnet: bool, body: Option<&str>) -> Option<Finding> {
+    let doc: serde_json::Value = serde_json::from_str(body?).ok()?;
+    let (mut inbound, mut outbound) = (0_usize, 0_usize);
+    for peer in doc.get("peers")?.as_array()? {
+        for channel in peer
+            .get("channels")
+            .and_then(|c| c.as_array())
+            .into_iter()
+            .flatten()
+        {
+            match channel.get("type").and_then(|t| t.as_str()) {
+                Some("IN") => inbound += 1,
+                Some("OUT") => outbound += 1,
+                _ => {}
+            }
+        }
+    }
+    let (i, o, p) = (inbound.to_string(), outbound.to_string(), port.to_string());
+    let args = [
+        ("in", i.as_str()),
+        ("out", o.as_str()),
+        ("port", p.as_str()),
+    ];
+    Some(if mainnet && inbound == 0 && outbound > 0 {
+        finding(Level::Warning, "doctor-p2p-no-inbound", &args)
+    } else {
+        finding(Level::Ok, "doctor-p2p-peers", &args)
+    })
+}
+
 /// The check on the Java node's open-files limit, from `/proc/<pid>/limits`.
 pub(crate) fn open_files_finding(pid: u32, limits: Option<&str>) -> Finding {
     let soft = limits.and_then(|t| {

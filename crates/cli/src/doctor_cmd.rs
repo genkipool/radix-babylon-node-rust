@@ -7,7 +7,9 @@ use std::ffi::OsString;
 use radixd_admin_core::{Request, encode, parse_status};
 use radixd_i18n::{Arg, Catalog};
 
-use crate::doctor_system::{clock_finding, memory_findings, open_files_finding, p2p_finding};
+use crate::doctor_system::{
+    clock_finding, memory_findings, open_files_finding, p2p_finding, peers_finding,
+};
 use crate::files::Host;
 use crate::launch::KEYSTORE_PASSWORD_VAR;
 use crate::node_config::{self, NodeConfig};
@@ -201,6 +203,7 @@ pub(crate) fn doctor(
     let java = &checked.config.java;
     let set = |v: &Option<String>| v.clone().filter(|s| !s.is_empty());
     let mut p2p_port = node_config::DEFAULT_P2P_PORT;
+    let mut peers: Option<(String, bool)> = None;
     let mut findings = vec![if checked.warnings.is_empty() {
         finding(Level::Ok, "doctor-config-ok", &[("path", path)])
     } else {
@@ -225,6 +228,7 @@ pub(crate) fn doctor(
                     findings.push(disk_finding(db, host.free_bytes(db)));
                 }
                 p2p_port = node.p2p_port.unwrap_or(node_config::DEFAULT_P2P_PORT);
+                peers = Some((node.system_peers_url(), node.network() == Some("mainnet")));
             }
         },
     }
@@ -255,6 +259,9 @@ pub(crate) fn doctor(
             table("/proc/net/tcp").as_deref(),
             table("/proc/net/tcp6").as_deref(),
         ));
+        if let Some((url, mainnet)) = &peers {
+            findings.extend(peers_finding(p2p_port, *mainnet, host.get(url).as_deref()));
+        }
     }
     let pid = host
         .ask(checked.config.admin_socket(), &encode(&Request::Status))

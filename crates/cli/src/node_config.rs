@@ -72,6 +72,16 @@ impl NodeConfig {
     /// Where radixd probes health: the System API, on loopback when it listens on every address.
     #[must_use]
     pub(crate) fn system_health_url(&self) -> String {
+        self.system_url("health")
+    }
+
+    /// The node's peers and their channels, on the System API.
+    #[must_use]
+    pub(crate) fn system_peers_url(&self) -> String {
+        self.system_url("peers")
+    }
+
+    fn system_url(&self, path: &str) -> String {
         let host = match self.system_bind.as_deref() {
             None | Some("0.0.0.0" | "localhost") => "127.0.0.1".to_owned(),
             Some("::" | "[::]") => "[::1]".to_owned(),
@@ -79,7 +89,7 @@ impl NodeConfig {
             Some(h) => h.to_owned(),
         };
         let port = self.system_port.unwrap_or(DEFAULT_SYSTEM_PORT);
-        format!("http://{host}:{port}/system/health")
+        format!("http://{host}:{port}/system/{path}")
     }
 
     /// The node's metrics, on loopback when the API listens on every address.
