@@ -29,7 +29,7 @@ fn pair() -> FakeHost {
 }
 
 #[test]
-fn start_waits_for_the_node_and_stop_and_restart_only_ask_systemd() {
+fn start_and_restart_wait_for_the_node_and_stop_only_asks_systemd() {
     let h = host();
     h.files.borrow_mut().insert(
         DEFAULT_CONFIG.to_owned(),
@@ -112,4 +112,68 @@ fn a_type_this_machine_does_not_have_is_refused_before_systemctl() {
         assert!(out.stderr.contains(kind), "{out:?}");
     }
     assert!(h.ran.borrow().is_empty());
+}
+
+fn status_answer(uptime_seconds: u64, restarts: u64) -> String {
+    encode(&radixd_admin_core::Status {
+        schema: radixd_admin_core::SCHEMA,
+        version: "0.0.1".into(),
+        phase: "waiting".into(),
+        health: None,
+        pid: None,
+        restarts,
+        uptime_seconds,
+    })
+}
+
+fn with_config(h: FakeHost) -> FakeHost {
+    h.files
+        .borrow_mut()
+        .insert(DEFAULT_CONFIG.to_owned(), Ok(FULL.to_owned()));
+    h
+}
+
+#[test]
+fn a_service_that_is_not_running_ends_the_wait() {
+    let h = with_config(FakeHost::new());
+    for step in ["systemctl daemon-reload", "systemctl enable --now radixd"] {
+        h.commands.borrow_mut().insert(step.into(), String::new());
+    }
+    let out = systemd_action("b", "start", None, Vec::new(), &es(), &h);
+    assert_eq!(out.code, exit::CRITICAL);
+    assert!(
+        out.stderr.contains("journalctl -u radixd -n 50"),
+        "{}",
+        out.stderr
+    );
+    assert_eq!(h.paused.get(), START_PAUSE_SECONDS);
+}
+
+#[test]
+fn a_node_that_stops_while_starting_ends_the_wait() {
+    let mut h = with_config(host());
+    h.answer = Ok(status_answer(3, 1));
+    let out = systemd_action("b", "restart", None, Vec::new(), &es(), &h);
+    assert_eq!(out.code, exit::CRITICAL);
+    assert!(
+        out.stderr.contains("journalctl -u radixd -n 100"),
+        "{}",
+        out.stderr
+    );
+    assert_eq!(h.paused.get(), 0);
+    assert_eq!(h.ran.borrow()[0], "systemctl restart radixd");
+}
+
+#[test]
+fn restarts_from_before_the_wait_do_not_count() {
+    let mut h = with_config(host());
+    // `start` on a radixd running for an hour: its old restarts are not this start's.
+    h.answer = Ok(status_answer(3600, 4));
+    let out = systemd_action("b", "start", None, Vec::new(), &es(), &h);
+    assert_eq!(out.code, exit::WARNING);
+    assert!(out.stderr.contains("journalctl -u radixd"));
+    assert_eq!(
+        h.paused.get(),
+        u64::from(START_CHECKS) * START_PAUSE_SECONDS
+    );
 }

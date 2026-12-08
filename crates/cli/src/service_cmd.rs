@@ -1,14 +1,17 @@
 //! `systemd start|stop|restart [--type=full|validator]`. With two nodes on one machine sharing a
 //! ledger (`init_shared`), `--type` picks one: starting it stops the other (their units conflict).
-//! `start` waits until the node answers its health check.
+//! `start` and `restart` wait until the node answers its health check, and stop waiting as soon
+//! as the node or the service is seen failing, saying where to look.
 
+use radixd_admin_core::{Request, encode, parse_status};
 use radixd_i18n::{Arg, Catalog};
 
 use crate::files::Host;
 use crate::init_cmd::{Stop, run};
 use crate::{DEFAULT_CONFIG, Outcome, exit, line, load_config};
 
-/// How long `systemd start` waits for the node to answer: 120 checks, 5 seconds apart.
+/// How long `systemd start` waits for the node to answer: 120 checks, 5 seconds apart. A node
+/// that stopped, or a service that is not running, ends the wait early.
 const START_CHECKS: u32 = 120;
 const START_PAUSE_SECONDS: u64 = 5;
 
@@ -65,7 +68,7 @@ pub(crate) fn systemd_action(
             return failed(stop);
         }
     }
-    if action != "start" {
+    if action == "stop" {
         return Outcome::out(exit::OK, String::new());
     }
     let checked = match load_config(&config, vars, catalog, &|p| host.read(p)) {
@@ -73,7 +76,13 @@ pub(crate) fn systemd_action(
         Err(refused) => return refused,
     };
     let url = checked.config.health_url();
-    for _ in 0..START_CHECKS {
+    let mut watch = Watch {
+        unit: &unit,
+        socket: checked.config.admin_socket(),
+        baseline: None,
+        inactive: 0,
+    };
+    for check in 0..START_CHECKS {
         let status = host
             .get(url)
             .and_then(|b| serde_json::from_str::<serde_json::Value>(&b).ok())
@@ -87,12 +96,63 @@ pub(crate) fn systemd_action(
                 )),
             );
         }
+        let waited = u64::from(check) * START_PAUSE_SECONDS;
+        if let Some(id) = watch.failing(host, waited) {
+            return Outcome::err(
+                exit::CRITICAL,
+                line(catalog.text(id, &[("unit", Arg::Text(&unit))])),
+            );
+        }
         host.pause(START_PAUSE_SECONDS);
     }
     Outcome::err(
         exit::WARNING,
-        line(catalog.text("systemd-start-slow", &[("url", Arg::Text(url))])),
+        line(catalog.text(
+            "systemd-start-slow",
+            &[("url", Arg::Text(url)), ("unit", Arg::Text(&unit))],
+        )),
     )
+}
+
+/// What `start` watches while it waits: the service, and radixd's own count of node restarts.
+struct Watch<'a> {
+    unit: &'a str,
+    socket: &'a str,
+    /// Restarts radixd had already counted when the wait began.
+    baseline: Option<u64>,
+    /// Checks in a row that found the service not running.
+    inactive: u32,
+}
+
+impl Watch<'_> {
+    /// The message to stop waiting with, when the node or the service is failing.
+    fn failing(&mut self, host: &dyn Host, waited: u64) -> Option<&'static str> {
+        if host
+            .command("systemctl", &["is-active", "--quiet", self.unit])
+            .is_some()
+        {
+            self.inactive = 0;
+        } else {
+            // Two in a row: one may catch systemd's own pause between two tries.
+            self.inactive += 1;
+            if self.inactive >= 2 {
+                return Some("systemd-service-down");
+            }
+        }
+        let status = host
+            .ask(self.socket, &encode(&Request::Status))
+            .ok()
+            .and_then(|a| parse_status(&a).ok())?;
+        // A radixd younger than the wait was started by it: every restart it counts came since.
+        let baseline = *self.baseline.get_or_insert(
+            if status.uptime_seconds <= waited + START_PAUSE_SECONDS {
+                0
+            } else {
+                status.restarts
+            },
+        );
+        (status.restarts > baseline).then_some("systemd-node-stopped")
+    }
 }
 
 #[cfg(test)]
