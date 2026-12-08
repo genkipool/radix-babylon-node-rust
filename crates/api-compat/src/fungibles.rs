@@ -1,0 +1,259 @@
+//! `POST /state/entity/page/fungibles`: an entity's fungible resources, globally or per vault.
+//!
+//! The Gateway's rules, from `EntityStateQuerier.EntityFungibleResourcesPage` and
+//! `EntityFungibleResourcesAndVaultsPagedQuery` (checked against the live Gateway):
+//! - resources come newest first by (first seen, row id); vaults within a resource the same;
+//!   row ids follow the creating receipt's order, which the index keeps as the vault's place
+//!   among the vaults its transaction created ([`radixd_index_store::decode_entity_vault`]);
+//! - a resource is first seen with its first vault;
+//! - pages hold 100 resources and 100 vaults per resource whatever `limit_per_page` asks
+//!   (the route passes the default page size, not the request's);
+//! - vaults with a zero balance are listed.
+//!
+//! Known differences, kept small and written down:
+//! - a vault deleted and a new one created for the same resource: the Gateway keeps the
+//!   resource's first-seen version from the deleted one; here it comes from the vaults that
+//!   exist;
+//! - a vault whose creating receipt is pruned has no known place; ties among those fall back
+//!   to the node id, newest-looking first;
+//! - `Global` amounts are the sum over the entity's vaults and the last update the newest
+//!   vault update. For an account (one vault per resource) both are exact; for a component
+//!   with several vaults of a resource, a transaction that moves value between them without
+//!   changing the sum counts as an update here and not in the Gateway.
+//! - the cursor reads the current state: a page asked for after the index moved on is read
+//!   at the new state (the Gateway pins the version of the first page).
+
+use std::collections::BTreeMap;
+
+use radix_common::address::AddressBech32Encoder;
+use radix_common::math::{CheckedAdd, Decimal, I192};
+use radix_common::types::NodeId;
+use radixd_index_store::{Store, StoreError, Table, decode_entity_vault, decode_vault_balance};
+
+use crate::model::{FungibleItem, FungiblesPage, LedgerState, VaultItem, VaultsPage};
+
+/// Resources per page, and vaults per resource: the Gateway's default page size, which this
+/// route uses whatever the request asks.
+pub const PAGE_SIZE: usize = 100;
+
+/// What the request asks for, already parsed and checked by the HTTP layer.
+#[derive(Debug, Clone)]
+pub struct FungiblesRequest<'a> {
+    /// The entity, decoded from `address`.
+    pub owner: NodeId,
+    /// `address` as the request gave it (the answer echoes it).
+    pub address: &'a str,
+    /// `aggregation_level: Vault`.
+    pub per_vault: bool,
+    /// `cursor`, as a previous answer gave it.
+    pub cursor: Option<&'a str>,
+}
+
+/// Why an answer could not be built.
+#[derive(Debug, PartialEq, Eq)]
+pub enum FungiblesError {
+    Store(StoreError),
+    /// A row that is not what the index writes (a bug or a damaged index).
+    BadRow(String),
+    /// A cursor this route did not give.
+    BadCursor,
+    /// An address that does not encode (a node id of no known entity type).
+    Encode(String),
+    /// More attos than a `Decimal` holds, summing an entity's vaults.
+    Overflow,
+}
+
+impl From<StoreError> for FungiblesError {
+    fn from(e: StoreError) -> Self {
+        Self::Store(e)
+    }
+}
+
+/// One of the entity's vaults as the index holds it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VaultRow {
+    pub resource: NodeId,
+    pub vault: NodeId,
+    /// (creation version, place in that transaction).
+    pub created: (u64, u32),
+    pub amount: Decimal,
+    pub last_updated: u64,
+}
+
+/// The answer, read from the index.
+///
+/// # Errors
+/// [`FungiblesError`].
+pub fn fungibles_page(
+    store: &Store,
+    enc: &AddressBech32Encoder,
+    ledger_state: LedgerState,
+    request: &FungiblesRequest<'_>,
+) -> Result<FungiblesPage, FungiblesError> {
+    let rows = entity_rows(store, &request.owner)?;
+    page_from_rows(rows, enc, ledger_state, request)
+}
+
+/// The entity's vaults, from `entity_vault` and `vault_balance`.
+///
+/// # Errors
+/// [`FungiblesError::Store`] or [`FungiblesError::BadRow`].
+pub fn entity_rows(store: &Store, owner: &NodeId) -> Result<Vec<VaultRow>, FungiblesError> {
+    let mut rows = Vec::new();
+    for (key, value) in store.scan_prefix(Table::EntityVault, owner.as_bytes())? {
+        let bad = || FungiblesError::BadRow(hex::encode(&key));
+        let resource = node_at(&key, 1).ok_or_else(bad)?;
+        let vault = node_at(&key, 2).ok_or_else(bad)?;
+        let created = decode_entity_vault(&value).ok_or_else(bad)?;
+        // A vault the index has no balance for was deleted after its row was written.
+        let Some(balance) = store.lookup(Table::VaultBalance, vault.as_bytes())? else {
+            continue;
+        };
+        let (attos, last_updated) = decode_vault_balance(&balance).ok_or_else(bad)?;
+        rows.push(VaultRow {
+            resource,
+            vault,
+            created,
+            amount: Decimal::from_attos(I192::from_le_bytes(&attos)),
+            last_updated,
+        });
+    }
+    Ok(rows)
+}
+
+fn node_at(key: &[u8], index: usize) -> Option<NodeId> {
+    let start = index * NodeId::LENGTH;
+    key.get(start..start + NodeId::LENGTH)?
+        .try_into()
+        .ok()
+        .map(NodeId)
+}
+
+/// A resource's or a vault's place in the order, newest first: (first seen, node id).
+type OrderKey = ((u64, u32), NodeId);
+
+/// The answer from the entity's vaults.
+///
+/// # Errors
+/// [`FungiblesError::BadCursor`], [`FungiblesError::Encode`] or [`FungiblesError::Overflow`].
+pub fn page_from_rows(
+    rows: Vec<VaultRow>,
+    enc: &AddressBech32Encoder,
+    ledger_state: LedgerState,
+    request: &FungiblesRequest<'_>,
+) -> Result<FungiblesPage, FungiblesError> {
+    let mut by_resource: BTreeMap<NodeId, Vec<VaultRow>> = BTreeMap::new();
+    for row in rows {
+        by_resource.entry(row.resource).or_default().push(row);
+    }
+    let mut resources: Vec<(OrderKey, Vec<VaultRow>)> = by_resource
+        .into_iter()
+        .filter_map(|(resource, mut vaults)| {
+            vaults.sort_by_key(|v| std::cmp::Reverse((v.created, v.vault)));
+            let first_seen = vaults.iter().map(|v| v.created).min()?;
+            Some(((first_seen, resource), vaults))
+        })
+        .collect();
+    resources.sort_by_key(|r| std::cmp::Reverse(r.0));
+    let total_count = resources.len() as u64;
+
+    let from = match request.cursor {
+        None => 0,
+        Some(cursor) => {
+            let boundary = decode_cursor(cursor).ok_or(FungiblesError::BadCursor)?;
+            resources.partition_point(|(key, _)| *key > boundary)
+        }
+    };
+    let rest = resources.get(from..).unwrap_or_default();
+    let next_cursor = rest.get(PAGE_SIZE).map(|(key, _)| encode_cursor(key));
+    let items = rest
+        .iter()
+        .take(PAGE_SIZE)
+        .map(|((_, resource), vaults)| item(enc, resource, vaults, request.per_vault))
+        .collect::<Result<_, _>>()?;
+    Ok(FungiblesPage {
+        ledger_state,
+        total_count,
+        next_cursor,
+        items,
+        address: request.address.to_owned(),
+    })
+}
+
+fn item(
+    enc: &AddressBech32Encoder,
+    resource: &NodeId,
+    vaults: &[VaultRow],
+    per_vault: bool,
+) -> Result<FungibleItem, FungiblesError> {
+    let resource_address = encode(enc, resource)?;
+    if per_vault {
+        let next_cursor = vaults
+            .get(PAGE_SIZE)
+            .map(|v| encode_cursor(&(v.created, v.vault)));
+        let items = vaults
+            .iter()
+            .take(PAGE_SIZE)
+            .map(|v| {
+                Ok(VaultItem {
+                    vault_address: encode(enc, &v.vault)?,
+                    amount: v.amount.to_string(),
+                    last_updated_at_state_version: v.last_updated,
+                })
+            })
+            .collect::<Result<_, FungiblesError>>()?;
+        return Ok(FungibleItem::Vault {
+            resource_address,
+            vaults: VaultsPage {
+                total_count: vaults.len() as u64,
+                next_cursor,
+                items,
+            },
+        });
+    }
+    let mut amount = Decimal::ZERO;
+    for v in vaults {
+        amount = amount
+            .checked_add(v.amount)
+            .ok_or(FungiblesError::Overflow)?;
+    }
+    Ok(FungibleItem::Global {
+        resource_address,
+        amount: amount.to_string(),
+        last_updated_at_state_version: vaults.iter().map(|v| v.last_updated).max().unwrap_or(0),
+    })
+}
+
+fn encode(enc: &AddressBech32Encoder, node: &NodeId) -> Result<String, FungiblesError> {
+    enc.encode(node.as_bytes())
+        .map_err(|e| FungiblesError::Encode(format!("{e:?}")))
+}
+
+/// The cursor names the first item of the next page (inclusive, as the Gateway's does), in
+/// hex: version (8 bytes) ‖ place (4) ‖ node id (30). Clients pass it back untouched.
+fn encode_cursor(key: &OrderKey) -> String {
+    let ((version, place), node) = key;
+    hex::encode(
+        [
+            &version.to_be_bytes()[..],
+            &place.to_be_bytes(),
+            node.as_bytes(),
+        ]
+        .concat(),
+    )
+}
+
+fn decode_cursor(cursor: &str) -> Option<OrderKey> {
+    let bytes = hex::decode(cursor).ok()?;
+    let (version, rest) = bytes.split_first_chunk::<8>()?;
+    let (place, node) = rest.split_first_chunk::<4>()?;
+    let node: [u8; NodeId::LENGTH] = node.try_into().ok()?;
+    Some((
+        (u64::from_be_bytes(*version), u32::from_be_bytes(*place)),
+        NodeId(node),
+    ))
+}
+
+#[cfg(test)]
+#[path = "fungibles_tests.rs"]
+mod tests;

@@ -1,0 +1,12 @@
+//! The Gateway API's routes answered from radixd's index (F3), in the JSON the Gateway's
+//! clients read today (models of `babylon-gateway`, checked against recorded answers and the
+//! live Gateway).
+//!
+//! [`model`] holds the answers' shapes; each route has a module that builds its answer from
+//! the index without I/O beyond reading it, so the HTTP layer only parses and serialises.
+
+pub mod fungibles;
+pub mod model;
+
+pub use fungibles::{FungiblesError, FungiblesRequest, fungibles_page, page_from_rows};
+pub use model::LedgerState;

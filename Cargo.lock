@@ -1316,6 +1316,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "radixd-api-compat"
+version = "0.0.1"
+dependencies = [
+ "hex",
+ "radix-common",
+ "radixd-index-store",
+ "serde",
+ "serde_json",
+ "ureq",
+]
+
+[[package]]
 name = "radixd-config"
 version = "0.0.1"
 dependencies = [
