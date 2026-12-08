@@ -32,6 +32,10 @@ mod redact;
 mod reload;
 mod report_cmd;
 mod service_cmd;
+mod snapshot_cmd;
+mod snapshot_fetch;
+mod snapshot_manifest;
+mod snapshot_shell;
 mod status_cmd;
 mod storage_cmd;
 mod systemd_cmd;
@@ -241,6 +245,15 @@ fn command(
         ["update", "check", path] => update_check::update_check(path, vars, catalog, files),
         ["update", "apply", rest @ ..] => {
             update_cmd::update_apply(name, rest, vars, catalog, files)
+        }
+        ["ledger", "snapshot", "create", rest @ ..] => {
+            snapshot_cmd::snapshot_create(name, rest, vars, catalog, files)
+        }
+        ["ledger", "snapshot", "verify", manifest] => {
+            snapshot_cmd::snapshot_verify(manifest, catalog, files)
+        }
+        ["ledger", "snapshot", "fetch", rest @ ..] => {
+            snapshot_fetch::fetch(name, rest, vars, catalog, files)
         }
         ["api", "set", rest @ ..] => api_cmd::api_set(rest, vars, catalog, files),
         ["api"] => api_cmd::api_list(DEFAULT_CONFIG, vars, catalog, files),

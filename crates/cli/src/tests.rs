@@ -10,6 +10,9 @@ use super::*;
 pub(crate) const FULL: &str = "schema_version = 1\nnetwork = \"stokenet\"\nnode_type = \"full\"\n";
 pub(crate) const VALIDATOR_WITH_INDEX: &str = "schema_version = 1\nnetwork = \"stokenet\"\nnode_type = \"validator\"\n[index]\nenabled = true\n";
 
+/// A `commands` answer that makes that command fail, even when the others succeed.
+pub(crate) const FAILS: &str = "\u{0}fails";
+
 pub(crate) fn catalog(lang: Lang) -> Catalog {
     Catalog::new(lang).unwrap()
 }
@@ -127,8 +130,11 @@ impl Host for FakeHost {
             .collect::<Vec<_>>()
             .join(" ");
         self.ran.borrow_mut().push(key.clone());
-        let answer = self.commands.borrow().get(&key).cloned();
-        answer.or_else(|| self.commands_succeed.then(String::new))
+        match self.commands.borrow().get(&key) {
+            Some(a) if a == FAILS => None,
+            Some(a) => Some(a.clone()),
+            None => self.commands_succeed.then(String::new),
+        }
     }
 
     fn command_input(&self, program: &str, args: &[&str], input: &str) -> Option<String> {

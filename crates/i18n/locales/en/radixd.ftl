@@ -21,6 +21,9 @@ usage =
       api set <api> <IP[:port]> [--yes] [file]  move an API (core, system, prometheus, engine_state, metrics); opening one to the network needs --yes
       update check [file]     the node's version against the latest official release
       update apply <version> [--yes] [file]  install a release beside the running one and switch to it; back to the previous one if the node does not come back healthy
+      ledger snapshot create <folder> --yes [file]  pack the node's database with a manifest (stops the node while packing)
+      ledger snapshot verify <manifest>  check an archive against its manifest and that it holds only the database
+      ledger snapshot fetch --from=URL [--sha256=HEX] [--yes] [file]  download and check a snapshot; with --yes, put it in place of the database
 unknown-command = Unknown command: { $command }. Run "{ $name } help" for the list.
 arg-not-text = An argument is not valid text (UTF-8). Nothing was done.
 env-not-text = The environment variable { $name } is not valid text (UTF-8). Fix or unset it.
@@ -257,3 +260,28 @@ update-rolled-back = { $version } did not come back healthy, so the node is back
 update-rollback-failed = { $version } did not come back healthy, and going back failed too ({ $reason }). Put it back by hand: dist_dir = { $old } in { $path }, and the same folder in -Djava.library.path in { $env }; then sudo radix-cli systemd restart.
 update-not-a-service = { $path } is not run by a radixd unit (/etc/radixd/radixd.toml, full.toml or validator.toml), so update cannot restart it. Nothing was changed.
 release-not-on-network = The node release { $version } cannot join { $network }: that network was started again with a genesis the release does not know. Nothing was changed.
+snapshot-usage = Usage: ledger snapshot create <folder> --yes [file] | ledger snapshot verify <manifest> | ledger snapshot fetch --from=https://…|file:///… [--sha256=HEX] [--yes] [file]. Nothing was changed.
+snapshot-not-a-service = { $path } is not run by a radixd unit (/etc/radixd/radixd.toml, full.toml or validator.toml), so its node cannot be stopped and started for a snapshot. Nothing was changed.
+snapshot-no-ledger = { $path } does not set db.location, so the ledger cannot be found. Nothing was changed.
+snapshot-bad-folder = { $path } is not an existing folder outside the ledger. Nothing was changed.
+snapshot-needs-program = This needs { $program }, which is not installed: sudo apt install { $program }. Nothing was changed.
+snapshot-no-room = { $path } has no room for it: about { $gb } GB are needed. Nothing was changed.
+snapshot-no-tip = The node does not answer on its Core and System APIs, so the snapshot's version and state root cannot be recorded. Start it and try again; nothing was changed.
+snapshot-create-needs-yes = A coherent copy needs the node stopped while it is packed (minutes on a small ledger, hours on mainnet). Nothing was changed; repeat with --yes.
+snapshot-pack-failed = Packing the database failed (a full disk, say); the partial archive was removed and the node started again.
+snapshot-write-failed = The archive is ready, but its manifest could not be written to { $path }.
+snapshot-created = Snapshot of version { $version } ready: { $path } ({ $gb } GB packed). The node was stopped { $seconds } s.
+snapshot-bad-manifest = { $value } is not a snapshot manifest this radix-cli reads. Nothing was changed.
+snapshot-bad-archive = { $value } is not an archive this radix-cli unpacks (.tar.zst, .tar.lz4 or .tar.gz). Nothing was changed.
+snapshot-bad-sha256 = The sha256 of { $value } is not the expected one: it is damaged or not the one published. It was not used.
+snapshot-foreign-entry = The archive holds { $value }, outside the node's database (state_manager). It was not used: a snapshot must never carry peers, the safety store, keys or settings.
+snapshot-verified = { $path } matches its manifest and holds only the database: { $network }, version { $version }.
+snapshot-other-network = That snapshot is for { $value }, not for this node's network. Nothing was changed.
+snapshot-needs-sha256 = { $value } has no manifest: give its sha256 with --sha256=HEX, from whoever publishes it. Nothing was changed.
+snapshot-download-failed = Downloading { $value } failed. Nothing was changed.
+snapshot-fetched = { $path } is verified. To put it in place of the database in { $ledger }, repeat with --yes: the node stops while it is unpacked, and its address_book and consensus_safety_store stay as they are.
+snapshot-install-failed = Unpacking the snapshot failed; the previous database was put back. Nothing else was changed.
+snapshot-installed = The snapshot is in place and the node answers. The previous database stays in { $old }: remove it when you no longer need it.
+snapshot-installed-stopped = The snapshot is in place; the node was stopped and stays stopped (start it with radix-cli systemd start). The previous database stays in { $old }.
+snapshot-rolled-back = The node did not come back healthy on the snapshot, so the previous database is back. The snapshot stays in { $failed }. What the start said: { $reason }
+snapshot-rollback-failed = The node did not come back healthy on the snapshot, and putting the previous database back failed. By hand: stop the node, move { $failed } away and { $old } to state_manager, and start it. What the start said: { $reason }

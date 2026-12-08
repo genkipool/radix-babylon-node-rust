@@ -21,6 +21,9 @@ usage =
       api set <api> <IP[:puerto]> [--yes] [fichero]  cambia una API (core, system, prometheus, engine_state, metrics); abrirla a la red pide --yes
       update check [fichero]  la versión del nodo frente a la última versión oficial
       update apply <versión> [--yes] [fichero]  instala una versión junto a la actual y cambia a ella; vuelve a la anterior si el nodo no arranca sano
+      ledger snapshot create <carpeta> --yes [fichero]  empaqueta la base del nodo con un manifiesto (para el nodo mientras empaqueta)
+      ledger snapshot verify <manifiesto>  comprueba un archivo con su manifiesto y que solo lleva la base
+      ledger snapshot fetch --from=URL [--sha256=HEX] [--yes] [fichero]  descarga y comprueba un snapshot; con --yes, lo pone en lugar de la base
 unknown-command = Orden desconocida: { $command }. Ejecuta «{ $name } help» para ver la lista.
 arg-not-text = Un argumento no es texto válido (UTF-8). No se ha hecho nada.
 env-not-text = La variable de entorno { $name } no es texto válido (UTF-8). Corrígela o quítala.
@@ -257,3 +260,28 @@ update-rolled-back = { $version } no arrancó sano, así que el nodo ha vuelto a
 update-rollback-failed = { $version } no arrancó sano y la vuelta atrás también falló ({ $reason }). Restáuralo a mano: dist_dir = { $old } en { $path } y la misma carpeta en -Djava.library.path de { $env }; después sudo radix-cli systemd restart.
 update-not-a-service = { $path } no lo arranca ninguna unidad de radixd (/etc/radixd/radixd.toml, full.toml o validator.toml), así que update no puede reiniciarlo. No se ha cambiado nada.
 release-not-on-network = La versión del nodo { $version } no puede unirse a { $network }: esa red se reinició con un génesis que esa versión no conoce. No se ha cambiado nada.
+snapshot-usage = Uso: ledger snapshot create <carpeta> --yes [fichero] | ledger snapshot verify <manifiesto> | ledger snapshot fetch --from=https://…|file:///… [--sha256=HEX] [--yes] [fichero]. No se ha cambiado nada.
+snapshot-not-a-service = { $path } no lo ejecuta ninguna unidad de radixd (/etc/radixd/radixd.toml, full.toml o validator.toml), así que no se puede parar y arrancar su nodo para un snapshot. No se ha cambiado nada.
+snapshot-no-ledger = { $path } no fija db.location, así que no se encuentra el ledger. No se ha cambiado nada.
+snapshot-bad-folder = { $path } no es una carpeta existente fuera del ledger. No se ha cambiado nada.
+snapshot-needs-program = Hace falta { $program }, que no está instalado: sudo apt install { $program }. No se ha cambiado nada.
+snapshot-no-room = En { $path } no cabe: hacen falta unos { $gb } GB. No se ha cambiado nada.
+snapshot-no-tip = El nodo no responde en sus API Core y System, así que no se pueden anotar la versión y la raíz de estado del snapshot. Arráncalo y vuelve a probar; no se ha cambiado nada.
+snapshot-create-needs-yes = Una copia coherente necesita el nodo parado mientras se empaqueta (minutos con un ledger pequeño, horas en mainnet). No se ha cambiado nada; repite con --yes.
+snapshot-pack-failed = Ha fallado el empaquetado de la base (por ejemplo, disco lleno); se ha borrado el archivo a medias y el nodo ha vuelto a arrancar.
+snapshot-write-failed = El archivo está listo, pero su manifiesto no se ha podido escribir en { $path }.
+snapshot-created = Snapshot de la versión { $version } listo: { $path } ({ $gb } GB empaquetado). El nodo estuvo parado { $seconds } s.
+snapshot-bad-manifest = { $value } no es un manifiesto de snapshot que lea este radix-cli. No se ha cambiado nada.
+snapshot-bad-archive = { $value } no es un archivo que desempaquete este radix-cli (.tar.zst, .tar.lz4 o .tar.gz). No se ha cambiado nada.
+snapshot-bad-sha256 = El sha256 de { $value } no es el esperado: está dañado o no es el publicado. No se ha usado.
+snapshot-foreign-entry = El archivo lleva { $value }, fuera de la base del nodo (state_manager). No se ha usado: un snapshot nunca debe llevar pares, el almacén de seguridad, claves ni configuración.
+snapshot-verified = { $path } coincide con su manifiesto y solo lleva la base: { $network }, versión { $version }.
+snapshot-other-network = Ese snapshot es de { $value }, no de la red de este nodo. No se ha cambiado nada.
+snapshot-needs-sha256 = { $value } no tiene manifiesto: da su sha256 con --sha256=HEX, de quien lo publica. No se ha cambiado nada.
+snapshot-download-failed = Ha fallado la descarga de { $value }. No se ha cambiado nada.
+snapshot-fetched = { $path } está verificado. Para ponerlo en lugar de la base de { $ledger }, repite con --yes: el nodo se para mientras se desempaqueta, y su address_book y su consensus_safety_store se quedan como están.
+snapshot-install-failed = Ha fallado el desempaquetado del snapshot; se ha devuelto la base anterior. No se ha cambiado nada más.
+snapshot-installed = El snapshot está en su sitio y el nodo responde. La base anterior queda en { $old }: bórrala cuando ya no la necesites.
+snapshot-installed-stopped = El snapshot está en su sitio; el nodo estaba parado y sigue parado (arráncalo con radix-cli systemd start). La base anterior queda en { $old }.
+snapshot-rolled-back = El nodo no volvió sano con el snapshot, así que se ha devuelto la base anterior. El snapshot queda en { $failed }. Lo que dijo el arranque: { $reason }
+snapshot-rollback-failed = El nodo no volvió sano con el snapshot, y ha fallado devolver la base anterior. A mano: para el nodo, aparta { $failed }, mueve { $old } a state_manager y arráncalo. Lo que dijo el arranque: { $reason }

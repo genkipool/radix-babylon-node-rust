@@ -1,0 +1,257 @@
+//! `ledger snapshot create|verify` (plan F1-3, §3.5.7): a copy of the node's `state_manager`
+//! database, packed with zstd, and a manifest with the node's tip and the archive's sha256.
+//!
+//! The Java node keeps `RocksDB` open, so a coherent copy needs it stopped for as long as the
+//! packing takes. radixd's checkpoint without stopping comes with the fork (§3.5.7).
+
+use std::ffi::OsString;
+
+use radixd_i18n::{Arg, Catalog};
+
+use crate::api_listen::node_listen;
+use crate::files::Host;
+use crate::node_config::read_properties;
+use crate::service_cmd::systemd_action;
+use crate::snapshot_manifest::{
+    Archive, FORMAT, Manifest, Packing, STATE_DIR, archive_name, foreign_entry, manifest_name,
+    parse_manifest, tip,
+};
+use crate::snapshot_shell::{bytes, list, pack, sha256};
+use crate::update_check::running_version;
+use crate::update_cmd::Service;
+use crate::{Outcome, exit, line, load_config};
+
+pub(crate) fn fail(code: u8, catalog: &Catalog, id: &str, args: &[(&str, Arg<'_>)]) -> Outcome {
+    Outcome::err(code, line(catalog.text(id, args)))
+}
+
+/// The node a configuration runs, as `ledger snapshot` needs it.
+#[derive(Debug)]
+pub(crate) struct Target {
+    pub(crate) service: Service,
+    /// `db.location`: the folder with `state_manager`, `address_book` and the safety store.
+    pub(crate) ledger: String,
+    pub(crate) network: &'static str,
+    core_url: String,
+    pub(crate) health_url: String,
+}
+
+impl Target {
+    pub(crate) fn of(
+        path: &str,
+        vars: Vec<(OsString, OsString)>,
+        catalog: &Catalog,
+        host: &dyn Host,
+    ) -> Result<Self, Outcome> {
+        let service = Service::of(path).ok_or_else(|| {
+            let args = [("path", Arg::Text(path))];
+            fail(exit::USAGE, catalog, "snapshot-not-a-service", &args)
+        })?;
+        let config = load_config(path, vars, catalog, &|p| host.read(p))?.config;
+        let node_path = config.java.config_file.clone().unwrap_or_default();
+        let node_text = host.read(&node_path).map_err(|e| {
+            let args = [("path", Arg::Text(&node_path))];
+            fail(exit::CRITICAL, catalog, e.message_id(), &args)
+        })?;
+        let ledger = read_properties(&node_text).db_location.ok_or_else(|| {
+            let args = [("path", Arg::Text(&node_path))];
+            fail(exit::CRITICAL, catalog, "snapshot-no-ledger", &args)
+        })?;
+        let mut core = node_listen(&node_text, "core", 3333);
+        match core.host.as_str() {
+            "0.0.0.0" | "localhost" => "127.0.0.1".clone_into(&mut core.host),
+            "::" | "[::]" => "::1".clone_into(&mut core.host),
+            _ => {}
+        }
+        Ok(Self {
+            service,
+            ledger: ledger.trim_end_matches('/').to_owned(),
+            network: config.network.name(),
+            core_url: format!("http://{}/core/status/network-status", core.address()),
+            health_url: config.health_url().to_owned(),
+        })
+    }
+
+    pub(crate) fn active(&self, host: &dyn Host) -> bool {
+        let unit = self.service.unit();
+        host.command("systemctl", &["is-active", "--quiet", &unit])
+            .is_some()
+    }
+
+    /// The node's tip, from its Core API.
+    fn tip(&self, host: &dyn Host) -> Option<(u64, String)> {
+        let body = format!(r#"{{"network":"{}"}}"#, self.network);
+        let args = [
+            "-fsS",
+            "--max-time",
+            "10",
+            "-H",
+            "Content-Type: application/json",
+            "-d",
+            &body,
+            &self.core_url,
+        ];
+        tip(&host.command("curl", &args)?)
+    }
+}
+
+/// Whether `program` is installed.
+pub(crate) fn has_program(host: &dyn Host, program: &str) -> bool {
+    host.command(program, &["--version"]).is_some()
+}
+
+/// `ledger snapshot create <folder> [--yes] [file]`.
+pub(crate) fn snapshot_create(
+    name: &str,
+    words: &[&str],
+    vars: Vec<(OsString, OsString)>,
+    catalog: &Catalog,
+    host: &dyn Host,
+) -> Outcome {
+    let yes = words.contains(&"--yes");
+    let rest: Vec<&str> = words.iter().copied().filter(|w| *w != "--yes").collect();
+    let (out_dir, path) = match rest.as_slice() {
+        [o] => (*o, crate::DEFAULT_CONFIG),
+        [o, p] => (*o, *p),
+        _ => return fail(exit::USAGE, catalog, "snapshot-usage", &[]),
+    };
+    let t = match Target::of(path, vars.clone(), catalog, host) {
+        Ok(t) => t,
+        Err(o) => return o,
+    };
+    let out_dir = out_dir.trim_end_matches('/');
+    if out_dir.starts_with(&format!("{}/", t.ledger)) || host.mode(out_dir).is_none() {
+        let args = [("path", Arg::Text(out_dir))];
+        return fail(exit::USAGE, catalog, "snapshot-bad-folder", &args);
+    }
+    if !has_program(host, "zstd") {
+        let args = [("program", Arg::Text("zstd"))];
+        return fail(exit::CRITICAL, catalog, "snapshot-needs-program", &args);
+    }
+    let state = format!("{}/{STATE_DIR}", t.ledger);
+    let unpacked = bytes(host, &state).unwrap_or(0);
+    if host.free_bytes(out_dir).is_some_and(|free| free < unpacked) {
+        let gb = gigabytes(unpacked);
+        let args = [("path", Arg::Text(out_dir)), ("gb", Arg::Decimal(&gb))];
+        return fail(exit::CRITICAL, catalog, "snapshot-no-room", &args);
+    }
+    let (Some((version, root)), Some(node_version)) =
+        (t.tip(host), running_version(&t.health_url, host))
+    else {
+        return fail(exit::CRITICAL, catalog, "snapshot-no-tip", &[]);
+    };
+    if !yes {
+        return fail(exit::USAGE, catalog, "snapshot-create-needs-yes", &[]);
+    }
+    let archive = archive_name(t.network, version);
+    let archive_path = format!("{out_dir}/{archive}");
+    let kind = t.service.kind();
+    let started = host.now_unix();
+    let stopped = systemd_action(name, "stop", kind, vars.clone(), catalog, host);
+    let packed = (stopped.code == exit::OK)
+        .then(|| pack(host, &t.ledger, &archive_path))
+        .flatten();
+    let back = systemd_action(name, "start", kind, vars, catalog, host);
+    let down = host.now_unix().saturating_sub(started);
+    let Some((sha, archive_bytes)) = packed else {
+        let _ = host.command("rm", &["-f", &archive_path]);
+        return fail(exit::CRITICAL, catalog, "snapshot-pack-failed", &[]);
+    };
+    let manifest = Manifest {
+        format: FORMAT,
+        network: t.network.to_owned(),
+        node_version,
+        state_version: version,
+        state_tree_hash: root,
+        created_unix: started,
+        archive: Archive {
+            name: archive.clone(),
+            bytes: archive_bytes,
+            sha256: sha,
+        },
+        unpacked_bytes: unpacked,
+        signed: false,
+    };
+    let manifest_path = format!("{out_dir}/{}", manifest_name(&archive));
+    let text = serde_json::to_string_pretty(&manifest).unwrap_or_default() + "\n";
+    if host
+        .command_input("tee", &[&manifest_path], &text)
+        .is_none()
+    {
+        let args = [("path", Arg::Text(&manifest_path))];
+        return fail(exit::CRITICAL, catalog, "snapshot-write-failed", &args);
+    }
+    let gb = gigabytes(archive_bytes);
+    let args = [
+        ("path", Arg::Text(&manifest_path)),
+        ("version", Arg::Count(version)),
+        ("gb", Arg::Decimal(&gb)),
+        ("seconds", Arg::Count(down)),
+    ];
+    let mut out = line(catalog.text("snapshot-created", &args));
+    if back.code != exit::OK {
+        out.push_str(&back.stdout);
+        return Outcome::err(exit::CRITICAL, out + &back.stderr);
+    }
+    Outcome::out(exit::OK, out)
+}
+
+/// Bytes as gigabytes with two decimals (cut, not rounded), for a message.
+pub(crate) fn gigabytes(bytes: u64) -> String {
+    format!(
+        "{}.{:02}",
+        bytes / 1_000_000_000,
+        bytes % 1_000_000_000 / 10_000_000
+    )
+}
+
+/// Checks an archive against its sha256 and that it holds only `state_manager`; else the
+/// message id and its argument.
+pub(crate) fn check_archive(
+    host: &dyn Host,
+    archive: &str,
+    sha: &str,
+) -> Result<(), (&'static str, String)> {
+    let packing = Packing::of(archive).ok_or(("snapshot-bad-archive", archive.to_owned()))?;
+    if !has_program(host, packing.program()) {
+        return Err(("snapshot-needs-program", packing.program().to_owned()));
+    }
+    if sha256(host, archive).as_deref() != Some(sha) {
+        return Err(("snapshot-bad-sha256", archive.to_owned()));
+    }
+    let listing = list(host, archive, packing.program())
+        .ok_or(("snapshot-bad-archive", archive.to_owned()))?;
+    match foreign_entry(&listing) {
+        Some(entry) => Err(("snapshot-foreign-entry", entry.to_owned())),
+        None => Ok(()),
+    }
+}
+
+/// `ledger snapshot verify <manifest>`: the archive beside it matches it.
+pub(crate) fn snapshot_verify(manifest_path: &str, catalog: &Catalog, host: &dyn Host) -> Outcome {
+    let text = match host.read(manifest_path) {
+        Ok(t) => t,
+        Err(e) => {
+            let args = [("path", Arg::Text(manifest_path))];
+            return fail(exit::CRITICAL, catalog, e.message_id(), &args);
+        }
+    };
+    let Some(m) = parse_manifest(&text) else {
+        let args = [("path", Arg::Text(manifest_path))];
+        return fail(exit::CRITICAL, catalog, "snapshot-bad-manifest", &args);
+    };
+    let archive = crate::snapshot_manifest::archive_url(manifest_path, &m.archive.name);
+    if let Err((id, value)) = check_archive(host, &archive, &m.archive.sha256) {
+        return fail(exit::CRITICAL, catalog, id, &[("value", Arg::Text(&value))]);
+    }
+    let args = [
+        ("path", Arg::Text(&archive)),
+        ("network", Arg::Text(&m.network)),
+        ("version", Arg::Count(m.state_version)),
+    ];
+    Outcome::out(exit::OK, line(catalog.text("snapshot-verified", &args)))
+}
+
+#[cfg(test)]
+#[path = "snapshot_cmd_tests.rs"]
+pub(crate) mod tests;

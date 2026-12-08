@@ -1,0 +1,213 @@
+use radixd_i18n::Lang;
+
+use super::*;
+use crate::snapshot_cmd::tests::{LEDGER, SHA, bash, host};
+use crate::snapshot_shell::{LIST, UNPACK};
+use crate::tests::{FAILS, FakeHost, catalog};
+
+const URL: &str = "https://h.example/s/m.json";
+const WORK: &str = "/srv/radixd/snapshot-download";
+const FILE: &str = "/srv/radixd/snapshot-download/snapshot-mainnet-5.tar.zst";
+const STATE: &str = "/srv/radixd/ledger/state_manager";
+
+fn manifest(network: &str) -> String {
+    format!(
+        r#"{{"format":1,"network":"{network}","node_version":"v1.4.0.0","state_version":5,
+        "state_tree_hash":"9f","created_unix":1,"archive":{{"name":"snapshot-{network}-5.tar.zst",
+        "bytes":20,"sha256":"{SHA}"}},"unpacked_bytes":30,"signed":false}}"#
+    )
+}
+
+fn curl(url: &str) -> String {
+    format!("curl --proto =https,file --tlsv1.2 -fsSL --retry 3 -- {url}")
+}
+
+/// The node of `snapshot_cmd`'s tests, with a published manifest and its archive downloaded.
+fn fetching() -> FakeHost {
+    let h = host();
+    let mut c = h.commands.borrow_mut();
+    c.insert(curl(URL), manifest("mainnet"));
+    c.insert(format!("sha256sum {FILE}"), format!("{SHA}  {FILE}\n"));
+    c.insert(
+        bash(LIST, &[FILE, "zstd"]),
+        "./state_manager/CURRENT\n".into(),
+    );
+    c.insert(format!("stat -c %U:%G {LEDGER}"), "radixd:radixd\n".into());
+    drop(c);
+    h.modes.borrow_mut().insert(STATE.into(), 0o750);
+    h
+}
+
+fn run(h: &FakeHost, words: &[&str]) -> Outcome {
+    fetch("radix-cli", words, Vec::new(), &catalog(Lang::En), h)
+}
+
+#[test]
+fn a_verified_snapshot_waits_for_yes() {
+    let h = fetching();
+    let out = run(&h, &[&format!("--from={URL}")]);
+    assert_eq!(out.code, exit::OK, "{out:?}");
+    assert!(out.stdout.contains("repeat with --yes"), "{out:?}");
+    let ran = h.ran.borrow();
+    assert!(
+        !ran.iter()
+            .any(|r| r.starts_with("systemctl") || r.starts_with("mv"))
+    );
+    assert!(
+        !ran.iter().any(|r| r.contains(" -o ")),
+        "already downloaded"
+    );
+}
+
+#[test]
+fn with_yes_the_database_is_swapped_and_the_rest_kept() {
+    let h = fetching();
+    let out = run(&h, &[&format!("--from={URL}"), "--yes"]);
+    assert_eq!(out.code, exit::OK, "{out:?}");
+    assert!(out.stdout.contains("state_manager.before-snapshot-1000"));
+    let ran = h.ran.borrow();
+    let at = |c: &str| ran.iter().position(|r| r == c);
+    let aside = format!("mv -T {STATE} {STATE}.before-snapshot-1000");
+    assert!(at("systemctl stop radixd") < at(&aside));
+    assert!(at(&aside) < at(&bash(UNPACK, &[FILE, "zstd", LEDGER])));
+    assert!(at(&format!("chown -R radixd:radixd {STATE}")) < at("systemctl enable --now radixd"));
+    assert!(
+        !ran.iter()
+            .any(|r| r.contains("address_book") || r.contains("safety_store"))
+    );
+}
+
+#[test]
+fn a_node_that_was_stopped_stays_stopped() {
+    let h = fetching();
+    h.commands
+        .borrow_mut()
+        .insert("systemctl is-active --quiet radixd".into(), FAILS.into());
+    h.modes.borrow_mut().remove(STATE);
+    let out = run(&h, &[&format!("--from={URL}"), "--yes"]);
+    assert_eq!(out.code, exit::OK, "{out:?}");
+    assert!(out.stdout.contains("stays stopped"), "{out:?}");
+    assert!(
+        !h.ran
+            .borrow()
+            .iter()
+            .any(|r| r.starts_with("systemctl stop") || r.starts_with("mv"))
+    );
+}
+
+#[test]
+fn a_failed_unpack_puts_the_old_database_back() {
+    let h = fetching();
+    h.commands
+        .borrow_mut()
+        .insert(bash(UNPACK, &[FILE, "zstd", LEDGER]), FAILS.into());
+    let out = run(&h, &[&format!("--from={URL}"), "--yes"]);
+    assert_eq!(out.code, exit::CRITICAL);
+    let ran = h.ran.borrow();
+    assert!(ran.contains(&format!("rm -rf {STATE}")));
+    assert!(ran.contains(&format!("mv -T {STATE}.before-snapshot-1000 {STATE}")));
+    assert_eq!(
+        ran.last().map(String::as_str),
+        Some("systemctl enable --now radixd")
+    );
+}
+
+#[test]
+fn a_node_that_does_not_come_back_on_the_snapshot_is_reported_with_both_folders() {
+    let h = fetching();
+    h.http.borrow_mut().clear();
+    let out = run(&h, &[&format!("--from={URL}"), "--yes"]);
+    assert_eq!(out.code, exit::CRITICAL);
+    assert!(out.stderr.contains("failed-snapshot-1000"), "{out:?}");
+    assert!(out.stderr.contains("before-snapshot-1000"), "{out:?}");
+    let ran = h.ran.borrow();
+    assert!(ran.contains(&format!("mv -T {STATE} {STATE}.failed-snapshot-1000")));
+}
+
+#[test]
+fn a_download_is_checked_and_a_bad_one_removed() {
+    let h = fetching();
+    h.commands
+        .borrow_mut()
+        .insert(format!("sha256sum {FILE}"), "00  x\n".into());
+    let out = run(&h, &[&format!("--from={URL}")]);
+    assert!(out.stderr.contains("not the expected"), "{out:?}");
+    let ran = h.ran.borrow();
+    let get = format!(
+        "curl -o {FILE} --proto =https,file --tlsv1.2 -fsSL --retry 3 -- https://h.example/s/snapshot-mainnet-5.tar.zst"
+    );
+    assert!(ran.contains(&format!("mkdir -p {WORK}")));
+    assert!(ran.contains(&get), "{ran:?}");
+    assert_eq!(ran.last(), Some(&format!("rm -f {FILE}")));
+}
+
+#[test]
+fn refusals_change_nothing() {
+    let h = fetching();
+    h.commands
+        .borrow_mut()
+        .insert(curl("https://h.example/other.json"), manifest("stokenet"));
+    for (words, says) in [
+        (vec!["--yes"], "Usage"),
+        (vec!["--from=http://h.example/m.json"], "Usage"),
+        (vec!["--from=https://h.example/m.json", "--odd"], "Usage"),
+        (vec!["--from=https://h.example/m.json", "a", "b"], "Usage"),
+        (vec!["--from=https://h.example/other.json"], "for stokenet"),
+        (
+            vec!["--from=https://h.example/none.json"],
+            "not a snapshot manifest",
+        ),
+        (vec!["--from=https://h.example/a.tar.zst"], "--sha256"),
+        (
+            vec!["--from=https://h.example/a.zip", &format!("--sha256={SHA}")],
+            "not an archive",
+        ),
+        (
+            vec!["--from=https://h.example/m.json", "/etc/x.toml"],
+            "not run by",
+        ),
+    ] {
+        let out = run(&h, &words);
+        assert!(out.stderr.contains(says), "{words:?}: {out:?}");
+    }
+    h.free.borrow_mut().insert(LEDGER.into(), 10);
+    assert!(
+        run(&h, &[&format!("--from={URL}")])
+            .stderr
+            .contains("no room")
+    );
+    assert!(
+        !h.ran
+            .borrow()
+            .iter()
+            .any(|r| r.starts_with("systemctl") || r.starts_with("mv"))
+    );
+}
+
+#[test]
+fn an_archive_with_its_sha256_is_fetched_as_is() {
+    let h = fetching();
+    let file = format!("{WORK}/official.tar.lz4");
+    let mut c = h.commands.borrow_mut();
+    c.insert(format!("sha256sum {file}"), format!("{SHA}  x\n"));
+    c.insert(bash(LIST, &[&file, "lz4"]), "state_manager/x\n".into());
+    drop(c);
+    let from = "--from=file:///mnt/official.tar.lz4";
+    let out = run(&h, &[from, &format!("--sha256={SHA}")]);
+    assert_eq!(out.code, exit::OK, "{out:?}");
+    h.commands
+        .borrow_mut()
+        .insert(format!("sha256sum {file}"), FAILS.into());
+    h.commands.borrow_mut().insert(
+        format!("curl -o {file} --proto =https,file --tlsv1.2 -fsSL --retry 3 -- file:///mnt/official.tar.lz4"),
+        FAILS.into(),
+    );
+    let out = run(&h, &[from, &format!("--sha256={SHA}")]);
+    assert!(out.stderr.contains("Downloading"), "{out:?}");
+}
+
+#[test]
+fn the_download_folder_sits_beside_the_ledger() {
+    assert_eq!(work_dir(LEDGER), WORK);
+    assert_eq!(work_dir("/ledger"), "/var/lib/radixd/snapshot-download");
+}

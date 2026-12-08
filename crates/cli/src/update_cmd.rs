@@ -69,14 +69,14 @@ impl Service {
     }
 
     /// The `--type` `systemd restart` takes.
-    fn kind(self) -> Option<&'static str> {
+    pub(crate) fn kind(self) -> Option<&'static str> {
         match self {
             Self::First => None,
             Self::Second(k) => Some(k),
         }
     }
 
-    fn unit(self) -> String {
+    pub(crate) fn unit(self) -> String {
         self.kind()
             .map_or_else(|| "radixd".to_owned(), |k| format!("radixd-{k}"))
     }
