@@ -22,8 +22,12 @@ const GROWTH_KB: u64 = 1024;
 struct Service(Child);
 
 impl Drop for Service {
-    /// SIGTERM, so radixd stops its node first; no process is left behind.
+    /// SIGTERM, so radixd stops its node first; no process is left behind. A child already reaped
+    /// is left alone (`Child` keeps its status), so no pid the system reused is ever signalled.
     fn drop(&mut self) {
+        if !matches!(self.0.try_wait(), Ok(None)) {
+            return;
+        }
         let pid = rustix::process::Pid::from_child(&self.0);
         let _ = rustix::process::kill_process(pid, rustix::process::Signal::TERM);
         let _ = self.0.wait();
@@ -252,8 +256,6 @@ fn slow_clients_do_not_hold_status_or_shutdown() {
     rustix::process::kill_process(pid, rustix::process::Signal::TERM).unwrap();
     service.0.wait().unwrap();
     let took = asked.elapsed();
-    // Already reaped: the guard must not signal a pid the system may have given to another.
-    std::mem::forget(service);
     stop.store(true, Ordering::Relaxed);
     for t in tricklers {
         t.join().unwrap();
