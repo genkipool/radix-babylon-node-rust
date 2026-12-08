@@ -5,7 +5,7 @@
 
 use radix_common::crypto::hash;
 use radix_common::prelude::*;
-use radixd_index_store::Table;
+use radixd_index_store::{Table, entity_vault_value};
 use radixd_ingest::{fungible_vault_amount, vault_resource};
 use radixd_ledger_types::{LedgerHashes, decode_identifiers, decode_receipt, is_epoch_change};
 use sbor::define_single_versioned;
@@ -35,6 +35,8 @@ pub enum SeedError {
     Ancestry(Vec<u8>),
     /// An epoch-start receipt or its identifiers that do not decode.
     Epoch(String),
+    /// A substate the state tree at the tip has no leaf for, or a tree node that does not decode.
+    Tree(String),
 }
 
 /// The node, partition and sort key of a `substates` key.
@@ -57,15 +59,20 @@ pub fn substate_key(key: &[u8]) -> Result<(NodeId, u8, &[u8]), SeedError> {
     Ok((NodeId(node), partition, sort))
 }
 
-fn attos(amount: Decimal) -> Vec<u8> {
-    amount.attos().to_le_bytes().to_vec()
+/// What one substate says about a vault.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VaultFact {
+    /// A fungible vault's balance, in attos (little-endian).
+    Balance { vault: NodeId, attos: [u8; 24] },
+    /// A vault's resource (fungible or not).
+    Resource { vault: NodeId, resource: NodeId },
 }
 
-/// The row one substate gives, if any: a fungible vault's balance, or a vault's resource.
+/// The vault fact one substate gives, if any.
 ///
 /// # Errors
 /// A malformed key, balance or `TypeInfo`.
-pub fn substate_row(key: &[u8], value: &[u8]) -> Result<Option<SeedRow>, SeedError> {
+pub fn vault_fact(key: &[u8], value: &[u8]) -> Result<Option<VaultFact>, SeedError> {
     // Cheap filter before the key check: the entity type is the node id's first byte, right
     // after the length and the hash prefix.
     let kind = key
@@ -85,25 +92,47 @@ pub fn substate_row(key: &[u8], value: &[u8]) -> Result<Option<SeedRow>, SeedErr
         (MAIN_PARTITION, Some(EntityType::InternalFungibleVault)) => {
             let amount =
                 fungible_vault_amount(&node, value).map_err(|_| SeedError::Balance(node))?;
-            Ok(Some((
-                Table::VaultBalance,
-                node.as_bytes().to_vec(),
-                attos(amount),
-            )))
+            Ok(Some(VaultFact::Balance {
+                vault: node,
+                attos: amount.attos().to_le_bytes(),
+            }))
         }
         (TYPE_INFO_PARTITION, _) => {
             let resource = vault_resource(&node, value)
                 .ok()
                 .flatten()
                 .ok_or(SeedError::TypeInfo(node))?;
-            Ok(Some((
-                Table::VaultResource,
-                node.as_bytes().to_vec(),
-                resource.as_bytes().to_vec(),
-            )))
+            Ok(Some(VaultFact::Resource {
+                vault: node,
+                resource,
+            }))
         }
         _ => Ok(None),
     }
+}
+
+/// The `substates` key of field 0 of `partition` of `node` (the tree is keyed the same way).
+#[must_use]
+pub fn field_zero_key(node: &NodeId, partition: u8) -> (Vec<u8>, u8, Vec<u8>) {
+    let prefix = hash(node.as_bytes());
+    let node_key = [
+        prefix.0.get(..HASHED_PREFIX).unwrap_or_default(),
+        node.as_bytes(),
+    ]
+    .concat();
+    (node_key, partition, FIELD_ZERO.to_vec())
+}
+
+/// Where a vault's creation version is read: its `TypeInfo`, written once when it is created.
+#[must_use]
+pub fn creation_leaf(vault: &NodeId) -> (Vec<u8>, u8, Vec<u8>) {
+    field_zero_key(vault, TYPE_INFO_PARTITION)
+}
+
+/// Where a fungible vault's last balance change is read: its balance field.
+#[must_use]
+pub fn balance_leaf(vault: &NodeId) -> (Vec<u8>, u8, Vec<u8>) {
+    field_zero_key(vault, MAIN_PARTITION)
 }
 
 /// `state_manager::SubstateReference`, mirrored so it decodes the same.
@@ -123,15 +152,17 @@ define_single_versioned! {
 }
 
 /// The rows one ancestry record gives: the node's parent and, for a fungible vault, the
-/// owner–resource–vault row. `resource_of` gives a vault's resource as the substates gave it;
-/// a fungible vault without one no longer exists, and gives no rows.
+/// owner–resource–vault row with the vault's creation version. `resource_of` gives a vault's
+/// resource as the substates gave it (a fungible vault without one no longer exists, and gives
+/// no rows); `created_at` reads its creation version.
 ///
 /// # Errors
-/// A malformed record or a root that is not global.
+/// A malformed record, a root that is not global, or `created_at`'s.
 pub fn ancestry_rows(
     key: &[u8],
     value: &[u8],
     resource_of: impl FnOnce(&NodeId) -> Option<NodeId>,
+    created_at: impl FnOnce(&NodeId) -> Result<u64, SeedError>,
 ) -> Result<Vec<SeedRow>, SeedError> {
     let bad = || SeedError::Ancestry(key.to_vec());
     let node = NodeId(key.try_into().map_err(|_| bad())?);
@@ -156,7 +187,7 @@ pub fn ancestry_rows(
         rows.push((
             Table::EntityVault,
             [root.as_bytes(), resource.as_bytes(), node.as_bytes()].concat(),
-            Vec::new(),
+            entity_vault_value(created_at(&node)?),
         ));
     }
     Ok(rows)

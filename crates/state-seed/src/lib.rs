@@ -11,12 +11,15 @@ pub mod rules;
 
 use std::time::{Duration, Instant};
 
-use radixd_index_store::{Store, StoreError, Table};
+use radixd_index_store::{Store, StoreError, Table, vault_balance_value};
 use radixd_indexer::seed_end;
 use radixd_ledger_types::LedgerHashes;
 
 use crate::node_db::NodeDb;
-use crate::rules::{SeedError, SeedRow, ancestry_rows, epoch_start_roots, substate_row};
+use crate::rules::{
+    SeedError, SeedRow, VaultFact, ancestry_rows, balance_leaf, creation_leaf, epoch_start_roots,
+    vault_fact,
+};
 
 /// Rows written per atomic seed write.
 const CHUNK: usize = 50_000;
@@ -128,13 +131,27 @@ pub fn seed(node: &NodeDb, store: &Store, epoch_search: u64) -> Result<SeedRepor
     };
     node.for_each(node_db::SUBSTATES, |key, value| {
         report.substates_read += 1;
-        if let Some(row) = substate_row(key, value)? {
-            match row.0 {
-                Table::VaultBalance => report.vault_balances += 1,
-                _ => report.vault_resources += 1,
+        let row = match vault_fact(key, value)? {
+            None => return Ok(()),
+            Some(VaultFact::Balance { vault, attos }) => {
+                report.vault_balances += 1;
+                let updated = node.upsert_version(tip, balance_leaf(&vault))?;
+                (
+                    Table::VaultBalance,
+                    vault.as_bytes().to_vec(),
+                    vault_balance_value(attos, updated),
+                )
             }
-            out.push(row)?;
-        }
+            Some(VaultFact::Resource { vault, resource }) => {
+                report.vault_resources += 1;
+                (
+                    Table::VaultResource,
+                    vault.as_bytes().to_vec(),
+                    resource.as_bytes().to_vec(),
+                )
+            }
+        };
+        out.push(row)?;
         Ok(())
     })?;
     out.flush()?;
@@ -144,14 +161,19 @@ pub fn seed(node: &NodeDb, store: &Store, epoch_search: u64) -> Result<SeedRepor
     let started = Instant::now();
     let mut lookup_error = None;
     node.for_each(node_db::ANCESTRY, |key, value| {
-        let rows = ancestry_rows(key, value, |vault| {
-            store
-                .lookup(Table::VaultResource, vault.as_bytes())
-                .map_err(|e| lookup_error = Some(e))
-                .ok()
-                .flatten()
-                .and_then(|r| r.try_into().ok().map(radix_common::prelude::NodeId))
-        });
+        let rows = ancestry_rows(
+            key,
+            value,
+            |vault| {
+                store
+                    .lookup(Table::VaultResource, vault.as_bytes())
+                    .map_err(|e| lookup_error = Some(e))
+                    .ok()
+                    .flatten()
+                    .and_then(|r| r.try_into().ok().map(radix_common::prelude::NodeId))
+            },
+            |vault| node.upsert_version(tip, creation_leaf(vault)),
+        );
         if let Some(e) = lookup_error.take() {
             return Err(e.into());
         }

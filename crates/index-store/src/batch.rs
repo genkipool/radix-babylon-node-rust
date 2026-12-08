@@ -8,9 +8,12 @@ pub enum Table {
     EntityTx,
     /// state version (8, big-endian) → fee paid ‖ tip paid (attos, 24 bytes little-endian each).
     TxFee,
-    /// vault (30 bytes) → its balance after the last transaction that wrote it (attos, 24 bytes).
+    /// vault (30 bytes) → its balance after the last transaction that wrote it (attos, 24 bytes
+    /// little-endian) ‖ that transaction's state version (8, big-endian): the Gateway's
+    /// `last_updated_at_state_version`. See [`vault_balance_value`].
     VaultBalance,
-    /// owner (30) ‖ resource (30) ‖ vault (30) → nothing: which vaults hold what for whom.
+    /// owner (30) ‖ resource (30) ‖ vault (30) → the state version the vault was created at
+    /// (8, big-endian): which vaults hold what for whom, and the Gateway's "first seen" order.
     EntityVault,
     /// node (30) → parent node (30) ‖ partition (1): who owns each node.
     Parent,
@@ -114,4 +117,30 @@ impl Batch {
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
+}
+
+/// A `vault_balance` value: the balance in attos and the version that last wrote it.
+#[must_use]
+pub fn vault_balance_value(attos: [u8; 24], last_updated: u64) -> Vec<u8> {
+    [&attos[..], &last_updated.to_be_bytes()].concat()
+}
+
+/// A `vault_balance` value back into (attos, last updated version); `None` when malformed.
+#[must_use]
+pub fn decode_vault_balance(value: &[u8]) -> Option<([u8; 24], u64)> {
+    let (attos, version) = value.split_first_chunk::<24>()?;
+    let version: [u8; 8] = version.try_into().ok()?;
+    Some((*attos, u64::from_be_bytes(version)))
+}
+
+/// An `entity_vault` value: the version the vault was created at.
+#[must_use]
+pub fn entity_vault_value(created: u64) -> Vec<u8> {
+    created.to_be_bytes().to_vec()
+}
+
+/// An `entity_vault` value back into the creation version; `None` when malformed.
+#[must_use]
+pub fn decode_entity_vault(value: &[u8]) -> Option<u64> {
+    value.try_into().ok().map(u64::from_be_bytes)
 }

@@ -6,5 +6,8 @@
 mod batch;
 mod store;
 
-pub use batch::{Batch, Table};
+pub use batch::{
+    Batch, Table, decode_entity_vault, decode_vault_balance, entity_vault_value,
+    vault_balance_value,
+};
 pub use store::{Applied, Row, Store, StoreError};

@@ -13,7 +13,7 @@ use radix_common::address::AddressBech32Encoder;
 use radix_common::math::{Decimal, I192};
 use radix_common::network::NetworkDefinition;
 use radix_common::prelude::*;
-use radixd_index_store::{Store, Table};
+use radixd_index_store::{Store, Table, decode_entity_vault, decode_vault_balance};
 use serde_json::{Value, json};
 
 fn post(agent: &ureq::Agent, url: &str, body: &Value) -> Result<Value, String> {
@@ -38,9 +38,9 @@ fn node_of(bytes: &[u8]) -> Result<NodeId, String> {
         .map_err(|_| format!("not a node id: {}", hex::encode(bytes)))
 }
 
-fn decimal_of(attos: &[u8]) -> Result<Decimal, String> {
-    let bytes: [u8; 24] = attos.try_into().map_err(|_| "a balance is not 24 bytes")?;
-    Ok(Decimal::from_attos(I192::from_le_bytes(&bytes)))
+fn decimal_of(value: &[u8]) -> Result<Decimal, String> {
+    let (attos, _) = decode_vault_balance(value).ok_or("a malformed vault balance")?;
+    Ok(Decimal::from_attos(I192::from_le_bytes(&attos)))
 }
 
 type Balances = BTreeMap<String, Decimal>;
@@ -143,6 +143,7 @@ fn changed_since(
 
 fn main() -> Result<(), String> {
     let args: Vec<String> = std::env::args().collect();
+    let mut gateway = None;
     let (index, api, network, max) = match args.as_slice() {
         [_, i, a, n] => (i, a.trim_end_matches('/'), n.as_str(), usize::MAX),
         [_, i, a, n, m] => (
@@ -151,8 +152,20 @@ fn main() -> Result<(), String> {
             n.as_str(),
             m.parse().map_err(|_| "max")?,
         ),
+        [_, i, a, n, m, g] => {
+            gateway = Some(g.trim_end_matches('/').to_owned());
+            (
+                i,
+                a.trim_end_matches('/'),
+                n.as_str(),
+                m.parse().map_err(|_| "max")?,
+            )
+        }
         _ => {
-            return Err("usage: seed_check <index dir> <core api> <network> [max accounts]".into());
+            return Err(
+                "usage: seed_check <index dir> <core api> <network> [max accounts [gateway url]]"
+                    .into(),
+            );
         }
     };
     let definition = match network {
@@ -225,5 +238,183 @@ fn main() -> Result<(), String> {
     for a in unexplained {
         println!("UNEXPLAINED {a}");
     }
+    if let Some(gateway) = gateway {
+        compare_with_gateway(&store, &enc, &agent, &gateway, api, network, tip, max)?;
+    }
+    Ok(())
+}
+
+/// A seeded vault: (created at, vault, amount, last updated at).
+type SeededVault = (u64, NodeId, Decimal, u64);
+
+/// One account's fungibles as the Gateway's `aggregation_level: Vault` page lists them:
+/// (resource, [(vault, amount, last updated)]) in the page's order.
+type VaultPage = Vec<(String, Vec<(String, Decimal, u64)>)>;
+
+/// The same page built from the seeded tables: resources and vaults ordered by creation
+/// version, newest first (the Gateway's "first seen" order; ties keep vault-address order).
+fn seeded_page(
+    store: &Store,
+    enc: &AddressBech32Encoder,
+    owner: &NodeId,
+) -> Result<VaultPage, String> {
+    let mut by_resource: BTreeMap<NodeId, Vec<SeededVault>> = BTreeMap::new();
+    for (key, value) in store
+        .scan_prefix(Table::EntityVault, owner.as_bytes())
+        .map_err(|e| format!("{e:?}"))?
+    {
+        let resource = node_of(key.get(30..60).ok_or("short row")?)?;
+        let vault = node_of(key.get(60..90).ok_or("short row")?)?;
+        let created = decode_entity_vault(&value).ok_or("bad entity_vault value")?;
+        let Some(balance) = store
+            .lookup(Table::VaultBalance, vault.as_bytes())
+            .map_err(|e| format!("{e:?}"))?
+        else {
+            continue;
+        };
+        let (_, updated) = decode_vault_balance(&balance).ok_or("bad balance")?;
+        by_resource.entry(resource).or_default().push((
+            created,
+            vault,
+            decimal_of(&balance)?,
+            updated,
+        ));
+    }
+    let mut resources: Vec<(u64, NodeId, Vec<SeededVault>)> = by_resource
+        .into_iter()
+        .map(|(r, mut vaults)| {
+            vaults.sort_by_key(|v| std::cmp::Reverse(v.0));
+            let first_seen = vaults.iter().map(|v| v.0).min().unwrap_or(0);
+            (first_seen, r, vaults)
+        })
+        .collect();
+    resources.sort_by_key(|r| std::cmp::Reverse(r.0));
+    resources
+        .into_iter()
+        .map(|(_, r, vaults)| {
+            Ok((
+                enc.encode(r.as_bytes()).map_err(|e| format!("{e:?}"))?,
+                vaults
+                    .into_iter()
+                    .map(|(_, v, amount, updated)| {
+                        Ok((
+                            enc.encode(v.as_bytes()).map_err(|e| format!("{e:?}"))?,
+                            amount,
+                            updated,
+                        ))
+                    })
+                    .collect::<Result<_, String>>()?,
+            ))
+        })
+        .collect()
+}
+
+fn gateway_page(
+    agent: &ureq::Agent,
+    gateway: &str,
+    account: &str,
+) -> Result<(u64, VaultPage), String> {
+    let answer = post(
+        agent,
+        &format!("{gateway}/state/entity/page/fungibles"),
+        &json!({"address": account, "aggregation_level": "Vault", "limit_per_page": 100}),
+    )?;
+    let at = answer["ledger_state"]["state_version"]
+        .as_u64()
+        .ok_or("no ledger_state")?;
+    let mut page = Vec::new();
+    for item in answer["items"].as_array().into_iter().flatten() {
+        let resource = item["resource_address"].as_str().unwrap_or("?").to_owned();
+        let mut vaults = Vec::new();
+        for v in item["vaults"]["items"].as_array().into_iter().flatten() {
+            vaults.push((
+                v["vault_address"].as_str().unwrap_or("?").to_owned(),
+                Decimal::try_from(v["amount"].as_str().unwrap_or("x"))
+                    .map_err(|e| format!("{e:?}"))?,
+                v["last_updated_at_state_version"].as_u64().unwrap_or(0),
+            ));
+        }
+        page.push((resource, vaults));
+    }
+    Ok((at, page))
+}
+
+/// Compares, for up to `max` accounts unchanged since the tip, the seeded page with the
+/// Gateway's: amounts, last-updated versions and the order of resources and vaults.
+#[allow(clippy::too_many_arguments, reason = "a lab tool's plumbing")]
+fn compare_with_gateway(
+    store: &Store,
+    enc: &AddressBech32Encoder,
+    agent: &ureq::Agent,
+    gateway: &str,
+    api: &str,
+    network: &str,
+    tip: u64,
+    max: usize,
+) -> Result<(), String> {
+    let mut owners = BTreeSet::new();
+    for (key, _) in store
+        .scan_prefix(Table::EntityVault, b"")
+        .map_err(|e| format!("{e:?}"))?
+    {
+        let owner = node_of(key.get(..30).ok_or("short row")?)?;
+        if matches!(
+            owner.entity_type(),
+            Some(
+                EntityType::GlobalAccount
+                    | EntityType::GlobalPreallocatedSecp256k1Account
+                    | EntityType::GlobalPreallocatedEd25519Account
+            )
+        ) {
+            owners.insert(owner);
+        }
+    }
+    let mut pages = Vec::new();
+    let mut newest = tip;
+    for owner in owners.iter().take(max) {
+        let account = enc.encode(owner.as_bytes()).map_err(|e| format!("{e:?}"))?;
+        let (at, page) = gateway_page(agent, gateway, &account)?;
+        newest = newest.max(at);
+        pages.push((owner, account, page));
+    }
+    let changed = changed_since(agent, api, network, tip + 1, newest)?;
+    let (mut equal, mut order_only, mut versions_only, mut other, mut skipped) = (0, 0, 0, 0, 0);
+    for (owner, account, theirs) in pages {
+        if changed.contains(&account) {
+            skipped += 1;
+            continue;
+        }
+        let ours = seeded_page(store, enc, owner)?;
+        if ours == theirs {
+            equal += 1;
+            continue;
+        }
+        let sorted = |p: &VaultPage| {
+            let mut p = p.clone();
+            p.iter_mut()
+                .for_each(|(_, v)| v.sort_by(|a, b| a.0.cmp(&b.0)));
+            p.sort_by(|a, b| a.0.cmp(&b.0));
+            p
+        };
+        let strip = |p: &VaultPage| -> Vec<(String, Vec<(String, Decimal)>)> {
+            sorted(p)
+                .into_iter()
+                .map(|(r, v)| (r, v.into_iter().map(|(a, d, _)| (a, d)).collect()))
+                .collect()
+        };
+        if sorted(&ours) == sorted(&theirs) {
+            order_only += 1;
+            println!("ORDER {account}\n  ours   {ours:?}\n  theirs {theirs:?}");
+        } else if strip(&ours) == strip(&theirs) {
+            versions_only += 1;
+            println!("VERSIONS {account}\n  ours   {ours:?}\n  theirs {theirs:?}");
+        } else {
+            other += 1;
+            println!("DIFFER {account}\n  ours   {ours:?}\n  theirs {theirs:?}");
+        }
+    }
+    println!(
+        "gateway: {equal} pages identical, {order_only} differ only in order, {versions_only} only in versions, {other} otherwise; {skipped} skipped (changed after the tip, gateway at {newest})"
+    );
     Ok(())
 }

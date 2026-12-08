@@ -15,6 +15,8 @@ radixd-index-store = { version = "0.0.1", path = "../index-store" }
 radixd-ledger-types = { version = "0.0.1", path = "../ledger-types" }
 sbor = { version = "=1.4.0", git = "https://github.com/radixdlt/radixdlt-scrypto", rev = "25e5fff46a7037d460f4f135647a8233e2360195" }
 radix-common = { version = "=1.4.0", git = "https://github.com/radixdlt/radixdlt-scrypto", rev = "25e5fff46a7037d460f4f135647a8233e2360195" }
+radix-substate-store-impls = { version = "=1.4.0", git = "https://github.com/radixdlt/radixdlt-scrypto", rev = "25e5fff46a7037d460f4f135647a8233e2360195" }
+radix-substate-store-interface = { version = "=1.4.0", git = "https://github.com/radixdlt/radixdlt-scrypto", rev = "25e5fff46a7037d460f4f135647a8233e2360195" }
 rocksdb = { version = "=0.24.0", default-features = false, features = ["zstd", "bindgen-runtime"] }
 
 [dev-dependencies]

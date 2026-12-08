@@ -57,6 +57,11 @@ expression = "LicenseRef-Radix-1.0"
 license-files = []
 
 [[licenses.clarify]]
+crate = "radix-substate-store-impls"
+expression = "LicenseRef-Radix-1.0"
+license-files = []
+
+[[licenses.clarify]]
 crate = "radix-substate-store-interface"
 expression = "LicenseRef-Radix-1.0"
 license-files = []
@@ -103,6 +108,10 @@ allow = ["LicenseRef-Radix-1.0"]
 
 [[licenses.exceptions]]
 crate = "radix-sbor-derive"
+allow = ["LicenseRef-Radix-1.0"]
+
+[[licenses.exceptions]]
+crate = "radix-substate-store-impls"
 allow = ["LicenseRef-Radix-1.0"]
 
 [[licenses.exceptions]]

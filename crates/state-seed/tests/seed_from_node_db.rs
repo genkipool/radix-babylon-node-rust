@@ -2,6 +2,7 @@
 //! running, read through the secondary view into a fresh store, then resumed by the pipeline.
 #![allow(
     clippy::unwrap_used,
+    clippy::indexing_slicing,
     reason = "test helpers outside #[test] functions: a failure is the test failing"
 )]
 
@@ -9,22 +10,32 @@ use std::path::Path;
 use std::rc::Rc;
 
 use radix_common::crypto::{Hash, hash};
+use radix_common::prelude::DatabaseUpdate;
 use radix_common::prelude::*;
 use radix_engine_interface::api::ModuleId;
 use radix_engine_interface::types::{Emitter, EventTypeIdentifier};
+use radix_substate_store_impls::state_tree::put_at_next_version;
+use radix_substate_store_impls::state_tree::tree_store::{
+    SerializedInMemoryTreeStore, TreeNode, VersionedTreeNode,
+};
+use radix_substate_store_interface::interface::{
+    DatabaseUpdates, DbSortKey, PartitionDatabaseUpdates,
+};
 use radix_transactions::model::{
     KindedTransactionHashesV2, LedgerTransactionHash, LedgerTransactionHashesV2,
     RoundUpdateTransactionHash,
 };
-use radixd_index_store::{Store, StoreError, Table};
+use radixd_index_store::{Store, StoreError, Table, entity_vault_value, vault_balance_value};
 use radixd_indexer::Pipeline;
 use radixd_ledger_types::{
     ApplicationEvent, ByPartition, BySubstate, CommittedTransactionIdentifiersV2, LedgerHashes,
     LedgerStateChanges, LedgerTransactionOutcome, LedgerTransactionReceiptV1,
     VersionedCommittedTransactionIdentifiers, VersionedLedgerTransactionReceipt,
 };
-use radixd_state_seed::node_db::{ANCESTRY, IDENTIFIERS, NodeDb, RECEIPTS, SUBSTATES};
-use radixd_state_seed::rules::{AncestryRecordV1, SubstateReference, VersionedAncestryRecord};
+use radixd_state_seed::node_db::{ANCESTRY, IDENTIFIERS, NodeDb, RECEIPTS, SUBSTATES, TREE};
+use radixd_state_seed::rules::{
+    AncestryRecordV1, SeedError, SubstateReference, VersionedAncestryRecord,
+};
 use radixd_state_seed::{SeedFailure, seed};
 use rocksdb::{DB, Options};
 
@@ -131,21 +142,94 @@ struct World {
     amount: Decimal,
 }
 
+fn balance_of(amount: Decimal) -> Vec<u8> {
+    scrypto_encode(&BalanceField::V1(BalanceFieldV1 {
+        payload: VersionedBalance::V1(amount),
+        lock_status: LockStatus::Unlocked,
+    }))
+    .unwrap()
+}
+
+/// A `substates` key split as the tree wants it.
+fn tree_key(key: &[u8]) -> (Vec<u8>, u8, Vec<u8>) {
+    (key[1..51].to_vec(), key[51], key[52..].to_vec())
+}
+
+fn updates(sets: &[(Vec<u8>, Vec<u8>)]) -> DatabaseUpdates {
+    let mut out = DatabaseUpdates::default();
+    for (key, value) in sets {
+        let (node_key, partition, sort) = tree_key(key);
+        let node = out.node_updates.entry(node_key).or_default();
+        let partition = node.partition_updates.entry(partition).or_insert_with(|| {
+            PartitionDatabaseUpdates::Delta {
+                substate_updates: index_map_new(),
+            }
+        });
+        if let PartitionDatabaseUpdates::Delta { substate_updates } = partition {
+            substate_updates.insert(DbSortKey(sort), DatabaseUpdate::Set(value.clone()));
+        }
+    }
+    out
+}
+
+/// The node's state tree for versions 1..=5: every substate is written at version 2, and the
+/// main vault's balance again at version 4; a clock substate changes at every version so each
+/// version has a root, as on a real ledger.
+fn write_tree(db: &DB, substates: &[(Vec<u8>, Vec<u8>)], late: &(Vec<u8>, Vec<u8>)) {
+    let tree = SerializedInMemoryTreeStore::new();
+    let clock_owner = node(EntityType::GlobalConsensusManager, 6);
+    let mut previous = None;
+    for v in 1..=5u64 {
+        let mut sets = vec![(
+            db_key(&clock_owner, 1, &[0]),
+            vec![u8::try_from(v).unwrap()],
+        )];
+        match v {
+            2 => sets.extend_from_slice(substates),
+            4 => sets.push(late.clone()),
+            _ => {}
+        }
+        put_at_next_version(&tree, previous, &updates(&sets));
+        previous = Some(v);
+    }
+    let cf = db.cf_handle(TREE).unwrap();
+    for (key, bytes) in tree.memory().iter() {
+        let node: TreeNode = scrypto_decode(bytes).unwrap();
+        db.put_cf(
+            cf,
+            key,
+            scrypto_encode(&VersionedTreeNode::from(node)).unwrap(),
+        )
+        .unwrap();
+    }
+}
+
 /// The "node": versions 1..=5 (5 is the tip, 3 ends an epoch), one account owning a fungible
 /// vault directly and a non-fungible vault through a key-value store.
 fn write_node(path: &Path, epoch_end: Option<u64>) -> (DB, World) {
-    write_node_with(path, epoch_end, false)
+    write_node_with(path, epoch_end, false, &[])
 }
 
-/// As [`write_node`]; with `wal_subdir` the log lives in `<db>/wal` (earlier fork builds).
-fn write_node_with(path: &Path, epoch_end: Option<u64>, wal_subdir: bool) -> (DB, World) {
+/// As [`write_node`]; with `wal_subdir` the log lives in `<db>/wal` (earlier fork builds), and
+/// `extra` substates are written too (into the substates and the tree, at version 2).
+fn write_node_with(
+    path: &Path,
+    epoch_end: Option<u64>,
+    wal_subdir: bool,
+    extra: &[(Vec<u8>, Vec<u8>)],
+) -> (DB, World) {
     let mut options = Options::default();
     options.create_if_missing(true);
     options.create_missing_column_families(true);
     if wal_subdir {
         options.set_wal_dir(path.join("wal"));
     }
-    let db = DB::open_cf(&options, path, [SUBSTATES, ANCESTRY, IDENTIFIERS, RECEIPTS]).unwrap();
+    let db = DB::open_cf(
+        &options,
+        path,
+        [SUBSTATES, ANCESTRY, IDENTIFIERS, RECEIPTS, TREE],
+    )
+    .unwrap();
     let w = World {
         account: node(EntityType::GlobalAccount, 3),
         vault: node(EntityType::InternalFungibleVault, 7),
@@ -162,17 +246,16 @@ fn write_node_with(path: &Path, epoch_end: Option<u64>, wal_subdir: bool) -> (DB
         db.put_cf(cf(RECEIPTS), v.to_be_bytes(), receipt(Some(v) == epoch_end))
             .unwrap();
     }
-    let balance = scrypto_encode(&BalanceField::V1(BalanceFieldV1 {
-        payload: VersionedBalance::V1(w.amount),
-        lock_status: LockStatus::Unlocked,
-    }))
-    .unwrap();
-    for (key, value) in [
-        (db_key(&w.vault, 64, &[0]), balance),
+    let late = (db_key(&w.vault, 64, &[0]), balance_of(w.amount));
+    let mut substates = vec![
+        (db_key(&w.vault, 64, &[0]), balance_of(Decimal::ONE)),
         (db_key(&w.vault, 0, &[0]), type_info_naming(w.xrd)),
         (db_key(&w.nf_vault, 0, &[0]), type_info_naming(badge)),
         (db_key(&w.account, 0, &[0]), b"not read".to_vec()),
-    ] {
+    ];
+    substates.extend_from_slice(extra);
+    write_tree(&db, &substates, &late);
+    for (key, value) in substates.iter().skip(1).chain(std::iter::once(&late)) {
         db.put_cf(cf(SUBSTATES), key, value).unwrap();
     }
     for (child, value) in [
@@ -208,14 +291,15 @@ fn a_seed_reads_a_fixed_view_and_the_pipeline_resumes_at_the_epoch_start() {
     assert_eq!((report.parents, report.entity_vaults), (3, 1));
 
     assert_eq!(store.cursor(), Ok(Some(5)));
+    // The balance written last at version 4; the vault created at version 2.
     assert_eq!(
         store.lookup(Table::VaultBalance, w.vault.as_bytes()),
-        Ok(Some(w.amount.attos().to_le_bytes().to_vec()))
+        Ok(Some(vault_balance_value(w.amount.attos().to_le_bytes(), 4)))
     );
     let owner_row = [w.account.as_bytes(), w.xrd.as_bytes(), w.vault.as_bytes()].concat();
     assert_eq!(
         store.lookup(Table::EntityVault, &owner_row),
-        Ok(Some(Vec::new()))
+        Ok(Some(entity_vault_value(2)))
     );
     assert!(
         store
@@ -253,7 +337,7 @@ fn no_epoch_end_in_reach_is_refused_before_any_write() {
 #[test]
 fn the_log_in_a_wal_subdirectory_is_read_so_unflushed_commits_are_seen() {
     let dir = tempfile::tempdir().unwrap();
-    let (_primary, _) = write_node_with(&dir.path().join("node"), Some(3), true);
+    let (_primary, _) = write_node_with(&dir.path().join("node"), Some(3), true, &[]);
     let view = NodeDb::open_secondary(&dir.path().join("node"), &dir.path().join("sec")).unwrap();
     let store = Store::open(&dir.path().join("index"), true).unwrap();
     let report = seed(&view, &store, 100).unwrap();
@@ -267,32 +351,21 @@ fn the_log_in_a_wal_subdirectory_is_read_so_unflushed_commits_are_seen() {
 #[test]
 fn a_view_mixing_moments_is_refused_and_a_gone_vault_is_skipped() {
     let dir = tempfile::tempdir().unwrap();
-    let (primary, w) = write_node(&dir.path().join("node"), Some(3));
-    let cf = |name| primary.cf_handle(name).unwrap();
+    // A fungible vault with a balance and a resource but no ancestry: not one moment.
+    let stray = node(EntityType::InternalFungibleVault, 10);
+    let xrd = node(EntityType::GlobalFungibleResourceManager, 1);
+    let extra = [
+        (db_key(&stray, 64, &[0]), balance_of(Decimal::ONE)),
+        (db_key(&stray, 0, &[0]), type_info_naming(xrd)),
+    ];
+    let (primary, w) = write_node_with(&dir.path().join("node"), Some(3), false, &extra);
     // The record of a fungible vault that no longer exists: skipped.
     let gone = node(EntityType::InternalFungibleVault, 9);
     primary
         .put_cf(
-            cf(ANCESTRY),
+            primary.cf_handle(ANCESTRY).unwrap(),
             gone.as_bytes(),
             ancestry(w.account, 64, w.account),
-        )
-        .unwrap();
-    // A fungible vault with a balance and a resource but no ancestry: not one moment.
-    let stray = node(EntityType::InternalFungibleVault, 10);
-    let balance = scrypto_encode(&BalanceField::V1(BalanceFieldV1 {
-        payload: VersionedBalance::V1(w.amount),
-        lock_status: LockStatus::Unlocked,
-    }))
-    .unwrap();
-    primary
-        .put_cf(cf(SUBSTATES), db_key(&stray, 64, &[0]), balance)
-        .unwrap();
-    primary
-        .put_cf(
-            cf(SUBSTATES),
-            db_key(&stray, 0, &[0]),
-            type_info_naming(w.xrd),
         )
         .unwrap();
     let view = NodeDb::open_secondary(&dir.path().join("node"), &dir.path().join("sec")).unwrap();
@@ -303,6 +376,28 @@ fn a_view_mixing_moments_is_refused_and_a_gone_vault_is_skipped() {
             balances: 2,
             owned: 1
         })
+    ));
+    assert_eq!(store.cursor(), Ok(None));
+}
+
+#[test]
+fn a_substate_the_tree_does_not_hold_stops_the_seed() {
+    let dir = tempfile::tempdir().unwrap();
+    let (primary, _) = write_node(&dir.path().join("node"), Some(3));
+    // A balance in the substates the tree never saw: the view and the tree disagree.
+    let unseen = node(EntityType::InternalFungibleVault, 11);
+    primary
+        .put_cf(
+            primary.cf_handle(SUBSTATES).unwrap(),
+            db_key(&unseen, 64, &[0]),
+            balance_of(Decimal::ONE),
+        )
+        .unwrap();
+    let view = NodeDb::open_secondary(&dir.path().join("node"), &dir.path().join("sec")).unwrap();
+    let store = Store::open(&dir.path().join("index"), true).unwrap();
+    assert!(matches!(
+        seed(&view, &store, 100),
+        Err(SeedFailure::Rule(SeedError::Tree(_)))
     ));
     assert_eq!(store.cursor(), Ok(None));
 }

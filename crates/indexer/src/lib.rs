@@ -6,7 +6,7 @@ mod pipeline;
 pub use pipeline::{Fed, Pipeline, PipelineError, seed_end};
 
 use radix_common::prelude::*;
-use radixd_index_store::{Batch, Table};
+use radixd_index_store::{Batch, Table, entity_vault_value, vault_balance_value};
 use radixd_ingest::{
     Ancestry, AncestryError, ChangeError, FeeError, entity_changes, fee_paid,
     fungible_vault_changes, non_fungible_changes, tip_paid,
@@ -73,7 +73,7 @@ fn index_one(
             Some(amount) => batch.put(
                 Table::VaultBalance,
                 vault.as_bytes().to_vec(),
-                attos(amount).to_vec(),
+                vault_balance_value(attos(amount), version),
             ),
             None => batch.delete(Table::VaultBalance, vault.as_bytes().to_vec()),
         }
@@ -89,7 +89,7 @@ fn index_one(
             batch.put(
                 Table::EntityVault,
                 [owner.as_bytes(), resource.as_bytes(), vault.as_bytes()].concat(),
-                Vec::new(),
+                entity_vault_value(version),
             );
         }
     }

@@ -1263,6 +1263,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "radix-substate-store-impls"
+version = "1.4.0"
+source = "git+https://github.com/radixdlt/radixdlt-scrypto?rev=25e5fff46a7037d460f4f135647a8233e2360195#25e5fff46a7037d460f4f135647a8233e2360195"
+dependencies = [
+ "hex",
+ "itertools",
+ "radix-common",
+ "radix-rust",
+ "radix-substate-store-interface",
+ "sbor",
+]
+
+[[package]]
 name = "radix-substate-store-interface"
 version = "1.4.0"
 source = "git+https://github.com/radixdlt/radixdlt-scrypto?rev=25e5fff46a7037d460f4f135647a8233e2360195#25e5fff46a7037d460f4f135647a8233e2360195"
@@ -1409,6 +1422,8 @@ dependencies = [
  "hex",
  "radix-common",
  "radix-engine-interface",
+ "radix-substate-store-impls",
+ "radix-substate-store-interface",
  "radix-transactions",
  "radixd-index-store",
  "radixd-indexer",

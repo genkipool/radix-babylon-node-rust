@@ -4,15 +4,26 @@
 
 use std::path::Path;
 
+use std::cell::RefCell;
+
+use radix_common::prelude::scrypto_decode;
+use radix_substate_store_impls::state_tree::entity_tier::EntityTier;
+use radix_substate_store_impls::state_tree::tree_store::{
+    ReadableTreeStore, StoredTreeNodeKey, TreeNode, VersionedTreeNode, encode_key,
+};
+use radix_substate_store_interface::interface::DbSortKey;
 use rocksdb::{DB, IteratorMode, Options, ReadOptions};
+use sbor::Versioned;
 
 use crate::SeedFailure;
+use crate::rules::SeedError;
 
 /// The node's families this reads (names from `state-manager/src/store/column_families.rs`).
 pub const SUBSTATES: &str = "substates";
 pub const ANCESTRY: &str = "substate_node_ancestry_records";
 pub const IDENTIFIERS: &str = "committed_transaction_identifiers";
 pub const RECEIPTS: &str = "transaction_receipts";
+pub const TREE: &str = "state_hash_tree_nodes";
 
 /// Where earlier fork builds keep the node's write-ahead log, inside the database directory.
 const WAL_SUBDIR: &str = "wal";
@@ -47,7 +58,7 @@ impl NodeDb {
             &options,
             primary,
             secondary,
-            [SUBSTATES, ANCESTRY, IDENTIFIERS, RECEIPTS],
+            [SUBSTATES, ANCESTRY, IDENTIFIERS, RECEIPTS, TREE],
         )?;
         Ok(Self { db })
     }
@@ -113,4 +124,72 @@ impl NodeDb {
         }
         Ok(())
     }
+}
+
+/// The node's state tree read through this view; the first failure is kept, since the engine's
+/// tree reader only understands "present or not".
+struct TreeView<'a> {
+    db: &'a NodeDb,
+    failure: RefCell<Option<String>>,
+}
+
+impl ReadableTreeStore for TreeView<'_> {
+    fn get_node(&self, key: &StoredTreeNodeKey) -> Option<TreeNode> {
+        let read = || -> Result<Option<TreeNode>, String> {
+            let family = self.db.family(TREE).map_err(|e| format!("{e:?}"))?;
+            let Some(bytes) = self
+                .db
+                .db
+                .get_cf(family, encode_key(key))
+                .map_err(|e| e.into_string())?
+            else {
+                return Ok(None);
+            };
+            scrypto_decode::<VersionedTreeNode>(&bytes)
+                .map(|n| Some(n.fully_update_and_into_latest_version()))
+                .map_err(|e| format!("tree node {:?}: {e:?}", key.version()))
+        };
+        match read() {
+            Ok(node) => node,
+            Err(e) => {
+                self.failure.borrow_mut().get_or_insert(e);
+                None
+            }
+        }
+    }
+}
+
+impl NodeDb {
+    /// The version that last wrote a substate (`node_key`, partition, sort key), as the state
+    /// tree rooted at `tip` records it.
+    ///
+    /// # Errors
+    /// [`SeedError::Tree`] when the tree has no leaf for it or a node cannot be read.
+    pub fn upsert_version(
+        &self,
+        tip: u64,
+        (node_key, partition, sort): (Vec<u8>, u8, Vec<u8>),
+    ) -> Result<u64, SeedError> {
+        let view = TreeView {
+            db: self,
+            failure: RefCell::new(None),
+        };
+        let summary = EntityTier::new(&view, Some(tip))
+            .get_entity_partition_tier(node_key.clone())
+            .get_partition_substate_tier(partition)
+            .get_substate_summary(&DbSortKey(sort));
+        if let Some(e) = view.failure.take() {
+            return Err(SeedError::Tree(e));
+        }
+        summary.map(|s| s.upsert_version).ok_or_else(|| {
+            SeedError::Tree(format!(
+                "no leaf at {tip} for {} partition {partition}",
+                hex_of(&node_key)
+            ))
+        })
+    }
+}
+
+fn hex_of(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
