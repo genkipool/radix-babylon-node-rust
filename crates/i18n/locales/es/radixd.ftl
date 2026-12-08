@@ -17,6 +17,8 @@ usage =
       doctor --report <salida> [fichero]  escribe un fichero de diagnóstico para pedir ayuda, sin secretos, IPs ni identificadores
       status [--json] [fichero]  estado del nodo en marcha (sale 0 sano, 1 aviso, 2 crítico)
       storage status [--json] [fichero]  espacio libre del ledger y cómo va la poda del historial
+      api [fichero]           dónde escucha cada API y si la red puede llegar a ella
+      api set <api> <IP[:puerto]> [--yes] [fichero]  cambia una API (core, system, prometheus, engine_state, metrics); abrirla a la red pide --yes
 unknown-command = Orden desconocida: { $command }. Ejecuta «{ $name } help» para ver la lista.
 arg-not-text = Un argumento no es texto válido (UTF-8). No se ha hecho nada.
 env-not-text = La variable de entorno { $name } no es texto válido (UTF-8). Corrígela o quítala.
@@ -207,3 +209,20 @@ init-next-full = Siguiente: { $name } systemd start. El nodo crea su clave en el
 init-next-validator = Siguiente: { $name } systemd start. Cuando esté sincronizado, { $name } key info da el enlace para registrar el validador.
 systemd-started = El nodo responde: { $status }. Síguelo con { $name } status.
 systemd-start-slow = El servicio arrancó pero el nodo aún no responde en { $url }. Mira journalctl -u radixd.
+api-local = solo esta máquina
+api-open = ABIERTA a la red
+api-no-node-config = radixd.toml no dice dónde está el .config del nodo ([java] config_file). No se ha cambiado nada.
+api-set-usage = Uso: api set <api> <IP[:puerto]> [--yes] [fichero]. No se ha cambiado nada.
+api-unknown = No hay ninguna API llamada { $api }: usa core, system, prometheus, engine_state o metrics. No se ha cambiado nada.
+api-bad-address = { $address } no es una dirección IP ni IP:puerto (no se aceptan nombres y el puerto no puede ser 0). No se ha cambiado nada.
+api-unchanged = { $api } ya escucha en { $address }. No se ha cambiado nada.
+api-port-taken = El puerto { $port } ya lo usa { $owner }. No se ha cambiado nada; elige otro puerto.
+api-open-needs-yes = { $api } escucharía en { $address }, al alcance de la red. No se ha cambiado nada; repítelo con --yes si es lo que quieres, y permítelo en el cortafuegos solo a las máquinas que lo necesiten.
+api-exposes-core = La Core API deja a quien llegue a ella leer el ledger y enviar transacciones, y las consultas pesadas pueden frenar el nodo.
+api-exposes-system = La System API muestra el interior del nodo: sus pares, su configuración y su salud.
+api-exposes-prometheus = La API de Prometheus muestra las métricas del nodo, que revelan su carga y sus pares.
+api-exposes-engine_state = La Engine State API deja a quien llegue a ella leer el estado del ledger, y las consultas pesadas pueden frenar el nodo.
+api-metrics-local-only = Las métricas de radixd solo escuchan en esta máquina por ahora, hasta que puedan pedir un token. No se ha cambiado nada; usa 127.0.0.1 o ::1.
+api-config-refused = { $path } dejaría de ser válido con ese valor. No se ha cambiado nada.
+api-set-done = { $api } escuchará en { $address } (cambiado { $path }; el anterior queda como { $path }.bak). Reinicia el nodo para aplicarlo: sudo radix-cli systemd restart
+api-health-followed = radixd comprueba ahora la salud del nodo en { $url }, la nueva dirección de la System API.

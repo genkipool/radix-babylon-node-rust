@@ -117,3 +117,22 @@ fn the_metrics_url_follows_the_prometheus_api() {
         );
     }
 }
+
+#[test]
+fn a_property_is_its_last_setting() {
+    let text = "# api.core.port=1\na.b = 1\n\n! c\na.b: 2\nx=\n";
+    assert_eq!(property(text, "a.b").as_deref(), Some("2"));
+    assert_eq!(property(text, "x").as_deref(), Some(""));
+    assert_eq!(property(text, "api.core.port"), None);
+}
+
+#[test]
+fn setting_a_property_keeps_every_other_line() {
+    let text = "# keep\na.b = 1\nc=3\na.b: 2";
+    assert_eq!(
+        set_property(text, "a.b", "9"),
+        "# keep\na.b=9\nc=3\na.b=9\n"
+    );
+    assert_eq!(set_property("c=3\n", "a.b", "9"), "c=3\na.b=9\n");
+    assert_eq!(set_property("", "a.b", "9"), "a.b=9\n");
+}
