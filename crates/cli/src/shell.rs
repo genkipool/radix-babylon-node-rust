@@ -232,6 +232,8 @@ impl Runner<'_> {
             && matches!(child.try_wait(), Ok(Some(_)))
         {
             self.child = None;
+            // A node that is not running has no health: the last answer belonged to it.
+            self.last_health = None;
             return Some(Event::Exited { at });
         }
         if self.child.is_none() || at < self.next_probe {

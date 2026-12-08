@@ -25,7 +25,17 @@ fn node_that_counts(dir: &Path) {
     std::fs::set_permissions(&core, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
-fn serve(dir: &Path, audit: &Path) -> Child {
+/// The service under test, killed if the test fails before stopping it.
+struct Service(Child);
+
+impl Drop for Service {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn serve(dir: &Path, audit: &Path) -> Service {
     std::fs::write(dir.join("environment"), "").unwrap();
     std::fs::write(
         dir.join("radixd.toml"),
@@ -39,18 +49,20 @@ fn serve(dir: &Path, audit: &Path) -> Child {
         ),
     )
     .unwrap();
-    let child = Command::new(env!("CARGO_BIN_EXE_radixd"))
-        .args(["run", dir.join("radixd.toml").to_str().unwrap()])
-        .env("LANG", "C")
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+    let service = Service(
+        Command::new(env!("CARGO_BIN_EXE_radixd"))
+            .args(["run", dir.join("radixd.toml").to_str().unwrap()])
+            .env("LANG", "C")
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
     let deadline = Instant::now() + Duration::from_secs(5);
     while starts(dir) == 0 {
         assert!(Instant::now() < deadline, "the node never started");
         std::thread::sleep(Duration::from_millis(50));
     }
-    child
+    service
 }
 
 fn starts(dir: &Path) -> usize {
@@ -97,8 +109,9 @@ fn raw(dir: &Path, request: &str) -> serde_json::Value {
     serde_json::from_str(&line).unwrap()
 }
 
-fn stop_service(mut child: Child) -> String {
-    let pid = rustix::process::Pid::from_child(&child);
+fn stop_service(mut service: Service) -> String {
+    let child = &mut service.0;
+    let pid = rustix::process::Pid::from_child(child);
     rustix::process::kill_process(pid, rustix::process::Signal::TERM).unwrap();
     let status = child.wait().unwrap();
     let mut err = String::new();
@@ -112,6 +125,54 @@ fn stop_service(mut child: Child) -> String {
     err
 }
 
+/// A routine setting is written, a dangerous one refused (unless the test runs as root) and a
+/// bad value refused. Returns whether the test runs as root.
+fn settings_routine_dangerous_and_bad(d: &Path) -> bool {
+    let v = raw(
+        d,
+        r#"{"method":"config_set","key":"java.stop_grace_seconds","value":"7"}"#,
+    );
+    assert_eq!(v["done"], "config_set", "{v}");
+    let file = std::fs::read_to_string(d.join("radixd.toml")).unwrap();
+    assert!(file.contains("stop_grace_seconds = 7"), "{file}");
+    let v = raw(
+        d,
+        r#"{"method":"config_set","key":"public_http","value":"true"}"#,
+    );
+    let root = rustix::process::geteuid().is_root();
+    if !root {
+        assert_eq!(v["error"], "not-root", "{v}");
+        let file = std::fs::read_to_string(d.join("radixd.toml")).unwrap();
+        assert!(!file.contains("public_http"), "{file}");
+    }
+    let v = raw(
+        d,
+        r#"{"method":"config_set","key":"java.stop_grace_seconds","value":"soon"}"#,
+    );
+    assert_eq!(v["error"], "config-refused", "{v}");
+    root
+}
+
+/// The MCP tool reaches the same service.
+fn mcp_restart(d: &Path) {
+    let mut mcp = Command::new(env!("CARGO_BIN_EXE_radixd"))
+        .args(["mcp", d.join("radixd.toml").to_str().unwrap()])
+        .env("LANG", "C")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    mcp.stdin
+        .take()
+        .unwrap()
+        .write_all(br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"node_restart","arguments":{}}}
+"#)
+        .unwrap();
+    let out = mcp.wait_with_output().unwrap();
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["result"]["isError"], false, "{v}");
+}
+
 #[test]
 fn stop_start_restart_and_settings_are_carried_out_and_recorded() {
     let dir = tempfile::tempdir().unwrap();
@@ -123,6 +184,11 @@ fn stop_start_restart_and_settings_are_carried_out_and_recorded() {
     let (code, out) = cli(d, &["node", "stop"]);
     assert_eq!(code, 0, "{out}");
     wait_for("held", || phase(d) == "held");
+    let (_, out) = cli(d, &["status", "--json"]);
+    assert!(
+        out.contains("\"health\":null"),
+        "a stopped node has no health: {out}"
+    );
     std::thread::sleep(Duration::from_millis(1500));
     assert_eq!(starts(d), 1, "a held node is never started again by itself");
     let (code, _) = cli(d, &["status"]);
@@ -141,49 +207,8 @@ fn stop_start_restart_and_settings_are_carried_out_and_recorded() {
         "asked restarts are not failures: {out}"
     );
 
-    let v = raw(
-        d,
-        r#"{"method":"config_set","key":"java.stop_grace_seconds","value":"7"}"#,
-    );
-    assert_eq!(v["done"], "config_set", "{v}");
-    let file = std::fs::read_to_string(d.join("radixd.toml")).unwrap();
-    assert!(file.contains("stop_grace_seconds = 7"), "{file}");
-    let v = raw(
-        d,
-        r#"{"method":"config_set","key":"public_http","value":"true"}"#,
-    );
-    let root = rustix::process::geteuid().is_root();
-    if !root {
-        assert_eq!(v["error"], "not-root", "{v}");
-        assert!(
-            !std::fs::read_to_string(d.join("radixd.toml"))
-                .unwrap()
-                .contains("public_http")
-        );
-    }
-    let v = raw(
-        d,
-        r#"{"method":"config_set","key":"java.stop_grace_seconds","value":"soon"}"#,
-    );
-    assert_eq!(v["error"], "config-refused", "{v}");
-
-    // The MCP tool reaches the same service.
-    let mut mcp = Command::new(env!("CARGO_BIN_EXE_radixd"))
-        .args(["mcp", d.join("radixd.toml").to_str().unwrap()])
-        .env("LANG", "C")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    mcp.stdin
-        .take()
-        .unwrap()
-        .write_all(br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"node_restart","arguments":{}}}
-"#)
-        .unwrap();
-    let out = mcp.wait_with_output().unwrap();
-    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(v["result"]["isError"], false, "{v}");
+    let root = settings_routine_dangerous_and_bad(d);
+    mcp_restart(d);
     wait_for("fourth start", || starts(d) == 4);
 
     let err = stop_service(child);
