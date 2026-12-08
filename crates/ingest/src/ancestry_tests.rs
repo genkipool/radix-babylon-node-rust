@@ -146,3 +146,56 @@ fn a_written_value_that_is_not_sbor_is_an_error() {
         Err(AncestryError::Undecodable(at))
     );
 }
+
+#[derive(Debug, Default)]
+struct Tables(
+    std::cell::RefCell<HashMap<NodeId, Parent>>,
+    std::cell::Cell<usize>,
+);
+
+impl crate::AncestryLookup for Tables {
+    fn stored_parent(&self, node: &NodeId) -> Option<Parent> {
+        self.1.set(self.1.get() + 1);
+        self.0.borrow().get(node).copied()
+    }
+
+    fn stored_resource(&self, _: &NodeId) -> Option<NodeId> {
+        None
+    }
+}
+
+#[test]
+fn a_backed_ancestry_keeps_unwritten_links_and_a_bounded_cache() {
+    let account = node(EntityType::GlobalAccount, 1);
+    let stores: Vec<NodeId> = (10..20)
+        .map(|i| node(EntityType::InternalKeyValueStore, i))
+        .collect();
+    let mut r = receipt(vec![]);
+    let owned: Vec<Own> = stores.iter().map(|s| Own(*s)).collect();
+    write(&mut r, account, 64, scrypto_encode(&owned).unwrap());
+    let tables = std::rc::Rc::new(Tables::default());
+    let mut a = Ancestry::backed_by(tables.clone(), 3);
+    let learned = a.learn_from(&r).unwrap();
+    // Not yet written: all ten held, whatever the cap.
+    assert_eq!(a.held(), (10, 0));
+    // A failed stretch: forgotten, and the tables know nothing either.
+    a.discard();
+    assert_eq!(a.held(), (0, 0));
+    assert_eq!(a.parent(&stores[0]), None);
+    // Learned again and written: the cache keeps at most three.
+    a.learn_from(&r).unwrap();
+    tables
+        .0
+        .borrow_mut()
+        .extend(learned.parents.iter().copied());
+    a.committed();
+    assert!(a.held().1 <= 3);
+    let reads = tables.1.get();
+    for s in &stores {
+        assert_eq!(a.global_root(s), Some(account));
+    }
+    assert!(
+        tables.1.get() > reads,
+        "links that left memory are read back from the tables"
+    );
+}

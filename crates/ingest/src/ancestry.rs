@@ -5,7 +5,9 @@
 //! validator...) the node attributes balance changes to. A vault's resource is the outer object
 //! its `TypeInfo` names when it is created.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use radix_common::prelude::*;
 use radix_engine_interface::types::TYPE_INFO_FIELD_PARTITION;
@@ -41,8 +43,63 @@ pub struct Learned {
 /// Owners and vault resources, as built from the receipts seen so far (or seeded).
 #[derive(Debug, Default, Clone)]
 pub struct Ancestry {
-    parents: HashMap<NodeId, Parent>,
-    resources: HashMap<NodeId, NodeId>,
+    parents: Links<Parent>,
+    resources: Links<NodeId>,
+    backing: Option<Rc<dyn AncestryLookup>>,
+}
+
+/// Where links not in memory are read from: the indexer's own tables.
+pub trait AncestryLookup: std::fmt::Debug {
+    fn stored_parent(&self, node: &NodeId) -> Option<Parent>;
+    fn stored_resource(&self, vault: &NodeId) -> Option<NodeId>;
+}
+
+/// Links of one kind: the ones learned since the last commit (kept until it), and a bounded
+/// cache of older ones read back or committed.
+#[derive(Debug, Clone)]
+struct Links<V> {
+    pending: HashMap<NodeId, V>,
+    cache: RefCell<HashMap<NodeId, V>>,
+    cap: usize,
+}
+
+impl<V> Default for Links<V> {
+    fn default() -> Self {
+        Self {
+            pending: HashMap::new(),
+            cache: RefCell::new(HashMap::new()),
+            cap: usize::MAX,
+        }
+    }
+}
+
+impl<V: Copy> Links<V> {
+    fn held_or_read(&self, key: &NodeId, fetch: impl FnOnce() -> Option<V>) -> Option<V> {
+        if let Some(v) = self.pending.get(key) {
+            return Some(*v);
+        }
+        if let Some(v) = self.cache.borrow().get(key) {
+            return Some(*v);
+        }
+        let v = fetch()?;
+        self.remember(*key, v);
+        Some(v)
+    }
+
+    /// Into the cache; a full cache is emptied first (cheap, and every entry can be read back).
+    fn remember(&self, key: NodeId, value: V) {
+        let mut cache = self.cache.borrow_mut();
+        if cache.len() >= self.cap {
+            cache.clear();
+        }
+        cache.insert(key, value);
+    }
+
+    fn settle(&mut self) {
+        for (k, v) in std::mem::take(&mut self.pending) {
+            self.remember(k, v);
+        }
+    }
 }
 
 fn owned_and_referenced(
@@ -103,7 +160,8 @@ impl Ancestry {
                             node: *node,
                             partition: *partition,
                         };
-                        if self.parents.insert(child, parent) != Some(parent) {
+                        if self.parent(&child) != Some(parent) {
+                            self.parents.pending.insert(child, parent);
                             learned.parents.push((child, parent));
                         }
                     }
@@ -121,8 +179,9 @@ impl Ancestry {
                             .into_iter()
                             .find(|r| r.entity_type() == resource_kind);
                         if let Some(resource) = resource
-                            && self.resources.insert(*node, resource) != Some(resource)
+                            && self.resource_of(node) != Some(resource)
                         {
+                            self.resources.pending.insert(*node, resource);
                             learned.resources.push((*node, resource));
                         }
                     }
@@ -135,24 +194,63 @@ impl Ancestry {
     /// Records what is known from elsewhere (a state query) about a vault made before the
     /// receipts seen: its global owner, the partition it is owned from, and its resource.
     pub fn seed_vault(&mut self, vault: NodeId, owner: Parent, resource: NodeId) {
-        self.parents.entry(vault).or_insert(owner);
-        self.resources.entry(vault).or_insert(resource);
+        if self.parent(&vault).is_none() {
+            self.parents.remember(vault, owner);
+        }
+        if self.resource_of(&vault).is_none() {
+            self.resources.remember(vault, resource);
+        }
+    }
+
+    /// An ancestry that reads what it does not hold from the indexer's tables, keeping at most
+    /// `cap` older links of each kind in memory (links learned since the last commit are always
+    /// kept, so nothing unwritten is ever lost).
+    #[must_use]
+    pub fn backed_by(lookup: Rc<dyn AncestryLookup>, cap: usize) -> Self {
+        let mut a = Self::default();
+        a.parents.cap = cap;
+        a.resources.cap = cap;
+        a.backing = Some(lookup);
+        a
+    }
+
+    /// The links learned since the last commit are now in the tables: they may leave memory.
+    pub fn committed(&mut self) {
+        self.parents.settle();
+        self.resources.settle();
+    }
+
+    /// The links learned since the last commit were not written (a failed stretch): forget them.
+    pub fn discard(&mut self) {
+        self.parents.pending.clear();
+        self.resources.pending.clear();
+    }
+
+    /// Links held in memory: (learned and not yet committed, cached).
+    #[must_use]
+    pub fn held(&self) -> (usize, usize) {
+        let pending = self.parents.pending.len() + self.resources.pending.len();
+        (
+            pending,
+            self.parents.cache.borrow().len() + self.resources.cache.borrow().len(),
+        )
     }
 
     /// Puts back a link read from the indexer's own tables (on restart).
     pub fn restore_parent(&mut self, child: NodeId, parent: Parent) {
-        self.parents.insert(child, parent);
+        self.parents.remember(child, parent);
     }
 
     /// Puts back a vault's resource read from the indexer's own tables (on restart).
     pub fn restore_resource(&mut self, vault: NodeId, resource: NodeId) {
-        self.resources.insert(vault, resource);
+        self.resources.remember(vault, resource);
     }
 
     /// The node's direct owner, if known.
     #[must_use]
     pub fn parent(&self, node: &NodeId) -> Option<Parent> {
-        self.parents.get(node).copied()
+        self.parents
+            .held_or_read(node, || self.backing.as_ref()?.stored_parent(node))
     }
 
     /// The first global node up the chain of owners (the node itself if global).
@@ -163,7 +261,7 @@ impl Ancestry {
             if current.is_global() {
                 return Some(current);
             }
-            current = self.parents.get(&current)?.node;
+            current = self.parent(&current)?.node;
         }
         None
     }
@@ -171,14 +269,15 @@ impl Ancestry {
     /// The resource a vault holds, if known.
     #[must_use]
     pub fn resource_of(&self, vault: &NodeId) -> Option<NodeId> {
-        self.resources.get(vault).copied()
+        self.resources
+            .held_or_read(vault, || self.backing.as_ref()?.stored_resource(vault))
     }
 
     /// Whether a vault holds royalties: owned from a component's royalty fields, or by a package
     /// (whose only vault is its royalty accumulator).
     #[must_use]
     pub fn is_royalty_vault(&self, vault: &NodeId) -> bool {
-        self.parents.get(vault).is_some_and(|p| {
+        self.parent(vault).is_some_and(|p| {
             p.partition == ROYALTY_PARTITION
                 || p.node.entity_type() == Some(EntityType::GlobalPackage)
         })

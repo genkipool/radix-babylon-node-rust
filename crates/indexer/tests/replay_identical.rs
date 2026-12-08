@@ -6,7 +6,7 @@
 )]
 
 use radixd_index_store::{Applied, Store, Table};
-use radixd_indexer::{restore_ancestry, stretch_batch};
+use radixd_indexer::{index_and_commit, restore_ancestry, store_backed_ancestry, stretch_batch};
 use radixd_ingest::Ancestry;
 use radixd_ledger_types::LedgerTransactionReceipt;
 
@@ -122,5 +122,37 @@ fn a_restart_carries_on_from_the_tables_alone() {
     eprintln!(
         "restarted at version {} from the tables alone; all tables identical to a continuous run",
         receipts[half - 1].0
+    );
+}
+
+#[test]
+#[ignore = "needs N10a pages from genesis saved from a node"]
+fn a_small_cache_reading_the_tables_gives_the_same_tables() {
+    let receipts = receipts();
+    let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let reference = Store::open(a.path(), false).unwrap();
+    index(&reference, &receipts, 1000);
+    let store = std::rc::Rc::new(Store::open(b.path(), false).unwrap());
+    // 4096 links of each kind against ~630 000 written: almost every old link is read back.
+    let mut ancestry = store_backed_ancestry(store.clone(), 4096);
+    let started = std::time::Instant::now();
+    let mut most = 0;
+    for chunk in receipts.chunks(1000) {
+        assert_eq!(
+            index_and_commit(&store, chunk, &mut ancestry).unwrap(),
+            Applied::Written
+        );
+        let (pending, cached) = ancestry.held();
+        assert_eq!(pending, 0);
+        most = most.max(cached);
+    }
+    let took = started.elapsed();
+    assert!(most <= 2 * 4096, "cache bounded: {most}");
+    assert_eq!(dump(&reference), dump(&store));
+    eprintln!(
+        "cache of 4096 per kind (most held {most}): tables identical; {} transactions in {:.2} s ({:.0}/s)",
+        receipts.len(),
+        took.as_secs_f64(),
+        receipts.len() as f64 / took.as_secs_f64()
     );
 }

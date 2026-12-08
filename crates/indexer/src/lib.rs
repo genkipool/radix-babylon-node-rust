@@ -131,9 +131,74 @@ fn node_id(bytes: &[u8]) -> Option<NodeId> {
     bytes.try_into().ok().map(NodeId)
 }
 
-/// The ancestry as the tables hold it, to carry on after a restart. Reads the whole `parent` and
-/// `vault_resource` tables: fine for a test net or a stretch; mainnet will read through a bounded
-/// cache instead (F2-4, next step).
+fn parent_row(value: &[u8]) -> Option<radixd_ingest::Parent> {
+    let (partition, parent) = value.split_last()?;
+    Some(radixd_ingest::Parent {
+        node: node_id(parent)?,
+        partition: PartitionNumber(*partition),
+    })
+}
+
+/// The ancestry links read back from the indexer's own `parent` and `vault_resource` tables.
+#[derive(Debug)]
+pub struct StoreLookup(pub std::rc::Rc<radixd_index_store::Store>);
+
+impl radixd_ingest::AncestryLookup for StoreLookup {
+    fn stored_parent(&self, node: &NodeId) -> Option<radixd_ingest::Parent> {
+        // A read error looks like an unknown link: indexing then stops with UnknownOwner.
+        parent_row(&self.0.lookup(Table::Parent, node.as_bytes()).ok()??)
+    }
+
+    fn stored_resource(&self, vault: &NodeId) -> Option<NodeId> {
+        node_id(
+            &self
+                .0
+                .lookup(Table::VaultResource, vault.as_bytes())
+                .ok()??,
+        )
+    }
+}
+
+/// An ancestry that reads older links from `store`, holding at most `cap` of each kind in memory
+/// besides those learned since the last commit.
+#[must_use]
+pub fn store_backed_ancestry(
+    store: std::rc::Rc<radixd_index_store::Store>,
+    cap: usize,
+) -> Ancestry {
+    Ancestry::backed_by(std::rc::Rc::new(StoreLookup(store)), cap)
+}
+
+/// Indexes a stretch and commits it; the ancestry then lets go of what it learned, or forgets it
+/// if the stretch failed.
+///
+/// # Errors
+/// The stretch's or the store's.
+pub fn index_and_commit(
+    store: &radixd_index_store::Store,
+    receipts: &[(u64, LedgerTransactionReceipt)],
+    ancestry: &mut Ancestry,
+) -> Result<radixd_index_store::Applied, CommitError> {
+    let result = stretch_batch(receipts, ancestry)
+        .map_err(CommitError::Index)
+        .and_then(|batch| store.commit(&batch).map_err(CommitError::Store));
+    if result.is_ok() {
+        ancestry.committed();
+    } else {
+        ancestry.discard();
+    }
+    result
+}
+
+/// Why [`index_and_commit`] failed.
+#[derive(Debug)]
+pub enum CommitError {
+    Index(IndexError),
+    Store(radixd_index_store::StoreError),
+}
+
+/// The ancestry as the tables hold it, all in memory (small ledgers and tests; mainnet uses
+/// [`store_backed_ancestry`]).
 ///
 /// # Errors
 /// The store's, or a row that is not a node id and partition.
@@ -143,17 +208,10 @@ pub fn restore_ancestry(
     let bad = || radixd_index_store::StoreError::Rocks("malformed ancestry row".into());
     let mut ancestry = Ancestry::default();
     for (key, value) in store.scan_prefix(Table::Parent, b"")? {
-        let (Some(child), Some((partition, parent))) = (node_id(&key), value.split_last()) else {
+        let (Some(child), Some(parent)) = (node_id(&key), parent_row(&value)) else {
             return Err(bad());
         };
-        let parent = node_id(parent).ok_or_else(bad)?;
-        ancestry.restore_parent(
-            child,
-            radixd_ingest::Parent {
-                node: parent,
-                partition: PartitionNumber(*partition),
-            },
-        );
+        ancestry.restore_parent(child, parent);
     }
     for (key, value) in store.scan_prefix(Table::VaultResource, b"")? {
         let (Some(vault), Some(resource)) = (node_id(&key), node_id(&value)) else {
