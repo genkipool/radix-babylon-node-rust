@@ -90,3 +90,40 @@ fn the_keystore_password_comes_from_one_place_only() {
         assert!(text.contains("RADIX_NODE_KEYSTORE_PASSWORD") && text.contains("/r.toml"));
     }
 }
+
+#[test]
+fn a_node_that_reads_the_file_gets_its_path_and_never_the_password() {
+    let config = || {
+        let text = "schema_version = 1\nnetwork = \"stokenet\"\nnode_type = \"full\"\n[java]\n\
+            dist_dir = \"/d\"\nconfig_file = \"/c\"\nkeystore_password_file = true\n";
+        radixd_config::check(text, []).unwrap().config
+    };
+    assert_eq!(config().java.keystore_password_file, Some(true));
+    let mut launch = plan_launch(&config(), None).unwrap();
+    add_keystore_password_file(
+        &mut launch,
+        "/run/credentials/radixd.service/keystore-password",
+        false,
+    )
+    .unwrap();
+    assert_eq!(
+        launch.env.last().unwrap(),
+        &(
+            KEYSTORE_PASSWORD_FILE_VAR.to_owned(),
+            "/run/credentials/radixd.service/keystore-password".to_owned()
+        )
+    );
+    assert!(!launch.env.iter().any(|(k, _)| k == KEYSTORE_PASSWORD_VAR));
+    for taken in [KEYSTORE_PASSWORD_VAR, KEYSTORE_PASSWORD_FILE_VAR] {
+        let mut twice = plan_launch(&config(), Some(&format!("{taken}=x\n"))).unwrap();
+        assert_eq!(
+            add_keystore_password_file(&mut twice, "/f", false),
+            Err(LaunchError::PasswordTwice)
+        );
+    }
+    let mut inherited = plan_launch(&config(), None).unwrap();
+    assert_eq!(
+        add_keystore_password_file(&mut inherited, "/f", true),
+        Err(LaunchError::PasswordTwice)
+    );
+}

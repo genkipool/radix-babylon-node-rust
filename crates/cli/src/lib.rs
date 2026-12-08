@@ -32,8 +32,9 @@ pub use config_cmd::load_config;
 use config_cmd::{config_get, config_set, report};
 pub use files::{AskError, CreateError, DEFAULT_CONFIG, Host, ReadError, WriteError};
 pub use launch::{
-    KEYSTORE_PASSWORD_CREDENTIAL, KEYSTORE_PASSWORD_VAR, Launch, LaunchError,
-    add_keystore_password, launch_refusal, plan_launch,
+    KEYSTORE_PASSWORD_CREDENTIAL, KEYSTORE_PASSWORD_FILE_VAR, KEYSTORE_PASSWORD_VAR, Launch,
+    LaunchError, PasswordSource, add_keystore_password, add_keystore_password_file,
+    hand_over_password, launch_refusal, plan_launch,
 };
 pub use mcp_cmd::HostTools;
 pub use systemd_cmd::{UnitSpec, unit};

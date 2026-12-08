@@ -10,9 +10,9 @@ use std::io::{ErrorKind, Write as _};
 use std::process::ExitCode;
 
 use radix_babylon_node_rust::{
-    AskError, CreateError, DEFAULT_CONFIG, Host, KEYSTORE_PASSWORD_CREDENTIAL,
-    KEYSTORE_PASSWORD_VAR, Outcome, ReadError, WriteError, add_keystore_password, exit,
-    launch_refusal, load_config, plan_launch, run,
+    AskError, CreateError, DEFAULT_CONFIG, Host, KEYSTORE_PASSWORD_FILE_VAR, KEYSTORE_PASSWORD_VAR,
+    Outcome, PasswordSource, ReadError, WriteError, exit, hand_over_password, launch_refusal,
+    load_config, plan_launch, run,
 };
 use radixd_i18n::{Arg, Catalog, Lang};
 
@@ -251,31 +251,23 @@ fn serve(path: Option<&OsString>, catalog: &Catalog) -> Outcome {
     };
     match plan_launch(&checked.config, env_text.as_deref()) {
         Ok(mut launch) => {
-            if checked
-                .config
-                .java
-                .keystore_password_credential
-                .as_deref()
-                .is_some_and(|c| !c.is_empty())
-            {
-                // systemd puts the unit's credentials in a private, memory-only directory.
-                let Some(dir) = std::env::var_os("CREDENTIALS_DIRECTORY") else {
-                    return refuse(
-                        catalog.text("run-no-credentials", &[("path", Arg::Text(&path))]),
-                    );
-                };
-                let file = std::path::Path::new(&dir).join(KEYSTORE_PASSWORD_CREDENTIAL);
-                let file = file.to_string_lossy();
-                let credential = match read_file(&file) {
-                    Ok(text) => text,
-                    Err(e) => {
-                        return refuse(catalog.text(e.message_id(), &[("path", Arg::Text(&file))]));
-                    }
-                };
-                let inherited = std::env::var_os(KEYSTORE_PASSWORD_VAR).is_some();
-                if let Err(e) = add_keystore_password(&mut launch, &credential, inherited) {
-                    return refuse(launch_refusal(&path, &e, catalog));
-                }
+            let inherited = [KEYSTORE_PASSWORD_VAR, KEYSTORE_PASSWORD_FILE_VAR]
+                .iter()
+                .any(|v| std::env::var_os(v).is_some());
+            let credentials = std::env::var_os("CREDENTIALS_DIRECTORY");
+            let source = PasswordSource {
+                credentials: credentials.as_deref().map(std::path::Path::new),
+                inherited,
+            };
+            if let Err(text) = hand_over_password(
+                &mut launch,
+                &checked.config.java,
+                &source,
+                &path,
+                catalog,
+                &read_file,
+            ) {
+                return refuse(text);
             }
             if let Some(archive) = checked.config.java.class_data_archive.as_deref() {
                 class_data_fs::prepare(archive, &mut launch, catalog);
