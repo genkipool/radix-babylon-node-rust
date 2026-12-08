@@ -6,19 +6,34 @@
 use crate::files::Host;
 use crate::init_cmd::{Stop, run, step_failed};
 
-/// An official release `init` can fetch: the sha256 of its two files, as GitHub publishes them.
+/// An official release `init` can fetch: the sha256 of its Java distribution and of its native
+/// library for each processor, as GitHub publishes them.
 pub(crate) struct Release {
     pub(crate) version: &'static str,
     dist_sha256: &'static str,
-    library_sha256: &'static str,
+    /// `(processor, sha256)`, the processor as Rust names it (`std::env::consts::ARCH`) and as
+    /// the release's file name does (`babylon-node-rust-arch-linux-<processor>-release-…`).
+    library_sha256: &'static [(&'static str, &'static str)],
 }
 
 /// Releases `init` knows. A new one is added with the digests checked against GitHub's.
 pub(crate) const RELEASES: &[Release] = &[Release {
     version: "v1.4.0.0",
     dist_sha256: "78b6d535a65349dec63a6166c4adc623cd81f2c78afccc241a8766ee53f1de9a",
-    library_sha256: "2dadb6563b804bed8679ecc4a010377ba5ec93c8b103989b765ef51f9d22c428",
+    library_sha256: &[
+        (
+            "x86_64",
+            "2dadb6563b804bed8679ecc4a010377ba5ec93c8b103989b765ef51f9d22c428",
+        ),
+        (
+            "aarch64",
+            "ee19a0542dfccc703332f1b6b06091af2b9453b454eff32b4df801ffde10503c",
+        ),
+    ],
 }];
+
+/// This machine's processor: radixd is built for the machine it runs on.
+pub(crate) const MACHINE: &str = std::env::consts::ARCH;
 
 const DOWNLOAD_BASE: &str = "https://github.com/radixdlt/babylon-node/releases/download";
 
@@ -67,7 +82,20 @@ fn fetch_checked(host: &dyn Host, url: &str, file: &str, sha256: &str) -> Result
 /// Puts `release` in `DIR/dist/VERSION` with `libcorerust.so` beside `bin/`, unless an earlier
 /// run already did. Returns that folder.
 pub(crate) fn fetch(release: &Release, dir: &str, host: &dyn Host) -> Result<String, Stop> {
+    fetch_for(release, MACHINE, dir, host)
+}
+
+/// [`fetch`] for the processor `arch`.
+pub(crate) fn fetch_for(
+    release: &Release,
+    arch: &str,
+    dir: &str,
+    host: &dyn Host,
+) -> Result<String, Stop> {
     let version = release.version;
+    let Some((_, library_sha256)) = release.library_sha256.iter().find(|(a, _)| *a == arch) else {
+        return Err(("init-no-processor", "arch", arch.to_owned()));
+    };
     let dist = dist_dir(dir, version);
     if host.read(&format!("{dist}/bin/core")).is_ok() {
         return Ok(dist);
@@ -81,10 +109,10 @@ pub(crate) fn fetch(release: &Release, dir: &str, host: &dyn Host) -> Result<Str
     let library_zip = format!("{work}/library.zip");
     let dist_url = format!("{DOWNLOAD_BASE}/{version}/babylon-node-{version}.zip");
     let library_url = format!(
-        "{DOWNLOAD_BASE}/{version}/babylon-node-rust-arch-linux-x86_64-release-{version}.zip"
+        "{DOWNLOAD_BASE}/{version}/babylon-node-rust-arch-linux-{arch}-release-{version}.zip"
     );
     fetch_checked(host, &dist_url, &dist_zip, release.dist_sha256)?;
-    fetch_checked(host, &library_url, &library_zip, release.library_sha256)?;
+    fetch_checked(host, &library_url, &library_zip, library_sha256)?;
     let tree = format!("{work}/core-{version}");
     run(host, "unzip", &["-o", "-q", &dist_zip, "-d", &work])?;
     run(
