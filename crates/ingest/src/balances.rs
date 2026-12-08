@@ -117,6 +117,24 @@ pub fn fungible_vault_changes(
     Ok(changes)
 }
 
+/// The fungible vaults a receipt creates, each with its place among them in the receipt's
+/// order: the order the Gateway gives them ids in, which breaks its ties of first-seen version.
+///
+/// # Errors
+/// A balance substate that does not decode.
+pub fn vault_creation_order(
+    receipt: &LedgerTransactionReceipt,
+) -> Result<IndexMap<NodeId, u32>, BalanceError> {
+    let mut order = index_map_new();
+    for (vault, change) in fungible_vault_changes(receipt)? {
+        if change.previous.is_none() && change.new.is_some() {
+            let place = u32::try_from(order.len()).unwrap_or(u32::MAX - 1);
+            order.insert(vault, place);
+        }
+    }
+    Ok(order)
+}
+
 /// The non-fungible vaults whose contents a transaction wrote (their amount field or their
 /// collection of ids); the node lists their owners among the entities whose balances changed.
 #[must_use]

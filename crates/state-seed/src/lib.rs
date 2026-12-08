@@ -14,8 +14,12 @@ use std::time::{Duration, Instant};
 
 use radix_common::prelude::{EntityType, NodeId};
 
-use radixd_index_store::{Store, StoreError, Table, decode_vault_balance, vault_balance_value};
+use radixd_index_store::{
+    Store, StoreError, Table, decode_entity_vault, decode_vault_balance, entity_vault_value,
+    vault_balance_value,
+};
 use radixd_indexer::seed_end;
+use radixd_ingest::vault_creation_order;
 use radixd_ledger_types::LedgerHashes;
 
 use crate::node_db::NodeDb;
@@ -94,6 +98,11 @@ pub struct SeedReport {
     pub balance_versions_corrected: u64,
     pub balance_versions_unverifiable: u64,
     pub verify_time: Duration,
+    /// Vaults whose place in their creating transaction came from its receipt, and those
+    /// whose receipt is pruned (their place stays unknown).
+    pub creation_order_known: u64,
+    pub creation_order_unknown: u64,
+    pub creation_order_time: Duration,
 }
 
 struct Chunked<'a> {
@@ -212,6 +221,10 @@ pub fn seed(node: &NodeDb, store: &Store, epoch_search: u64) -> Result<SeedRepor
     let started = Instant::now();
     verify_balance_versions(node, store, &mut report)?;
     report.verify_time = started.elapsed();
+
+    let started = Instant::now();
+    fill_creation_order(node, store, &mut report)?;
+    report.creation_order_time = started.elapsed();
 
     let end = seed_end(tip, epoch_start, &roots).ok_or(SeedFailure::NoEpochStart {
         tip,
@@ -358,6 +371,52 @@ fn verify_balance_versions(
                 }
                 None => report.balance_versions_unverifiable += 1,
             }
+        }
+    }
+    out.flush()?;
+    Ok(())
+}
+
+/// Fills in each vault's place among the vaults its creating transaction created, from that
+/// receipt (each read once); where the receipt is pruned the place stays unknown.
+fn fill_creation_order(
+    node: &NodeDb,
+    store: &Store,
+    report: &mut SeedReport,
+) -> Result<(), SeedFailure> {
+    let mut by_version: BTreeMap<u64, Vec<(Vec<u8>, NodeId)>> = BTreeMap::new();
+    for (key, value) in store.scan_prefix(Table::EntityVault, b"")? {
+        let (created, _) = decode_entity_vault(&value)
+            .ok_or_else(|| SeedFailure::NodeLayout("a malformed entity_vault value".into()))?;
+        let vault = key
+            .get(2 * NodeId::LENGTH..)
+            .and_then(|b| b.try_into().ok())
+            .map(NodeId)
+            .ok_or_else(|| {
+                SeedFailure::NodeLayout("an entity_vault key is not 3 node ids".into())
+            })?;
+        by_version.entry(created).or_default().push((key, vault));
+    }
+    let mut out = Chunked {
+        store,
+        rows: Vec::with_capacity(CHUNK),
+    };
+    for (version, rows) in by_version {
+        let Some(receipt) = decoded_receipt(node, version)? else {
+            report.creation_order_unknown += rows.len() as u64;
+            continue;
+        };
+        let order = vault_creation_order(&receipt)
+            .map_err(|e| SeedFailure::Rule(SeedError::Receipt(format!("{version}: {e:?}"))))?;
+        for (key, vault) in rows {
+            // The state tree says the vault was created here, so the receipt must create it.
+            let place = order.get(&vault).copied().ok_or_else(|| {
+                SeedFailure::Rule(SeedError::Receipt(format!(
+                    "{version} does not create {vault:?}, though the state tree says so"
+                )))
+            })?;
+            report.creation_order_known += 1;
+            out.push((Table::EntityVault, key, entity_vault_value(version, place)))?;
         }
     }
     out.flush()?;

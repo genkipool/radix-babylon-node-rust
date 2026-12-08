@@ -178,7 +178,7 @@ fn an_ancestry_record_gives_the_parent_and_for_a_fungible_vault_its_owner_row() 
             (
                 Table::EntityVault,
                 [account.as_bytes(), xrd.as_bytes(), vault.as_bytes()].concat(),
-                77u64.to_be_bytes().to_vec()
+                [&77u64.to_be_bytes()[..], &u32::MAX.to_be_bytes()].concat()
             ),
         ])
     );

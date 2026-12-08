@@ -26,7 +26,8 @@ use radix_transactions::model::{
     RoundUpdateTransactionHash,
 };
 use radixd_index_store::{
-    Store, StoreError, Table, decode_vault_balance, entity_vault_value, vault_balance_value,
+    CREATION_ORDER_UNKNOWN, Store, StoreError, Table, decode_vault_balance, entity_vault_value,
+    vault_balance_value,
 };
 use radixd_indexer::Pipeline;
 use radixd_ledger_types::{
@@ -62,8 +63,9 @@ fn roots(n: u8) -> LedgerHashes {
     }
 }
 
-/// A receipt that, besides an optional epoch change, updates the balance of `vaults`.
-fn receipt_changing(epoch_change: bool, vaults: &[NodeId]) -> Vec<u8> {
+/// A receipt that, besides an optional epoch change, creates the fungible vaults `created` (in
+/// that order) and updates the balance of `vaults`.
+fn receipt_changing(epoch_change: bool, created: &[NodeId], vaults: &[NodeId]) -> Vec<u8> {
     let events = if epoch_change {
         vec![ApplicationEvent {
             type_id: EventTypeIdentifier(
@@ -76,7 +78,20 @@ fn receipt_changing(epoch_change: bool, vaults: &[NodeId]) -> Vec<u8> {
         Vec::new()
     };
     let mut by_node_id = index_map_new();
-    for vault in vaults {
+    for vault in created {
+        let mut fields = index_map_new();
+        fields.insert(
+            SubstateKey::Field(0),
+            SubstateChangeAction::Create {
+                new: balance_of(Decimal::ONE),
+            },
+        );
+        let mut partitions = index_map_new();
+        partitions.insert(PartitionNumber(64), fields);
+        by_node_id.insert(*vault, partitions);
+    }
+    // A vault created here is changed by its creation already.
+    for vault in vaults.iter().filter(|v| !created.contains(v)) {
         let mut fields = index_map_new();
         fields.insert(
             SubstateKey::Field(0),
@@ -244,6 +259,8 @@ fn write_node_with(
 struct History {
     vault_changed_at: Vec<u64>,
     account_changes: Option<Vec<u64>>,
+    /// Receipts below this version are gone, as on a pruned node.
+    pruned_below: u64,
 }
 
 fn write_node_full(
@@ -274,9 +291,15 @@ fn write_node_full(
     let store = node(EntityType::InternalKeyValueStore, 4);
     let badge = node(EntityType::GlobalNonFungibleResourceManager, 2);
     let cf = |name| db.cf_handle(name).unwrap();
+    // Version 2 creates another vault before ours: ours is second in that receipt.
+    let other_vault = node(EntityType::InternalFungibleVault, 9);
     for v in 1..=5u64 {
         db.put_cf(cf(IDENTIFIERS), v.to_be_bytes(), identifiers(v))
             .unwrap();
+        if v < history.pruned_below {
+            continue;
+        }
+        let created: &[NodeId] = if v == 2 { &[other_vault, w.vault] } else { &[] };
         let changed: &[NodeId] = if history.vault_changed_at.contains(&v) {
             &[w.vault]
         } else {
@@ -285,7 +308,7 @@ fn write_node_full(
         db.put_cf(
             cf(RECEIPTS),
             v.to_be_bytes(),
-            receipt_changing(Some(v) == epoch_end, changed),
+            receipt_changing(Some(v) == epoch_end, created, changed),
         )
         .unwrap();
     }
@@ -336,9 +359,13 @@ fn a_seed_reads_a_fixed_view_and_the_pipeline_resumes_at_the_epoch_start() {
     assert_eq!(report.epoch_start_roots, Some(roots(3)));
     assert_eq!((report.vault_balances, report.vault_resources), (1, 2));
     assert_eq!((report.parents, report.entity_vaults), (3, 1));
+    assert_eq!(
+        (report.creation_order_known, report.creation_order_unknown),
+        (1, 0)
+    );
 
     assert_eq!(store.cursor(), Ok(Some(5)));
-    // The balance written last at version 4; the vault created at version 2.
+    // The balance written last at version 4; the vault created at version 2, second there.
     assert_eq!(
         store.lookup(Table::VaultBalance, w.vault.as_bytes()),
         Ok(Some(vault_balance_value(w.amount.attos().to_le_bytes(), 4)))
@@ -346,7 +373,7 @@ fn a_seed_reads_a_fixed_view_and_the_pipeline_resumes_at_the_epoch_start() {
     let owner_row = [w.account.as_bytes(), w.xrd.as_bytes(), w.vault.as_bytes()].concat();
     assert_eq!(
         store.lookup(Table::EntityVault, &owner_row),
-        Ok(Some(entity_vault_value(2)))
+        Ok(Some(entity_vault_value(2, 1)))
     );
     assert!(
         store
@@ -467,6 +494,7 @@ fn a_leaf_version_the_receipt_confirms_is_kept() {
     let (version, report) = seeded_balance_version(&History {
         vault_changed_at: vec![4],
         account_changes: Some(vec![2, 4]),
+        pruned_below: 0,
     });
     assert_eq!(version, 4);
     assert_eq!(report.balance_versions_confirmed, 1);
@@ -478,6 +506,7 @@ fn a_rewrite_without_change_moves_back_to_the_last_real_change() {
     let (version, report) = seeded_balance_version(&History {
         vault_changed_at: vec![2],
         account_changes: Some(vec![1, 2, 3]),
+        pruned_below: 0,
     });
     assert_eq!(version, 2);
     assert_eq!(
@@ -494,7 +523,30 @@ fn without_an_account_change_index_the_leaf_version_stays_and_is_counted() {
     let (version, report) = seeded_balance_version(&History {
         vault_changed_at: vec![2],
         account_changes: None,
+        pruned_below: 0,
     });
     assert_eq!(version, 4);
     assert_eq!(report.balance_versions_unverifiable, 1);
+}
+
+#[test]
+fn a_pruned_creating_receipt_leaves_the_place_unknown_and_counted() {
+    let dir = tempfile::tempdir().unwrap();
+    let history = History {
+        pruned_below: 3,
+        ..History::default()
+    };
+    let (_primary, w) = write_node_full(&dir.path().join("node"), Some(3), false, &[], &history);
+    let view = NodeDb::open_secondary(&dir.path().join("node"), &dir.path().join("sec")).unwrap();
+    let store = Store::open(&dir.path().join("index"), true).unwrap();
+    let report = seed(&view, &store, 100).unwrap();
+    let owner_row = [w.account.as_bytes(), w.xrd.as_bytes(), w.vault.as_bytes()].concat();
+    assert_eq!(
+        store.lookup(Table::EntityVault, &owner_row),
+        Ok(Some(entity_vault_value(2, CREATION_ORDER_UNKNOWN)))
+    );
+    assert_eq!(
+        (report.creation_order_known, report.creation_order_unknown),
+        (0, 1)
+    );
 }

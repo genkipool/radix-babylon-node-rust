@@ -14,7 +14,7 @@ mod nf_changes;
 pub use ancestry::{Ancestry, AncestryError, AncestryLookup, Learned, Parent, vault_resource};
 pub use balances::{
     BalanceError, VaultChange, fungible_vault_amount, fungible_vault_changes,
-    fungible_vault_deltas, non_fungible_vaults_touched,
+    fungible_vault_deltas, non_fungible_vaults_touched, vault_creation_order,
 };
 pub use entity_changes::{ChangeError, EntityChanges, FeeKind, entity_changes};
 pub use nf_changes::{NonFungibleChange, non_fungible_changes};

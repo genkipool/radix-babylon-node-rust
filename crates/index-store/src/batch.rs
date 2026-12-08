@@ -133,14 +133,21 @@ pub fn decode_vault_balance(value: &[u8]) -> Option<([u8; 24], u64)> {
     Some((*attos, u64::from_be_bytes(version)))
 }
 
-/// An `entity_vault` value: the version the vault was created at.
+/// A vault created in a transaction whose receipt is not there to tell its place.
+pub const CREATION_ORDER_UNKNOWN: u32 = u32::MAX;
+
+/// An `entity_vault` value: the version the vault was created at ‖ its place among the vaults
+/// that transaction created, in the receipt's order (the Gateway breaks ties of first-seen
+/// version by that order, the later first).
 #[must_use]
-pub fn entity_vault_value(created: u64) -> Vec<u8> {
-    created.to_be_bytes().to_vec()
+pub fn entity_vault_value(created: u64, order: u32) -> Vec<u8> {
+    [&created.to_be_bytes()[..], &order.to_be_bytes()].concat()
 }
 
-/// An `entity_vault` value back into the creation version; `None` when malformed.
+/// An `entity_vault` value back into (creation version, place); `None` when malformed.
 #[must_use]
-pub fn decode_entity_vault(value: &[u8]) -> Option<u64> {
-    value.try_into().ok().map(u64::from_be_bytes)
+pub fn decode_entity_vault(value: &[u8]) -> Option<(u64, u32)> {
+    let (created, order) = value.split_first_chunk::<8>()?;
+    let order: [u8; 4] = order.try_into().ok()?;
+    Some((u64::from_be_bytes(*created), u32::from_be_bytes(order)))
 }

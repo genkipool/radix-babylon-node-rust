@@ -244,8 +244,11 @@ fn main() -> Result<(), String> {
     Ok(())
 }
 
-/// A seeded vault: (created at, vault, amount, last updated at).
-type SeededVault = (u64, NodeId, Decimal, u64);
+/// When a vault was created: (version, place among the vaults that transaction created).
+type Placed = (u64, u32);
+
+/// A seeded vault: (created, vault, amount, last updated at).
+type SeededVault = (Placed, NodeId, Decimal, u64);
 
 /// One account's fungibles as the Gateway's `aggregation_level: Vault` page lists them:
 /// (resource, [(vault, amount, last updated)]) in the page's order.
@@ -280,11 +283,13 @@ fn seeded_page(
             updated,
         ));
     }
-    let mut resources: Vec<(u64, NodeId, Vec<SeededVault>)> = by_resource
+    // The Gateway orders by (first seen, row id) descending; row ids follow the receipt's
+    // order within a transaction, so (creation version, place) orders the same way.
+    let mut resources: Vec<((u64, u32), NodeId, Vec<SeededVault>)> = by_resource
         .into_iter()
         .map(|(r, mut vaults)| {
             vaults.sort_by_key(|v| std::cmp::Reverse(v.0));
-            let first_seen = vaults.iter().map(|v| v.0).min().unwrap_or(0);
+            let first_seen = vaults.iter().map(|v| v.0).min().unwrap_or((0, 0));
             (first_seen, r, vaults)
         })
         .collect();
@@ -307,6 +312,27 @@ fn seeded_page(
             ))
         })
         .collect()
+}
+
+/// The creation version of each of `owner`'s vaults, for looking into order ties.
+fn created_versions(
+    store: &Store,
+    enc: &AddressBech32Encoder,
+    owner: &NodeId,
+) -> Result<Vec<(String, Placed)>, String> {
+    let mut out = Vec::new();
+    for (key, value) in store
+        .scan_prefix(Table::EntityVault, owner.as_bytes())
+        .map_err(|e| format!("{e:?}"))?
+    {
+        let vault = node_of(key.get(60..90).ok_or("short row")?)?;
+        let created = decode_entity_vault(&value).ok_or("bad entity_vault value")?;
+        out.push((
+            enc.encode(vault.as_bytes()).map_err(|e| format!("{e:?}"))?,
+            created,
+        ));
+    }
+    Ok(out)
 }
 
 fn gateway_page(
@@ -429,7 +455,10 @@ fn compare_with_gateway(
         };
         if sorted(&ours) == sorted(&theirs) {
             order_only += 1;
-            println!("ORDER {account}\n  ours   {ours:?}\n  theirs {theirs:?}");
+            println!(
+                "ORDER {account}\n  ours   {ours:?}\n  theirs {theirs:?}\n  created {:?}",
+                created_versions(store, enc, owner)?
+            );
         } else if strip(&ours) == strip(&theirs) {
             versions_only += 1;
             println!("VERSIONS {account}\n  ours   {ours:?}\n  theirs {theirs:?}");

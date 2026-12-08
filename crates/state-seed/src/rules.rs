@@ -5,7 +5,7 @@
 
 use radix_common::crypto::hash;
 use radix_common::prelude::*;
-use radixd_index_store::{Table, entity_vault_value};
+use radixd_index_store::{CREATION_ORDER_UNKNOWN, Table, entity_vault_value};
 use radixd_ingest::{fungible_vault_amount, vault_resource};
 use radixd_ledger_types::{LedgerHashes, decode_identifiers, decode_receipt, is_epoch_change};
 use sbor::define_single_versioned;
@@ -154,7 +154,8 @@ define_single_versioned! {
 }
 
 /// The rows one ancestry record gives: the node's parent and, for a fungible vault, the
-/// owner–resource–vault row with the vault's creation version. `resource_of` gives a vault's
+/// owner–resource–vault row with the vault's creation version (its place in that transaction
+/// is left unknown here; the seed reads it from the receipt afterwards). `resource_of` gives a vault's
 /// resource as the substates gave it (a fungible vault without one no longer exists, and gives
 /// no rows); `created_at` reads its creation version.
 ///
@@ -189,7 +190,7 @@ pub fn ancestry_rows(
         rows.push((
             Table::EntityVault,
             [root.as_bytes(), resource.as_bytes(), node.as_bytes()].concat(),
-            entity_vault_value(created_at(&node)?),
+            entity_vault_value(created_at(&node)?, CREATION_ORDER_UNKNOWN),
         ));
     }
     Ok(rows)

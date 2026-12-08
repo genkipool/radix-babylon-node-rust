@@ -1,7 +1,9 @@
 use radix_common::prelude::*;
 use radixd_ledger_types::LedgerTransactionReceipt;
 
-use super::{BalanceError, VaultChange, fungible_vault_changes, fungible_vault_deltas};
+use super::{
+    BalanceError, VaultChange, fungible_vault_changes, fungible_vault_deltas, vault_creation_order,
+};
 use crate::tests::{balance_bytes, dec, node, receipt};
 
 fn with_vault_changes(
@@ -180,4 +182,37 @@ fn vault_balances_match_the_node_s_substates() {
     eprintln!(
         "{values} vault balances equal the node's; {deltas} deltas checked against the previous official value"
     );
+}
+
+#[test]
+fn creation_order_numbers_only_created_vaults_in_receipt_order() {
+    use radixd_ledger_types::SubstateChangeAction::{Create, Update};
+    let late = node(EntityType::InternalFungibleVault, 31);
+    let updated = node(EntityType::InternalFungibleVault, 32);
+    let early = node(EntityType::InternalFungibleVault, 30);
+    // Receipt order, not node id order: `late` comes first though its id is greater.
+    let r = with_vault_changes(vec![
+        (
+            late,
+            Create {
+                new: balance_bytes("1"),
+            },
+        ),
+        (
+            updated,
+            Update {
+                new: balance_bytes("2"),
+                previous: balance_bytes("1"),
+            },
+        ),
+        (
+            early,
+            Create {
+                new: balance_bytes("0"),
+            },
+        ),
+    ]);
+    let order = vault_creation_order(&r).unwrap();
+    assert_eq!(order.len(), 2);
+    assert_eq!((order[&late], order[&early]), (0, 1));
 }

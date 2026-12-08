@@ -6,10 +6,12 @@ mod pipeline;
 pub use pipeline::{Fed, Pipeline, PipelineError, seed_end};
 
 use radix_common::prelude::*;
-use radixd_index_store::{Batch, Table, entity_vault_value, vault_balance_value};
+use radixd_index_store::{
+    Batch, CREATION_ORDER_UNKNOWN, Table, entity_vault_value, vault_balance_value,
+};
 use radixd_ingest::{
     Ancestry, AncestryError, ChangeError, FeeError, entity_changes, fee_paid,
-    fungible_vault_changes, non_fungible_changes, tip_paid,
+    fungible_vault_changes, non_fungible_changes, tip_paid, vault_creation_order,
 };
 use radixd_ledger_types::LedgerTransactionReceipt;
 
@@ -68,6 +70,8 @@ fn index_one(
     }
     let vaults = fungible_vault_changes(receipt)
         .map_err(|e| IndexError::Changes(version, ChangeError::Balance(e)))?;
+    let creation_order = vault_creation_order(receipt)
+        .map_err(|e| IndexError::Changes(version, ChangeError::Balance(e)))?;
     for (vault, change) in vaults {
         match change.new {
             Some(amount) => batch.put(
@@ -89,7 +93,13 @@ fn index_one(
             batch.put(
                 Table::EntityVault,
                 [owner.as_bytes(), resource.as_bytes(), vault.as_bytes()].concat(),
-                entity_vault_value(version),
+                entity_vault_value(
+                    version,
+                    creation_order
+                        .get(&vault)
+                        .copied()
+                        .unwrap_or(CREATION_ORDER_UNKNOWN),
+                ),
             );
         }
     }
