@@ -10,6 +10,8 @@ use std::ffi::OsString;
 use radixd_config::ENV_PREFIX;
 use radixd_i18n::{Arg, Catalog};
 
+mod api_cmd;
+mod api_listen;
 pub mod class_data;
 mod config_cmd;
 mod doctor_cmd;
@@ -228,6 +230,9 @@ fn command(
         ["status", "--json"] => status_cmd::status(true, DEFAULT_CONFIG, vars, catalog, files),
         ["status", path] => status_cmd::status(false, path, vars, catalog, files),
         ["status", "--json", path] => status_cmd::status(true, path, vars, catalog, files),
+        ["api", "set", rest @ ..] => api_cmd::api_set(rest, vars, catalog, files),
+        ["api"] => api_cmd::api_list(DEFAULT_CONFIG, vars, catalog, files),
+        ["api", path] => api_cmd::api_list(path, vars, catalog, files),
         ["config", "get", key] => config_get(key, DEFAULT_CONFIG, vars, catalog, files),
         ["config", "get", key, path] => config_get(key, path, vars, catalog, files),
         ["config", "set", key, value] => {

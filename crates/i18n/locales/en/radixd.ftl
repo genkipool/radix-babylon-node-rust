@@ -17,6 +17,8 @@ usage =
       doctor --report <out> [file]  write a diagnostic file to ask for help, without secrets, IPs or identifiers
       status [--json] [file]  the running node's state (exit 0 healthy, 1 warning, 2 critical)
       storage status [--json] [file]  ledger free space and how far history pruning has got
+      api [file]              where each API listens, and whether the network can reach it
+      api set <api> <IP[:port]> [--yes] [file]  move an API (core, system, prometheus, engine_state, metrics); opening one to the network needs --yes
 unknown-command = Unknown command: { $command }. Run "{ $name } help" for the list.
 arg-not-text = An argument is not valid text (UTF-8). Nothing was done.
 env-not-text = The environment variable { $name } is not valid text (UTF-8). Fix or unset it.
@@ -207,3 +209,20 @@ init-next-full = Next: { $name } systemd start. The node makes its key on the fi
 init-next-validator = Next: { $name } systemd start. Once it is synced, { $name } key info gives the link to register the validator.
 systemd-started = The node answers: { $status }. Follow it with { $name } status.
 systemd-start-slow = The service started but the node does not answer at { $url } yet. Look at journalctl -u radixd.
+api-local = this machine only
+api-open = OPEN to the network
+api-no-node-config = radixd.toml does not say where the node's .config is ([java] config_file). Nothing was changed.
+api-set-usage = Usage: api set <api> <IP[:port]> [--yes] [file]. Nothing was changed.
+api-unknown = There is no API called { $api }: use core, system, prometheus, engine_state or metrics. Nothing was changed.
+api-bad-address = { $address } is not an IP address or IP:port (names are not accepted, and the port cannot be 0). Nothing was changed.
+api-unchanged = { $api } already listens on { $address }. Nothing was changed.
+api-port-taken = Port { $port } is already used by { $owner }. Nothing was changed; choose another port.
+api-open-needs-yes = { $api } would listen on { $address }, reachable from the network. Nothing was changed; repeat with --yes if that is what you want, and allow it in the firewall only for the machines that need it.
+api-exposes-core = The Core API lets anyone who reaches it read the ledger and submit transactions, and heavy queries can slow the node.
+api-exposes-system = The System API shows the node's internals: its peers, its configuration and its health.
+api-exposes-prometheus = The Prometheus API shows the node's metrics, which reveal its load and its peers.
+api-exposes-engine_state = The Engine State API lets anyone who reaches it read the ledger's state, and heavy queries can slow the node.
+api-metrics-local-only = radixd's metrics only listen on this machine for now, until they can ask for a token. Nothing was changed; use 127.0.0.1 or ::1.
+api-config-refused = { $path } would no longer be valid with that value. Nothing was changed.
+api-set-done = { $api } will listen on { $address } ({ $path } changed, the previous file kept as { $path }.bak). Restart the node to apply it: sudo radix-cli systemd restart
+api-health-followed = radixd now checks the node's health at { $url }, the System API's new address.

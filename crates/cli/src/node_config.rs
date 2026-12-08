@@ -122,6 +122,52 @@ impl NodeConfig {
     }
 }
 
+/// The key of a property line, or `None` for a blank line or a comment.
+fn line_key(line: &str) -> Option<&str> {
+    let line = line.trim();
+    if line.is_empty() || line.starts_with('#') || line.starts_with('!') {
+        return None;
+    }
+    line.split_once(['=', ':']).map(|(k, _)| k.trim())
+}
+
+/// The value of `key` (the last line that sets it wins, as in Java).
+#[must_use]
+pub(crate) fn property(text: &str, key: &str) -> Option<String> {
+    text.lines()
+        .rev()
+        .filter(|l| line_key(l) == Some(key))
+        .find_map(|l| l.split_once(['=', ':']).map(|(_, v)| v.trim().to_owned()))
+}
+
+fn push_property(out: &mut String, key: &str, value: &str) {
+    out.push_str(key);
+    out.push('=');
+    out.push_str(value);
+    out.push('\n');
+}
+
+/// `text` with every line that sets `key` now setting `value`, or one appended when none does;
+/// comments and every other line stay as they were.
+#[must_use]
+pub(crate) fn set_property(text: &str, key: &str, value: &str) -> String {
+    let mut found = false;
+    let mut out = String::with_capacity(text.len() + key.len() + value.len() + 2);
+    for l in text.lines() {
+        if line_key(l) == Some(key) {
+            found = true;
+            push_property(&mut out, key, value);
+            continue;
+        }
+        out.push_str(l);
+        out.push('\n');
+    }
+    if !found {
+        push_property(&mut out, key, value);
+    }
+    out
+}
+
 #[cfg(test)]
 #[path = "node_config_tests.rs"]
 mod tests;
