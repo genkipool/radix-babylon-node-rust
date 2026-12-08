@@ -36,7 +36,7 @@ fn initialize_negotiates_an_older_version_and_lists_tools() {
         r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"#,
     );
     assert_eq!(r["result"]["protocolVersion"], "2025-06-18");
-    assert_eq!(r["result"]["serverInfo"]["name"], "babylon-nodecli-rust");
+    assert_eq!(r["result"]["serverInfo"]["name"], "radix-cli");
     let r = ask(
         r#"{"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersion":"1999-01-01"}}"#,
     );

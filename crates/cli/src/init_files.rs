@@ -152,7 +152,7 @@ pub(crate) fn node_config(spec: &InitSpec) -> String {
             (s.execution_index, s.account_index)
         });
     let mut out = format!(
-        "# Written by `babylon-nodecli-rust init` for a {kind} node on {net}.\n\
+        "# Written by `radix-cli init` for a {kind} node on {net}.\n\
          network.id={id}\n\
          network.p2p.seed_nodes={seeds}\n",
         kind = spec.node_type.label(),
@@ -212,7 +212,7 @@ pub(crate) fn environment(spec: &InitSpec) -> String {
 /// `radixd.toml` pointing at the other files and at the keystore password credential.
 pub(crate) fn radixd_toml(spec: &InitSpec, credential: &str) -> String {
     format!(
-        "# Written by `babylon-nodecli-rust init`.\n\
+        "# Written by `radix-cli init`.\n\
          schema_version = 1\n\
          network = \"{net}\"\n\
          node_type = \"{kind}\"\n\

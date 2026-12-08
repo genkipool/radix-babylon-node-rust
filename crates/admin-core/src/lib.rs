@@ -1,7 +1,7 @@
 //! The administration core shared by the CLI and (later) MCP (plan §3.1, §3.7, F1-6).
 //!
 //! Pure: requests and answers are values, encoded as one JSON object per line. The service end
-//! (`radixd run`) and the client end (`babylon-nodecli-rust`) only move bytes over the local Unix
+//! (`radixd run`) and the client end (`radix-cli`) only move bytes over the local Unix
 //! socket, which is 0600 and never on the network.
 //!
 //! Versioned: every answer carries `schema`, and `--json` output is exactly the answer, so a

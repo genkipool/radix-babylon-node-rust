@@ -1,7 +1,7 @@
 # radix-babylon-node-rust
 
 A single Rust binary, `radixd`, for running a Radix Babylon node without the Babylon Gateway, and
-later without the JVM. The same binary, invoked as `babylon-nodecli-rust`, is the administration
+later without the JVM. The same binary, invoked as `radix-cli`, is the administration
 CLI.
 
 **Status: phase F0 (scaffolding). Not for use on mainnet.**
@@ -10,7 +10,7 @@ CLI.
 
 ```sh
 cargo build --release          # target/release/radixd
-ln -s radixd target/release/babylon-nodecli-rust
+ln -s radixd target/release/radix-cli
 ./scripts/qa/all.sh            # every quality gate; writes target/qa/report.json
 ```
 
@@ -22,7 +22,7 @@ The toolchain is pinned in `rust-toolchain.toml`.
 `full`; the rest are options of the full node. Check a file without applying it:
 
 ```sh
-babylon-nodecli-rust config check radixd.toml   # exit 0 valid, 1 valid with warnings, 2 refused
+radix-cli config check radixd.toml   # exit 0 valid, 1 valid with warnings, 2 refused
 ```
 
 | Key | Values | Default |

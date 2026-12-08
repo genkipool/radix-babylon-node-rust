@@ -24,7 +24,7 @@ fn es() -> Catalog {
 }
 
 fn init_with(h: &FakeHost, args: &[&str]) -> Outcome {
-    init("babylon-nodecli-rust", args, &es(), h)
+    init("radix-cli", args, &es(), h)
 }
 
 #[test]
@@ -33,7 +33,7 @@ fn a_new_stokenet_node_gets_its_user_files_credential_and_unit_in_order() {
     let out = init_with(&h, &["--network=stokenet", &format!("--dist={DIST}/")]);
     assert_eq!(out.code, exit::OK, "{out:?}");
     assert!(out.stdout.contains("Escrito: /srv/radixd/node.config"));
-    assert!(out.stdout.contains("babylon-nodecli-rust systemd start"));
+    assert!(out.stdout.contains("radix-cli systemd start"));
     let ran = h.ran.borrow();
     assert_eq!(ran[0], "id -u radixd");
     assert_eq!(

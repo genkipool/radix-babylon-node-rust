@@ -35,7 +35,7 @@ fn start_waits_for_the_node_and_stop_and_restart_only_ask_systemd() {
         DEFAULT_CONFIG.to_owned(),
         Ok("schema_version = 1\nnetwork = \"stokenet\"\nnode_type = \"full\"\n".to_owned()),
     );
-    let out = systemd_action("babylon-nodecli-rust", "start", None, Vec::new(), &es(), &h);
+    let out = systemd_action("radix-cli", "start", None, Vec::new(), &es(), &h);
     assert_eq!(out.code, exit::WARNING);
     assert!(out.stderr.contains("journalctl"));
     assert_eq!(
@@ -51,12 +51,12 @@ fn start_waits_for_the_node_and_stop_and_restart_only_ask_systemd() {
         radixd_config::DEFAULT_HEALTH_URL.to_owned(),
         r#"{"status":"SYNCING"}"#.to_owned(),
     );
-    let out = systemd_action("babylon-nodecli-rust", "start", None, Vec::new(), &es(), &h);
+    let out = systemd_action("radix-cli", "start", None, Vec::new(), &es(), &h);
     assert_eq!(out.code, exit::OK);
     assert!(out.stdout.contains("SYNCING"));
 
     for action in ["stop", "restart"] {
-        let out = systemd_action("babylon-nodecli-rust", action, None, Vec::new(), &es(), &h);
+        let out = systemd_action("radix-cli", action, None, Vec::new(), &es(), &h);
         assert_eq!(out.code, exit::OK);
         assert_eq!(
             h.ran.borrow().last().unwrap(),
@@ -66,26 +66,12 @@ fn start_waits_for_the_node_and_stop_and_restart_only_ask_systemd() {
 
     let mut down = host();
     down.commands_succeed = false;
-    let out = systemd_action(
-        "babylon-nodecli-rust",
-        "stop",
-        None,
-        Vec::new(),
-        &es(),
-        &down,
-    );
+    let out = systemd_action("radix-cli", "stop", None, Vec::new(), &es(), &down);
     assert_eq!(out.code, exit::CRITICAL);
     assert!(out.stderr.contains("systemctl stop radixd"));
 
     let no_config = host();
-    let out = systemd_action(
-        "babylon-nodecli-rust",
-        "start",
-        None,
-        Vec::new(),
-        &es(),
-        &no_config,
-    );
+    let out = systemd_action("radix-cli", "start", None, Vec::new(), &es(), &no_config);
     assert_ne!(out.code, exit::OK);
 }
 

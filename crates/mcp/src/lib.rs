@@ -1,4 +1,4 @@
-//! `babylon-nodecli-rust mcp`: the node's MCP server over stdio (plan §3.7, F1-6).
+//! `radix-cli mcp`: the node's MCP server over stdio (plan §3.7, F1-6).
 //!
 //! Pure: one JSON-RPC line in, at most one line out; what the tools read comes from a [`Tools`]
 //! implementation the binary provides. Only read tools exist in F1; operation tools come with
@@ -112,7 +112,7 @@ fn discover() -> Value {
 }
 
 fn server_info() -> Value {
-    json!({ "name": "babylon-nodecli-rust", "version": env!("CARGO_PKG_VERSION") })
+    json!({ "name": "radix-cli", "version": env!("CARGO_PKG_VERSION") })
 }
 
 fn tools_list() -> Value {

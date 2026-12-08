@@ -1,4 +1,4 @@
-//! The command line of `radixd` and `babylon-nodecli-rust` (one binary, two names; plan §3.1).
+//! The command line of `radixd` and `radix-cli` (one binary, two names; plan §3.1).
 //!
 //! Decisions only: the caller hands in the raw arguments, the raw environment and a way to read a
 //! file, and prints what comes back. Every command is therefore testable without a machine, and
