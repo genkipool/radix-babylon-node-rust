@@ -1,0 +1,133 @@
+use super::*;
+
+fn spec(network: InitNetwork, node_type: InitType) -> InitSpec {
+    InitSpec {
+        network,
+        node_type,
+        dir: "/srv/radixd/".to_owned(),
+        dist: "/opt/node".to_owned(),
+        host_ip: None,
+    }
+}
+
+fn value<'a>(text: &'a str, key: &str) -> Option<&'a str> {
+    text.lines()
+        .find_map(|l| l.strip_prefix(key)?.strip_prefix('='))
+}
+
+#[test]
+fn names_parse_both_ways() {
+    for n in [InitNetwork::Mainnet, InitNetwork::Stokenet] {
+        assert_eq!(InitNetwork::from_arg(n.label()), Some(n));
+    }
+    for t in [InitType::Full, InitType::Validator] {
+        assert_eq!(InitType::from_arg(t.label()), Some(t));
+    }
+    assert_eq!(InitNetwork::from_arg("localnet"), None);
+    assert_eq!(InitType::from_arg("archive"), None);
+}
+
+#[test]
+fn a_full_stokenet_node_keeps_apis_on_loopback_and_its_indexes() {
+    let text = node_config(&spec(InitNetwork::Stokenet, InitType::Full));
+    assert_eq!(value(&text, "network.id"), Some("2"));
+    let seeds = value(&text, "network.p2p.seed_nodes").unwrap();
+    assert_eq!(seeds.split(',').count(), 3);
+    assert!(
+        seeds
+            .split(',')
+            .all(|s| s.starts_with("radix://node_tdx_2_1"))
+    );
+    assert!(value(&text, "network.genesis_data").is_some());
+    assert_eq!(value(&text, "network.host_ip"), None);
+    for api in ["core", "system", "prometheus"] {
+        assert_eq!(
+            value(&text, &format!("api.{api}.bind_address")),
+            Some("127.0.0.1")
+        );
+    }
+    assert_eq!(value(&text, "db.location"), Some("/srv/radixd/ledger"));
+    assert_eq!(
+        value(&text, "node.key.path"),
+        Some("/srv/radixd/keystore.ks")
+    );
+    assert_eq!(value(&text, "node.key.create_if_missing"), Some("true"));
+    assert_eq!(value(&text, "db.account_change_index.enable"), Some("true"));
+}
+
+#[test]
+fn a_mainnet_validator_has_no_indexes_and_the_built_in_genesis() {
+    let mut s = spec(InitNetwork::Mainnet, InitType::Validator);
+    s.host_ip = Some("node.example.org".to_owned());
+    let text = node_config(&s);
+    assert_eq!(value(&text, "network.id"), Some("1"));
+    assert!(
+        value(&text, "network.p2p.seed_nodes")
+            .unwrap()
+            .split(',')
+            .all(|s| s.starts_with("radix://node_rdx1"))
+    );
+    assert_eq!(value(&text, "network.genesis_data"), None);
+    assert_eq!(value(&text, "network.host_ip"), Some("node.example.org"));
+    assert_eq!(
+        value(&text, "db.local_transaction_execution_index.enable"),
+        Some("false")
+    );
+    assert_eq!(
+        value(&text, "db.account_change_index.enable"),
+        Some("false")
+    );
+}
+
+#[test]
+fn the_stokenet_genesis_is_the_pinned_one() {
+    // SHA-256 of the base64 text; it decodes to the 669-byte genesis file whose SHA-256 is
+    // 0006347310c9d155fe4d625f1317e86e43bd3a550d2be2b656a2968163f95108.
+    use sha2::Digest as _;
+    let text = InitNetwork::Stokenet.genesis().unwrap();
+    let hex = sha2::Sha256::digest(text.as_bytes())
+        .iter()
+        .fold(String::new(), |mut s, b| {
+            let _ = write!(s, "{b:02x}");
+            s
+        });
+    assert_eq!(
+        hex,
+        "fd907b6b8e8383c353223e9692e428341dc66cbc0b434ffb646a23708f80058e"
+    );
+}
+
+#[test]
+fn the_environment_has_the_r2_profile_and_no_password() {
+    let text = environment(&spec(InitNetwork::Stokenet, InitType::Full));
+    assert_eq!(value(&text, "MALLOC_ARENA_MAX"), Some("2"));
+    let opts = value(&text, "JAVA_OPTS").unwrap();
+    for flag in [
+        "-Xmx2g",
+        "-XX:MaxDirectMemorySize=512m",
+        "-Djava.library.path=/opt/node ",
+    ] {
+        assert!(opts.contains(flag), "{flag}");
+    }
+    assert!(!text.contains("PASSWORD"));
+}
+
+#[test]
+fn radixd_toml_is_valid_and_points_at_the_files() {
+    let text = radixd_toml(
+        &spec(InitNetwork::Stokenet, InitType::Validator),
+        "/srv/radixd/keystore-password.cred",
+    );
+    let checked = radixd_config::check(&text, std::iter::empty::<(&str, &str)>()).unwrap();
+    assert!(checked.warnings.is_empty(), "{:?}", checked.warnings);
+    let config = checked.config;
+    assert_eq!(
+        config.java.config_file.as_deref(),
+        Some("/srv/radixd/node.config")
+    );
+    assert_eq!(config.java.working_dir.as_deref(), Some("/srv/radixd"));
+    assert_eq!(
+        config.java.keystore_password_credential.as_deref(),
+        Some("/srv/radixd/keystore-password.cred")
+    );
+}

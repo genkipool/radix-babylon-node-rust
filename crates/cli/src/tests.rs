@@ -39,6 +39,12 @@ pub(crate) struct FakeHost {
     pub(crate) commands: std::cell::RefCell<BTreeMap<String, String>>,
     /// What `now_unix` answers.
     pub(crate) now: u64,
+    /// Every command run, with `<input>` after it when it had one, in order.
+    pub(crate) ran: std::cell::RefCell<Vec<String>>,
+    /// Commands missing from `commands` succeed with no output instead of failing.
+    pub(crate) commands_succeed: bool,
+    /// Seconds `pause` was asked to wait, in all.
+    pub(crate) paused: std::cell::Cell<u64>,
 }
 
 impl FakeHost {
@@ -57,6 +63,9 @@ impl FakeHost {
             free: std::cell::RefCell::new(BTreeMap::new()),
             commands: std::cell::RefCell::new(BTreeMap::new()),
             now: 0,
+            ran: std::cell::RefCell::new(Vec::new()),
+            commands_succeed: false,
+            paused: std::cell::Cell::new(0),
         }
     }
 
@@ -117,7 +126,25 @@ impl Host for FakeHost {
             .chain(args.iter().copied())
             .collect::<Vec<_>>()
             .join(" ");
-        self.commands.borrow().get(&key).cloned()
+        self.ran.borrow_mut().push(key.clone());
+        let answer = self.commands.borrow().get(&key).cloned();
+        answer.or_else(|| self.commands_succeed.then(String::new))
+    }
+
+    fn command_input(&self, program: &str, args: &[&str], input: &str) -> Option<String> {
+        let out = self.command(program, args);
+        if let Some(last) = self.ran.borrow_mut().last_mut() {
+            let _ = std::fmt::Write::write_fmt(last, format_args!(" <{input}>"));
+        }
+        out
+    }
+
+    fn random_hex(&self, bytes: usize) -> Option<String> {
+        (bytes > 0).then(|| "ab".repeat(bytes))
+    }
+
+    fn pause(&self, seconds: u64) {
+        self.paused.set(self.paused.get() + seconds);
     }
 
     fn replace(&self, path: &str, text: &str) -> Result<(), WriteError> {
