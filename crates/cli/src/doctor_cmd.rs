@@ -56,14 +56,41 @@ impl Level {
 pub(crate) struct Finding {
     pub(crate) level: Level,
     pub(crate) id: &'static str,
-    pub(crate) args: Vec<(&'static str, String)>,
+    pub(crate) args: Vec<(&'static str, Value)>,
+}
+
+/// One argument of a finding: the JSON output always carries the text as written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Value {
+    /// Shown as is.
+    Text(String),
+    /// A number with a fraction, written with `.`; the text output uses the language's mark.
+    Decimal(String),
+}
+
+impl Value {
+    pub(crate) fn as_str(&self) -> &str {
+        match self {
+            Self::Text(s) | Self::Decimal(s) => s,
+        }
+    }
+
+    pub(crate) fn arg(&self) -> Arg<'_> {
+        match self {
+            Self::Text(s) => Arg::Text(s),
+            Self::Decimal(s) => Arg::Decimal(s),
+        }
+    }
 }
 
 pub(crate) fn finding(level: Level, id: &'static str, args: &[(&'static str, &str)]) -> Finding {
     Finding {
         level,
         id,
-        args: args.iter().map(|(k, v)| (*k, (*v).to_owned())).collect(),
+        args: args
+            .iter()
+            .map(|(k, v)| (*k, Value::Text((*v).to_owned())))
+            .collect(),
     }
 }
 
@@ -189,7 +216,7 @@ pub(crate) fn doctor(
             Err(e) => findings.push(Finding {
                 level: Level::Critical,
                 id: e.message_id(),
-                args: vec![("path", file)],
+                args: vec![("path", Value::Text(file))],
             }),
             Ok(text) => {
                 let node = node_config::read_properties(&text);
@@ -207,7 +234,7 @@ pub(crate) fn doctor(
             Err(e) => findings.push(Finding {
                 level: Level::Critical,
                 id: e.message_id(),
-                args: vec![("path", env)],
+                args: vec![("path", Value::Text(env))],
             }),
         }
     }
@@ -253,8 +280,7 @@ fn render_json(findings: &[Finding], catalog: &Catalog) -> Outcome {
     let items: Vec<serde_json::Value> = findings
         .iter()
         .map(|f| {
-            let args: Vec<(&str, Arg<'_>)> =
-                f.args.iter().map(|(k, v)| (*k, Arg::Text(v))).collect();
+            let args: Vec<(&str, Arg<'_>)> = f.args.iter().map(|(k, v)| (*k, v.arg())).collect();
             let fields: serde_json::Map<String, serde_json::Value> = f
                 .args
                 .iter()
@@ -276,7 +302,7 @@ fn render_json(findings: &[Finding], catalog: &Catalog) -> Outcome {
 fn render(findings: &[Finding], catalog: &Catalog) -> Outcome {
     let mut out = String::new();
     for f in findings {
-        let args: Vec<(&str, Arg<'_>)> = f.args.iter().map(|(k, v)| (*k, Arg::Text(v))).collect();
+        let args: Vec<(&str, Arg<'_>)> = f.args.iter().map(|(k, v)| (*k, v.arg())).collect();
         out.push_str(&line(format!(
             "{} {}",
             catalog.text(f.level.label_id(), &[]),

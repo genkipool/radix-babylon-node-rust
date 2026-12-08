@@ -25,8 +25,18 @@ fn memory_is_reported_and_only_shortage_or_heavy_swap_warns() {
     let ok = memory_findings(Some(MEMINFO));
     assert_eq!(ok.len(), 1);
     assert_eq!(ok[0].level, Level::Ok);
-    assert!(ok[0].args.contains(&("total", "31.3".to_owned())), "{ok:?}");
-    assert!(ok[0].args.contains(&("swap", "0.0".to_owned())), "{ok:?}");
+    assert!(
+        ok[0]
+            .args
+            .contains(&("total", Value::Decimal("31.3".to_owned()))),
+        "{ok:?}"
+    );
+    assert!(
+        ok[0]
+            .args
+            .contains(&("swap", Value::Decimal("0.0".to_owned()))),
+        "{ok:?}"
+    );
 
     let tight = "MemTotal: 8000000 kB\nMemAvailable: 500000 kB\nSwapTotal: 4000000 kB\nSwapFree: 1000000 kB\n";
     let ids: Vec<&str> = memory_findings(Some(tight)).iter().map(|f| f.id).collect();
@@ -71,12 +81,30 @@ fn the_open_files_limit_is_the_soft_one() {
     );
     let low = open_files_finding(7, Some(&limits("1024")));
     assert_eq!(low.id, "doctor-files-low");
-    assert!(low.args.contains(&("limit", "1024".to_owned())));
+    assert!(
+        low.args
+            .contains(&("limit", Value::Text("1024".to_owned())))
+    );
     let unlimited = open_files_finding(7, Some(&limits("unlimited")));
-    assert!(unlimited.args.contains(&("limit", "unlimited".to_owned())));
+    assert!(
+        unlimited
+            .args
+            .contains(&("limit", Value::Text("unlimited".to_owned())))
+    );
     assert_eq!(open_files_finding(7, None).id, "doctor-files-unknown");
     assert_eq!(
         open_files_finding(7, Some("nothing here")).id,
         "doctor-files-unknown"
     );
+}
+
+#[test]
+fn memory_reads_with_the_decimal_mark_only_in_text() {
+    let es = radixd_i18n::Catalog::new(radixd_i18n::Lang::Es).unwrap();
+    let info = "MemTotal: 32768000 kB\nMemAvailable: 8000000 kB\n";
+    let found = memory_findings(Some(info));
+    let args: Vec<(&str, radixd_i18n::Arg<'_>)> =
+        found[0].args.iter().map(|(k, v)| (*k, v.arg())).collect();
+    assert!(es.text(found[0].id, &args).contains("31,2 GiB"));
+    assert_eq!(found[0].args[0].1.as_str(), "31.2");
 }

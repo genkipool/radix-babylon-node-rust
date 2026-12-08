@@ -111,6 +111,7 @@ impl Catalog {
             let value = match value {
                 Arg::Text(s) => FluentValue::from(*s),
                 Arg::Count(n) => FluentValue::from(*n),
+                Arg::Decimal(s) => FluentValue::from(self.decimal(s)),
             };
             fluent_args.set(*name, value);
         }
@@ -118,6 +119,12 @@ impl Catalog {
         self.bundle
             .format_pattern(pattern, Some(&fluent_args), &mut errors)
             .into_owned()
+    }
+
+    /// `number` (written with `.`) with this language's decimal mark, from the `decimal-mark`
+    /// message.
+    fn decimal(&self, number: &str) -> String {
+        number.replace('.', &self.text("decimal-mark", &[]))
     }
 
     /// Every message id in the catalog.
@@ -145,6 +152,8 @@ pub enum Arg<'a> {
     Text(&'a str),
     /// A number, which also picks the plural form.
     Count(u64),
+    /// A number with a fraction, written with `.`: shown with the language's decimal mark.
+    Decimal(&'a str),
 }
 
 #[cfg(test)]

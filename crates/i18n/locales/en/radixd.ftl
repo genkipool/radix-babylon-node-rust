@@ -137,6 +137,8 @@ doctor-disk-unknown = Could not tell how much space is free at { $path }.
 doctor-health-up = The node answers and is up to date with the network.
 doctor-health-other = The node answers, but its health is { $status }.
 doctor-health-unreachable = The node does not answer its health check at { $url }. Is it running?
+# The mark between a number's whole part and its fraction.
+decimal-mark = .
 doctor-memory = Memory: { $total } GiB in all, { $available } GiB available, { $swap } GiB of swap in use.
 doctor-memory-low = Less than 10% of memory is available ({ $available } of { $total } GiB). Lower the Java heap or other services, or add memory.
 doctor-swap-high = More than half of the swap is in use ({ $swap } GiB): a swapping node falls behind. Add memory or lower the Java heap.
