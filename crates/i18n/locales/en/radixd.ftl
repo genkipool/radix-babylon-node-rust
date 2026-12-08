@@ -87,6 +87,8 @@ status-health-unreachable = Health: not answering.
 status-pid = Process: { $pid }
 status-restarts = Restarts: { $restarts } in { $minutes } min
 run-no-socket = Could not open the administration socket { $socket } (another radixd running, or no permission); not starting.
+run-metrics = Metrics at http://{ $bind }/metrics (radixd and the Java node).
+run-no-metrics = Could not listen for metrics on { $bind } (address in use, or no permission); the node runs without them.
 systemd-absolute-path = { $path } is relative: give the configuration's absolute path, because systemd starts the service from /.
 export-usage = Usage: export run --core-api=URL --network=NAME --out=DIR [--max-segments=N] [--retries=N] | export verify --out=DIR [--core-api=URL --network=NAME [--allow-pruning=FILE]] [--sample=N]
 export-segment = Segment { $index }: { $rows } versions, { $mb } MB, { $seconds } s.

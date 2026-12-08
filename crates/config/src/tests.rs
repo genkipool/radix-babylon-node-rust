@@ -1,6 +1,7 @@
 use super::*;
 
-const MINIMAL_FULL: &str = "schema_version = 1\nnetwork = \"stokenet\"\nnode_type = \"full\"\n";
+pub(crate) const MINIMAL_FULL: &str =
+    "schema_version = 1\nnetwork = \"stokenet\"\nnode_type = \"full\"\n";
 const MINIMAL_VALIDATOR: &str =
     "schema_version = 1\nnetwork = \"mainnet\"\nnode_type = \"validator\"\n";
 
@@ -8,11 +9,11 @@ fn no_env() -> Vec<(&'static str, &'static str)> {
     Vec::new()
 }
 
-fn ok(text: &str) -> Checked {
+pub(crate) fn ok(text: &str) -> Checked {
     check(text, no_env()).unwrap()
 }
 
-fn err(text: &str) -> ConfigError {
+pub(crate) fn err(text: &str) -> ConfigError {
     check(text, no_env()).unwrap_err()
 }
 
@@ -268,10 +269,12 @@ fn known_keys_come_from_the_schema_and_cover_every_field() {
         "java.keystore_password_credential",
         "java.keystore_password_file",
         "admin.socket",
+        "metrics.enabled",
+        "metrics.bind",
     ] {
         assert!(keys.iter().any(|x| x == k), "{k} missing");
     }
-    assert_eq!(keys.len(), 20);
+    assert_eq!(keys.len(), 22);
     // Every key can be overridden from the environment.
     for k in &keys {
         let name = format!("{ENV_PREFIX}{}", k.to_ascii_uppercase().replace('.', "__"));

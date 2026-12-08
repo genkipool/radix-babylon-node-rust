@@ -1,2 +1,4 @@
 # path<TAB>why its English is not for a person to read
 crates/mcp/src/lib.rs	MCP tool descriptions, server instructions and JSON-RPC error messages are read by AI clients; the protocol is English
+crates/admin-core/src/metrics.rs	Prometheus HELP texts are read by Prometheus and Grafana; the exposition format is English
+crates/cli/src/metrics_http.rs	Prometheus HELP texts and HTTP status lines are protocol text

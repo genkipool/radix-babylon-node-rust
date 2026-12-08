@@ -3,6 +3,7 @@
 mod admin_server;
 mod class_data_fs;
 mod export_shell;
+mod metrics_server;
 mod shell;
 
 use std::ffi::OsString;
@@ -276,7 +277,7 @@ fn serve(path: Option<&OsString>, catalog: &Catalog) -> Outcome {
             if let Some(archive) = checked.config.java.class_data_archive.as_deref() {
                 class_data_fs::prepare(archive, &mut launch, catalog);
             }
-            shell::run(&launch, checked.config.admin_socket(), catalog)
+            shell::run(&launch, &checked.config, catalog)
         }
         Err(e) => refuse(launch_refusal(&path, &e, catalog)),
     }

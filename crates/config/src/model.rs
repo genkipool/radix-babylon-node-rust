@@ -150,6 +150,21 @@ pub struct AdminSection {
     pub socket: Option<String>,
 }
 
+/// `[metrics]`: the Prometheus endpoint radixd serves, its own metrics followed by the Java
+/// node's.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MetricsSection {
+    /// Whether the endpoint is served; on unless turned off.
+    pub enabled: Option<bool>,
+    /// `IP:port` it listens on. Only a loopback address is accepted until the endpoint can ask
+    /// for a token.
+    pub bind: Option<String>,
+}
+
+/// Default metrics address: this machine only, next to the node's own ports (3333 to 3336).
+pub const DEFAULT_METRICS_BIND: &str = "127.0.0.1:3338";
+
 /// Default administration socket.
 pub const DEFAULT_ADMIN_SOCKET: &str = "/run/radixd/admin.sock";
 
@@ -191,6 +206,9 @@ pub struct Config {
     /// `[admin]`.
     #[serde(default)]
     pub admin: AdminSection,
+    /// `[metrics]`.
+    #[serde(default)]
+    pub metrics: MetricsSection,
 }
 
 impl Config {
@@ -229,6 +247,18 @@ impl Config {
         self.admin.socket.as_deref().unwrap_or(DEFAULT_ADMIN_SOCKET)
     }
 
+    /// Whether the metrics endpoint is served, after the default.
+    #[must_use]
+    pub fn metrics_enabled(&self) -> bool {
+        self.metrics.enabled.unwrap_or(true)
+    }
+
+    /// The metrics endpoint's address, after the default.
+    #[must_use]
+    pub fn metrics_bind(&self) -> &str {
+        self.metrics.bind.as_deref().unwrap_or(DEFAULT_METRICS_BIND)
+    }
+
     /// The Java node's stop grace, after the default.
     #[must_use]
     pub fn stop_grace_seconds(&self) -> u32 {
@@ -247,6 +277,8 @@ impl Config {
         out.java.health_url = Some(self.health_url().to_owned());
         out.java.stop_grace_seconds = Some(self.stop_grace_seconds());
         out.admin.socket = Some(self.admin_socket().to_owned());
+        out.metrics.enabled = Some(self.metrics_enabled());
+        out.metrics.bind = Some(self.metrics_bind().to_owned());
         out
     }
 
@@ -286,6 +318,10 @@ impl Config {
             },
             admin: AdminSection {
                 socket: Some(String::new()),
+            },
+            metrics: MetricsSection {
+                enabled: Some(true),
+                bind: Some(String::new()),
             },
         }
     }
