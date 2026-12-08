@@ -35,6 +35,8 @@ mod service_cmd;
 mod status_cmd;
 mod storage_cmd;
 mod systemd_cmd;
+mod update_check;
+mod update_cmd;
 
 pub use config_cmd::load_config;
 use config_cmd::{config_get, config_set, report};
@@ -235,6 +237,11 @@ fn command(
         ["status", "--json"] => status_cmd::status(true, DEFAULT_CONFIG, vars, catalog, files),
         ["status", path] => status_cmd::status(false, path, vars, catalog, files),
         ["status", "--json", path] => status_cmd::status(true, path, vars, catalog, files),
+        ["update", "check"] => update_check::update_check(DEFAULT_CONFIG, vars, catalog, files),
+        ["update", "check", path] => update_check::update_check(path, vars, catalog, files),
+        ["update", "apply", rest @ ..] => {
+            update_cmd::update_apply(name, rest, vars, catalog, files)
+        }
         ["api", "set", rest @ ..] => api_cmd::api_set(rest, vars, catalog, files),
         ["api"] => api_cmd::api_list(DEFAULT_CONFIG, vars, catalog, files),
         ["api", path] => api_cmd::api_list(path, vars, catalog, files),
