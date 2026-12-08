@@ -11,14 +11,16 @@ use std::fmt::Write as _;
 
 use radixd_i18n::{Arg, Catalog};
 
-use crate::files::{Host, ReadError};
+use crate::files::Host;
 use crate::node_config::{self, NodeConfig};
-use crate::{Outcome, exit, line};
+use crate::{DEFAULT_CONFIG, Outcome, exit, line};
 
-/// Where `babylon-nodecli` and common hand-made installations put the node's unit.
-pub(crate) const UNIT_CANDIDATES: [&str; 3] = [
+/// Where `babylon-nodecli` and common hand-made installations put the node's unit. A machine may
+/// have a full node and a validator unit, run one at a time.
+pub(crate) const UNIT_CANDIDATES: [&str; 4] = [
     "/etc/systemd/system/radixdlt-node.service",
     "/etc/systemd/system/radixdlt_babylon_fullnode.service",
+    "/etc/systemd/system/radixdlt_babylon_validator.service",
     "/etc/systemd/system/babylon-node.service",
 ];
 
@@ -59,6 +61,10 @@ pub(crate) enum ImportError {
     SeveralEnvironmentFiles,
     /// `network.id` is missing or not a network radixd knows.
     UnknownNetwork,
+    /// radixd already runs a node of this type here (`/etc/radixd/radixd.toml`).
+    AlreadyImported,
+    /// radixd already runs a node of another network here.
+    OtherNetwork,
 }
 
 impl ImportError {
@@ -73,6 +79,8 @@ impl ImportError {
             Self::InlineEnvironment => "import-inline-environment",
             Self::SeveralEnvironmentFiles => "import-several-environment-files",
             Self::UnknownNetwork => "import-unknown-network",
+            Self::AlreadyImported => "import-already",
+            Self::OtherNetwork => "import-other-network",
         }
     }
 }
@@ -220,50 +228,129 @@ fn comment(text: &str) -> String {
     out
 }
 
+/// A unit read with its node's `.config`.
+struct Found {
+    path: String,
+    unit: OldUnit,
+    config_path: String,
+    node: NodeConfig,
+}
+
+/// Reads a unit and its node's `.config`; the error is a message id and the path it names.
+fn read_unit(path: &str, files: &dyn Host) -> Result<Found, (&'static str, String)> {
+    let text = files
+        .read(path)
+        .map_err(|e| (e.message_id(), path.to_owned()))?;
+    let unit = parse_unit(&text).map_err(|e| (e.message_id(), path.to_owned()))?;
+    let config_path = unit
+        .node_config_path()
+        .map_err(|e| (e.message_id(), path.to_owned()))?;
+    let node = files
+        .read(&config_path)
+        .map(|t| node_config::read_properties(&t))
+        .map_err(|e| (e.message_id(), config_path.clone()))?;
+    Ok(Found {
+        path: path.to_owned(),
+        unit,
+        config_path,
+        node,
+    })
+}
+
+/// The node radixd already runs here (`/etc/radixd/radixd.toml`): its network and whether it is
+/// a validator. A second unit of the other type is imported beside it.
+fn first_imported(files: &dyn Host) -> Option<(&'static str, bool)> {
+    let text = files.read(DEFAULT_CONFIG).ok()?;
+    let config = radixd_config::check(&text, std::iter::empty()).ok()?.config;
+    let network = match config.network {
+        radixd_config::Network::Mainnet => "mainnet",
+        radixd_config::Network::Stokenet => "stokenet",
+        radixd_config::Network::Localnet => "localnet",
+    };
+    Some((
+        network,
+        config.node_type == radixd_config::NodeType::Validator,
+    ))
+}
+
+/// The unit to import: the one named, else the first usual one; with a node already imported,
+/// the first usual one of the other type.
+fn find(
+    unit_path: Option<&str>,
+    first: Option<(&str, bool)>,
+    files: &dyn Host,
+) -> Result<Found, (&'static str, String)> {
+    if let Some(p) = unit_path {
+        return read_unit(p, files);
+    }
+    if let Some((_, validator)) = first {
+        return UNIT_CANDIDATES
+            .iter()
+            .filter_map(|p| read_unit(p, files).ok())
+            .find(|f| f.node.validator != validator)
+            .ok_or((
+                ImportError::AlreadyImported.message_id(),
+                DEFAULT_CONFIG.to_owned(),
+            ));
+    }
+    let path = UNIT_CANDIDATES
+        .iter()
+        .find(|p| files.read(p).is_ok())
+        .ok_or((ImportError::NoUnit.message_id(), String::new()))?;
+    read_unit(path, files)
+}
+
 /// The command: finds and reads the unit and the node's `.config`, prints the file.
 pub(crate) fn import(unit_path: Option<&str>, catalog: &Catalog, files: &dyn Host) -> Outcome {
-    let refuse = |id: &str, path: &str| {
+    let refuse = |(id, path): (&str, String)| {
         Outcome::err(
             exit::CRITICAL,
-            line(catalog.text(id, &[("path", Arg::Text(path))])),
+            line(catalog.text(id, &[("path", Arg::Text(&path))])),
         )
     };
-    let found = match unit_path {
-        Some(p) => files.read(p).map(|t| (p, t)).map_err(|e| (p, e)),
-        None => UNIT_CANDIDATES
-            .iter()
-            .find_map(|p| files.read(p).ok().map(|t| (*p, t)))
-            .ok_or(("", ReadError::NotFound)),
-    };
-    let (path, text) = match found {
+    let first = first_imported(files);
+    let found = match find(unit_path, first, files) {
         Ok(f) => f,
-        Err(("", _)) => return refuse(ImportError::NoUnit.message_id(), ""),
-        Err((p, e)) => return refuse(e.message_id(), p),
+        Err(e) => return refuse(e),
     };
-    let unit = match parse_unit(&text) {
-        Ok(u) => u,
-        Err(e) => return refuse(e.message_id(), path),
+    let second = match first {
+        None => false,
+        Some((network, _)) if found.node.network() != Some(network) => {
+            return refuse((
+                ImportError::OtherNetwork.message_id(),
+                DEFAULT_CONFIG.to_owned(),
+            ));
+        }
+        Some((_, validator)) if validator == found.node.validator => {
+            return refuse((
+                ImportError::AlreadyImported.message_id(),
+                DEFAULT_CONFIG.to_owned(),
+            ));
+        }
+        Some(_) => true,
     };
-    let config_path = match unit.node_config_path() {
-        Ok(c) => c,
-        Err(e) => return refuse(e.message_id(), path),
+    let user = found.unit.user.as_deref().unwrap_or("root");
+    let kind = if found.node.validator {
+        "validator"
+    } else {
+        "full"
     };
-    let node = match files.read(&config_path) {
-        Ok(t) => node_config::read_properties(&t),
-        Err(e) => return refuse(e.message_id(), &config_path),
-    };
-    let user = unit.user.as_deref().unwrap_or("root");
     let header = comment(&catalog.text(
-        "import-header",
+        if second {
+            "import-header-second"
+        } else {
+            "import-header"
+        },
         &[
-            ("unit", Arg::Text(path)),
-            ("old", Arg::Text(unit_name(path))),
+            ("unit", Arg::Text(&found.path)),
+            ("old", Arg::Text(unit_name(&found.path))),
             ("user", Arg::Text(user)),
+            ("type", Arg::Text(kind)),
         ],
     ));
-    match radixd_toml(&unit, &config_path, &node, &header) {
+    match radixd_toml(&found.unit, &found.config_path, &found.node, &header) {
         Ok(toml) => Outcome::out(exit::OK, toml),
-        Err(e) => refuse(e.message_id(), &config_path),
+        Err(e) => refuse((e.message_id(), found.config_path)),
     }
 }
 

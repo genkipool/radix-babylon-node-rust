@@ -193,3 +193,6 @@ fn a_unit_without_a_user_runs_as_root() {
 fn paths_are_quoted_as_toml_strings() {
     assert_eq!(quoted("/a \"b\"\\c\u{7}"), "\"/a \\\"b\\\"\\\\c\\u0007\"");
 }
+
+#[path = "import_pair_tests.rs"]
+mod pair;

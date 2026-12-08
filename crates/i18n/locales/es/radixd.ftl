@@ -111,6 +111,15 @@ import-header =
       sudo systemctl disable --now { $old } && sudo systemctl enable --now radixd
     Para volver atrás:
       sudo systemctl disable --now radixd && sudo systemctl enable --now { $old }
+import-header-second =
+    radixd.toml de { $type } creado por "radix-cli import" a partir de { $unit }, para correr junto al nodo que ya está en /etc/radixd/radixd.toml, uno cada vez. No se ha cambiado nada de la instalación antigua.
+    Guárdalo como /etc/radixd/{ $type }.toml e instala su unidad, que para radixd.service antes de arrancar (Conflicts=):
+      sudo radixd systemd unit --user={ $user } /etc/radixd/{ $type }.toml | sudo tee /etc/systemd/system/radixd-{ $type }.service
+      sudo systemctl daemon-reload
+      sudo systemctl disable --now { $old }
+    { $old } sigue instalado pero ya no arranca. Para usar este nodo en lugar del primero: radix-cli systemd start --type={ $type }
+import-already = radixd ya ejecuta aquí un nodo de este tipo ({ $path }) y no se encontró ninguna unidad del otro tipo. Indica otra con --unit=FICHERO.
+import-other-network = radixd ya ejecuta aquí un nodo de otra red ({ $path }): un segundo nodo tiene que ser de la misma red.
 import-no-unit = No hay ninguna unidad del nodo en los sitios habituales. Indícala con --unit=FICHERO (por ejemplo /etc/systemd/system/tu-nodo.service).
 import-no-exec-start = { $path } no tiene ExecStart en [Service]. No se ha hecho nada.
 import-not-the-node = { $path } no arranca el bin/core del nodo, así que no es una unidad de un nodo Radix. No se ha hecho nada.

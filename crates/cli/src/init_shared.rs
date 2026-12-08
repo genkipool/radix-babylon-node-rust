@@ -15,6 +15,12 @@ use crate::init_files::{InitNetwork, InitType, SharedLedger};
 pub(crate) const FIRST_UNIT: &str = "radixd.service";
 const FIRST_UNIT_PATH: &str = "/etc/systemd/system/radixd.service";
 
+/// Whether `path` is a second node's configuration (`/etc/radixd/full.toml` or `validator.toml`),
+/// whose unit must conflict with the first node's.
+pub(crate) fn is_second_node_config(path: &str) -> bool {
+    matches!(path, "/etc/radixd/full.toml" | "/etc/radixd/validator.toml")
+}
+
 /// What the second node takes from the first.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct FirstNode {
