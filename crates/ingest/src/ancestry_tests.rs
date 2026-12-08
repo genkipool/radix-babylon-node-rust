@@ -46,7 +46,30 @@ fn owned_nodes_get_their_owner_and_vaults_their_resource() {
         scrypto_encode(&(Reference(package), Some(Reference(resource)))).unwrap(),
     );
     let mut a = Ancestry::default();
-    a.learn_from(&r).unwrap();
+    let learned = a.learn_from(&r).unwrap();
+    let main = PartitionNumber(64);
+    assert_eq!(
+        learned.parents,
+        vec![
+            (
+                store,
+                Parent {
+                    node: account,
+                    partition: main
+                }
+            ),
+            (
+                vault,
+                Parent {
+                    node: store,
+                    partition: main
+                }
+            )
+        ]
+    );
+    assert_eq!(learned.resources, vec![(vault, resource)]);
+    // Learning the same receipt again teaches nothing new.
+    assert_eq!(a.learn_from(&r).unwrap(), crate::Learned::default());
     assert_eq!(
         a.parent(&vault),
         Some(Parent {

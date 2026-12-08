@@ -11,7 +11,7 @@ mod balances;
 mod entity_changes;
 mod nf_changes;
 
-pub use ancestry::{Ancestry, AncestryError, Parent};
+pub use ancestry::{Ancestry, AncestryError, Learned, Parent};
 pub use balances::{
     BalanceError, VaultChange, fungible_vault_changes, fungible_vault_deltas,
     non_fungible_vaults_touched,

@@ -1345,6 +1345,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "radixd-indexer"
+version = "0.0.1"
+dependencies = [
+ "radix-common",
+ "radixd-index-store",
+ "radixd-ingest",
+ "radixd-ledger-source",
+ "radixd-ledger-types",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "radixd-ingest"
 version = "0.0.1"
 dependencies = [

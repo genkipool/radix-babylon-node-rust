@@ -31,6 +31,13 @@ pub enum AncestryError {
     Undecodable(NodeId),
 }
 
+/// What one receipt taught: new owner links and vault resources, to persist.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Learned {
+    pub parents: Vec<(NodeId, Parent)>,
+    pub resources: Vec<(NodeId, NodeId)>,
+}
+
 /// Owners and vault resources, as built from the receipts seen so far (or seeded).
 #[derive(Debug, Default, Clone)]
 pub struct Ancestry {
@@ -74,7 +81,11 @@ impl Ancestry {
     ///
     /// # Errors
     /// A written value that is not SBOR.
-    pub fn learn_from(&mut self, receipt: &LedgerTransactionReceipt) -> Result<(), AncestryError> {
+    pub fn learn_from(
+        &mut self,
+        receipt: &LedgerTransactionReceipt,
+    ) -> Result<Learned, AncestryError> {
+        let mut learned = Learned::default();
         for (node, partitions) in &receipt.state_changes.substate_level_changes.by_node_id {
             for (partition, keys) in partitions {
                 for change in keys.values() {
@@ -88,13 +99,13 @@ impl Ancestry {
                     let (mut owned, mut referenced) = (Vec::new(), Vec::new());
                     owned_and_referenced(&value, &mut owned, &mut referenced);
                     for child in owned {
-                        self.parents.insert(
-                            child,
-                            Parent {
-                                node: *node,
-                                partition: *partition,
-                            },
-                        );
+                        let parent = Parent {
+                            node: *node,
+                            partition: *partition,
+                        };
+                        if self.parents.insert(child, parent) != Some(parent) {
+                            learned.parents.push((child, parent));
+                        }
                     }
                     let resource_kind = match node.entity_type() {
                         Some(EntityType::InternalFungibleVault) => {
@@ -109,14 +120,16 @@ impl Ancestry {
                         let resource = referenced
                             .into_iter()
                             .find(|r| r.entity_type() == resource_kind);
-                        if let Some(resource) = resource {
-                            self.resources.insert(*node, resource);
+                        if let Some(resource) = resource
+                            && self.resources.insert(*node, resource) != Some(resource)
+                        {
+                            learned.resources.push((*node, resource));
                         }
                     }
                 }
             }
         }
-        Ok(())
+        Ok(learned)
     }
 
     /// Records what is known from elsewhere (a state query) about a vault made before the
@@ -124,6 +137,16 @@ impl Ancestry {
     pub fn seed_vault(&mut self, vault: NodeId, owner: Parent, resource: NodeId) {
         self.parents.entry(vault).or_insert(owner);
         self.resources.entry(vault).or_insert(resource);
+    }
+
+    /// Puts back a link read from the indexer's own tables (on restart).
+    pub fn restore_parent(&mut self, child: NodeId, parent: Parent) {
+        self.parents.insert(child, parent);
+    }
+
+    /// Puts back a vault's resource read from the indexer's own tables (on restart).
+    pub fn restore_resource(&mut self, vault: NodeId, resource: NodeId) {
+        self.resources.insert(vault, resource);
     }
 
     /// The node's direct owner, if known.
