@@ -1,0 +1,22 @@
+[package]
+name = "radixd-ingest"
+description = "Turns verified ledger receipts into what the indexes need (fees, balances, touched entities). No I/O."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+radixd-ledger-types = { version = "0.0.1", path = "../ledger-types" }
+sbor = { version = "=1.4.0", git = "https://github.com/radixdlt/radixdlt-scrypto", rev = "25e5fff46a7037d460f4f135647a8233e2360195" }
+radix-common = { version = "=1.4.0", git = "https://github.com/radixdlt/radixdlt-scrypto", rev = "25e5fff46a7037d460f4f135647a8233e2360195" }
+radix-engine-interface = { version = "=1.4.0", git = "https://github.com/radixdlt/radixdlt-scrypto", rev = "25e5fff46a7037d460f4f135647a8233e2360195" }
+
+[dev-dependencies]
+radixd-ledger-source = { version = "0.0.1", path = "../ledger-source" }
+serde_json = "1.0.156"
+
+[lints]
+workspace = true

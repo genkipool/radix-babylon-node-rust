@@ -1229,6 +1229,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "radixd-ingest"
+version = "0.0.1"
+dependencies = [
+ "radix-common",
+ "radix-engine-interface",
+ "radixd-ledger-source",
+ "radixd-ledger-types",
+ "sbor",
+ "serde_json",
+]
+
+[[package]]
 name = "radixd-ledger-source"
 version = "0.0.1"
 dependencies = [
