@@ -1,0 +1,129 @@
+use super::*;
+use crate::tests::FakeHost;
+use radixd_i18n::Lang;
+
+fn host() -> FakeHost {
+    let mut h = FakeHost::new();
+    h.commands_succeed = true;
+    h
+}
+
+fn es() -> Catalog {
+    Catalog::new(Lang::Es).unwrap()
+}
+
+const FULL: &str = "schema_version = 1\nnetwork = \"mainnet\"\nnode_type = \"full\"\n";
+const VALIDATOR: &str = "schema_version = 1\nnetwork = \"mainnet\"\nnode_type = \"validator\"\n";
+
+/// A machine with a full node first and a validator beside it.
+fn pair() -> FakeHost {
+    let h = host();
+    let mut f = h.files.borrow_mut();
+    f.insert(DEFAULT_CONFIG.to_owned(), Ok(FULL.to_owned()));
+    f.insert(
+        "/etc/radixd/validator.toml".to_owned(),
+        Ok(VALIDATOR.to_owned()),
+    );
+    drop(f);
+    h
+}
+
+#[test]
+fn start_waits_for_the_node_and_stop_and_restart_only_ask_systemd() {
+    let h = host();
+    h.files.borrow_mut().insert(
+        DEFAULT_CONFIG.to_owned(),
+        Ok("schema_version = 1\nnetwork = \"stokenet\"\nnode_type = \"full\"\n".to_owned()),
+    );
+    let out = systemd_action("babylon-nodecli-rust", "start", None, Vec::new(), &es(), &h);
+    assert_eq!(out.code, exit::WARNING);
+    assert!(out.stderr.contains("journalctl"));
+    assert_eq!(
+        h.paused.get(),
+        u64::from(START_CHECKS) * START_PAUSE_SECONDS
+    );
+    assert_eq!(
+        h.ran.borrow()[..2],
+        ["systemctl daemon-reload", "systemctl enable --now radixd"]
+    );
+
+    h.http.borrow_mut().insert(
+        radixd_config::DEFAULT_HEALTH_URL.to_owned(),
+        r#"{"status":"SYNCING"}"#.to_owned(),
+    );
+    let out = systemd_action("babylon-nodecli-rust", "start", None, Vec::new(), &es(), &h);
+    assert_eq!(out.code, exit::OK);
+    assert!(out.stdout.contains("SYNCING"));
+
+    for action in ["stop", "restart"] {
+        let out = systemd_action("babylon-nodecli-rust", action, None, Vec::new(), &es(), &h);
+        assert_eq!(out.code, exit::OK);
+        assert_eq!(
+            h.ran.borrow().last().unwrap(),
+            &format!("systemctl {action} radixd")
+        );
+    }
+
+    let mut down = host();
+    down.commands_succeed = false;
+    let out = systemd_action(
+        "babylon-nodecli-rust",
+        "stop",
+        None,
+        Vec::new(),
+        &es(),
+        &down,
+    );
+    assert_eq!(out.code, exit::CRITICAL);
+    assert!(out.stderr.contains("systemctl stop radixd"));
+
+    let no_config = host();
+    let out = systemd_action(
+        "babylon-nodecli-rust",
+        "start",
+        None,
+        Vec::new(),
+        &es(),
+        &no_config,
+    );
+    assert_ne!(out.code, exit::OK);
+}
+
+#[test]
+fn the_second_node_is_started_by_type_and_never_enabled() {
+    let h = pair();
+    let _ = systemd_action("b", "start", Some("validator"), Vec::new(), &es(), &h);
+    assert_eq!(
+        h.ran.borrow()[..2],
+        [
+            "systemctl daemon-reload",
+            "systemctl start radixd-validator"
+        ]
+    );
+    let _ = systemd_action("b", "stop", Some("validator"), Vec::new(), &es(), &h);
+    assert_eq!(
+        h.ran.borrow().last().unwrap(),
+        "systemctl stop radixd-validator"
+    );
+}
+
+#[test]
+fn the_first_node_is_named_by_its_type_too() {
+    let h = pair();
+    let _ = systemd_action("b", "start", Some("full"), Vec::new(), &es(), &h);
+    assert_eq!(h.ran.borrow()[1], "systemctl enable --now radixd");
+}
+
+#[test]
+fn a_type_this_machine_does_not_have_is_refused_before_systemctl() {
+    let h = host();
+    h.files
+        .borrow_mut()
+        .insert(DEFAULT_CONFIG.to_owned(), Ok(FULL.to_owned()));
+    for kind in ["validator", "archive", "../x"] {
+        let out = systemd_action("b", "start", Some(kind), Vec::new(), &es(), &h);
+        assert_eq!(out.code, exit::CRITICAL);
+        assert!(out.stderr.contains(kind), "{out:?}");
+    }
+    assert!(h.ran.borrow().is_empty());
+}

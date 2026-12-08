@@ -23,6 +23,9 @@ pub struct UnitSpec<'a> {
     pub state_directory: bool,
     /// The keystore password credential file, if the password is kept as a credential.
     pub keystore_password_credential: Option<&'a str>,
+    /// Another node's unit on this machine that shares the ledger (`radixd.service`): starting
+    /// one stops the other, so they never run at once.
+    pub conflicts: Option<&'a str>,
 }
 
 /// The unit text.
@@ -42,6 +45,11 @@ pub struct UnitSpec<'a> {
 #[must_use]
 pub fn unit(spec: &UnitSpec<'_>) -> String {
     let timeout = spec.stop_grace_seconds.saturating_add(30);
+    // `Conflicts=` alone does not order the two: with `After=` the other node has stopped (and
+    // closed the ledger) before this one starts, whichever way the switch goes.
+    let conflicts = spec.conflicts.map_or_else(String::new, |other| {
+        format!("Conflicts={other}\nAfter={other}\n")
+    });
     let mut extra = String::new();
     if !spec.writable.is_empty() {
         let paths: Vec<String> = spec.writable.iter().map(|p| format!("-{p}")).collect();
@@ -72,7 +80,7 @@ pub fn unit(spec: &UnitSpec<'_>) -> String {
 Description=radixd (Radix Babylon node)
 After=network-online.target time-sync.target
 Wants=network-online.target
-
+{conflicts}
 [Service]
 Type=simple
 User={user}

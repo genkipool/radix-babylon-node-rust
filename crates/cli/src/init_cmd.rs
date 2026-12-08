@@ -1,5 +1,5 @@
-//! `init --network=… --dist=…|--version=…`: a new node from nothing (plan §3.1, F1 exit), and
-//! `systemd start|stop|restart`. Run as root: it makes the node's user and directory, writes
+//! `init --network=… --dist=…|--version=…`: a new node from nothing (plan §3.1, F1 exit), or a
+//! second node of the other type sharing the first one's ledger (`init_shared`). Run as root: it makes the node's user and directory, writes
 //! its files without ever replacing one, keeps the keystore password as an encrypted systemd
 //! credential (the node makes its key on the first start) and installs the hardened unit.
 //! Each step stops the rest when it fails, and says which one.
@@ -7,33 +7,46 @@
 use radixd_i18n::{Arg, Catalog};
 
 use crate::files::Host;
+use crate::init_cred::{Tpm2, keystore_credential};
 use crate::init_dist::{Release, dist_dir, fetch, known_versions, release};
 use crate::init_files::{InitNetwork, InitSpec, InitType, environment, node_config, radixd_toml};
+use crate::init_shared::{FIRST_UNIT, first_node};
 use crate::launch::KEYSTORE_PASSWORD_CREDENTIAL;
 use crate::systemd_cmd::{UnitSpec, unit};
-use crate::{DEFAULT_CONFIG, Outcome, exit, line, load_config};
+use crate::{Outcome, exit, line};
 
 /// Where `init` puts the node's files by default.
 const DEFAULT_DIR: &str = "/srv/radixd";
-/// The unit `init` installs and `systemd start` starts.
-const UNIT_PATH: &str = "/etc/systemd/system/radixd.service";
+
+/// The unit file of `spec`'s node.
+fn unit_path(spec: &InitSpec) -> String {
+    format!("/etc/systemd/system/{}.service", spec.unit_name())
+}
 /// The binary the unit runs.
 pub(crate) const RADIXD_BINARY: &str = "/usr/local/bin/radixd";
-/// Random bytes of a new keystore password.
-const PASSWORD_BYTES: usize = 32;
-/// How long `systemd start` waits for the node to answer: 120 checks, 5 seconds apart.
-const START_CHECKS: u32 = 120;
-const START_PAUSE_SECONDS: u64 = 5;
 
 /// A refusal or a failed step: its message id and the one argument it names.
 pub(crate) type Stop = (&'static str, &'static str, String);
 
-/// The spec, the service user and the release to fetch, if `--version` names one.
-fn init_args(args: &[&str]) -> Option<(InitSpec, String, Option<String>)> {
+/// What `init` was asked for.
+struct InitArgs {
+    spec: InitSpec,
+    user: String,
+    /// The release to fetch, if `--version` names one.
+    version: Option<String>,
+    tpm2: Tpm2,
+}
+
+fn init_args(args: &[&str]) -> Option<InitArgs> {
     let mut network = None;
+    let mut tpm2_asked = false;
     let mut node_type = Some(InitType::Full);
     let (mut dist, mut dir, mut host_ip, mut user, mut version) = (None, None, None, None, None);
     for a in args {
+        if *a == "--tpm2" {
+            tpm2_asked = true;
+            continue;
+        }
         let (key, value) = a.split_once('=')?;
         match key {
             "--network" => network = InitNetwork::from_arg(value),
@@ -64,8 +77,19 @@ fn init_args(args: &[&str]) -> Option<(InitSpec, String, Option<String>)> {
         dir,
         dist: dist.trim_end_matches('/').to_owned(),
         host_ip: host_ip.filter(|h| !h.is_empty()),
+        shared: None,
     };
-    Some((spec, user, version))
+    let tpm2 = match (tpm2_asked, spec.node_type) {
+        (true, _) => Tpm2::Required,
+        (false, InitType::Full) => Tpm2::IfPresent,
+        (false, InitType::Validator) => Tpm2::Never,
+    };
+    Some(InitArgs {
+        spec,
+        user,
+        version,
+        tpm2,
+    })
 }
 
 /// Runs `program args`, or names it as the step that failed.
@@ -91,28 +115,6 @@ fn write(host: &dyn Host, path: &str, text: &str, group: &str) -> Result<(), Sto
     run(host, "chmod", &["0640", path])
 }
 
-/// A new keystore password, kept where only systemd reads it: encrypted with `systemd-creds`
-/// (systemd 250 and later), else a root-only plain file for `LoadCredential` (older systemd, such
-/// as Ubuntu 22.04's 249). Never on a command line. Returns the credential's path.
-fn keystore_credential(spec: &InitSpec, host: &dyn Host) -> Result<String, Stop> {
-    let password = host
-        .random_hex(PASSWORD_BYTES)
-        .ok_or_else(|| ("init-no-random", "path", "/dev/urandom".to_owned()))?;
-    if host.command("systemd-creds", &["--version"]).is_none() {
-        let plain = spec.path(KEYSTORE_PASSWORD_CREDENTIAL);
-        host.create_new(&plain, &password)
-            .map_err(|e| (e.message_id(), "path", plain.clone()))?;
-        return Ok(plain);
-    }
-    let cred = spec.path(&format!("{KEYSTORE_PASSWORD_CREDENTIAL}.cred"));
-    let name = format!("--name={KEYSTORE_PASSWORD_CREDENTIAL}");
-    let encrypt = ["encrypt", name.as_str(), "-", cred.as_str()];
-    host.command_input("systemd-creds", &encrypt, &password)
-        .ok_or_else(|| step_failed("systemd-creds", &encrypt))?;
-    run(host, "chmod", &["0600", &cred])?;
-    Ok(cred)
-}
-
 /// The distribution holds what the node needs to start.
 fn check_dist(dist: &str, host: &dyn Host) -> Result<(), Stop> {
     if host.read(&format!("{dist}/bin/core")).is_err() {
@@ -125,15 +127,18 @@ fn check_dist(dist: &str, host: &dyn Host) -> Result<(), Stop> {
     Ok(())
 }
 
+/// The files written, and whether the keystore password is sealed to the TPM2.
 fn steps(
     spec: &InitSpec,
     user: &str,
     fetched: Option<&Release>,
+    tpm2: Tpm2,
     host: &dyn Host,
-) -> Result<Vec<String>, Stop> {
-    for taken in [DEFAULT_CONFIG, UNIT_PATH] {
+) -> Result<(Vec<String>, bool), Stop> {
+    let (toml, unit_file) = (spec.toml_path(), unit_path(spec));
+    for taken in [&toml, &unit_file] {
         if host.mode(taken).is_some() {
-            return Err(("init-exists", "path", taken.to_owned()));
+            return Err(("init-exists", "path", taken.clone()));
         }
     }
     if fetched.is_none() {
@@ -155,50 +160,55 @@ fn steps(
             ],
         )?;
     }
-    let ledger = spec.path("ledger");
-    run(
-        host,
-        "install",
-        &[
-            "-d", "-m", "0750", "-o", user, "-g", user, &spec.dir, &ledger,
-        ],
-    )?;
+    // A node sharing a ledger leaves the first node's directory and ledger as they are.
+    if spec.shared.is_none() {
+        let ledger = spec.path("ledger");
+        let mode = ["-d", "-m", "0750", "-o", user, "-g", user];
+        run(
+            host,
+            "install",
+            &[&mode[..], &[&spec.dir, &ledger]].concat(),
+        )?;
+    }
     if let Some(release) = fetched {
         fetch(release, &spec.dir, host)?;
         check_dist(&spec.dist, host)?;
     }
     run(host, "install", &["-d", "-m", "0755", "/etc/radixd"])?;
-    let config = spec.path("node.config");
-    let env = spec.path("environment");
+    let config = spec.file("node.config");
+    let env = spec.file("environment");
     write(host, &config, &node_config(spec), user)?;
     write(host, &env, &environment(spec), user)?;
-    let cred = keystore_credential(spec, host)?;
-    write(host, DEFAULT_CONFIG, &radixd_toml(spec, &cred), user)?;
-    let writable = [spec.dir.clone()];
+    let (cred, sealed) = keystore_credential(spec, tpm2, host)?;
+    write(host, &toml, &radixd_toml(spec, &cred), user)?;
+    let mut writable = vec![spec.dir.clone()];
+    writable.extend(spec.shared.as_ref().map(|s| s.location.clone()));
     let text = unit(&UnitSpec {
         binary: RADIXD_BINARY,
-        config: DEFAULT_CONFIG,
+        config: &toml,
         user,
         stop_grace_seconds: radixd_config::DEFAULT_STOP_GRACE_SECONDS,
         writable: &writable,
         state_directory: true,
         keystore_password_credential: Some(&cred),
+        conflicts: spec.shared.as_ref().map(|_| FIRST_UNIT),
     });
-    host.create_new(UNIT_PATH, &text)
-        .map_err(|e| (e.message_id(), "path", UNIT_PATH.to_owned()))?;
+    host.create_new(&unit_file, &text)
+        .map_err(|e| (e.message_id(), "path", unit_file.clone()))?;
     // A unit holds no secret, and `systemctl cat` should work for anyone.
-    run(host, "chmod", &["0644", UNIT_PATH])?;
-    Ok(vec![
-        config,
-        env,
-        DEFAULT_CONFIG.to_owned(),
-        cred,
-        UNIT_PATH.to_owned(),
-    ])
+    run(host, "chmod", &["0644", &unit_file])?;
+    let written = vec![config, env, toml, cred, unit_file];
+    Ok((written, sealed))
 }
 
 pub(crate) fn init(name: &str, args: &[&str], catalog: &Catalog, host: &dyn Host) -> Outcome {
-    let Some((spec, user, version)) = init_args(args) else {
+    let Some(InitArgs {
+        mut spec,
+        mut user,
+        version,
+        tpm2,
+    }) = init_args(args)
+    else {
         return Outcome::err(
             exit::USAGE,
             line(catalog.text("usage", &[("name", Arg::Text(name))])),
@@ -218,31 +228,58 @@ pub(crate) fn init(name: &str, args: &[&str], catalog: &Catalog, host: &dyn Host
             );
         }
     };
+    let failed = |(id, key, value): Stop| {
+        Outcome::err(
+            exit::CRITICAL,
+            line(catalog.text(id, &[(key, Arg::Text(&value))])),
+        )
+    };
+    match first_node(spec.network, spec.node_type, host) {
+        Err(stop) => return failed(stop),
+        Ok(None) => {}
+        // Beside the first node: its directory, its user (who owns the ledger), its ledger.
+        Ok(Some(first)) => {
+            spec.dir = first.dir;
+            user = first.user;
+            spec.shared = Some(first.ledger);
+            if let Some(v) = &version {
+                spec.dist = dist_dir(spec.dir.trim_end_matches('/'), v);
+            }
+        }
+    }
     // Files a failed run leaves behind are named, so the operator can remove them and retry:
     // init never replaces a file, so it would refuse them on the next run.
     let ours = [
-        spec.path("node.config"),
-        spec.path("environment"),
-        DEFAULT_CONFIG.to_owned(),
-        spec.path(KEYSTORE_PASSWORD_CREDENTIAL),
-        spec.path(&format!("{KEYSTORE_PASSWORD_CREDENTIAL}.cred")),
-        UNIT_PATH.to_owned(),
+        spec.file("node.config"),
+        spec.file("environment"),
+        spec.toml_path(),
+        spec.file(KEYSTORE_PASSWORD_CREDENTIAL),
+        spec.file(&format!("{KEYSTORE_PASSWORD_CREDENTIAL}.cred")),
+        unit_path(&spec),
     ];
     let exists = |p: &str| host.mode(p).is_some() || host.read(p).is_ok();
     let before: Vec<bool> = ours.iter().map(|p| exists(p)).collect();
-    match steps(&spec, &user, fetched, host) {
-        Ok(written) => {
+    match steps(&spec, &user, fetched, tpm2, host) {
+        Ok((written, sealed)) => {
             let mut out = String::new();
             for path in &written {
                 out.push_str(&line(
                     catalog.text("init-written", &[("path", Arg::Text(path))]),
                 ));
             }
-            let next = match spec.node_type {
-                InitType::Full => "init-next-full",
-                InitType::Validator => "init-next-validator",
+            if sealed {
+                out.push_str(&line(catalog.text("init-sealed-tpm2", &[])));
+            }
+            let next = match (spec.shared.is_some(), spec.node_type) {
+                (true, _) => "init-next-pair",
+                (false, InitType::Full) => "init-next-full",
+                (false, InitType::Validator) => "init-next-validator",
             };
-            out.push_str(&line(catalog.text(next, &[("name", Arg::Text(name))])));
+            let kind = spec.node_type.label();
+            out.push_str(&line(catalog.text(
+                next,
+                &[("name", Arg::Text(name)), ("type", Arg::Text(kind))],
+            )));
             Outcome::out(exit::OK, out)
         }
         Err((id, key, value)) => {
@@ -255,59 +292,6 @@ pub(crate) fn init(name: &str, args: &[&str], catalog: &Catalog, host: &dyn Host
             Outcome::err(exit::CRITICAL, err)
         }
     }
-}
-
-/// `systemd start|stop|restart`: `start` also waits until the node answers its health check.
-pub(crate) fn systemd_action(
-    name: &str,
-    action: &str,
-    vars: Vec<(std::ffi::OsString, std::ffi::OsString)>,
-    catalog: &Catalog,
-    host: &dyn Host,
-) -> Outcome {
-    let failed = |(id, key, value): Stop| {
-        Outcome::err(
-            exit::CRITICAL,
-            line(catalog.text(id, &[(key, Arg::Text(&value))])),
-        )
-    };
-    let steps: &[&[&str]] = match action {
-        "start" => &[&["daemon-reload"], &["enable", "--now", "radixd"]],
-        _ => &[&[action, "radixd"]],
-    };
-    for args in steps {
-        if let Err(stop) = run(host, "systemctl", args) {
-            return failed(stop);
-        }
-    }
-    if action != "start" {
-        return Outcome::out(exit::OK, String::new());
-    }
-    let checked = match load_config(DEFAULT_CONFIG, vars, catalog, &|p| host.read(p)) {
-        Ok(c) => c,
-        Err(refused) => return refused,
-    };
-    let url = checked.config.health_url();
-    for _ in 0..START_CHECKS {
-        let status = host
-            .get(url)
-            .and_then(|b| serde_json::from_str::<serde_json::Value>(&b).ok())
-            .and_then(|v| v.get("status")?.as_str().map(str::to_owned));
-        if let Some(status) = status {
-            return Outcome::out(
-                exit::OK,
-                line(catalog.text(
-                    "systemd-started",
-                    &[("status", Arg::Text(&status)), ("name", Arg::Text(name))],
-                )),
-            );
-        }
-        host.pause(START_PAUSE_SECONDS);
-    }
-    Outcome::err(
-        exit::WARNING,
-        line(catalog.text("systemd-start-slow", &[("url", Arg::Text(url))])),
-    )
 }
 
 #[cfg(test)]

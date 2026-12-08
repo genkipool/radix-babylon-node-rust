@@ -1,0 +1,154 @@
+use super::*;
+use crate::exit;
+use crate::init_cmd::init;
+use crate::tests::FakeHost;
+use radixd_i18n::{Catalog, Lang};
+
+const NODE_CONFIG: &str = "/srv/radixdlt/node/default.config";
+
+/// A machine with a mainnet full node not made by init, its ledger outside its folder.
+fn machine(first_type: &str, node_config: &str, unit: &str) -> FakeHost {
+    let mut h = FakeHost::new();
+    h.commands_succeed = true;
+    let mut f = h.files.borrow_mut();
+    f.insert(
+        DEFAULT_CONFIG.to_owned(),
+        Ok(format!(
+            "schema_version = 1\nnetwork = \"mainnet\"\nnode_type = \"{first_type}\"\n\n\
+             [java]\ndist_dir = \"/opt/node\"\nconfig_file = \"{NODE_CONFIG}\"\n\
+             working_dir = \"/srv/radixdlt\"\n"
+        )),
+    );
+    f.insert(NODE_CONFIG.to_owned(), Ok(node_config.to_owned()));
+    f.insert(FIRST_UNIT_PATH.to_owned(), Ok(unit.to_owned()));
+    f.insert(
+        "/opt/node/bin/core".to_owned(),
+        Ok("#!/bin/sh\n".to_owned()),
+    );
+    drop(f);
+    h.modes
+        .borrow_mut()
+        .insert("/opt/node/libcorerust.so".to_owned(), 0o644);
+    h
+}
+
+fn full_first() -> FakeHost {
+    machine(
+        "full",
+        "network.id=1\ndb.location=/data/ledger\ndb.account_change_index.enable=false\n",
+        "[Service]\nUser=radixdlt\nExecStart=/usr/local/bin/radixd run\n",
+    )
+}
+
+#[test]
+fn the_first_node_gives_its_ledger_flags_user_and_folder() {
+    let first = first_node(InitNetwork::Mainnet, InitType::Validator, &full_first())
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        first,
+        FirstNode {
+            ledger: SharedLedger {
+                location: "/data/ledger".to_owned(),
+                // Unset in the node's config: on, as the node has it.
+                execution_index: true,
+                account_index: false,
+            },
+            user: "radixdlt".to_owned(),
+            dir: "/srv/radixdlt".to_owned(),
+        }
+    );
+    assert_eq!(
+        first_node(InitNetwork::Mainnet, InitType::Full, &FakeHost::new()),
+        Ok(None)
+    );
+}
+
+#[test]
+fn a_same_type_other_network_or_unreadable_first_node_is_refused() {
+    let h = full_first();
+    let refused = |net, kind, h: &FakeHost| first_node(net, kind, h).unwrap_err().0;
+    assert_eq!(
+        refused(InitNetwork::Mainnet, InitType::Full, &h),
+        "init-exists"
+    );
+    assert_eq!(
+        refused(InitNetwork::Stokenet, InitType::Validator, &h),
+        "init-other-network"
+    );
+    let no_ledger = machine("full", "network.id=1\n", "User=radixdlt\n");
+    assert_eq!(
+        refused(InitNetwork::Mainnet, InitType::Validator, &no_ledger),
+        "init-no-ledger"
+    );
+    let no_user = machine("full", "db.location=/d\n", "[Service]\n");
+    assert_eq!(
+        refused(InitNetwork::Mainnet, InitType::Validator, &no_user),
+        "init-no-unit-user"
+    );
+    let unreadable = FakeHost::new();
+    unreadable
+        .modes
+        .borrow_mut()
+        .insert(DEFAULT_CONFIG.to_owned(), 0o600);
+    assert_eq!(
+        refused(InitNetwork::Mainnet, InitType::Full, &unreadable),
+        "init-exists"
+    );
+    let broken = FakeHost::new();
+    broken
+        .files
+        .borrow_mut()
+        .insert(DEFAULT_CONFIG.to_owned(), Ok("not toml [".to_owned()));
+    assert_eq!(
+        refused(InitNetwork::Mainnet, InitType::Full, &broken),
+        "init-exists"
+    );
+}
+
+#[test]
+fn a_validator_is_added_beside_the_full_node_sharing_its_ledger() {
+    let h = full_first();
+    let es = Catalog::new(Lang::Es).unwrap();
+    let out = init(
+        "b",
+        &["--network=mainnet", "--type=validator", "--dist=/opt/node"],
+        &es,
+        &h,
+    );
+    assert_eq!(out.code, exit::OK, "{out:?}");
+    assert!(
+        out.stdout.contains("systemd start --type=validator"),
+        "{out:?}"
+    );
+    let config = h.get("/srv/radixdlt/validator-node.config");
+    assert!(config.contains("db.location=/data/ledger\n"));
+    assert!(config.contains("node.key.path=/srv/radixdlt/validator-keystore.ks\n"));
+    assert!(config.contains("db.account_change_index.enable=false\n"));
+    let toml = h.get("/etc/radixd/validator.toml");
+    assert!(toml.contains("node_type = \"validator\""));
+    assert!(toml.contains("config_file = \"/srv/radixdlt/validator-node.config\""));
+    let unit = h.get("/etc/systemd/system/radixd-validator.service");
+    assert!(unit.contains("\nConflicts=radixd.service\nAfter=radixd.service\n"));
+    assert!(unit.contains("ExecStart=/usr/local/bin/radixd run /etc/radixd/validator.toml"));
+    assert!(unit.contains("User=radixdlt\n"));
+    assert!(unit.contains("ReadWritePaths=-/srv/radixdlt -/data/ledger\n"));
+    assert!(unit.contains(
+        "LoadCredentialEncrypted=keystore-password:/srv/radixdlt/validator-keystore-password.cred"
+    ));
+    let ran = h.ran.borrow();
+    // The first node's folder and ledger are left as they are, and nothing is started.
+    assert!(!ran.iter().any(|r| r.starts_with("install -d -m 0750")));
+    assert!(!ran.iter().any(|r| r.starts_with("systemctl")));
+    assert!(ran.contains(&"chown root:radixdlt /etc/radixd/validator.toml".to_owned()));
+}
+
+#[test]
+fn a_second_node_of_the_same_type_is_refused_and_nothing_is_written() {
+    let h = full_first();
+    let es = Catalog::new(Lang::Es).unwrap();
+    let out = init("b", &["--network=mainnet", "--dist=/opt/node"], &es, &h);
+    assert_eq!(out.code, exit::CRITICAL);
+    assert!(out.stderr.contains(DEFAULT_CONFIG), "{out:?}");
+    assert!(h.ran.borrow().is_empty());
+}
