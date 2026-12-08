@@ -24,6 +24,8 @@ pub const ANCESTRY: &str = "substate_node_ancestry_records";
 pub const IDENTIFIERS: &str = "committed_transaction_identifiers";
 pub const RECEIPTS: &str = "transaction_receipts";
 pub const TREE: &str = "state_hash_tree_nodes";
+/// Optional: only on nodes with `db.account_change_index.enable`.
+pub const ACCOUNT_CHANGES: &str = "account_change_state_versions";
 
 /// Where earlier fork builds keep the node's write-ahead log, inside the database directory.
 const WAL_SUBDIR: &str = "wal";
@@ -35,6 +37,7 @@ pub type StoredTransaction = (Vec<u8>, Vec<u8>);
 #[derive(Debug)]
 pub struct NodeDb {
     db: DB,
+    has_account_changes: bool,
 }
 
 impl NodeDb {
@@ -54,13 +57,18 @@ impl NodeDb {
         if wal.is_dir() {
             options.set_wal_dir(&wal);
         }
-        let db = DB::open_cf_as_secondary(
-            &options,
-            primary,
-            secondary,
-            [SUBSTATES, ANCESTRY, IDENTIFIERS, RECEIPTS, TREE],
-        )?;
-        Ok(Self { db })
+        let mut families = vec![SUBSTATES, ANCESTRY, IDENTIFIERS, RECEIPTS, TREE];
+        let has_account_changes = DB::list_cf(&options, primary)?
+            .iter()
+            .any(|name| name == ACCOUNT_CHANGES);
+        if has_account_changes {
+            families.push(ACCOUNT_CHANGES);
+        }
+        let db = DB::open_cf_as_secondary(&options, primary, secondary, families)?;
+        Ok(Self {
+            db,
+            has_account_changes,
+        })
     }
 
     fn family(&self, name: &str) -> Result<&rocksdb::ColumnFamily, SeedFailure> {
@@ -192,4 +200,47 @@ impl NodeDb {
 
 fn hex_of(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+impl NodeDb {
+    /// Calls `f` on the versions before `before` at which `account`'s balances changed, newest
+    /// first, as the node's account change index holds them, until `f` returns `Ok(true)` (nothing
+    /// is called when the node keeps no such index).
+    ///
+    /// # Errors
+    /// RocksDB's, a key that is not an address and a version, or `f`'s.
+    pub fn account_changes_before(
+        &self,
+        account: &[u8],
+        before: u64,
+        mut f: impl FnMut(u64) -> Result<bool, SeedFailure>,
+    ) -> Result<(), SeedFailure> {
+        if !self.has_account_changes || before == 0 {
+            return Ok(());
+        }
+        let from = [account, &(before - 1).to_be_bytes()].concat();
+        let iter = self.db.iterator_cf(
+            self.family(ACCOUNT_CHANGES)?,
+            IteratorMode::From(&from, rocksdb::Direction::Reverse),
+        );
+        for item in iter {
+            let (key, _) = item?;
+            let Some(version) = key.strip_prefix(account) else {
+                break;
+            };
+            let version: [u8; 8] = version.try_into().map_err(|_| {
+                SeedFailure::NodeLayout("an account change key is not address ‖ version".into())
+            })?;
+            if f(u64::from_be_bytes(version))? {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether the node keeps the account change index.
+    #[must_use]
+    pub const fn has_account_changes(&self) -> bool {
+        self.has_account_changes
+    }
 }

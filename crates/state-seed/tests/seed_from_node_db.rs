@@ -25,14 +25,18 @@ use radix_transactions::model::{
     KindedTransactionHashesV2, LedgerTransactionHash, LedgerTransactionHashesV2,
     RoundUpdateTransactionHash,
 };
-use radixd_index_store::{Store, StoreError, Table, entity_vault_value, vault_balance_value};
+use radixd_index_store::{
+    Store, StoreError, Table, decode_vault_balance, entity_vault_value, vault_balance_value,
+};
 use radixd_indexer::Pipeline;
 use radixd_ledger_types::{
     ApplicationEvent, ByPartition, BySubstate, CommittedTransactionIdentifiersV2, LedgerHashes,
-    LedgerStateChanges, LedgerTransactionOutcome, LedgerTransactionReceiptV1,
+    LedgerStateChanges, LedgerTransactionOutcome, LedgerTransactionReceiptV1, SubstateChangeAction,
     VersionedCommittedTransactionIdentifiers, VersionedLedgerTransactionReceipt,
 };
-use radixd_state_seed::node_db::{ANCESTRY, IDENTIFIERS, NodeDb, RECEIPTS, SUBSTATES, TREE};
+use radixd_state_seed::node_db::{
+    ACCOUNT_CHANGES, ANCESTRY, IDENTIFIERS, NodeDb, RECEIPTS, SUBSTATES, TREE,
+};
 use radixd_state_seed::rules::{
     AncestryRecordV1, SeedError, SubstateReference, VersionedAncestryRecord,
 };
@@ -58,7 +62,8 @@ fn roots(n: u8) -> LedgerHashes {
     }
 }
 
-fn receipt(epoch_change: bool) -> Vec<u8> {
+/// A receipt that, besides an optional epoch change, updates the balance of `vaults`.
+fn receipt_changing(epoch_change: bool, vaults: &[NodeId]) -> Vec<u8> {
     let events = if epoch_change {
         vec![ApplicationEvent {
             type_id: EventTypeIdentifier(
@@ -70,15 +75,27 @@ fn receipt(epoch_change: bool) -> Vec<u8> {
     } else {
         Vec::new()
     };
+    let mut by_node_id = index_map_new();
+    for vault in vaults {
+        let mut fields = index_map_new();
+        fields.insert(
+            SubstateKey::Field(0),
+            SubstateChangeAction::Update {
+                new: balance_of(Decimal::ONE),
+                previous: balance_of(Decimal::ZERO),
+            },
+        );
+        let mut partitions = index_map_new();
+        partitions.insert(PartitionNumber(64), fields);
+        by_node_id.insert(*vault, partitions);
+    }
     let receipt = LedgerTransactionReceiptV1 {
         outcome: LedgerTransactionOutcome::Success,
         state_changes: LedgerStateChanges {
             partition_level_changes: ByPartition {
                 by_node_id: index_map_new(),
             },
-            substate_level_changes: BySubstate {
-                by_node_id: index_map_new(),
-            },
+            substate_level_changes: BySubstate { by_node_id },
         },
         application_events: events,
     };
@@ -218,18 +235,35 @@ fn write_node_with(
     wal_subdir: bool,
     extra: &[(Vec<u8>, Vec<u8>)],
 ) -> (DB, World) {
+    write_node_full(path, epoch_end, wal_subdir, extra, &History::default())
+}
+
+/// Which receipts change the main vault's balance, and the account change index (absent when
+/// `None`, as on a node without `db.account_change_index.enable`).
+#[derive(Default)]
+struct History {
+    vault_changed_at: Vec<u64>,
+    account_changes: Option<Vec<u64>>,
+}
+
+fn write_node_full(
+    path: &Path,
+    epoch_end: Option<u64>,
+    wal_subdir: bool,
+    extra: &[(Vec<u8>, Vec<u8>)],
+    history: &History,
+) -> (DB, World) {
     let mut options = Options::default();
     options.create_if_missing(true);
     options.create_missing_column_families(true);
     if wal_subdir {
         options.set_wal_dir(path.join("wal"));
     }
-    let db = DB::open_cf(
-        &options,
-        path,
-        [SUBSTATES, ANCESTRY, IDENTIFIERS, RECEIPTS, TREE],
-    )
-    .unwrap();
+    let mut families = vec![SUBSTATES, ANCESTRY, IDENTIFIERS, RECEIPTS, TREE];
+    if history.account_changes.is_some() {
+        families.push(ACCOUNT_CHANGES);
+    }
+    let db = DB::open_cf(&options, path, families).unwrap();
     let w = World {
         account: node(EntityType::GlobalAccount, 3),
         vault: node(EntityType::InternalFungibleVault, 7),
@@ -243,8 +277,17 @@ fn write_node_with(
     for v in 1..=5u64 {
         db.put_cf(cf(IDENTIFIERS), v.to_be_bytes(), identifiers(v))
             .unwrap();
-        db.put_cf(cf(RECEIPTS), v.to_be_bytes(), receipt(Some(v) == epoch_end))
-            .unwrap();
+        let changed: &[NodeId] = if history.vault_changed_at.contains(&v) {
+            &[w.vault]
+        } else {
+            &[]
+        };
+        db.put_cf(
+            cf(RECEIPTS),
+            v.to_be_bytes(),
+            receipt_changing(Some(v) == epoch_end, changed),
+        )
+        .unwrap();
     }
     let late = (db_key(&w.vault, 64, &[0]), balance_of(w.amount));
     let mut substates = vec![
@@ -264,6 +307,10 @@ fn write_node_with(
         (w.nf_vault, ancestry(store, 64, w.account)),
     ] {
         db.put_cf(cf(ANCESTRY), child.as_bytes(), value).unwrap();
+    }
+    for v in history.account_changes.iter().flatten() {
+        let key = [w.account.as_bytes(), &v.to_be_bytes()[..]].concat();
+        db.put_cf(cf(ACCOUNT_CHANGES), key, []).unwrap();
     }
     db.flush_cf(cf(SUBSTATES)).unwrap();
     (db, w)
@@ -400,4 +447,54 @@ fn a_substate_the_tree_does_not_hold_stops_the_seed() {
         Err(SeedFailure::Rule(SeedError::Tree(_)))
     ));
     assert_eq!(store.cursor(), Ok(None));
+}
+
+fn seeded_balance_version(history: &History) -> (u64, radixd_state_seed::SeedReport) {
+    let dir = tempfile::tempdir().unwrap();
+    let (_primary, w) = write_node_full(&dir.path().join("node"), Some(3), false, &[], history);
+    let view = NodeDb::open_secondary(&dir.path().join("node"), &dir.path().join("sec")).unwrap();
+    let store = Store::open(&dir.path().join("index"), true).unwrap();
+    let report = seed(&view, &store, 100).unwrap();
+    let value = store
+        .lookup(Table::VaultBalance, w.vault.as_bytes())
+        .unwrap()
+        .unwrap();
+    (decode_vault_balance(&value).unwrap().1, report)
+}
+
+#[test]
+fn a_leaf_version_the_receipt_confirms_is_kept() {
+    let (version, report) = seeded_balance_version(&History {
+        vault_changed_at: vec![4],
+        account_changes: Some(vec![2, 4]),
+    });
+    assert_eq!(version, 4);
+    assert_eq!(report.balance_versions_confirmed, 1);
+}
+
+#[test]
+fn a_rewrite_without_change_moves_back_to_the_last_real_change() {
+    // The tree's leaf says 4 (a rewrite); the receipts say the balance last changed at 2.
+    let (version, report) = seeded_balance_version(&History {
+        vault_changed_at: vec![2],
+        account_changes: Some(vec![1, 2, 3]),
+    });
+    assert_eq!(version, 2);
+    assert_eq!(
+        (
+            report.balance_versions_corrected,
+            report.balance_versions_unverifiable
+        ),
+        (1, 0)
+    );
+}
+
+#[test]
+fn without_an_account_change_index_the_leaf_version_stays_and_is_counted() {
+    let (version, report) = seeded_balance_version(&History {
+        vault_changed_at: vec![2],
+        account_changes: None,
+    });
+    assert_eq!(version, 4);
+    assert_eq!(report.balance_versions_unverifiable, 1);
 }

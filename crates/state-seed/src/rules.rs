@@ -37,6 +37,8 @@ pub enum SeedError {
     Epoch(String),
     /// A substate the state tree at the tip has no leaf for, or a tree node that does not decode.
     Tree(String),
+    /// A stored receipt that does not decode.
+    Receipt(String),
 }
 
 /// The node, partition and sort key of a `substates` key.
@@ -208,6 +210,29 @@ pub fn epoch_start_roots(
     }
     let ids = decode_identifiers(identifiers).map_err(|e| SeedError::Epoch(format!("{e:?}")))?;
     Ok(Some(ids.resultant_ledger_hashes))
+}
+
+/// Whether a receipt changes a fungible vault's balance field (created or updated): what the
+/// Gateway counts as the vault's balance being updated. A rewrite with an unchanged value is
+/// not in the receipt, though the state tree's leaf counts it.
+#[must_use]
+pub fn balance_changed_in(
+    receipt: &radixd_ledger_types::LedgerTransactionReceipt,
+    vault: &NodeId,
+) -> bool {
+    receipt
+        .state_changes
+        .substate_level_changes
+        .by_node_id
+        .get(vault)
+        .and_then(|partitions| partitions.get(&PartitionNumber(MAIN_PARTITION)))
+        .and_then(|fields| fields.get(&SubstateKey::Field(0)))
+        .is_some_and(|change| {
+            !matches!(
+                change,
+                radixd_ledger_types::SubstateChangeAction::Delete { .. }
+            )
+        })
 }
 
 #[cfg(test)]

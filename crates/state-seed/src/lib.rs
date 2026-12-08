@@ -9,16 +9,19 @@
 pub mod node_db;
 pub mod rules;
 
+use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use radixd_index_store::{Store, StoreError, Table, vault_balance_value};
+use radix_common::prelude::{EntityType, NodeId};
+
+use radixd_index_store::{Store, StoreError, Table, decode_vault_balance, vault_balance_value};
 use radixd_indexer::seed_end;
 use radixd_ledger_types::LedgerHashes;
 
 use crate::node_db::NodeDb;
 use crate::rules::{
-    SeedError, SeedRow, VaultFact, ancestry_rows, balance_leaf, creation_leaf, epoch_start_roots,
-    vault_fact,
+    SeedError, SeedRow, VaultFact, ancestry_rows, balance_changed_in, balance_leaf, creation_leaf,
+    epoch_start_roots, vault_fact,
 };
 
 /// Rows written per atomic seed write.
@@ -84,6 +87,13 @@ pub struct SeedReport {
     pub gone_vaults: u64,
     pub substates_time: Duration,
     pub ancestry_time: Duration,
+    /// Balance versions (the state tree's last write) checked against the receipt at that
+    /// version: a real change, moved back to the last real change (the write left the value as
+    /// it was), or left as is because no receipt or account index could tell.
+    pub balance_versions_confirmed: u64,
+    pub balance_versions_corrected: u64,
+    pub balance_versions_unverifiable: u64,
+    pub verify_time: Duration,
 }
 
 struct Chunked<'a> {
@@ -199,6 +209,10 @@ pub fn seed(node: &NodeDb, store: &Store, epoch_search: u64) -> Result<SeedRepor
         });
     }
 
+    let started = Instant::now();
+    verify_balance_versions(node, store, &mut report)?;
+    report.verify_time = started.elapsed();
+
     let end = seed_end(tip, epoch_start, &roots).ok_or(SeedFailure::NoEpochStart {
         tip,
         searched: epoch_search,
@@ -227,4 +241,125 @@ fn find_epoch_start(
         tip,
         searched: tip - version,
     })
+}
+
+/// The global root of a node, walking the seeded `parent` rows.
+fn global_root(store: &Store, node: &NodeId) -> Result<Option<NodeId>, SeedFailure> {
+    let mut current = *node;
+    for _ in 0..64 {
+        if current.is_global() {
+            return Ok(Some(current));
+        }
+        let Some(row) = store.lookup(Table::Parent, current.as_bytes())? else {
+            return Ok(None);
+        };
+        let Some(parent) = row.get(..NodeId::LENGTH).and_then(|b| b.try_into().ok()) else {
+            return Ok(None);
+        };
+        current = NodeId(parent);
+    }
+    Ok(None)
+}
+
+fn is_account(node: &NodeId) -> bool {
+    matches!(
+        node.entity_type(),
+        Some(
+            EntityType::GlobalAccount
+                | EntityType::GlobalPreallocatedSecp256k1Account
+                | EntityType::GlobalPreallocatedEd25519Account
+        )
+    )
+}
+
+fn decoded_receipt(
+    node: &NodeDb,
+    version: u64,
+) -> Result<Option<radixd_ledger_types::LedgerTransactionReceipt>, SeedFailure> {
+    let Some((receipt, _)) = node.receipt_and_identifiers(version)? else {
+        return Ok(None);
+    };
+    radixd_ledger_types::decode_receipt(&receipt)
+        .map(Some)
+        .map_err(|e| SeedFailure::Rule(SeedError::Receipt(format!("{version}: {e:?}"))))
+}
+
+/// The last version before `before` whose receipt changes `vault`'s balance, found through its
+/// owning account's change index; `None` when nothing can tell.
+fn last_real_change(
+    node: &NodeDb,
+    store: &Store,
+    vault: &NodeId,
+    before: u64,
+) -> Result<Option<u64>, SeedFailure> {
+    let Some(owner) = global_root(store, vault)? else {
+        return Ok(None);
+    };
+    if !is_account(&owner) {
+        return Ok(None);
+    }
+    let mut found = None;
+    let mut gap = false;
+    node.account_changes_before(owner.as_bytes(), before, |version| {
+        match decoded_receipt(node, version)? {
+            None => {
+                gap = true;
+                Ok(true)
+            }
+            Some(receipt) if balance_changed_in(&receipt, vault) => {
+                found = Some(version);
+                Ok(true)
+            }
+            Some(_) => Ok(false),
+        }
+    })?;
+    Ok(if gap { None } else { found })
+}
+
+/// Checks every seeded balance version against the receipt at that version (each receipt read
+/// once), and moves the ones that are only a rewrite back to the last real change.
+fn verify_balance_versions(
+    node: &NodeDb,
+    store: &Store,
+    report: &mut SeedReport,
+) -> Result<(), SeedFailure> {
+    let mut by_version: BTreeMap<u64, Vec<(NodeId, [u8; 24])>> = BTreeMap::new();
+    for (vault, value) in store.scan_prefix(Table::VaultBalance, b"")? {
+        let vault =
+            NodeId(vault.as_slice().try_into().map_err(|_| {
+                SeedFailure::NodeLayout("a vault_balance key is not a node id".into())
+            })?);
+        let (attos, version) = decode_vault_balance(&value)
+            .ok_or_else(|| SeedFailure::NodeLayout("a malformed vault_balance value".into()))?;
+        by_version.entry(version).or_default().push((vault, attos));
+    }
+    let mut out = Chunked {
+        store,
+        rows: Vec::with_capacity(CHUNK),
+    };
+    for (version, vaults) in by_version {
+        let Some(receipt) = decoded_receipt(node, version)? else {
+            report.balance_versions_unverifiable += vaults.len() as u64;
+            continue;
+        };
+        for (vault, attos) in vaults {
+            if balance_changed_in(&receipt, &vault) {
+                report.balance_versions_confirmed += 1;
+                continue;
+            }
+            match last_real_change(node, store, &vault, version)? {
+                Some(real) => {
+                    report.balance_versions_corrected += 1;
+                    out.push((
+                        Table::VaultBalance,
+                        vault.as_bytes().to_vec(),
+                        vault_balance_value(attos, real),
+                    ))?;
+                }
+                None => report.balance_versions_unverifiable += 1,
+            }
+        }
+    }
+    out.flush()?;
+    Ok(())
 }

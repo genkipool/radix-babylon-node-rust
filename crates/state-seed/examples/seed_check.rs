@@ -313,7 +313,7 @@ fn gateway_page(
     agent: &ureq::Agent,
     gateway: &str,
     account: &str,
-) -> Result<(u64, VaultPage), String> {
+) -> Result<(u64, VaultPage, bool), String> {
     let answer = post(
         agent,
         &format!("{gateway}/state/entity/page/fungibles"),
@@ -322,8 +322,12 @@ fn gateway_page(
     let at = answer["ledger_state"]["state_version"]
         .as_u64()
         .ok_or("no ledger_state")?;
+    // The Gateway pages resources (and each resource's vaults): a page with a cursor holds
+    // only part of the account.
+    let mut truncated = !answer["next_cursor"].is_null();
     let mut page = Vec::new();
     for item in answer["items"].as_array().into_iter().flatten() {
+        truncated |= !item["vaults"]["next_cursor"].is_null();
         let resource = item["resource_address"].as_str().unwrap_or("?").to_owned();
         let mut vaults = Vec::new();
         for v in item["vaults"]["items"].as_array().into_iter().flatten() {
@@ -336,7 +340,7 @@ fn gateway_page(
         }
         page.push((resource, vaults));
     }
-    Ok((at, page))
+    Ok((at, page, truncated))
 }
 
 /// Compares, for up to `max` accounts unchanged since the tip, the seeded page with the
@@ -373,18 +377,39 @@ fn compare_with_gateway(
     let mut newest = tip;
     for owner in owners.iter().take(max) {
         let account = enc.encode(owner.as_bytes()).map_err(|e| format!("{e:?}"))?;
-        let (at, page) = gateway_page(agent, gateway, &account)?;
+        let (at, page, truncated) = gateway_page(agent, gateway, &account)?;
         newest = newest.max(at);
-        pages.push((owner, account, page));
+        pages.push((owner, account, page, truncated));
     }
     let changed = changed_since(agent, api, network, tip + 1, newest)?;
     let (mut equal, mut order_only, mut versions_only, mut other, mut skipped) = (0, 0, 0, 0, 0);
-    for (owner, account, theirs) in pages {
+    let (mut partial_same, mut partial_differ) = (0, 0);
+    for (owner, account, theirs, truncated) in pages {
         if changed.contains(&account) {
             skipped += 1;
             continue;
         }
         let ours = seeded_page(store, enc, owner)?;
+        if truncated {
+            // Only part of the account: every vault the Gateway shows must be ours, equal.
+            let mine: BTreeMap<&String, (&Decimal, u64)> = ours
+                .iter()
+                .flat_map(|(_, v)| v.iter().map(|(a, d, u)| (a, (d, *u))))
+                .collect();
+            let bad: Vec<_> = theirs
+                .iter()
+                .flat_map(|(_, v)| v.iter())
+                .filter(|(a, d, u)| mine.get(a) != Some(&(d, *u)))
+                .map(|(a, d, u)| (a, d, u, mine.get(a)))
+                .collect();
+            if bad.is_empty() {
+                partial_same += 1;
+            } else {
+                partial_differ += 1;
+                println!("PARTIAL {account}: {bad:?}");
+            }
+            continue;
+        }
         if ours == theirs {
             equal += 1;
             continue;
@@ -414,7 +439,7 @@ fn compare_with_gateway(
         }
     }
     println!(
-        "gateway: {equal} pages identical, {order_only} differ only in order, {versions_only} only in versions, {other} otherwise; {skipped} skipped (changed after the tip, gateway at {newest})"
+        "gateway: {equal} pages identical, {order_only} differ only in order, {versions_only} only in versions, {other} otherwise; paged accounts: {partial_same} with every shown vault equal, {partial_differ} not; {skipped} skipped (changed after the tip, gateway at {newest})"
     );
     Ok(())
 }
