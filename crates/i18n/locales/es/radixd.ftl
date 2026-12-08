@@ -7,6 +7,9 @@ usage =
       config get <clave> [fichero]           muestra un ajuste y de dónde sale
       config set <clave> <valor> [fichero]   cambia un ajuste (se comprueba antes)
       run [fichero]           ejecuta el nodo (servicio)
+      init --network=stokenet|mainnet --dist=DIR [--type=full|validator] [--dir=DIR] [--host-ip=IP] [--user=NOMBRE]
+                              un nodo nuevo desde cero (como root): usuario, ficheros, credencial y unidad
+      systemd start|stop|restart  el servicio radixd; start espera a que el nodo responda
       systemd unit [--user=NOMBRE] [fichero]  muestra la unidad systemd endurecida para radixd
       import [--unit=FICHERO] imprime un radixd.toml para un nodo que babylon-nodecli lleva con systemd
       key info [fichero]      la clave pública y la dirección del nodo, para registrarlo como validador
@@ -166,3 +169,14 @@ storage-pruning-stale = La podadora pasó por última vez hace { $minutes } min:
 report-written = Informe escrito en { $path } ({ $bytes } bytes). Se han quitado direcciones, claves y nombres; léelo antes de compartirlo.
 report-no-log = no se pudo leer el diario del servicio: ejecútalo como root o como miembro del grupo systemd-journal
 report-no-metrics = las métricas del nodo no respondieron
+init-no-dist = No hay distribución del nodo en { $path }: debe contener bin/core.
+init-no-library = Falta la librería nativa del nodo: { $path }. Pon libcorerust.so junto a bin/ en la distribución.
+init-exists = { $path } ya existe: init nunca sustituye una instalación. Para un nodo que lleva babylon-nodecli, usa import.
+init-no-random = No se pudieron leer bytes aleatorios de { $path } para la contraseña del keystore.
+step-failed = Este paso falló: { $command }. Ejecútalo como root (sudo); no se hizo nada de lo que va después.
+init-left = Lo dejó esta ejecución, bórralo antes de reintentar: { $path }
+init-written = Escrito: { $path }
+init-next-full = Siguiente: { $name } systemd start. El nodo crea su clave en el primer arranque y se sincroniza desde los nodos semilla.
+init-next-validator = Siguiente: { $name } systemd start. Cuando esté sincronizado, { $name } key info da el enlace para registrar el validador.
+systemd-started = El nodo responde: { $status }. Síguelo con { $name } status.
+systemd-start-slow = El servicio arrancó pero el nodo aún no responde en { $url }. Mira journalctl -u radixd.

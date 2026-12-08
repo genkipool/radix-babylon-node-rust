@@ -7,6 +7,9 @@ usage =
       config get <key> [file]          show a setting and where it comes from
       config set <key> <value> [file]  change a setting (checked first)
       run [file]              run the node (service)
+      init --network=stokenet|mainnet --dist=DIR [--type=full|validator] [--dir=DIR] [--host-ip=IP] [--user=NAME]
+                              a new node from nothing (as root): user, files, credential and unit
+      systemd start|stop|restart  the radixd service; start waits until the node answers
       systemd unit [--user=NAME] [file]  print the hardened systemd unit for radixd
       import [--unit=FILE]    print a radixd.toml for a node babylon-nodecli runs under systemd
       key info [file]         the node's public key and address, to register it as a validator
@@ -166,3 +169,14 @@ storage-pruning-stale = The pruner last ran { $minutes } min ago: is the node ru
 report-written = Report written to { $path } ({ $bytes } bytes). Addresses, keys and names are taken out; read it before you share it.
 report-no-log = the service's journal could not be read: run as root or as a member of the systemd-journal group
 report-no-metrics = the node's metrics did not answer
+init-no-dist = No node distribution at { $path }: it must hold bin/core.
+init-no-library = The node's native library is missing: { $path }. Put libcorerust.so beside bin/ in the distribution.
+init-exists = { $path } already exists: init never replaces an installation. For a node that babylon-nodecli runs, use import.
+init-no-random = Could not read random bytes from { $path } for the keystore password.
+step-failed = This step failed: { $command }. Run it as root (sudo); nothing after it was done.
+init-left = Left by this run, remove it before trying again: { $path }
+init-written = Written: { $path }
+init-next-full = Next: { $name } systemd start. The node makes its key on the first start and syncs from the seed nodes.
+init-next-validator = Next: { $name } systemd start. Once it is synced, { $name } key info gives the link to register the validator.
+systemd-started = The node answers: { $status }. Follow it with { $name } status.
+systemd-start-slow = The service started but the node does not answer at { $url } yet. Look at journalctl -u radixd.

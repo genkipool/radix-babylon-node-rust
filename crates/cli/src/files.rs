@@ -79,6 +79,13 @@ pub trait Host {
     fn create_new(&self, path: &str, text: &str) -> Result<(), CreateError>;
     /// Seconds since the Unix epoch.
     fn now_unix(&self) -> u64;
+    /// Like [`Host::command`], with `input` on its standard input: how a secret reaches a
+    /// program without showing in the process list.
+    fn command_input(&self, program: &str, args: &[&str], input: &str) -> Option<String>;
+    /// `bytes` random bytes from the kernel, in lowercase hex.
+    fn random_hex(&self, bytes: usize) -> Option<String>;
+    /// Waits `seconds`.
+    fn pause(&self, seconds: u64);
 }
 
 /// Why a new file could not be written.

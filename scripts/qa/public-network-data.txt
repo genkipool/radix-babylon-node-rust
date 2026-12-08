@@ -1,0 +1,5 @@
+# Files of published network data: the seed node addresses every node of a network is given.
+# They are exempt from the IP and e-mail checks only (a seed is node_<key>@<host>); every other
+# check still applies. Path, one per line.
+crates/cli/networks/mainnet.seeds
+crates/cli/networks/stokenet.seeds

@@ -91,6 +91,37 @@ impl Host for RealHost {
             .map_or(0, |d| d.as_secs())
     }
 
+    fn command_input(&self, program: &str, args: &[&str], input: &str) -> Option<String> {
+        use std::io::Write as _;
+        let mut child = std::process::Command::new(program)
+            .args(args)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .ok()?;
+        // Dropping the pipe after writing closes it, so the program sees the end of its input.
+        let written = child
+            .stdin
+            .take()
+            .is_some_and(|mut pipe| pipe.write_all(input.as_bytes()).is_ok());
+        let out = child.wait_with_output().ok()?;
+        (written && out.status.success()).then(|| String::from_utf8(out.stdout).ok())?
+    }
+
+    fn random_hex(&self, bytes: usize) -> Option<String> {
+        use std::io::Read as _;
+        let mut buf = vec![0_u8; bytes];
+        std::fs::File::open("/dev/urandom")
+            .and_then(|mut f| f.read_exact(&mut buf))
+            .ok()?;
+        Some(buf.iter().map(|b| format!("{b:02x}")).collect())
+    }
+
+    fn pause(&self, seconds: u64) {
+        std::thread::sleep(std::time::Duration::from_secs(seconds));
+    }
+
     fn command(&self, program: &str, args: &[&str]) -> Option<String> {
         let out = std::process::Command::new(program)
             .args(args)

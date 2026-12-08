@@ -16,6 +16,8 @@ mod doctor_cmd;
 mod doctor_system;
 mod files;
 mod import_cmd;
+mod init_cmd;
+mod init_files;
 mod key_cmd;
 mod launch;
 mod mcp_cmd;
@@ -174,6 +176,10 @@ fn command(
             }
             systemd_unit(path, user, vars, catalog, files)
         }
+        ["init", rest @ ..] => init_cmd::init(name, rest, catalog, files),
+        ["systemd", action @ ("start" | "stop" | "restart")] => {
+            init_cmd::systemd_action(name, action, vars, catalog, files)
+        }
         ["doctor"] => doctor_cmd::doctor(false, None, vars, catalog, files),
         ["doctor", "--report", out] => report_cmd::report(out, None, &vars, catalog, files),
         ["doctor", "--report", out, path] => {
@@ -270,7 +276,7 @@ fn systemd_unit(
     }
     writable.dedup();
     systemd_cmd::print_unit(&UnitSpec {
-        binary: "/usr/local/bin/radixd",
+        binary: init_cmd::RADIXD_BINARY,
         config: path,
         user,
         stop_grace_seconds: checked.config.stop_grace_seconds(),
