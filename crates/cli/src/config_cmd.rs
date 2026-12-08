@@ -81,6 +81,7 @@ pub(crate) fn config_set(
             &[("key", Arg::Text(key)), ("name", Arg::Text(var))],
         )));
     }
+    out.push_str(&line(catalog.text("config-set-reload", &[])));
     for w in &edited.checked.warnings {
         let id = format!("warning-{}", w.code());
         let _ = writeln!(out, "  - {}", catalog.text(&id, &[]));

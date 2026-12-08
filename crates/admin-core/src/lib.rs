@@ -46,6 +46,9 @@ pub struct Status {
     pub restarts: u64,
     /// Seconds since `radixd` started.
     pub uptime_seconds: u64,
+    /// Settings changed in the file (and reloaded) that only a restart applies, as dotted keys.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pending_restart: Vec<String>,
 }
 
 /// A refused request.
@@ -97,7 +100,7 @@ pub fn health_name(health: Health) -> &'static str {
 #[must_use]
 pub fn verdict(status: &Status) -> Verdict {
     match (status.phase.as_str(), status.health.as_deref()) {
-        ("running", Some("up")) => Verdict::Healthy,
+        ("running", Some("up")) if status.pending_restart.is_empty() => Verdict::Healthy,
         ("running", Some("out_of_sync" | "unreachable")) | ("stopped" | "stopping", _) => {
             Verdict::Critical
         }

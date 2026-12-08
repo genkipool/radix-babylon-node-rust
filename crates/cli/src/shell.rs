@@ -18,11 +18,22 @@ const PROBE_EVERY_MS: u64 = 10_000;
 const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Runs the node until SIGTERM or SIGINT, then stops it and returns.
-pub(crate) fn run(launch: &Launch, config: &radixd_config::Config, catalog: &Catalog) -> Outcome {
+pub(crate) fn run(
+    launch: &Launch,
+    config: &radixd_config::Config,
+    path: &str,
+    catalog: &Catalog,
+) -> Outcome {
     let socket = config.admin_socket();
     let stop = Arc::new(AtomicBool::new(false));
-    for signal in [signal_hook::consts::SIGTERM, signal_hook::consts::SIGINT] {
-        if signal_hook::flag::register(signal, Arc::clone(&stop)).is_err() {
+    let reload = Arc::new(AtomicBool::new(false));
+    let signals = [
+        (signal_hook::consts::SIGTERM, &stop),
+        (signal_hook::consts::SIGINT, &stop),
+        (signal_hook::consts::SIGHUP, &reload),
+    ];
+    for (signal, flag) in signals {
+        if signal_hook::flag::register(signal, Arc::clone(flag)).is_err() {
             return Outcome {
                 code: exit::CRITICAL,
                 stdout: String::new(),
@@ -80,8 +91,13 @@ pub(crate) fn run(launch: &Launch, config: &radixd_config::Config, catalog: &Cat
         last_health: None,
         admin,
         metrics,
+        path,
+        started: config.clone(),
+        current: config.clone(),
+        pending_restart: Vec::new(),
+        health_url: launch.health_url.clone(),
     }
-    .run(&stop)
+    .run(&stop, &reload)
 }
 
 fn done() -> Outcome {
@@ -103,6 +119,12 @@ struct Runner<'a> {
     last_health: Option<Health>,
     admin: crate::admin_server::AdminServer,
     metrics: crate::metrics_server::SharedStatus,
+    path: &'a str,
+    /// The settings the node was started with, and the ones in use after hot reloads.
+    started: radixd_config::Config,
+    current: radixd_config::Config,
+    pending_restart: Vec<String>,
+    health_url: String,
 }
 
 impl Runner<'_> {
@@ -121,6 +143,7 @@ impl Runner<'_> {
             pid: self.child.as_ref().map(Child::id),
             restarts: self.supervisor.restarts(),
             uptime_seconds: at / 1000,
+            pending_restart: self.pending_restart.clone(),
         }
     }
 
@@ -128,10 +151,13 @@ impl Runner<'_> {
         eprintln!("radixd: {}", self.catalog.text(id, args));
     }
 
-    fn run(mut self, stop: &AtomicBool) -> Outcome {
+    fn run(mut self, stop: &AtomicBool, reload: &AtomicBool) -> Outcome {
         let mut shutdown_sent = false;
         loop {
             let at = self.now();
+            if reload.swap(false, Ordering::Relaxed) {
+                self.reload();
+            }
             if stop.load(Ordering::Relaxed) && !shutdown_sent {
                 shutdown_sent = true;
                 let action = self.supervisor.on(Event::ShutdownRequested { at });
@@ -158,6 +184,45 @@ impl Runner<'_> {
         }
     }
 
+    /// Reads the file again: hot settings apply now, the rest are listed as waiting for a
+    /// restart. A file that no longer checks changes nothing.
+    fn reload(&mut self) {
+        let read = |p: &str| {
+            std::fs::read_to_string(p).map_err(|e| match e.kind() {
+                std::io::ErrorKind::NotFound => radix_babylon_node_rust::ReadError::NotFound,
+                std::io::ErrorKind::PermissionDenied => {
+                    radix_babylon_node_rust::ReadError::PermissionDenied
+                }
+                std::io::ErrorKind::InvalidData => radix_babylon_node_rust::ReadError::NotText,
+                _ => radix_babylon_node_rust::ReadError::Other,
+            })
+        };
+        let vars = std::env::vars_os().collect();
+        let new = match radix_babylon_node_rust::load_config(self.path, vars, self.catalog, &read) {
+            Ok(checked) => checked.config,
+            Err(refused) => {
+                let reason = refused.stderr.trim().to_owned();
+                self.say("run-reload-refused", &[("reason", Arg::Text(&reason))]);
+                return;
+            }
+        };
+        let plan = radix_babylon_node_rust::plan_reload(&self.started, &self.current, &new);
+        for key in &plan.apply {
+            self.say("run-reload-applied", &[("key", Arg::Text(key))]);
+        }
+        self.health_url = new.health_url().to_owned();
+        self.supervisor
+            .set_stop_grace_ms(u64::from(new.stop_grace_seconds()) * 1000);
+        self.current = new;
+        if !plan.pending_restart.is_empty() {
+            let keys = plan.pending_restart.join(", ");
+            self.say("run-reload-pending", &[("keys", Arg::Text(&keys))]);
+        } else if plan.apply.is_empty() {
+            self.say("run-reload-same", &[]);
+        }
+        self.pending_restart = plan.pending_restart;
+    }
+
     /// The child's exit, or a health probe when one is due.
     fn observe(&mut self, at: u64) -> Option<Event> {
         if let Some(child) = self.child.as_mut()
@@ -182,7 +247,7 @@ impl Runner<'_> {
     }
 
     fn probe(&self) -> Health {
-        match self.agent.get(&self.launch.health_url).call() {
+        match self.agent.get(&self.health_url).call() {
             Ok(mut response) => response
                 .body_mut()
                 .read_to_string()

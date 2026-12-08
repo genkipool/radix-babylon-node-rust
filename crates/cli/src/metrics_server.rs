@@ -120,6 +120,7 @@ mod tests {
             pid: Some(7),
             restarts: 2,
             uptime_seconds: 9,
+            pending_restart: Vec::new(),
         }
     }
 

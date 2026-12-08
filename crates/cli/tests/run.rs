@@ -298,3 +298,62 @@ fn mcp_answers_a_real_client_session_over_stdio() {
         "no service runs in this test"
     );
 }
+
+fn hup(child: &Child) {
+    let pid = rustix::process::Pid::from_child(child);
+    rustix::process::kill_process(pid, rustix::process::Signal::HUP).unwrap();
+    std::thread::sleep(Duration::from_millis(1200));
+}
+
+#[test]
+fn sighup_applies_hot_settings_lists_the_rest_and_keeps_a_broken_file_out() {
+    let dir = tempfile::tempdir().unwrap();
+    fake_node(
+        dir.path(),
+        "trap 'exit 0' TERM; while :; do sleep 0.1; done",
+    );
+    let child = radixd(dir.path(), 5);
+    let socket = dir.path().join("admin.sock");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !socket.exists() {
+        assert!(Instant::now() < deadline, "no socket");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let config = dir.path().join("radixd.toml");
+    let good = std::fs::read_to_string(&config).unwrap();
+    std::fs::write(&config, "schema_version = ").unwrap();
+    hup(&child);
+    let changed = good.replace("stop_grace_seconds = 5", "stop_grace_seconds = 7")
+        + "[index]\nenabled = false\n";
+    std::fs::write(&config, changed).unwrap();
+    hup(&child);
+    let out = Command::new(env!("CARGO_BIN_EXE_radixd"))
+        .args(["status", "--json", config.to_str().unwrap()])
+        .env("LANG", "C")
+        .output()
+        .unwrap();
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["pending_restart"], serde_json::json!(["index.enabled"]));
+    std::fs::write(&config, &good).unwrap();
+    hup(&child);
+    let out = Command::new(env!("CARGO_BIN_EXE_radixd"))
+        .args(["status", "--json", config.to_str().unwrap()])
+        .env("LANG", "C")
+        .output()
+        .unwrap();
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(v.get("pending_restart").is_none(), "{v}");
+    term(&child);
+    let (code, err) = finish(child, Duration::from_secs(10));
+    assert_eq!(code, 0, "{err}");
+    assert!(err.contains("The settings were not reloaded"), "{err}");
+    assert!(
+        err.contains("java.stop_grace_seconds changed and applies now"),
+        "{err}"
+    );
+    assert!(
+        err.contains("Reloaded: index.enabled changed in the file"),
+        "{err}"
+    );
+    assert!(err.contains("Stopping the Java node"), "{err}");
+}
