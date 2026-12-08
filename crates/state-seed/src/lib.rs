@@ -233,19 +233,21 @@ pub fn seed(node: &NodeDb, store: &Store, epoch_search: u64) -> Result<SeedRepor
     fill_creation_order(node, store, &mut report)?;
     report.creation_order_time = started.elapsed();
 
-    let round = last_round(node, tip, epoch_search)?;
+    let (round_version, round) = last_round(node, tip, epoch_search)?;
     report.round = Some(round);
-    let end = seed_end(tip, epoch_start, &roots, &round).ok_or(SeedFailure::NoEpochStart {
-        tip,
-        searched: epoch_search,
-    })?;
+    let end = seed_end(tip, epoch_start, &roots, (round_version, &round)).ok_or(
+        SeedFailure::NoEpochStart {
+            tip,
+            searched: epoch_search,
+        },
+    )?;
     store.commit(&end)?;
     Ok(report)
 }
 
 /// The last round update at or before `tip`, searching back at most `search` versions (an
 /// epoch start is a round update too, so the epoch search bounds this one).
-fn last_round(node: &NodeDb, tip: u64, search: u64) -> Result<RoundInfo, SeedFailure> {
+fn last_round(node: &NodeDb, tip: u64, search: u64) -> Result<(u64, RoundInfo), SeedFailure> {
     let lowest = tip.saturating_sub(search).max(1);
     let mut version = tip;
     while version >= lowest {
@@ -253,7 +255,7 @@ fn last_round(node: &NodeDb, tip: u64, search: u64) -> Result<RoundInfo, SeedFai
             break;
         };
         if let Some(round) = round_update(&raw) {
-            return Ok(round);
+            return Ok((version, round));
         }
         version -= 1;
     }

@@ -15,20 +15,50 @@ use radixd_ledger_types::{
 use crate::{IndexError, store_backed_ancestry, stretch_batch};
 
 const EPOCH_START: &[u8] = b"epoch_start";
-/// The last round update at or before the cursor: the epoch, round and proposer round
-/// timestamp the API reports with the cursor's state version.
-const ROUND: &[u8] = b"round";
 
-/// The round the index stands in (the last round update it has taken), `None` before any.
+/// The round the ledger stood in at `version` (the last round update at or before it), as
+/// far back as the index has taken round updates: `None` before the first one.
+///
+/// # Errors
+/// The store's, or a malformed row.
+pub fn round_at(store: &Store, version: u64) -> Result<Option<RoundInfo>, PipelineError> {
+    store
+        .last_at_or_before(Table::Round, &version.to_be_bytes())
+        .map_err(PipelineError::Store)?
+        .map(|(_, row)| RoundInfo::from_bytes(&row).ok_or(PipelineError::BadCheckpoint))
+        .transpose()
+}
+
+/// The first version whose round the index knows (its first round update), `None` before any.
+///
+/// # Errors
+/// The store's, or a malformed row.
+pub fn rounds_known_from(store: &Store) -> Result<Option<u64>, PipelineError> {
+    store
+        .first_at_or_after(Table::Round, &0u64.to_be_bytes())
+        .map_err(PipelineError::Store)?
+        .map(|(key, _)| {
+            key.as_slice()
+                .try_into()
+                .map(u64::from_be_bytes)
+                .map_err(|_| PipelineError::BadCheckpoint)
+        })
+        .transpose()
+}
+
+/// The round the index stands in: the round at its cursor.
 ///
 /// # Errors
 /// The store's, or a malformed row.
 pub fn ledger_round(store: &Store) -> Result<Option<RoundInfo>, PipelineError> {
-    store
-        .lookup(Table::Checkpoint, ROUND)
-        .map_err(PipelineError::Store)?
-        .map(|row| RoundInfo::from_bytes(&row).ok_or(PipelineError::BadCheckpoint))
-        .transpose()
+    match store.cursor().map_err(PipelineError::Store)? {
+        Some(cursor) => round_at(store, cursor),
+        None => Ok(None),
+    }
+}
+
+fn round_row(version: u64, round: &RoundInfo) -> (Vec<u8>, Vec<u8>) {
+    (version.to_be_bytes().to_vec(), round.to_bytes().to_vec())
 }
 
 /// Why a page could not be taken. After any of them, drop the pipeline and open it again.
@@ -93,14 +123,17 @@ fn decode_checkpoint(row: &[u8]) -> Option<(u64, LedgerHashes)> {
 /// `version`, and stream verification restarts at the epoch start `epoch_start`, whose roots are
 /// `roots` (the transactions after it up to `version` are then verified again, not re-indexed).
 /// `None` when `epoch_start` is after `version`.
-/// `round` is the last round update at or before `version`.
+/// `round` is the last round update at or before `version`, taken at `round_version`.
 #[must_use]
 pub fn seed_end(
     version: u64,
     epoch_start: u64,
     roots: &LedgerHashes,
-    round: &RoundInfo,
+    (round_version, round): (u64, &RoundInfo),
 ) -> Option<Batch> {
+    if round_version > version {
+        return None;
+    }
     if epoch_start > version {
         return None;
     }
@@ -110,7 +143,8 @@ pub fn seed_end(
         EPOCH_START.to_vec(),
         encode_checkpoint(epoch_start, roots),
     );
-    batch.put(Table::Checkpoint, ROUND.to_vec(), round.to_bytes().to_vec());
+    let (key, value) = round_row(round_version, round);
+    batch.put(Table::Round, key, value);
     Some(batch)
 }
 
@@ -159,7 +193,7 @@ impl Pipeline {
             .unwrap_or(0);
         let mut fresh: Vec<(u64, LedgerTransactionReceipt)> = Vec::new();
         let mut epoch_start = None;
-        let mut round = None;
+        let mut rounds = Vec::new();
         for t in page {
             let v = self
                 .verifier
@@ -172,7 +206,7 @@ impl Pipeline {
                 epoch_start = Some((v.state_version, v.identifiers.resultant_ledger_hashes));
             }
             if let Some(r) = round_update(&t.raw) {
-                round = Some(r);
+                rounds.push(round_row(t.state_version, &r));
             }
             fresh.push((v.state_version, v.receipt));
         }
@@ -194,8 +228,8 @@ impl Pipeline {
                 encode_checkpoint(version, &roots),
             );
         }
-        if let Some(round) = round {
-            batch.put(Table::Checkpoint, ROUND.to_vec(), round.to_bytes().to_vec());
+        for (key, value) in rounds {
+            batch.put(Table::Round, key, value);
         }
         match self.store.commit(&batch) {
             Ok(Applied::Written | Applied::AlreadyApplied) => self.ancestry.committed(),

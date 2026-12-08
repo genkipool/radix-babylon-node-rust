@@ -11,5 +11,5 @@ pub mod ledger;
 pub mod model;
 
 pub use fungibles::{FungiblesError, FungiblesRequest, fungibles_page, page_from_rows};
-pub use ledger::{LedgerStateError, iso_millis, ledger_state};
+pub use ledger::{LedgerStateError, iso_millis, ledger_state, ledger_state_at};
 pub use model::LedgerState;

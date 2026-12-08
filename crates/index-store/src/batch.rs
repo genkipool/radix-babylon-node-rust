@@ -13,7 +13,8 @@ pub enum Table {
     /// `last_updated_at_state_version`. See [`vault_balance_value`].
     VaultBalance,
     /// owner (30) ‖ resource (30) ‖ vault (30) → the state version the vault was created at
-    /// (8, big-endian): which vaults hold what for whom, and the Gateway's "first seen" order.
+    /// (8, big-endian) ‖ its place among the vaults that transaction created (4): which vaults
+    /// hold what for whom, and the Gateway's "first seen" order. See [`entity_vault_value`].
     EntityVault,
     /// node (30) → parent node (30) ‖ partition (1): who owns each node.
     Parent,
@@ -22,10 +23,14 @@ pub enum Table {
     /// `epoch_start` → state version (8 bytes, big-endian) ‖ state, transaction and receipt roots
     /// (32 each): where stream verification restarts after a restart.
     Checkpoint,
+    /// state version (8, big-endian) of a round update → epoch (8) ‖ round (8) ‖ proposer
+    /// timestamp in ms (8, signed), big-endian: every round the index has taken, so an earlier
+    /// version's ledger state can be told (the last row at or before it).
+    Round,
 }
 
 impl Table {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::EntityTx,
         Self::TxFee,
         Self::VaultBalance,
@@ -33,6 +38,7 @@ impl Table {
         Self::Parent,
         Self::VaultResource,
         Self::Checkpoint,
+        Self::Round,
     ];
 
     /// The column family's name.
@@ -46,6 +52,7 @@ impl Table {
             Self::Parent => "parent",
             Self::VaultResource => "vault_resource",
             Self::Checkpoint => "checkpoint",
+            Self::Round => "round",
         }
     }
 }

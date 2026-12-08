@@ -143,3 +143,48 @@ fn seed_rows_go_in_before_the_cursor_and_never_after() {
     );
     assert_eq!(s.lookup(Table::VaultBalance, b"v"), Ok(Some(b"9".to_vec())));
 }
+
+#[test]
+fn seeks_find_the_nearest_row_on_each_side() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Store::open(dir.path(), false).unwrap();
+    let mut b = Batch::new(1, 1);
+    for v in [10u64, 20, 30] {
+        b.put(Table::Round, v.to_be_bytes().to_vec(), vec![v as u8]);
+    }
+    s.commit(&b).unwrap();
+    let at_or_before = |v: u64| {
+        s.last_at_or_before(Table::Round, &v.to_be_bytes())
+            .unwrap()
+            .map(|(_, value)| value[0])
+    };
+    let at_or_after = |v: u64| {
+        s.first_at_or_after(Table::Round, &v.to_be_bytes())
+            .unwrap()
+            .map(|(_, value)| value[0])
+    };
+    assert_eq!(
+        [
+            at_or_before(9),
+            at_or_before(10),
+            at_or_before(25),
+            at_or_before(99)
+        ],
+        [None, Some(10), Some(20), Some(30)]
+    );
+    assert_eq!(
+        [
+            at_or_after(0),
+            at_or_after(10),
+            at_or_after(25),
+            at_or_after(31)
+        ],
+        [Some(10), Some(10), Some(30), None]
+    );
+    // Another table's rows are not seen.
+    assert_eq!(
+        s.last_at_or_before(Table::TxFee, &99u64.to_be_bytes())
+            .unwrap(),
+        None
+    );
+}

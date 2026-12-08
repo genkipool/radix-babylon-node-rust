@@ -129,6 +129,31 @@ fn node_at(key: &[u8], index: usize) -> Option<NodeId> {
         .map(NodeId)
 }
 
+/// Whether the entity's fungibles answer at `version` is the one it has now: none of its vaults
+/// was created or written after `version`, and no transaction after it changed its balances
+/// (which also catches a vault deleted since). `rows` are the entity's current vaults.
+///
+/// # Errors
+/// [`FungiblesError::Store`].
+pub fn unchanged_since(
+    store: &Store,
+    owner: &NodeId,
+    rows: &[VaultRow],
+    version: u64,
+) -> Result<bool, FungiblesError> {
+    if rows
+        .iter()
+        .any(|r| r.created.0 > version || r.last_updated > version)
+    {
+        return Ok(false);
+    }
+    let after = [owner.as_bytes(), &version.saturating_add(1).to_be_bytes()].concat();
+    Ok(match store.first_at_or_after(Table::EntityTx, &after)? {
+        Some((key, _)) => !key.starts_with(owner.as_bytes()),
+        None => true,
+    })
+}
+
 /// A resource's or a vault's place in the order, newest first: (first seen, node id).
 type OrderKey = ((u64, u32), NodeId);
 

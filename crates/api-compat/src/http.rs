@@ -2,10 +2,11 @@
 //! off the async threads and writes the answer. Error bodies keep the Gateway's shape
 //! (`InvalidRequestError` with `validation_errors`, HTTP 400).
 //!
-//! Reads are of the current state: `at_ledger_state` is accepted when it names the index's
-//! state version and refused otherwise (historical reads are not built yet; the Gateway's
-//! paging pins the first page's version, so a client paging while the index moves gets the
-//! refusal instead of a mixed answer).
+//! `at_ledger_state` (which the Gateway's paging pins to the first page's version) is served
+//! when the entity is as it was then: no vault of it created or written since, and no
+//! transaction since changing its balances. The answer is then the current one with that
+//! version's ledger state. Otherwise it is refused: historical reads of changed entities are
+//! not built yet.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -23,8 +24,11 @@ use radixd_index_store::Store;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::fungibles::{FungiblesError, FungiblesRequest, fungibles_page};
-use crate::ledger::ledger_state;
+use crate::fungibles::{
+    FungiblesError, FungiblesRequest, entity_rows, page_from_rows, unchanged_since,
+};
+use crate::ledger::{ledger_state, ledger_state_at};
+use crate::model::LedgerState;
 
 /// What the routes read.
 #[derive(Debug)]
@@ -201,22 +205,36 @@ async fn fungibles(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
 }
 
 fn answer_fungibles(api: &ApiState, parsed: &Parsed) -> Response {
-    let state = match ledger_state(&api.store, &api.network.logical_name) {
+    let network = &api.network.logical_name;
+    let current = match ledger_state(&api.store, network) {
         Ok(Some(state)) => state,
         Ok(None) => return not_synced(),
         Err(_) => return internal("the ledger state does not read"),
     };
-    if let Some(at) = parsed.at_version
-        && at != state.state_version
-    {
-        return invalid(one(
-            "AtLedgerState",
-            format!(
-                "only the current state version ({}) can be read here; historical reads are not available",
-                state.state_version
-            ),
-        ));
-    }
+    let rows = match entity_rows(&api.store, &parsed.owner) {
+        Ok(rows) => rows,
+        Err(_) => return internal("the index does not read"),
+    };
+    // An earlier version is answered when the entity is as it was then: the answer is the
+    // current one, with that version's ledger state.
+    let state = match parsed.at_version {
+        None => current,
+        Some(at) if at == current.state_version => current,
+        Some(at) => {
+            let then = match ledger_state_at(&api.store, network, at) {
+                Ok(then) => then,
+                Err(_) => return internal("the ledger state does not read"),
+            };
+            let unchanged = match unchanged_since(&api.store, &parsed.owner, &rows, at) {
+                Ok(unchanged) => unchanged,
+                Err(_) => return internal("the index does not read"),
+            };
+            match then {
+                Some(then) if unchanged => then,
+                _ => return invalid(one("AtLedgerState", not_readable(at, &current))),
+            }
+        }
+    };
     let request = FungiblesRequest {
         owner: parsed.owner,
         address: &parsed.address,
@@ -224,12 +242,25 @@ fn answer_fungibles(api: &ApiState, parsed: &Parsed) -> Response {
         cursor: parsed.cursor.as_deref(),
     };
     let enc = AddressBech32Encoder::new(&api.network);
-    match fungibles_page(&api.store, &enc, state, &request) {
+    match page_from_rows(rows, &enc, state, &request) {
         Ok(page) => (StatusCode::OK, axum::Json(page)).into_response(),
         Err(FungiblesError::BadCursor) => {
             invalid(one("Cursor", "'Cursor' must be Base64-encoded value."))
         }
         Err(_) => internal("the index does not read"),
+    }
+}
+
+fn not_readable(at: u64, current: &LedgerState) -> String {
+    if at > current.state_version {
+        format!(
+            "state version {at} is not reached yet (the index is at {})",
+            current.state_version
+        )
+    } else {
+        format!(
+            "state version {at} cannot be read here: the entity changed since, or the version is before the index's history (historical reads of changed entities are not available yet)"
+        )
     }
 }
 

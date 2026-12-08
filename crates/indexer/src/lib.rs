@@ -3,7 +3,9 @@
 
 mod pipeline;
 
-pub use pipeline::{Fed, Pipeline, PipelineError, ledger_round, seed_end};
+pub use pipeline::{
+    Fed, Pipeline, PipelineError, ledger_round, round_at, rounds_known_from, seed_end,
+};
 
 use radix_common::prelude::*;
 use radixd_index_store::{

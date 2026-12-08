@@ -1,7 +1,7 @@
 //! The `ledger_state` every answer carries: the index's cursor and the round it stands in.
 
 use radixd_index_store::{Store, StoreError};
-use radixd_indexer::{PipelineError, ledger_round};
+use radixd_indexer::{PipelineError, round_at, rounds_known_from};
 
 use crate::model::LedgerState;
 
@@ -17,10 +17,30 @@ pub enum LedgerStateError {
 /// # Errors
 /// [`LedgerStateError`].
 pub fn ledger_state(store: &Store, network: &str) -> Result<Option<LedgerState>, LedgerStateError> {
-    let Some(state_version) = store.cursor().map_err(LedgerStateError::Store)? else {
+    let Some(cursor) = store.cursor().map_err(LedgerStateError::Store)? else {
         return Ok(None);
     };
-    let Some(round) = ledger_round(store).map_err(LedgerStateError::Round)? else {
+    ledger_state_at(store, network, cursor)
+}
+
+/// The ledger state at `state_version`, when the index can tell it: at or before its cursor and
+/// at or after its first round update. `None` otherwise.
+///
+/// # Errors
+/// [`LedgerStateError`].
+pub fn ledger_state_at(
+    store: &Store,
+    network: &str,
+    state_version: u64,
+) -> Result<Option<LedgerState>, LedgerStateError> {
+    let Some(cursor) = store.cursor().map_err(LedgerStateError::Store)? else {
+        return Ok(None);
+    };
+    let from = rounds_known_from(store).map_err(LedgerStateError::Round)?;
+    if state_version > cursor || from.is_none_or(|from| state_version < from) {
+        return Ok(None);
+    }
+    let Some(round) = round_at(store, state_version).map_err(LedgerStateError::Round)? else {
         return Ok(None);
     };
     Ok(Some(LedgerState {

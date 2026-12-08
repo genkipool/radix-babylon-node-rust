@@ -24,7 +24,9 @@ fn node(kind: EntityType, n: u32) -> NodeId {
     NodeId(bytes)
 }
 
-/// An index at version 50 in epoch 9, round 4, with one account holding 1.5 of one resource.
+/// An index at version 50 in epoch 9, round 4 (its round update at 47, the first it has), with
+/// one account holding 1.5 of one resource (vault created at 12, written at 40) and a
+/// transaction at 45 that changed the balances of a second account.
 fn index(dir: &std::path::Path) -> (Store, String) {
     let store = Store::open(dir, false).unwrap();
     let account = node(EntityType::GlobalAccount, 1);
@@ -45,6 +47,12 @@ fn index(dir: &std::path::Path) -> (Store, String) {
         vault.as_bytes().to_vec(),
         vault_balance_value(attos, 40),
     );
+    let other = node(EntityType::GlobalAccount, 9);
+    rows.put(
+        Table::EntityTx,
+        [other.as_bytes(), &45u64.to_be_bytes()[..]].concat(),
+        Vec::new(),
+    );
     store.commit(&rows).unwrap();
     let roots = LedgerHashes {
         state_root: Hash([1; 32]),
@@ -57,7 +65,7 @@ fn index(dir: &std::path::Path) -> (Store, String) {
         proposer_timestamp_ms: 1_765_234_567_890,
     };
     store
-        .commit(&seed_end(50, 48, &roots, &round).unwrap())
+        .commit(&seed_end(50, 48, &roots, (47, &round)).unwrap())
         .unwrap();
     let address = radix_common::address::AddressBech32Encoder::new(&NetworkDefinition::stokenet())
         .encode(account.as_bytes())
@@ -146,8 +154,13 @@ fn bad_requests_are_refused_in_the_gateway_s_error_shape() {
                 "aggregation_level",
             ),
             (json!({"address": address, "cursor": "00"}), "AtLedgerState"),
+            // Before the first round the index knows, and not reached yet.
             (
-                json!({"address": address, "at_ledger_state": {"state_version": 49}}),
+                json!({"address": address, "at_ledger_state": {"state_version": 46}}),
+                "AtLedgerState",
+            ),
+            (
+                json!({"address": address, "at_ledger_state": {"state_version": 51}}),
                 "AtLedgerState",
             ),
             (
@@ -179,5 +192,81 @@ fn an_index_without_a_ledger_state_says_it_is_not_synced() {
         );
         assert_eq!(status, 503);
         assert_eq!(body["details"]["type"], "NotSyncedUpError");
+    });
+}
+
+#[test]
+fn an_earlier_version_is_served_while_the_entity_is_as_it_was_then() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, address) = index(dir.path());
+    with_server(store, move |base| {
+        let (status, body) = post(
+            base,
+            &json!({"address": address, "at_ledger_state": {"state_version": 48}}),
+        );
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body["ledger_state"]["state_version"], 48);
+        assert_eq!(body["ledger_state"]["round"], 4);
+        assert_eq!(body["items"][0]["amount"], "1.5");
+    });
+}
+
+#[test]
+fn an_earlier_version_is_refused_once_the_entity_changed_after_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, address) = index(dir.path());
+    // The second account (balances changed at 45) asked about 47 is fine; the first one,
+    // written at 40, is not readable at 39 — but 39 is before the index's rounds anyway, so
+    // move the history back to tell the two reasons apart.
+    let mut rows = Batch::new(51, 51);
+    let early = RoundInfo {
+        epoch: 9,
+        round: 1,
+        proposer_timestamp_ms: 1,
+    };
+    rows.put(
+        Table::Round,
+        30u64.to_be_bytes().to_vec(),
+        early.to_bytes().to_vec(),
+    );
+    let other = node(EntityType::GlobalAccount, 9);
+    rows.put(
+        Table::EntityTx,
+        [other.as_bytes(), &51u64.to_be_bytes()[..]].concat(),
+        Vec::new(),
+    );
+    store.commit(&rows).unwrap();
+    let other_address =
+        radix_common::address::AddressBech32Encoder::new(&NetworkDefinition::stokenet())
+            .encode(other.as_bytes())
+            .unwrap();
+    with_server(store, move |base| {
+        // Written at 40: readable at 40, not at 39.
+        let (status, _) = post(
+            base,
+            &json!({"address": address, "at_ledger_state": {"state_version": 40}}),
+        );
+        assert_eq!(status, 200);
+        let (status, body) = post(
+            base,
+            &json!({"address": address, "at_ledger_state": {"state_version": 39}}),
+        );
+        assert_eq!(status, 400);
+        assert_eq!(
+            body["details"]["validation_errors"][0]["path"],
+            "AtLedgerState"
+        );
+        // Balances changed at 51 (no vault row of its own: a deleted vault): not readable at 50.
+        let (status, _) = post(
+            base,
+            &json!({"address": other_address, "at_ledger_state": {"state_version": 50}}),
+        );
+        assert_eq!(status, 400);
+        let (status, body) = post(
+            base,
+            &json!({"address": other_address, "at_ledger_state": {"state_version": 51}}),
+        );
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body["total_count"], 0);
     });
 }
