@@ -1,6 +1,10 @@
 //! The indexer's rules: a stretch of verified receipts becomes one [`Batch`] of absolute writes.
 //! The ancestry it learns is written too, so the tables alone are enough to carry on.
 
+mod pipeline;
+
+pub use pipeline::{Fed, Pipeline, PipelineError};
+
 use radix_common::prelude::*;
 use radixd_index_store::{Batch, Table};
 use radixd_ingest::{

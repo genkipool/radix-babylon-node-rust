@@ -16,16 +16,20 @@ pub enum Table {
     Parent,
     /// vault (30) → resource (30).
     VaultResource,
+    /// `epoch_start` → state version (8 bytes, big-endian) ‖ state, transaction and receipt roots
+    /// (32 each): where stream verification restarts after a restart.
+    Checkpoint,
 }
 
 impl Table {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::EntityTx,
         Self::TxFee,
         Self::VaultBalance,
         Self::EntityVault,
         Self::Parent,
         Self::VaultResource,
+        Self::Checkpoint,
     ];
 
     /// The column family's name.
@@ -38,6 +42,7 @@ impl Table {
             Self::EntityVault => "entity_vault",
             Self::Parent => "parent",
             Self::VaultResource => "vault_resource",
+            Self::Checkpoint => "checkpoint",
         }
     }
 }

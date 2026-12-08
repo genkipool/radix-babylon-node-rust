@@ -115,8 +115,9 @@ fn a_restart_carries_on_from_the_tables_alone() {
     }
     let (dc, dr) = (dump(&continuous), dump(&s));
     assert!(
-        dc.iter().all(|(_, rows)| !rows.is_empty()),
-        "every table has rows"
+        dc.iter()
+            .all(|(t, rows)| *t == Table::Checkpoint || !rows.is_empty()),
+        "every table but the pipeline's checkpoint has rows"
     );
     assert_eq!(dc, dr);
     eprintln!(

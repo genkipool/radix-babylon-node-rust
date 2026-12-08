@@ -1,0 +1,187 @@
+//! Pages in, verified and indexed tables out: the stream verifier, the indexer and the store in
+//! one step per page. Restarts re-verify from the last epoch start written and skip what the
+//! tables already hold.
+
+use std::rc::Rc;
+
+use radix_common::prelude::*;
+use radixd_index_store::{Applied, Batch, Store, StoreError, Table};
+use radixd_ingest::Ancestry;
+use radixd_ledger_source::Transaction;
+use radixd_ledger_types::{LedgerHashes, LedgerTransactionReceipt, StreamVerifier, VerifyError};
+
+use crate::{IndexError, store_backed_ancestry, stretch_batch};
+
+const EPOCH_START: &[u8] = b"epoch_start";
+
+/// Why a page could not be taken. After any of them, drop the pipeline and open it again.
+#[derive(Debug)]
+pub enum PipelineError {
+    Verify(VerifyError),
+    Index(IndexError),
+    Store(StoreError),
+    /// The checkpoint row is not a version and three roots.
+    BadCheckpoint,
+}
+
+/// What one page did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Fed {
+    /// Transactions verified (all of the page).
+    pub verified: usize,
+    /// Of them, transactions newly written (the rest were already in the tables).
+    pub written: usize,
+}
+
+/// The stream verifier, the ancestry and the store, moved together page by page.
+#[derive(Debug)]
+pub struct Pipeline {
+    store: Rc<Store>,
+    verifier: StreamVerifier,
+    ancestry: Ancestry,
+}
+
+fn encode_checkpoint(version: u64, roots: &LedgerHashes) -> Vec<u8> {
+    [
+        &version.to_be_bytes()[..],
+        &roots.state_root.0,
+        &roots.transaction_root.0,
+        &roots.receipt_root.0,
+    ]
+    .concat()
+}
+
+fn decode_checkpoint(row: &[u8]) -> Option<(u64, LedgerHashes)> {
+    let (version, roots) = row.split_first_chunk::<8>()?;
+    let hash = |i: usize| {
+        roots
+            .get(i * 32..(i + 1) * 32)
+            .and_then(|b| b.try_into().ok())
+            .map(Hash)
+    };
+    if roots.len() != 96 {
+        return None;
+    }
+    Some((
+        u64::from_be_bytes(*version),
+        LedgerHashes {
+            state_root: hash(0)?,
+            transaction_root: hash(1)?,
+            receipt_root: hash(2)?,
+        },
+    ))
+}
+
+impl Pipeline {
+    /// Opens on `store`: verification starts at the last epoch start written (or before genesis),
+    /// and the ancestry reads the tables through a cache of `cache` links per kind.
+    ///
+    /// # Errors
+    /// The store's, or a malformed checkpoint.
+    pub fn resume(store: Rc<Store>, cache: usize) -> Result<Self, PipelineError> {
+        let verifier = match store
+            .lookup(Table::Checkpoint, EPOCH_START)
+            .map_err(PipelineError::Store)?
+        {
+            None => StreamVerifier::from_pre_genesis(),
+            Some(row) => {
+                let (version, roots) =
+                    decode_checkpoint(&row).ok_or(PipelineError::BadCheckpoint)?;
+                StreamVerifier::at_epoch_start(version, roots)
+            }
+        };
+        let ancestry = store_backed_ancestry(store.clone(), cache);
+        Ok(Self {
+            store,
+            verifier,
+            ancestry,
+        })
+    }
+
+    /// The first version the next page must start at.
+    #[must_use]
+    pub const fn wanted_from(&self) -> u64 {
+        self.verifier.verified_up_to().0.saturating_add(1)
+    }
+
+    /// Verifies a page's transactions in order, indexes those the tables do not hold yet and
+    /// commits them with the cursor (and, if an epoch ended in them, the new checkpoint).
+    ///
+    /// # Errors
+    /// Any of [`PipelineError`]; the pipeline must then be reopened.
+    pub fn take_page(&mut self, page: &[Transaction]) -> Result<Fed, PipelineError> {
+        let cursor = self
+            .store
+            .cursor()
+            .map_err(PipelineError::Store)?
+            .unwrap_or(0);
+        let mut fresh: Vec<(u64, LedgerTransactionReceipt)> = Vec::new();
+        let mut epoch_start = None;
+        for t in page {
+            let v = self
+                .verifier
+                .accept_next(t.state_version, &t.raw, &t.receipt, &t.identifiers)
+                .map_err(PipelineError::Verify)?;
+            if v.state_version <= cursor {
+                continue;
+            }
+            if v.epoch_change {
+                epoch_start = Some((v.state_version, v.identifiers.resultant_ledger_hashes));
+            }
+            fresh.push((v.state_version, v.receipt));
+        }
+        let written = fresh.len();
+        if fresh.is_empty() {
+            return Ok(Fed {
+                verified: page.len(),
+                written,
+            });
+        }
+        let mut batch: Batch = stretch_batch(&fresh, &mut self.ancestry).map_err(|e| {
+            self.ancestry.discard();
+            PipelineError::Index(e)
+        })?;
+        if let Some((version, roots)) = epoch_start {
+            batch.put(
+                Table::Checkpoint,
+                EPOCH_START.to_vec(),
+                encode_checkpoint(version, &roots),
+            );
+        }
+        match self.store.commit(&batch) {
+            Ok(Applied::Written | Applied::AlreadyApplied) => self.ancestry.committed(),
+            Err(e) => {
+                self.ancestry.discard();
+                return Err(PipelineError::Store(e));
+            }
+        }
+        Ok(Fed {
+            verified: page.len(),
+            written,
+        })
+    }
+
+    /// Links held in memory by the ancestry: (not yet committed, cached).
+    #[must_use]
+    pub fn links_in_memory(&self) -> (usize, usize) {
+        self.ancestry.held()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn checkpoints_round_trip_and_bad_rows_are_refused() {
+        let roots = LedgerHashes {
+            state_root: Hash([1; 32]),
+            transaction_root: Hash([2; 32]),
+            receipt_root: Hash([3; 32]),
+        };
+        let row = encode_checkpoint(42, &roots);
+        assert_eq!(decode_checkpoint(&row), Some((42, roots)));
+        assert_eq!(decode_checkpoint(&row[..row.len() - 1]), None);
+        assert_eq!(decode_checkpoint(&[row.clone(), vec![0]].concat()), None);
+    }
+}
