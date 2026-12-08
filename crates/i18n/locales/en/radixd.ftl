@@ -120,7 +120,8 @@ import-header-second =
     { $old } stays installed but no longer starts. To run this node instead of the first: radix-cli systemd start --type={ $type }
 import-already = radixd already runs a node of this type here ({ $path }), and no unit of the other type was found. Name another one with --unit=FILE.
 import-other-network = radixd already runs a node of another network here ({ $path }): a second node must be of the same network.
-import-no-unit = No node unit found in the usual places. Name it with --unit=FILE (for example /etc/systemd/system/your-node.service).
+import-no-unit = No systemd unit runs the node's bin/core in /etc/systemd/system or the package unit folders. Name it with --unit=FILE (for example a unit kept elsewhere, or one that starts the node through a script).
+import-several-units = Several units run the node: { $path }. Import first, with --unit=FILE, the one that should start when the machine boots; run import again afterwards and it takes the other one as the second node.
 import-no-exec-start = { $path } has no ExecStart in [Service]. Nothing was done.
 import-not-the-node = { $path } does not run the node's bin/core, so it is not a Radix node unit. Nothing was done.
 import-no-node-config = { $path } has no -config= argument and no WorkingDirectory, so the node's .config cannot be found. Nothing was done.

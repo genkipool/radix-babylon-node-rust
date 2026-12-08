@@ -147,6 +147,17 @@ impl Host for FakeHost {
         self.paused.set(self.paused.get() + seconds);
     }
 
+    fn list(&self, dir: &str) -> Vec<String> {
+        let prefix = format!("{}/", dir.trim_end_matches('/'));
+        let files = self.files.borrow();
+        let names = files.keys().filter_map(|k| k.strip_prefix(&prefix));
+        // Already sorted: the files are a BTreeMap.
+        names
+            .filter(|n| !n.contains('/'))
+            .map(str::to_owned)
+            .collect()
+    }
+
     fn replace(&self, path: &str, text: &str) -> Result<(), WriteError> {
         if self.fail_writes {
             return Err(WriteError::PermissionDenied);

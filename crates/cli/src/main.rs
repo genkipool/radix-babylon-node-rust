@@ -122,6 +122,10 @@ impl Host for RealHost {
         std::thread::sleep(std::time::Duration::from_secs(seconds));
     }
 
+    fn list(&self, dir: &str) -> Vec<String> {
+        radix_babylon_node_rust::list_dir(dir)
+    }
+
     fn command(&self, program: &str, args: &[&str]) -> Option<String> {
         let out = std::process::Command::new(program)
             .args(args)

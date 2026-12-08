@@ -15,14 +15,32 @@ use crate::files::Host;
 use crate::node_config::{self, NodeConfig};
 use crate::{DEFAULT_CONFIG, Outcome, exit, line};
 
-/// Where `babylon-nodecli` and common hand-made installations put the node's unit. A machine may
-/// have a full node and a validator unit, run one at a time.
-pub(crate) const UNIT_CANDIDATES: [&str; 4] = [
-    "/etc/systemd/system/radixdlt-node.service",
-    "/etc/systemd/system/radixdlt_babylon_fullnode.service",
-    "/etc/systemd/system/radixdlt_babylon_validator.service",
-    "/etc/systemd/system/babylon-node.service",
+/// Where systemd looks for units an administrator or a package installed. `import` reads every
+/// `.service` there and takes those that run the node's `bin/core`, whatever their name: a machine
+/// may have a full node and a validator unit, run one at a time, named as each operator chose.
+pub(crate) const UNIT_DIRS: [&str; 4] = [
+    "/etc/systemd/system",
+    "/usr/local/lib/systemd/system",
+    "/usr/lib/systemd/system",
+    "/lib/systemd/system",
 ];
+
+/// The node units on this machine, by path, in the order of [`UNIT_DIRS`] and then by name.
+pub(crate) fn node_units(files: &dyn Host) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    for dir in UNIT_DIRS {
+        for name in files.list(dir) {
+            let path = format!("{dir}/{name}");
+            let is_node = name.ends_with(".service")
+                && files.read(&path).is_ok_and(|t| parse_unit(&t).is_ok());
+            // A unit in /etc overrides one of the same name in the package directories.
+            if is_node && !found.iter().any(|f| f.ends_with(&format!("/{name}"))) {
+                found.push(path);
+            }
+        }
+    }
+    found
+}
 
 /// The directory systemd makes for the service with `StateDirectory=radixd`.
 pub(crate) const STATE_DIRECTORY: &str = "/var/lib/radixd/";
@@ -47,8 +65,10 @@ pub(crate) struct OldUnit {
 /// Why a unit cannot be imported.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ImportError {
-    /// None of the usual units exists.
+    /// No unit runs the node's `bin/core`.
     NoUnit,
+    /// Several units do, and no node is imported yet: which goes first is the operator's choice.
+    SeveralUnits,
     /// The unit has no `ExecStart=` in `[Service]`.
     NoExecStart,
     /// `ExecStart=` does not run the node's `bin/core`.
@@ -73,6 +93,7 @@ impl ImportError {
     pub(crate) const fn message_id(&self) -> &'static str {
         match self {
             Self::NoUnit => "import-no-unit",
+            Self::SeveralUnits => "import-several-units",
             Self::NoExecStart => "import-no-exec-start",
             Self::NotTheJavaNode => "import-not-the-node",
             Self::NoNodeConfig => "import-no-node-config",
@@ -283,8 +304,9 @@ fn find(
     if let Some(p) = unit_path {
         return read_unit(p, files);
     }
+    let candidates = node_units(files);
     if let Some((_, validator)) = first {
-        return UNIT_CANDIDATES
+        return candidates
             .iter()
             .filter_map(|p| read_unit(p, files).ok())
             .find(|f| f.node.validator != validator)
@@ -293,11 +315,13 @@ fn find(
                 DEFAULT_CONFIG.to_owned(),
             ));
     }
-    let path = UNIT_CANDIDATES
-        .iter()
-        .find(|p| files.read(p).is_ok())
-        .ok_or((ImportError::NoUnit.message_id(), String::new()))?;
-    read_unit(path, files)
+    // Without a first node, one unit or a name is needed: with two, which goes first is the
+    // operator's choice.
+    match candidates.as_slice() {
+        [] => Err((ImportError::NoUnit.message_id(), String::new())),
+        [path] => read_unit(path, files),
+        several => Err((ImportError::SeveralUnits.message_id(), several.join(", "))),
+    }
 }
 
 /// The command: finds and reads the unit and the node's `.config`, prints the file.

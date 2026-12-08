@@ -135,3 +135,70 @@ fn a_second_nodes_unit_conflicts_with_the_first_and_a_first_nodes_does_not() {
     let first = unit(DEFAULT_CONFIG);
     assert!(!first.stdout.contains("Conflicts="));
 }
+
+#[test]
+fn node_units_are_found_by_what_they_run_whatever_their_name_or_folder() {
+    let h = host(&[
+        ("/etc/systemd/system/my-radix.service", FULL_UNIT),
+        (
+            "/etc/systemd/system/sshd.service",
+            "[Service]\nExecStart=/usr/sbin/sshd -D\n",
+        ),
+        ("/etc/systemd/system/notes.txt", FULL_UNIT),
+        (
+            "/usr/lib/systemd/system/consensus-box.service",
+            VALIDATOR_UNIT,
+        ),
+        // The same name in /etc overrides the package's unit.
+        ("/lib/systemd/system/my-radix.service", VALIDATOR_UNIT),
+    ]);
+    assert_eq!(
+        node_units(&h),
+        [
+            "/etc/systemd/system/my-radix.service",
+            "/usr/lib/systemd/system/consensus-box.service"
+        ]
+    );
+}
+
+#[test]
+fn with_two_node_units_and_nothing_imported_the_operator_picks_the_first() {
+    let h = host(&[
+        ("/etc/systemd/system/a-full.service", FULL_UNIT),
+        ("/opt/units/b-val.service", VALIDATOR_UNIT),
+        ("/usr/lib/systemd/system/b-val.service", VALIDATOR_UNIT),
+        ("/srv/full/default.config", FULL_CONFIG),
+        ("/srv/val/default.config", MAINNET_VALIDATOR_CONFIG),
+    ]);
+    let out = crate::run(argv(&["b", "import"]), vec![], &catalog(Lang::En), &h);
+    assert_eq!(out.code, exit::CRITICAL);
+    assert!(
+        out.stderr
+            .contains("/etc/systemd/system/a-full.service, /usr/lib/systemd/system/b-val.service"),
+        "{}",
+        out.stderr
+    );
+    // A unit anywhere can still be named.
+    let out = crate::run(
+        argv(&["b", "import", "--unit=/opt/units/b-val.service"]),
+        vec![],
+        &catalog(Lang::En),
+        &h,
+    );
+    assert_eq!(out.code, exit::OK, "{}", out.stderr);
+    assert!(out.stdout.contains("node_type = \"validator\""));
+}
+
+#[test]
+fn a_real_directory_is_listed_sorted_and_a_missing_one_is_empty() {
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["b.service", "a.service"] {
+        std::fs::write(dir.path().join(name), "").unwrap();
+    }
+    let path = dir.path().to_str().unwrap();
+    assert_eq!(crate::list_dir(path), ["a.service", "b.service"]);
+    assert_eq!(
+        crate::list_dir(&format!("{path}/missing")),
+        Vec::<String>::new()
+    );
+}
