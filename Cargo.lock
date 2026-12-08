@@ -1348,6 +1348,7 @@ dependencies = [
 name = "radixd-indexer"
 version = "0.0.1"
 dependencies = [
+ "dhat",
  "radix-common",
  "radixd-index-store",
  "radixd-ingest",
