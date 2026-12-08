@@ -6,7 +6,7 @@ use radixd_ledger_types::{
     LedgerTransactionReceipt,
 };
 
-use super::{FeeError, PayFeeEvent, fee_paid};
+use super::{AmountEvent, FeeError, PayFeeEvent, fee_paid, tip_paid};
 
 fn node(kind: EntityType, n: u8) -> NodeId {
     let mut bytes = [n; NodeId::LENGTH];
@@ -127,6 +127,77 @@ fn an_overflowing_sum_is_an_error() {
     assert_eq!(fee_paid(&receipt(vec![e(), e()])), Err(FeeError::Overflow));
 }
 
+fn dec(text: &str) -> Decimal {
+    Decimal::try_from(text).unwrap()
+}
+
+fn deposit(amount: &str) -> ApplicationEvent {
+    let data = scrypto_encode(&AmountEvent {
+        amount: dec(amount),
+    })
+    .unwrap();
+    event(
+        Emitter::Method(node(EntityType::InternalFungibleVault, 9), ModuleId::Main),
+        "DepositEvent",
+        data,
+    )
+}
+
+fn burn(resource: NodeId, amount: &str) -> ApplicationEvent {
+    let data = scrypto_encode(&AmountEvent {
+        amount: dec(amount),
+    })
+    .unwrap();
+    event(
+        Emitter::Method(resource, ModuleId::Main),
+        "BurnFungibleResourceEvent",
+        data,
+    )
+}
+
+#[test]
+fn the_tip_is_the_deposit_less_the_burn() {
+    let vault = node(EntityType::InternalFungibleVault, 8);
+    // N = 2, tip = 0.5: deposit 0.5 + 2 * 0.5, burn 1.
+    let r = receipt(vec![
+        pay(vault, "2.5"),
+        deposit("1.5"),
+        burn(XRD.into_node_id(), "1"),
+    ]);
+    assert_eq!(tip_paid(&r), Ok(dec("0.5")));
+    // Without a burn (no network fee) the whole deposit is tip.
+    let r = receipt(vec![pay(vault, "0.3"), deposit("0.3")]);
+    assert_eq!(tip_paid(&r), Ok(dec("0.3")));
+    // A burn of another resource is not the fee's.
+    let other = node(EntityType::GlobalFungibleResourceManager, 10);
+    let r = receipt(vec![pay(vault, "0.3"), deposit("0.3"), burn(other, "0.1")]);
+    assert_eq!(tip_paid(&r), Ok(dec("0.3")));
+}
+
+#[test]
+fn an_odd_burn_takes_the_smaller_consistent_tip() {
+    let vault = node(EntityType::InternalFungibleVault, 11);
+    // N = 5 attos, q = 1: burn 3, deposit tip + 2; tip 7 attos gives deposit 9.
+    let r = receipt(vec![
+        pay(vault, "0.000000000000000012"),
+        deposit("0.000000000000000009"),
+        burn(XRD.into_node_id(), "0.000000000000000003"),
+    ]);
+    assert_eq!(tip_paid(&r), Ok(dec("0.000000000000000007")));
+}
+
+#[test]
+fn no_payment_no_tip_and_a_missing_deposit_is_an_error() {
+    assert_eq!(tip_paid(&receipt(vec![])), Ok(Decimal::ZERO));
+    let vault = node(EntityType::InternalFungibleVault, 12);
+    assert_eq!(
+        tip_paid(&receipt(vec![pay(vault, "1")])),
+        Err(FeeError::NoFinalizationDeposit)
+    );
+    let r = receipt(vec![pay(vault, "1"), burn(XRD.into_node_id(), "1")]);
+    assert_eq!(tip_paid(&r), Err(FeeError::NoFinalizationDeposit));
+}
+
 /// N10a pages (`RADIXD_N10A_PAGES`, base64) against the same versions of the node's official
 /// `/stream/transactions` (`RADIXD_OFFICIAL_PAGES`): the derived fee must equal the node's own
 /// fee summary (execution + finalization + royalty + storage + tip) for every transaction.
@@ -154,11 +225,14 @@ fn derived_fees_match_the_node_s_own() {
                 t["resultant_state_identifiers"]["state_version"]
                     .as_u64()
                     .unwrap(),
-                total,
+                (
+                    total,
+                    Decimal::try_from(fs["xrd_total_tipping_cost"].as_str().unwrap()).unwrap(),
+                ),
             );
         }
     }
-    let (mut checked, mut paying) = (0, 0);
+    let (mut checked, mut paying, mut tipping) = (0, 0, 0);
     let started = std::time::Instant::now();
     for path in env("RADIXD_N10A_PAGES").split(',') {
         let body = std::fs::read(path).unwrap();
@@ -170,19 +244,21 @@ fn derived_fees_match_the_node_s_own() {
         for t in &page.transactions {
             let r = radixd_ledger_types::decode_receipt(&t.receipt).unwrap();
             let fee = fee_paid(&r).unwrap();
+            let tip = tip_paid(&r).unwrap();
             assert_eq!(
-                Some(&fee),
+                Some(&(fee, tip)),
                 official.get(&t.state_version),
                 "version {}",
                 t.state_version
             );
             checked += 1;
             paying += usize::from(fee.is_positive());
+            tipping += usize::from(tip.is_positive());
         }
     }
     assert!(checked > 0);
     eprintln!(
-        "{checked} transactions ({paying} paying) match the node's fee summary, in {:.1} ms",
+        "{checked} transactions ({paying} paying, {tipping} tipping) match the node's fee and tip, in {:.1} ms",
         started.elapsed().as_secs_f64() * 1e3
     );
 }
