@@ -110,6 +110,21 @@ impl radixd_mcp::Tools for HostTools<'_> {
         Ok(crate::mcp_reads::metrics_summary(&text, prefix))
     }
 
+    /// The service runs as the node's user: a file and a folder that only root may write (what
+    /// `init` makes) cannot be changed by it. Anything unreadable is left to the service to say.
+    fn config_writable(&self) -> bool {
+        use std::os::unix::fs::MetadataExt as _;
+        let path = std::path::Path::new(&self.path);
+        let folder = path
+            .parent()
+            .filter(|d| !d.as_os_str().is_empty())
+            .unwrap_or(std::path::Path::new("."));
+        let (Ok(file), Ok(folder)) = (std::fs::metadata(path), std::fs::metadata(folder)) else {
+            return true;
+        };
+        !root_only(file.uid(), folder.uid(), folder.mode())
+    }
+
     fn act(&self, op: &radixd_mcp::Operation) -> Result<Value, String> {
         let request = match op {
             radixd_mcp::Operation::Restart => Request::NodeRestart,
@@ -146,6 +161,11 @@ impl radixd_mcp::Tools for HostTools<'_> {
         let warnings: Vec<&str> = checked.warnings.iter().map(|w| w.code()).collect();
         Ok(json!({ "values": values, "warnings": warnings }))
     }
+}
+
+/// A file root owns in a folder only root may change: the service cannot replace it.
+const fn root_only(file_uid: u32, folder_uid: u32, folder_mode: u32) -> bool {
+    file_uid == 0 && folder_uid == 0 && folder_mode & 0o022 == 0
 }
 
 #[cfg(test)]

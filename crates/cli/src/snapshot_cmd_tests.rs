@@ -236,3 +236,29 @@ fn sizes_are_shown_in_gigabytes() {
     assert_eq!(gigabytes(351_000_000_000), "351.00");
     assert_eq!(gigabytes(0), "0.00");
 }
+
+#[test]
+fn a_log_in_both_places_packs_nothing_says_why_and_starts_the_node_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let ledger = dir.path().display().to_string();
+    let wal = dir.path().join("state_manager/wal");
+    std::fs::create_dir_all(&wal).unwrap();
+    std::fs::write(wal.join("000001.log"), b"a").unwrap();
+    std::fs::write(dir.path().join("state_manager/000001.log"), b"b").unwrap();
+    let h = host();
+    h.files
+        .borrow_mut()
+        .insert("/n.config".into(), Ok(format!("db.location={ledger}\n")));
+    h.commands
+        .borrow_mut()
+        .insert(format!("du -sb {ledger}/state_manager"), "3000\tx\n".into());
+    let out = create_with(&h, &["/out/", "--yes"]);
+    assert_eq!(out.code, exit::CRITICAL, "{out:?}");
+    assert!(out.stderr.contains("both in"), "{out:?}");
+    let ran = h.ran.borrow();
+    assert!(!ran.iter().any(|r| r.contains("tar --sort")), "{ran:?}");
+    assert!(
+        ran.iter().any(|r| r == "systemctl enable --now radixd"),
+        "{ran:?}"
+    );
+}

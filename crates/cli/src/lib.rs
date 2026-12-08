@@ -35,6 +35,7 @@ mod redact;
 mod reload;
 mod report_cmd;
 mod service_cmd;
+pub mod service_rules;
 mod snapshot_cmd;
 mod snapshot_fetch;
 mod snapshot_manifest;

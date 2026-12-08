@@ -4,16 +4,19 @@
 //! left by a crash is replaced, and each client gets one bounded line and a short time, so a slow
 //! or hostile local client cannot stall supervision.
 
-use std::io::{BufRead as _, Read as _, Write as _};
+use std::io::{Read as _, Write as _};
 use std::os::unix::fs::PermissionsExt as _;
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use radix_babylon_node_rust::admin_actions::Caller;
 use radixd_admin_core::{MAX_REQUEST_BYTES, Refusal, Request, parse_request};
 
+/// The whole time a client has to send its line, however it trickles the bytes.
 const CLIENT_TIME: Duration = Duration::from_millis(200);
 const CLIENTS_PER_TICK: usize = 8;
+/// A request line may end with `\r\n`; more than this is too long whatever it holds.
+const LINE_LIMIT: u64 = MAX_REQUEST_BYTES as u64 + 2;
 
 pub(crate) struct AdminServer {
     listener: UnixListener,
@@ -90,7 +93,6 @@ impl Drop for AdminServer {
 
 fn read_request(stream: UnixStream) -> std::io::Result<Pending> {
     stream.set_nonblocking(false)?;
-    stream.set_read_timeout(Some(CLIENT_TIME))?;
     stream.set_write_timeout(Some(CLIENT_TIME))?;
     let caller = rustix::net::sockopt::socket_peercred(&stream)
         .ok()
@@ -98,12 +100,44 @@ fn read_request(stream: UnixStream) -> std::io::Result<Pending> {
             uid: c.uid.as_raw(),
             pid: c.pid.as_raw_nonzero().get(),
         });
-    let mut line = String::new();
-    let limit = u64::try_from(MAX_REQUEST_BYTES + 2).unwrap_or(u64::MAX);
-    std::io::BufReader::new((&stream).take(limit)).read_line(&mut line)?;
+    let line = read_line_within(&stream, LINE_LIMIT, CLIENT_TIME)?;
     Ok(Pending {
-        request: parse_request(&line),
+        // The newline ends the line; it is not part of the request's size.
+        request: parse_request(line.trim_end_matches(['\n', '\r'])),
         caller,
         stream,
     })
 }
+
+/// Reads up to the first newline, at most `limit` bytes, within `budget` in all: a client that
+/// sends one byte at a time cannot hold the supervisor longer than that. Bytes past `limit` are
+/// not read; the request is then too long anyway. A timeout, a signal or any other read error
+/// drops the client.
+fn read_line_within(stream: &UnixStream, limit: u64, budget: Duration) -> std::io::Result<String> {
+    let until = Instant::now() + budget;
+    let mut reader = stream.take(limit);
+    let mut bytes = Vec::new();
+    let mut chunk = [0_u8; 512];
+    loop {
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(std::io::ErrorKind::TimedOut.into());
+        }
+        stream.set_read_timeout(Some(left))?;
+        let n = reader.read(&mut chunk)?;
+        let got = &chunk[..n];
+        match got.iter().position(|&b| b == b'\n') {
+            Some(end) => {
+                bytes.extend_from_slice(&got[..=end]);
+                break;
+            }
+            None if n == 0 => break,
+            None => bytes.extend_from_slice(got),
+        }
+    }
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+#[cfg(test)]
+#[path = "admin_server_tests.rs"]
+mod tests;

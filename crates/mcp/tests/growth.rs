@@ -14,6 +14,9 @@ static ALLOC: dhat::Alloc = dhat::Alloc;
 struct Fake;
 
 impl Tools for Fake {
+    fn config_writable(&self) -> bool {
+        true
+    }
     fn status(&self) -> Result<Value, String> {
         Ok(json!({ "schema": 1, "phase": "running" }))
     }

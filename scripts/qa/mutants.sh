@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Mutation testing (plan §4.2): every surviving mutant of the pure crates and of the cli files that
 # decide or check what a caller may do is a missing test. Too slow for every push: run it before a
-# phase gate and on a schedule. Exit 0 only when no mutant is missed. Output in target/mutants.
+# phase gate and on a schedule. Exit 0 only when no mutant is missed; a mutant that makes the
+# tests hang (a timeout) counts as caught. Output in target/mutants.
 set -uo pipefail
 export LC_ALL=C
 cd "$(dirname "$0")/../.." || exit 1
@@ -10,10 +11,19 @@ out=target/mutants
 mkdir -p "$out"
 status=0
 echo "== pure crates =="
-cargo mutants --no-shuffle -o "$out/pure" \
-    -p radixd-supervisor -p radixd-admin-core -p radixd-mcp -p radixd-config || status=1
-echo "== cli: authorisation, audit, snapshot checks, launch, reload, WAL layout =="
-cargo mutants --no-shuffle -o "$out/cli" -p radix-babylon-node-rust \
+cargo mutants --no-shuffle -j "${MUTANTS_JOBS:-2}" -o "$out/pure" \
+    -p radixd-supervisor -p radixd-admin-core -p radixd-mcp -p radixd-config
+echo "== cli: authorisation, audit, snapshot checks, launch, reload, WAL layout, admin socket, service loop =="
+cargo mutants --no-shuffle -j "${MUTANTS_JOBS:-2}" -o "$out/cli" -p radix-babylon-node-rust \
     -f crates/cli/src/admin_actions.rs -f crates/cli/src/snapshot_manifest.rs \
-    -f crates/cli/src/launch.rs -f crates/cli/src/reload.rs -f crates/cli/src/wal_layout.rs || status=1
+    -f crates/cli/src/launch.rs -f crates/cli/src/reload.rs -f crates/cli/src/wal_layout.rs \
+    -f crates/cli/src/admin_server.rs -f crates/cli/src/shell.rs -f crates/cli/src/shell_ops.rs \
+    -f crates/cli/src/service_rules.rs
+for run in pure cli; do
+    missed="$out/$run/mutants.out/missed.txt"
+    [ -f "$out/$run/mutants.out/outcomes.json" ] || { echo "no result for $run" >&2; status=1; continue; }
+    if [ -s "$missed" ]; then
+        echo "missed mutants ($run):" >&2; cat "$missed" >&2; status=1
+    fi
+done
 exit $status

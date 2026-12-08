@@ -93,3 +93,38 @@ fn the_audit_record_only_grows_and_is_private() {
     assert_eq!(mode, 0o600);
     assert!(append_audit(&dir.path().join("missing/audit.jsonl"), "x").is_err());
 }
+
+#[test]
+fn a_full_record_is_rotated_once_and_never_grows_past_twice_its_cap() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("audit.jsonl");
+    let older = dir.path().join("audit.jsonl.1");
+    // Lines of 10 bytes with the newline, a cap of 30: three lines per file.
+    for i in 0..3 {
+        append_audit_capped(&path, &format!("line-{i:04}"), 30).unwrap();
+    }
+    assert!(!older.exists());
+    append_audit_capped(&path, "line-0003", 30).unwrap();
+    assert_eq!(std::fs::read_to_string(&older).unwrap().lines().count(), 3);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "line-0003\n");
+    for i in 4..100 {
+        append_audit_capped(&path, &format!("line-{i:04}"), 30).unwrap();
+    }
+    let total = std::fs::metadata(&path).unwrap().len() + std::fs::metadata(&older).unwrap().len();
+    assert!(total <= 60, "{total}");
+    assert!(
+        std::fs::read_to_string(&path)
+            .unwrap()
+            .contains("line-0099")
+    );
+    assert_eq!(AUDIT_MAX_BYTES, 8 * 1024 * 1024);
+}
+
+#[test]
+fn a_line_longer_than_the_cap_still_starts_a_new_record() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("audit.jsonl");
+    append_audit_capped(&path, &"x".repeat(40), 30).unwrap();
+    assert_eq!(std::fs::metadata(&path).unwrap().len(), 41);
+    assert!(!dir.path().join("audit.jsonl.1").exists());
+}

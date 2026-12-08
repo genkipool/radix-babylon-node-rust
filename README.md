@@ -3,12 +3,12 @@
 A single Rust binary, `radixd`, for running a Radix Babylon node without the Babylon Gateway, and
 later without the JVM. The same binary, invoked as `radix-cli`, is the administration CLI.
 
-> **Experimental. Not for validators.** Phase F1 is done: `radixd` supervises the official Java
+> **Experimental. Not for validators.** Phase F1: `radixd` supervises the official Java
 > node (v1.4.x) and gives it an operator CLI, an admin socket and an MCP server for AI agents. It
 > has run a mainnet full node in a lab, but it has not been audited. Do not run it on a validator
 > or on any node you cannot afford to resync.
 
-> **Experimental. No es para validadores.** La fase F1 está terminada: `radixd` supervisa el nodo
+> **Experimental. No es para validadores.** Fase F1: `radixd` supervisa el nodo
 > Java oficial (v1.4.x) y le añade una CLI de operación, un socket de administración y un servidor
 > MCP para agentes de IA. Ha funcionado con un nodo completo de mainnet en laboratorio, pero no está
 > auditado. No lo uses en un validador ni en un nodo que no puedas permitirte resincronizar.
