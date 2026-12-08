@@ -2,15 +2,7 @@ use radix_common::prelude::*;
 use radixd_ledger_types::LedgerTransactionReceipt;
 
 use super::{BalanceError, VaultChange, fungible_vault_changes, fungible_vault_deltas};
-use crate::tests::{dec, node, receipt};
-
-fn balance_bytes(amount: &str) -> Vec<u8> {
-    // FieldSubstate::V1 { payload: V1(amount), lock_status: Unlocked }, as the node writes it.
-    let mut bytes = vec![0x5c, 0x22, 0x00, 0x01, 0x21, 0x02, 0x22, 0x00, 0x01, 0xa0];
-    bytes.extend_from_slice(&dec(amount).attos().to_le_bytes());
-    bytes.extend_from_slice(&[0x22, 0x00, 0x00]);
-    bytes
-}
+use crate::tests::{balance_bytes, dec, node, receipt};
 
 fn with_vault_changes(
     changes: Vec<(NodeId, radixd_ledger_types::SubstateChangeAction)>,

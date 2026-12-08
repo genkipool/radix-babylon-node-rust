@@ -109,6 +109,23 @@ pub fn fungible_vault_changes(
     Ok(changes)
 }
 
+/// The non-fungible vaults whose contents a transaction wrote (their amount field or their
+/// collection of ids); the node lists their owners among the entities whose balances changed.
+#[must_use]
+pub fn non_fungible_vaults_touched(receipt: &LedgerTransactionReceipt) -> IndexSet<NodeId> {
+    receipt
+        .state_changes
+        .substate_level_changes
+        .by_node_id
+        .iter()
+        .filter(|(node, partitions)| {
+            node.entity_type() == Some(EntityType::InternalNonFungibleVault)
+                && partitions.keys().any(|p| p.0 >= MAIN_PARTITION.0)
+        })
+        .map(|(node, _)| *node)
+        .collect()
+}
+
 /// How much each fungible vault's balance moved in a transaction; vaults that did not move are
 /// left out.
 ///

@@ -21,7 +21,7 @@ pub(crate) fn event(emitter: Emitter, name: &str, data: Vec<u8>) -> ApplicationE
     }
 }
 
-fn pay(vault: NodeId, amount: &str) -> ApplicationEvent {
+pub(crate) fn pay_event(vault: NodeId, amount: &str) -> ApplicationEvent {
     let data = scrypto_encode(&PayFeeEvent {
         amount: Decimal::try_from(amount).unwrap(),
     })
@@ -54,9 +54,9 @@ fn every_paying_vault_adds_up() {
     let a = node(EntityType::InternalFungibleVault, 1);
     let b = node(EntityType::InternalFungibleVault, 2);
     let r = receipt(vec![
-        pay(a, "0.25"),
-        pay(b, "0.000000000000000001"),
-        pay(a, "1"),
+        pay_event(a, "0.25"),
+        pay_event(b, "0.000000000000000001"),
+        pay_event(a, "1"),
     ]);
     assert_eq!(
         fee_paid(&r),
@@ -94,7 +94,7 @@ fn only_a_vault_s_main_module_counts() {
             "PayFeeEvent",
             data,
         ),
-        pay(vault, "2"),
+        pay_event(vault, "2"),
     ]);
     assert_eq!(fee_paid(&r), Ok(Decimal::from(2)));
 }
@@ -131,7 +131,7 @@ pub(crate) fn dec(text: &str) -> Decimal {
     Decimal::try_from(text).unwrap()
 }
 
-fn deposit(amount: &str) -> ApplicationEvent {
+pub(crate) fn deposit_event(amount: &str) -> ApplicationEvent {
     let data = scrypto_encode(&AmountEvent {
         amount: dec(amount),
     })
@@ -160,17 +160,21 @@ fn the_tip_is_the_deposit_less_the_burn() {
     let vault = node(EntityType::InternalFungibleVault, 8);
     // N = 2, tip = 0.5: deposit 0.5 + 2 * 0.5, burn 1.
     let r = receipt(vec![
-        pay(vault, "2.5"),
-        deposit("1.5"),
+        pay_event(vault, "2.5"),
+        deposit_event("1.5"),
         burn(XRD.into_node_id(), "1"),
     ]);
     assert_eq!(tip_paid(&r), Ok(dec("0.5")));
     // Without a burn (no network fee) the whole deposit is tip.
-    let r = receipt(vec![pay(vault, "0.3"), deposit("0.3")]);
+    let r = receipt(vec![pay_event(vault, "0.3"), deposit_event("0.3")]);
     assert_eq!(tip_paid(&r), Ok(dec("0.3")));
     // A burn of another resource is not the fee's.
     let other = node(EntityType::GlobalFungibleResourceManager, 10);
-    let r = receipt(vec![pay(vault, "0.3"), deposit("0.3"), burn(other, "0.1")]);
+    let r = receipt(vec![
+        pay_event(vault, "0.3"),
+        deposit_event("0.3"),
+        burn(other, "0.1"),
+    ]);
     assert_eq!(tip_paid(&r), Ok(dec("0.3")));
 }
 
@@ -179,8 +183,8 @@ fn an_odd_burn_takes_the_smaller_consistent_tip() {
     let vault = node(EntityType::InternalFungibleVault, 11);
     // N = 5 attos, q = 1: burn 3, deposit tip + 2; tip 7 attos gives deposit 9.
     let r = receipt(vec![
-        pay(vault, "0.000000000000000012"),
-        deposit("0.000000000000000009"),
+        pay_event(vault, "0.000000000000000012"),
+        deposit_event("0.000000000000000009"),
         burn(XRD.into_node_id(), "0.000000000000000003"),
     ]);
     assert_eq!(tip_paid(&r), Ok(dec("0.000000000000000007")));
@@ -191,10 +195,10 @@ fn no_payment_no_tip_and_a_missing_deposit_is_an_error() {
     assert_eq!(tip_paid(&receipt(vec![])), Ok(Decimal::ZERO));
     let vault = node(EntityType::InternalFungibleVault, 12);
     assert_eq!(
-        tip_paid(&receipt(vec![pay(vault, "1")])),
+        tip_paid(&receipt(vec![pay_event(vault, "1")])),
         Err(FeeError::NoFinalizationDeposit)
     );
-    let r = receipt(vec![pay(vault, "1"), burn(XRD.into_node_id(), "1")]);
+    let r = receipt(vec![pay_event(vault, "1"), burn(XRD.into_node_id(), "1")]);
     assert_eq!(tip_paid(&r), Err(FeeError::NoFinalizationDeposit));
 }
 
@@ -261,4 +265,39 @@ fn derived_fees_match_the_node_s_own() {
         "{checked} transactions ({paying} paying, {tipping} tipping) match the node's fee and tip, in {:.1} ms",
         started.elapsed().as_secs_f64() * 1e3
     );
+}
+
+pub(crate) fn xrd_burn(amount: &str) -> ApplicationEvent {
+    burn(XRD.into_node_id(), amount)
+}
+
+/// FieldSubstate::V1 { payload: V1(amount), lock_status: Unlocked }, as the node writes it.
+pub(crate) fn balance_bytes(amount: &str) -> Vec<u8> {
+    let mut bytes = vec![0x5c, 0x22, 0x00, 0x01, 0x21, 0x02, 0x22, 0x00, 0x01, 0xa0];
+    bytes.extend_from_slice(&dec(amount).attos().to_le_bytes());
+    bytes.extend_from_slice(&[0x22, 0x00, 0x00]);
+    bytes
+}
+
+/// Adds a vault balance update (previous to new) to a receipt.
+pub(crate) fn vault_write(
+    r: &mut LedgerTransactionReceipt,
+    vault: NodeId,
+    previous: &str,
+    new: &str,
+) {
+    let mut fields = index_map_new();
+    fields.insert(
+        SubstateKey::Field(0),
+        radixd_ledger_types::SubstateChangeAction::Update {
+            new: balance_bytes(new),
+            previous: balance_bytes(previous),
+        },
+    );
+    r.state_changes
+        .substate_level_changes
+        .by_node_id
+        .entry(vault)
+        .or_insert_with(index_map_new)
+        .insert(PartitionNumber(64), fields);
 }

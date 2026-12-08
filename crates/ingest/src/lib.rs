@@ -6,9 +6,16 @@ use radix_engine_interface::api::ModuleId;
 use radix_engine_interface::types::Emitter;
 use radixd_ledger_types::LedgerTransactionReceipt;
 
+mod ancestry;
 mod balances;
+mod entity_changes;
 
-pub use balances::{BalanceError, VaultChange, fungible_vault_changes, fungible_vault_deltas};
+pub use ancestry::{Ancestry, AncestryError, Parent};
+pub use balances::{
+    BalanceError, VaultChange, fungible_vault_changes, fungible_vault_deltas,
+    non_fungible_vaults_touched,
+};
+pub use entity_changes::{ChangeError, EntityChanges, FeeKind, entity_changes};
 
 /// The event a fungible vault emits when it pays a fee at finalization (radix-engine
 /// `blueprints/resource/events/fungible_vault.rs`), mirrored so it decodes the same.
@@ -51,27 +58,43 @@ fn amount_of(event: &radixd_ledger_types::ApplicationEvent) -> Result<Decimal, F
         .map_err(|_| FeeError::Undecodable)
 }
 
-/// The tip a transaction paid. Finalization (radix-engine `system_callback.rs`, `fee_summary.rs`)
-/// deposits `tip + 2q` to the consensus manager (the proposer's tip and both 25 % shares of the
-/// network fee `N`, `q = floor(N / 4)` in attos) and burns `N - 2q`, so
-/// `tip = deposit - burn + (N mod 4)`. From these two events `N mod 4` is only known to have the
-/// burn's parity; the smaller choice is taken, so a tip can be off by at most 2 attos when the
-/// network fee is not a multiple of 4 attos (never seen on mainnet: costs are multiples of the
-/// cost-unit and storage prices). No fee payment means no tip.
+/// The vaults that paid the fee and how much each paid, in event order (a vault paying twice
+/// is summed).
 ///
 /// # Errors
-/// A fee whose finalization events are missing or do not decode.
-pub fn tip_paid(receipt: &LedgerTransactionReceipt) -> Result<Decimal, FeeError> {
+/// A fee event that does not decode, or an overflowing sum.
+pub fn paying_vaults(
+    receipt: &LedgerTransactionReceipt,
+) -> Result<IndexMap<NodeId, Decimal>, FeeError> {
+    let mut paid: IndexMap<NodeId, Decimal> = index_map_new();
+    for event in receipt.application_events.iter().filter(|e| is_pay_fee(e)) {
+        let Emitter::Method(vault, _) = &event.type_id.0 else {
+            continue;
+        };
+        let amount = scrypto_decode::<PayFeeEvent>(&event.data)
+            .map_err(|_| FeeError::Undecodable)?
+            .amount;
+        let entry = paid.entry(*vault).or_insert(Decimal::ZERO);
+        *entry = entry.checked_add(amount).ok_or(FeeError::Overflow)?;
+    }
+    Ok(paid)
+}
+
+/// Finalization's deposit to the consensus manager and the XRD it burned (zero when it burned
+/// nothing); `None` when no fee was paid.
+fn finalization(
+    receipt: &LedgerTransactionReceipt,
+) -> Result<Option<(Decimal, Decimal)>, FeeError> {
     let events = &receipt.application_events;
     let Some(last_payment) = events.iter().rposition(is_pay_fee) else {
-        return Ok(Decimal::ZERO);
+        return Ok(None);
     };
     let mut after = events[last_payment + 1..].iter();
     let deposit = match after.next() {
         Some(e)
             if e.type_id.1 == DEPOSIT_EVENT
                 && matches!(&e.type_id.0, Emitter::Method(node, ModuleId::Main)
-            if node.entity_type() == Some(EntityType::InternalFungibleVault)) =>
+                    if node.entity_type() == Some(EntityType::InternalFungibleVault)) =>
         {
             amount_of(e)?
         }
@@ -86,15 +109,37 @@ pub fn tip_paid(receipt: &LedgerTransactionReceipt) -> Result<Decimal, FeeError>
         }
         _ => Decimal::ZERO,
     };
+    Ok(Some((deposit, burn)))
+}
+
+/// The consensus manager's two shares, as the node reports them: the network fee it keeps for
+/// proposer and validators (`FeeDistributed`, `N - burn = 2q`) and the tip (`TipDistributed`).
+/// Finalization (radix-engine `system_callback.rs`, `fee_summary.rs`) deposits `tip + 2q`
+/// (`q = floor(N / 4)` in attos of the network fee `N`) and burns `N - 2q`, so
+/// `tip = deposit - burn + (N mod 4)`. From these two events `N mod 4` is only known to have the
+/// burn's parity; the smaller choice is taken, so a tip can be off by at most 2 attos when the
+/// network fee is not a multiple of 4 attos (never seen on mainnet: costs are multiples of the
+/// cost-unit and storage prices). No fee payment means no shares.
+///
+/// # Errors
+/// A fee whose finalization events are missing or do not decode.
+pub fn network_fee_shares(
+    receipt: &LedgerTransactionReceipt,
+) -> Result<(Decimal, Decimal), FeeError> {
+    let Some((deposit, burn)) = finalization(receipt)? else {
+        return Ok((Decimal::ZERO, Decimal::ZERO));
+    };
     let parity = if burn.attos() % I192::from(2) == I192::ZERO {
         Decimal::ZERO
     } else {
         Decimal::from_attos(I192::ONE)
     };
-    deposit
+    let tip = deposit
         .checked_sub(burn)
         .and_then(|t| t.checked_add(parity))
-        .ok_or(FeeError::Overflow)
+        .ok_or(FeeError::Overflow)?;
+    let distributed = deposit.checked_sub(tip).ok_or(FeeError::Overflow)?;
+    Ok((distributed, tip))
 }
 
 /// The XRD a transaction paid in all (execution, finalization, storage, royalties and tip):
@@ -104,20 +149,18 @@ pub fn tip_paid(receipt: &LedgerTransactionReceipt) -> Result<Decimal, FeeError>
 /// # Errors
 /// A fee event that does not decode, or an overflowing sum.
 pub fn fee_paid(receipt: &LedgerTransactionReceipt) -> Result<Decimal, FeeError> {
-    let mut total = Decimal::ZERO;
-    for event in &receipt.application_events {
-        let Emitter::Method(node, ModuleId::Main) = &event.type_id.0 else {
-            continue;
-        };
-        if event.type_id.1 != PAY_FEE_EVENT
-            || node.entity_type() != Some(EntityType::InternalFungibleVault)
-        {
-            continue;
-        }
-        let paid: PayFeeEvent = scrypto_decode(&event.data).map_err(|_| FeeError::Undecodable)?;
-        total = total.checked_add(paid.amount).ok_or(FeeError::Overflow)?;
-    }
-    Ok(total)
+    paying_vaults(receipt)?
+        .values()
+        .try_fold(Decimal::ZERO, |sum, paid| sum.checked_add(*paid))
+        .ok_or(FeeError::Overflow)
+}
+
+/// The tip a transaction paid (see [`network_fee_shares`]).
+///
+/// # Errors
+/// A fee whose finalization events are missing or do not decode.
+pub fn tip_paid(receipt: &LedgerTransactionReceipt) -> Result<Decimal, FeeError> {
+    network_fee_shares(receipt).map(|(_, tip)| tip)
 }
 
 #[cfg(test)]
