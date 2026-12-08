@@ -3,7 +3,7 @@
 
 mod pipeline;
 
-pub use pipeline::{Fed, Pipeline, PipelineError};
+pub use pipeline::{Fed, Pipeline, PipelineError, seed_end};
 
 use radix_common::prelude::*;
 use radixd_index_store::{Batch, Table};

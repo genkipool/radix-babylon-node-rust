@@ -23,6 +23,8 @@ pub enum StoreError {
     Overlap { cursor: u64, first: u64, last: u64 },
     /// The stored cursor is not 8 bytes.
     BadCursor,
+    /// Seed rows offered to a store that already follows the ledger (it has a cursor).
+    AlreadyFollowing { cursor: u64 },
 }
 
 impl From<rocksdb::Error> for StoreError {
@@ -126,6 +128,27 @@ impl Store {
         options.set_sync(self.sync);
         self.db.write_opt(write, &options)?;
         Ok(Applied::Written)
+    }
+
+    /// Writes rows taken from a state snapshot, in one atomic write, without a cursor: a store
+    /// is seeded this way only before it follows the ledger, and the seed ends with a normal
+    /// [`Store::commit`] whose cursor is the snapshot's version. Rows are absolute, so a seed
+    /// cut short is finished by running it again.
+    ///
+    /// # Errors
+    /// RocksDB's, or [`StoreError::AlreadyFollowing`] once a cursor exists.
+    pub fn seed(&self, rows: &[(Table, Vec<u8>, Vec<u8>)]) -> Result<(), StoreError> {
+        if let Some(cursor) = self.cursor()? {
+            return Err(StoreError::AlreadyFollowing { cursor });
+        }
+        let mut write = WriteBatch::default();
+        for (table, key, value) in rows {
+            write.put_cf(self.family(table.cf_name()), key, value);
+        }
+        let mut options = WriteOptions::default();
+        options.set_sync(self.sync);
+        self.db.write_opt(write, &options)?;
+        Ok(())
     }
 
     /// A key's value.

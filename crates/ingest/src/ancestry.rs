@@ -132,6 +132,40 @@ fn owned_and_referenced(
     }
 }
 
+/// The resource manager kind a vault's `TypeInfo` names (`None`: not a vault).
+fn resource_kind(vault: &NodeId) -> Option<EntityType> {
+    match vault.entity_type() {
+        Some(EntityType::InternalFungibleVault) => Some(EntityType::GlobalFungibleResourceManager),
+        Some(EntityType::InternalNonFungibleVault) => {
+            Some(EntityType::GlobalNonFungibleResourceManager)
+        }
+        _ => None,
+    }
+}
+
+fn resource_among(vault: &NodeId, referenced: Vec<NodeId>) -> Option<NodeId> {
+    let kind = resource_kind(vault)?;
+    referenced
+        .into_iter()
+        .find(|r| r.entity_type() == Some(kind))
+}
+
+/// The resource of a vault, read from its `TypeInfo` field as stored (`None`: `vault` is not a
+/// vault, or the field names no resource of the vault's kind).
+///
+/// # Errors
+/// Bytes that are not SBOR.
+pub fn vault_resource(vault: &NodeId, type_info: &[u8]) -> Result<Option<NodeId>, AncestryError> {
+    if resource_kind(vault).is_none() {
+        return Ok(None);
+    }
+    let value: ScryptoValue =
+        scrypto_decode(type_info).map_err(|_| AncestryError::Undecodable(*vault))?;
+    let (mut owned, mut referenced) = (Vec::new(), Vec::new());
+    owned_and_referenced(&value, &mut owned, &mut referenced);
+    Ok(resource_among(vault, referenced))
+}
+
 impl Ancestry {
     /// Learns from one receipt: every node a written value owns gets that substate's node as
     /// its parent, and a fungible vault created here gets its resource.
@@ -165,25 +199,12 @@ impl Ancestry {
                             learned.parents.push((child, parent));
                         }
                     }
-                    let resource_kind = match node.entity_type() {
-                        Some(EntityType::InternalFungibleVault) => {
-                            Some(EntityType::GlobalFungibleResourceManager)
-                        }
-                        Some(EntityType::InternalNonFungibleVault) => {
-                            Some(EntityType::GlobalNonFungibleResourceManager)
-                        }
-                        _ => None,
-                    };
-                    if *partition == TYPE_INFO_FIELD_PARTITION && resource_kind.is_some() {
-                        let resource = referenced
-                            .into_iter()
-                            .find(|r| r.entity_type() == resource_kind);
-                        if let Some(resource) = resource
-                            && self.resource_of(node) != Some(resource)
-                        {
-                            self.resources.pending.insert(*node, resource);
-                            learned.resources.push((*node, resource));
-                        }
+                    if *partition == TYPE_INFO_FIELD_PARTITION
+                        && let Some(resource) = resource_among(node, referenced)
+                        && self.resource_of(node) != Some(resource)
+                    {
+                        self.resources.pending.insert(*node, resource);
+                        learned.resources.push((*node, resource));
                     }
                 }
             }

@@ -24,7 +24,7 @@ pub use merkle::merkle_root;
 pub use proofs::{
     CheckedProof, ProofError, Validator, ValidatorSet, announced_set, check_proof, quorum,
 };
-pub use verify::{StreamVerifier, Verified, VerifyError};
+pub use verify::{StreamVerifier, Verified, VerifyError, is_epoch_change};
 
 /// What a transaction did, as the ledger records it.
 #[derive(Debug, Clone, PartialEq, Eq, ScryptoSbor)]

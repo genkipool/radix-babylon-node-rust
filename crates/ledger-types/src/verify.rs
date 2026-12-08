@@ -50,7 +50,9 @@ pub struct StreamVerifier {
     transactions: EpochAccumulator,
 }
 
-fn is_epoch_change(receipt: &LedgerTransactionReceipt) -> bool {
+/// The receipt ends its epoch (the consensus manager emitted `EpochChangeEvent`).
+#[must_use]
+pub fn is_epoch_change(receipt: &LedgerTransactionReceipt) -> bool {
     let manager = CONSENSUS_MANAGER.into_node_id();
     receipt.application_events.iter().any(|e| {
         matches!(&e.type_id.0, Emitter::Method(node, _) if *node == manager)

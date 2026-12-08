@@ -50,6 +50,14 @@ fn amount(node: &NodeId, bytes: &[u8]) -> Result<Decimal, BalanceError> {
     }
 }
 
+/// The balance a fungible vault's balance field (partition 64, field 0) holds, as stored.
+///
+/// # Errors
+/// [`BalanceError::Undecodable`] when the bytes are not that field.
+pub fn fungible_vault_amount(node: &NodeId, bytes: &[u8]) -> Result<Decimal, BalanceError> {
+    amount(node, bytes)
+}
+
 /// A fungible vault's balance before and after a transaction (`None`: the vault did not exist).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct VaultChange {

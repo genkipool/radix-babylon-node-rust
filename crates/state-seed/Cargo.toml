@@ -1,0 +1,29 @@
+[package]
+name = "radixd-state-seed"
+description = "Seeds the indexer's tables from a node's state database (a read-only RocksDB secondary) instead of replaying the ledger from genesis."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+radixd-ingest = { version = "0.0.1", path = "../ingest" }
+radixd-indexer = { version = "0.0.1", path = "../indexer" }
+radixd-index-store = { version = "0.0.1", path = "../index-store" }
+radixd-ledger-types = { version = "0.0.1", path = "../ledger-types" }
+sbor = { version = "=1.4.0", git = "https://github.com/radixdlt/radixdlt-scrypto", rev = "25e5fff46a7037d460f4f135647a8233e2360195" }
+radix-common = { version = "=1.4.0", git = "https://github.com/radixdlt/radixdlt-scrypto", rev = "25e5fff46a7037d460f4f135647a8233e2360195" }
+rocksdb = { version = "=0.24.0", default-features = false, features = ["zstd", "bindgen-runtime"] }
+
+[dev-dependencies]
+tempfile = "3"
+ureq = { version = "3.6.0", default-features = false }
+serde_json = "1.0.156"
+hex = "0.4.3"
+radix-engine-interface = { version = "=1.4.0", git = "https://github.com/radixdlt/radixdlt-scrypto", rev = "25e5fff46a7037d460f4f135647a8233e2360195" }
+radix-transactions = { version = "=1.4.0", git = "https://github.com/radixdlt/radixdlt-scrypto", rev = "25e5fff46a7037d460f4f135647a8233e2360195" }
+
+[lints]
+workspace = true

@@ -72,6 +72,24 @@ fn decode_checkpoint(row: &[u8]) -> Option<(u64, LedgerHashes)> {
     ))
 }
 
+/// The batch that ends a seed taken from a state snapshot at `version`: the cursor moves to
+/// `version`, and stream verification restarts at the epoch start `epoch_start`, whose roots are
+/// `roots` (the transactions after it up to `version` are then verified again, not re-indexed).
+/// `None` when `epoch_start` is after `version`.
+#[must_use]
+pub fn seed_end(version: u64, epoch_start: u64, roots: &LedgerHashes) -> Option<Batch> {
+    if epoch_start > version {
+        return None;
+    }
+    let mut batch = Batch::new(version, version);
+    batch.put(
+        Table::Checkpoint,
+        EPOCH_START.to_vec(),
+        encode_checkpoint(epoch_start, roots),
+    );
+    Some(batch)
+}
+
 impl Pipeline {
     /// Opens on `store`: verification starts at the last epoch start written (or before genesis),
     /// and the ancestry reads the tables through a cache of `cache` links per kind.

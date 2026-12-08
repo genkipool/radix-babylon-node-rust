@@ -1,0 +1,57 @@
+//! Seeds an index from a running node's database and reports the time, the rows, the peak RSS
+//! and the size per table. `seed_lab <node db dir> <secondary dir> <index dir> [epoch search]`.
+#![allow(clippy::print_stdout, reason = "a lab tool reports on stdout")]
+
+use std::path::Path;
+use std::time::Instant;
+
+use radixd_index_store::{Store, Table};
+use radixd_state_seed::node_db::NodeDb;
+use radixd_state_seed::seed;
+
+fn peak_rss_kib() -> u64 {
+    std::fs::read_to_string("/proc/self/status")
+        .ok()
+        .and_then(|s| {
+            s.lines()
+                .find(|l| l.starts_with("VmHWM:"))
+                .and_then(|l| l.split_whitespace().nth(1)?.parse().ok())
+        })
+        .unwrap_or(0)
+}
+
+fn main() -> Result<(), String> {
+    let args: Vec<String> = std::env::args().collect();
+    let (node, secondary, index, search) = match args.as_slice() {
+        [_, n, s, i] => (n, s, i, 100_000),
+        [_, n, s, i, e] => (
+            n,
+            s,
+            i,
+            e.parse().map_err(|e| format!("epoch search: {e}"))?,
+        ),
+        _ => {
+            return Err(
+                "usage: seed_lab <node db> <secondary dir> <index dir> [epoch search]".into(),
+            );
+        }
+    };
+    let started = Instant::now();
+    let view = NodeDb::open_secondary(Path::new(node), Path::new(secondary))
+        .map_err(|e| format!("open node db: {e}"))?;
+    let opened = started.elapsed();
+    let store = Store::open(Path::new(index), false).map_err(|e| format!("{e:?}"))?;
+    let report = seed(&view, &store, search).map_err(|e| format!("{e:?}"))?;
+    let total = started.elapsed();
+    println!("opened secondary in {opened:?}");
+    println!("{report:#?}");
+    println!("total {total:?}, peak RSS {} MiB", peak_rss_kib() / 1024);
+    for table in Table::ALL {
+        let (keys, sst, mem) = store.table_size(table).map_err(|e| format!("{e:?}"))?;
+        println!(
+            "{:<15} keys~{keys:>10} sst {sst:>12} B mem {mem:>10} B",
+            table.cf_name()
+        );
+    }
+    Ok(())
+}

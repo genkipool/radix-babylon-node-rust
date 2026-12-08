@@ -1403,6 +1403,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "radixd-state-seed"
+version = "0.0.1"
+dependencies = [
+ "hex",
+ "radix-common",
+ "radix-engine-interface",
+ "radix-transactions",
+ "radixd-index-store",
+ "radixd-indexer",
+ "radixd-ingest",
+ "radixd-ledger-types",
+ "rocksdb",
+ "sbor",
+ "serde_json",
+ "tempfile",
+ "ureq",
+]
+
+[[package]]
 name = "radixd-supervisor"
 version = "0.0.1"
 dependencies = [

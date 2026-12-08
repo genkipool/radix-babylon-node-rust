@@ -125,3 +125,21 @@ fn table_sizes_count_what_was_written_and_only_there() {
     assert!(in_memory > 0);
     assert_eq!(s.table_size(Table::EntityTx).unwrap().0, 0);
 }
+
+#[test]
+fn seed_rows_go_in_before_the_cursor_and_never_after() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Store::open(dir.path(), true).unwrap();
+    let rows = vec![(Table::VaultBalance, b"v".to_vec(), b"9".to_vec())];
+    assert_eq!(s.seed(&rows), Ok(()));
+    // Running the seed again (a seed cut short) changes nothing.
+    assert_eq!(s.seed(&rows), Ok(()));
+    assert_eq!(s.cursor(), Ok(None));
+    assert_eq!(s.lookup(Table::VaultBalance, b"v"), Ok(Some(b"9".to_vec())));
+    assert_eq!(s.commit(&batch(40, 40, &[])), Ok(Applied::Written));
+    assert_eq!(
+        s.seed(&[(Table::VaultBalance, b"v".to_vec(), b"1".to_vec())]),
+        Err(StoreError::AlreadyFollowing { cursor: 40 })
+    );
+    assert_eq!(s.lookup(Table::VaultBalance, b"v"), Ok(Some(b"9".to_vec())));
+}
