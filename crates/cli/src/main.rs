@@ -140,9 +140,11 @@ impl Host for RealHost {
     }
 
     fn replace(&self, path: &str, text: &str) -> Result<(), WriteError> {
-        replace_atomically(std::path::Path::new(path), text).map_err(|e| match e.kind() {
-            ErrorKind::PermissionDenied => WriteError::PermissionDenied,
-            _ => WriteError::Other,
+        radix_babylon_node_rust::replace_atomically(std::path::Path::new(path), text).map_err(|e| {
+            match e.kind() {
+                ErrorKind::PermissionDenied => WriteError::PermissionDenied,
+                _ => WriteError::Other,
+            }
         })
     }
 }
@@ -173,27 +175,6 @@ fn ask_socket(socket: &str, request: &str) -> Result<String, AskError> {
         return Err(AskError::NoAnswer);
     }
     Ok(answer.trim_end().to_owned())
-}
-
-fn replace_atomically(path: &std::path::Path, text: &str) -> std::io::Result<()> {
-    use std::io::Write as _;
-    let dir = path
-        .parent()
-        .filter(|d| !d.as_os_str().is_empty())
-        .unwrap_or(std::path::Path::new("."));
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let tmp = dir.join(format!(".{name}.tmp"));
-    let mode = std::fs::metadata(path)?.permissions();
-    let mut file = std::fs::File::create(&tmp)?;
-    std::fs::set_permissions(&tmp, mode)?;
-    file.write_all(text.as_bytes())?;
-    file.sync_all()?;
-    std::fs::copy(path, dir.join(format!("{name}.bak")))?;
-    std::fs::rename(&tmp, path)?;
-    std::fs::File::open(dir)?.sync_all()
 }
 
 fn locale() -> Option<String> {
