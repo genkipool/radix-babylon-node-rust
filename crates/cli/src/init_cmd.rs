@@ -1,4 +1,4 @@
-//! `init --network=… --dist=…`: a new node from nothing (plan §3.1, F1 exit), and
+//! `init --network=… --dist=…|--version=…`: a new node from nothing (plan §3.1, F1 exit), and
 //! `systemd start|stop|restart`. Run as root: it makes the node's user and directory, writes
 //! its files without ever replacing one, keeps the keystore password as an encrypted systemd
 //! credential (the node makes its key on the first start) and installs the hardened unit.
@@ -7,6 +7,7 @@
 use radixd_i18n::{Arg, Catalog};
 
 use crate::files::Host;
+use crate::init_dist::{Release, dist_dir, fetch, known_versions, release};
 use crate::init_files::{InitNetwork, InitSpec, InitType, environment, node_config, radixd_toml};
 use crate::launch::KEYSTORE_PASSWORD_CREDENTIAL;
 use crate::systemd_cmd::{UnitSpec, unit};
@@ -25,18 +26,20 @@ const START_CHECKS: u32 = 120;
 const START_PAUSE_SECONDS: u64 = 5;
 
 /// A refusal or a failed step: its message id and the one argument it names.
-type Stop = (&'static str, &'static str, String);
+pub(crate) type Stop = (&'static str, &'static str, String);
 
-fn init_args(args: &[&str]) -> Option<(InitSpec, String)> {
+/// The spec, the service user and the release to fetch, if `--version` names one.
+fn init_args(args: &[&str]) -> Option<(InitSpec, String, Option<String>)> {
     let mut network = None;
     let mut node_type = Some(InitType::Full);
-    let (mut dist, mut dir, mut host_ip, mut user) = (None, None, None, None);
+    let (mut dist, mut dir, mut host_ip, mut user, mut version) = (None, None, None, None, None);
     for a in args {
         let (key, value) = a.split_once('=')?;
         match key {
             "--network" => network = InitNetwork::from_arg(value),
             "--type" => node_type = InitType::from_arg(value),
             "--dist" => dist = Some(value.to_owned()),
+            "--version" => version = Some(value.to_owned()),
             "--dir" => dir = Some(value.to_owned()),
             "--host-ip" => host_ip = Some(value.to_owned()),
             "--user" => user = Some(value.to_owned()),
@@ -44,8 +47,13 @@ fn init_args(args: &[&str]) -> Option<(InitSpec, String)> {
         }
     }
     let absolute = |p: &String| p.starts_with('/');
-    let dist = dist.filter(absolute)?;
     let dir = dir.unwrap_or_else(|| DEFAULT_DIR.to_owned());
+    // Exactly one of the two: a distribution already on disk, or a release to fetch.
+    let dist = match (dist, &version) {
+        (Some(d), None) => Some(d).filter(absolute)?,
+        (None, Some(v)) if !v.is_empty() => dist_dir(dir.trim_end_matches('/'), v),
+        _ => return None,
+    };
     let user = user.unwrap_or_else(|| "radixd".to_owned());
     if !absolute(&dir) || user.is_empty() {
         return None;
@@ -57,17 +65,17 @@ fn init_args(args: &[&str]) -> Option<(InitSpec, String)> {
         dist: dist.trim_end_matches('/').to_owned(),
         host_ip: host_ip.filter(|h| !h.is_empty()),
     };
-    Some((spec, user))
+    Some((spec, user, version))
 }
 
 /// Runs `program args`, or names it as the step that failed.
-fn run(host: &dyn Host, program: &str, args: &[&str]) -> Result<(), Stop> {
+pub(crate) fn run(host: &dyn Host, program: &str, args: &[&str]) -> Result<(), Stop> {
     host.command(program, args)
         .map(|_| ())
         .ok_or_else(|| step_failed(program, args))
 }
 
-fn step_failed(program: &str, args: &[&str]) -> Stop {
+pub(crate) fn step_failed(program: &str, args: &[&str]) -> Stop {
     let shown = std::iter::once(program)
         .chain(args.iter().copied())
         .collect::<Vec<_>>()
@@ -105,18 +113,31 @@ fn keystore_credential(spec: &InitSpec, host: &dyn Host) -> Result<String, Stop>
     Ok(cred)
 }
 
-fn steps(spec: &InitSpec, user: &str, host: &dyn Host) -> Result<Vec<String>, Stop> {
-    if host.read(&format!("{}/bin/core", spec.dist)).is_err() {
-        return Err(("init-no-dist", "path", spec.dist.clone()));
+/// The distribution holds what the node needs to start.
+fn check_dist(dist: &str, host: &dyn Host) -> Result<(), Stop> {
+    if host.read(&format!("{dist}/bin/core")).is_err() {
+        return Err(("init-no-dist", "path", dist.to_owned()));
     }
-    let library = format!("{}/libcorerust.so", spec.dist);
+    let library = format!("{dist}/libcorerust.so");
     if host.mode(&library).is_none() {
         return Err(("init-no-library", "path", library));
     }
+    Ok(())
+}
+
+fn steps(
+    spec: &InitSpec,
+    user: &str,
+    fetched: Option<&Release>,
+    host: &dyn Host,
+) -> Result<Vec<String>, Stop> {
     for taken in [DEFAULT_CONFIG, UNIT_PATH] {
         if host.mode(taken).is_some() {
             return Err(("init-exists", "path", taken.to_owned()));
         }
+    }
+    if fetched.is_none() {
+        check_dist(&spec.dist, host)?;
     }
     if host.command("id", &["-u", user]).is_none() {
         run(
@@ -142,6 +163,10 @@ fn steps(spec: &InitSpec, user: &str, host: &dyn Host) -> Result<Vec<String>, St
             "-d", "-m", "0750", "-o", user, "-g", user, &spec.dir, &ledger,
         ],
     )?;
+    if let Some(release) = fetched {
+        fetch(release, &spec.dir, host)?;
+        check_dist(&spec.dist, host)?;
+    }
     run(host, "install", &["-d", "-m", "0755", "/etc/radixd"])?;
     let config = spec.path("node.config");
     let env = spec.path("environment");
@@ -173,11 +198,25 @@ fn steps(spec: &InitSpec, user: &str, host: &dyn Host) -> Result<Vec<String>, St
 }
 
 pub(crate) fn init(name: &str, args: &[&str], catalog: &Catalog, host: &dyn Host) -> Outcome {
-    let Some((spec, user)) = init_args(args) else {
+    let Some((spec, user, version)) = init_args(args) else {
         return Outcome::err(
             exit::USAGE,
             line(catalog.text("usage", &[("name", Arg::Text(name))])),
         );
+    };
+    let fetched = match version.as_deref().map(|v| (v, release(v))) {
+        None => None,
+        Some((_, Some(r))) => Some(r),
+        Some((v, None)) => {
+            let known = known_versions();
+            return Outcome::err(
+                exit::USAGE,
+                line(catalog.text(
+                    "init-unknown-version",
+                    &[("version", Arg::Text(v)), ("known", Arg::Text(&known))],
+                )),
+            );
+        }
     };
     // Files a failed run leaves behind are named, so the operator can remove them and retry:
     // init never replaces a file, so it would refuse them on the next run.
@@ -191,7 +230,7 @@ pub(crate) fn init(name: &str, args: &[&str], catalog: &Catalog, host: &dyn Host
     ];
     let exists = |p: &str| host.mode(p).is_some() || host.read(p).is_ok();
     let before: Vec<bool> = ours.iter().map(|p| exists(p)).collect();
-    match steps(&spec, &user, host) {
+    match steps(&spec, &user, fetched, host) {
         Ok(written) => {
             let mut out = String::new();
             for path in &written {
