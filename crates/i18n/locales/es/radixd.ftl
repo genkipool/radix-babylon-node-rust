@@ -7,7 +7,7 @@ usage =
       config get <clave> [fichero]           muestra un ajuste y de dónde sale
       config set <clave> <valor> [fichero]   cambia un ajuste (se comprueba antes)
       run [fichero]           ejecuta el nodo (servicio)
-      init --network=stokenet|mainnet --dist=DIR [--type=full|validator] [--dir=DIR] [--host-ip=IP] [--user=NOMBRE]
+      init --network=stokenet|mainnet --dist=DIR|--version=VERSIÓN [--type=full|validator] [--dir=DIR] [--host-ip=IP] [--user=NOMBRE]
                               un nodo nuevo desde cero (como root): usuario, ficheros, credencial y unidad
       systemd start|stop|restart  el servicio radixd; start espera a que el nodo responda
       systemd unit [--user=NOMBRE] [fichero]  muestra la unidad systemd endurecida para radixd
@@ -169,6 +169,9 @@ storage-pruning-stale = La podadora pasó por última vez hace { $minutes } min:
 report-written = Informe escrito en { $path } ({ $bytes } bytes). Se han quitado direcciones, claves y nombres; léelo antes de compartirlo.
 report-no-log = no se pudo leer el diario del servicio: ejecútalo como root o como miembro del grupo systemd-journal
 report-no-metrics = las métricas del nodo no respondieron
+init-unknown-version = init no conoce la versión del nodo { $version }. Versiones conocidas, con su sha256 fijado: { $known }.
+init-no-unzip = La versión viene en ficheros zip y { $command } no está instalado: instálalo (apt install unzip) y vuelve a ejecutar init.
+init-bad-hash = El fichero descargado de { $path } no es el publicado: su sha256 no coincide con el fijado. Se ha borrado y no se ha instalado nada de él.
 init-no-dist = No hay distribución del nodo en { $path }: debe contener bin/core.
 init-no-library = Falta la librería nativa del nodo: { $path }. Pon libcorerust.so junto a bin/ en la distribución.
 init-exists = { $path } ya existe: init nunca sustituye una instalación. Para un nodo que lleva babylon-nodecli, usa import.

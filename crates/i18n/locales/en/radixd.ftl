@@ -7,7 +7,7 @@ usage =
       config get <key> [file]          show a setting and where it comes from
       config set <key> <value> [file]  change a setting (checked first)
       run [file]              run the node (service)
-      init --network=stokenet|mainnet --dist=DIR [--type=full|validator] [--dir=DIR] [--host-ip=IP] [--user=NAME]
+      init --network=stokenet|mainnet --dist=DIR|--version=VERSION [--type=full|validator] [--dir=DIR] [--host-ip=IP] [--user=NAME]
                               a new node from nothing (as root): user, files, credential and unit
       systemd start|stop|restart  the radixd service; start waits until the node answers
       systemd unit [--user=NAME] [file]  print the hardened systemd unit for radixd
@@ -169,6 +169,9 @@ storage-pruning-stale = The pruner last ran { $minutes } min ago: is the node ru
 report-written = Report written to { $path } ({ $bytes } bytes). Addresses, keys and names are taken out; read it before you share it.
 report-no-log = the service's journal could not be read: run as root or as a member of the systemd-journal group
 report-no-metrics = the node's metrics did not answer
+init-unknown-version = init does not know the node release { $version }. Known releases, with their sha256 pinned: { $known }.
+init-no-unzip = The release comes as zip files and { $command } is not installed: install it (apt install unzip) and run init again.
+init-bad-hash = The file downloaded from { $path } is not the published one: its sha256 does not match the pinned one. It was removed and nothing was installed from it.
 init-no-dist = No node distribution at { $path }: it must hold bin/core.
 init-no-library = The node's native library is missing: { $path }. Put libcorerust.so beside bin/ in the distribution.
 init-exists = { $path } already exists: init never replaces an installation. For a node that babylon-nodecli runs, use import.

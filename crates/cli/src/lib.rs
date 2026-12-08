@@ -17,6 +17,7 @@ mod doctor_system;
 mod files;
 mod import_cmd;
 mod init_cmd;
+mod init_dist;
 mod init_files;
 mod key_cmd;
 mod launch;
