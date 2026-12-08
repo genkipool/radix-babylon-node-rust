@@ -201,3 +201,41 @@ fn real_pages_reach_the_next_epoch_proofs() {
         started.elapsed().as_secs_f64() * 1e3
     );
 }
+
+#[test]
+fn the_quorum_is_the_node_s() {
+    assert_eq!(quorum(0), 0);
+    assert_eq!(quorum(1), 1);
+    assert_eq!(quorum(3), 3);
+    assert_eq!(quorum(4), 3);
+    assert_eq!(quorum(100), 67);
+}
+
+/// Epoch proofs saved from `/stream/proofs` (`RADIXD_PROOFS`): each one after the first must be
+/// signed by a quorum of the set the one before announced, and a tampered proof must fail.
+#[test]
+#[ignore = "needs proofs saved from a node"]
+fn real_epoch_proofs_chain_their_signatures() {
+    let path = std::env::var("RADIXD_PROOFS").unwrap_or_default();
+    let page: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(path).unwrap_or_default()).unwrap();
+    let proofs = page["page"].as_array().unwrap();
+    let mut set = announced_set(&proofs[0]).unwrap();
+    let started = std::time::Instant::now();
+    for p in &proofs[1..] {
+        let checked = check_proof(p, &set).unwrap();
+        let mut tampered = p.clone();
+        tampered["ledger_header"]["round"] = serde_json::json!(checked.epoch);
+        assert!(matches!(
+            check_proof(&tampered, &set),
+            Err(ProofError::BadSignature { .. })
+        ));
+        set = checked.next.unwrap();
+    }
+    eprintln!(
+        "{} epoch proofs chained, {} validators in the last set, in {:.1} ms",
+        proofs.len() - 1,
+        set.validators.len(),
+        started.elapsed().as_secs_f64() * 1e3
+    );
+}

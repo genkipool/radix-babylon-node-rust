@@ -1242,11 +1242,13 @@ name = "radixd-ledger-types"
 version = "0.0.1"
 dependencies = [
  "base64",
+ "hex",
  "radix-common",
  "radix-engine-interface",
  "radix-transactions",
  "radixd-ledger-source",
  "sbor",
+ "serde",
  "serde_json",
 ]
 
