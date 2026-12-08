@@ -201,3 +201,12 @@ fn env_files_read_like_systemd() {
         EnvFileError { line: 1 }
     );
 }
+
+#[test]
+fn a_reloaded_stop_grace_applies_to_the_next_stop() {
+    let mut s = started(Policy::default());
+    s.set_stop_grace_ms(5_000);
+    assert_eq!(s.on(Event::ShutdownRequested { at: 10 }), Action::Stop);
+    assert_eq!(s.on(Event::Tick { at: 5_000 }), Action::Nothing);
+    assert_eq!(s.on(Event::Tick { at: 5_010 }), Action::Kill);
+}

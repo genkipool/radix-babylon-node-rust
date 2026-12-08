@@ -258,7 +258,7 @@ fn serve(path: Option<&OsString>, catalog: &Catalog) -> Outcome {
             if let Some(archive) = checked.config.java.class_data_archive.as_deref() {
                 class_data_fs::prepare(archive, &mut launch, catalog);
             }
-            shell::run(&launch, &checked.config, catalog)
+            shell::run(&launch, &checked.config, &path, catalog)
         }
         Err(e) => refuse(launch_refusal(&path, &e, catalog)),
     }

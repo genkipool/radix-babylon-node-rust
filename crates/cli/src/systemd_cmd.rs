@@ -86,6 +86,7 @@ Type=simple
 User={user}
 Group={user}
 ExecStart={binary} run {config}
+ExecReload=/bin/kill -HUP $MAINPID
 KillMode=mixed
 TimeoutStopSec={timeout}
 Restart=on-failure

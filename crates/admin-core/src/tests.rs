@@ -9,6 +9,7 @@ fn status(phase: &str, health: Option<&str>) -> Status {
         pid: Some(42),
         restarts: 0,
         uptime_seconds: 5,
+        pending_restart: Vec::new(),
     }
 }
 
@@ -108,4 +109,15 @@ fn every_phase_and_health_has_a_name() {
             "unreachable"
         ]
     );
+}
+
+#[test]
+fn a_setting_waiting_for_a_restart_is_a_warning_and_travels_only_when_set() {
+    let mut s = status("running", Some("up"));
+    assert!(!encode(&s).contains("pending_restart"));
+    s.pending_restart = vec!["network".into()];
+    assert_eq!(verdict(&s), Verdict::Warning);
+    let line = encode(&s);
+    assert!(line.contains(r#""pending_restart":["network"]"#));
+    assert_eq!(parse_status(&line), Ok(s));
 }

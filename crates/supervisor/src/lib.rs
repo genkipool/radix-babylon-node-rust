@@ -125,6 +125,12 @@ impl Supervisor {
         self.phase
     }
 
+    /// Changes how long a stop waits before killing the child (a reload). A stop under way
+    /// counts the new grace from its own start.
+    pub fn set_stop_grace_ms(&mut self, ms: u64) {
+        self.policy.stop_grace_ms = ms;
+    }
+
     /// How many times the child was started again after the first start.
     #[must_use]
     pub fn restarts(&self) -> u64 {

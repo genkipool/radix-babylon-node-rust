@@ -54,6 +54,14 @@ pub(crate) fn status(
             catalog.text(&format!("status-health-{h}"), &[])
         );
     }
+    if !status.pending_restart.is_empty() {
+        let keys = status.pending_restart.join(", ");
+        let _ = writeln!(
+            out,
+            "  {}",
+            catalog.text("status-pending-restart", &[("keys", Arg::Text(&keys))])
+        );
+    }
     if let Some(pid) = status.pid {
         let _ = writeln!(
             out,

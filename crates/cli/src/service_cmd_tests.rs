@@ -123,6 +123,7 @@ fn status_answer(uptime_seconds: u64, restarts: u64) -> String {
         pid: None,
         restarts,
         uptime_seconds,
+        pending_restart: Vec::new(),
     })
 }
 

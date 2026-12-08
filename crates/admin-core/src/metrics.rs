@@ -46,6 +46,12 @@ pub fn prometheus_text(status: &Status) -> String {
         "The supervisor's phase, as a label.",
         &format!("{{phase=\"{}\"}} 1", escape(&status.phase)),
     );
+    metric(
+        "radixd_pending_restart",
+        "gauge",
+        "Settings reloaded from the file that wait for a restart.",
+        &format!(" {}", status.pending_restart.len()),
+    );
     let health = status.health.as_deref().unwrap_or("none");
     metric(
         "radixd_node_health",
@@ -77,6 +83,7 @@ mod tests {
             pid: Some(42),
             restarts: 3,
             uptime_seconds: 120,
+            pending_restart: Vec::new(),
         }
     }
 
@@ -93,10 +100,11 @@ mod tests {
                 "radixd_java_restarts_total 3",
                 "radixd_java_running 1",
                 "radixd_phase{phase=\"running\"} 1",
+                "radixd_pending_restart 0",
                 "radixd_node_health{health=\"up\"} 1",
             ]
         );
-        assert_eq!(text.matches("# HELP ").count(), 6);
+        assert_eq!(text.matches("# HELP ").count(), 7);
         assert!(text.contains("# TYPE radixd_java_restarts_total counter\n"));
         assert!(text.ends_with('\n'));
     }
