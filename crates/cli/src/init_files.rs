@@ -194,12 +194,18 @@ pub(crate) fn node_config(spec: &InitSpec) -> String {
     out
 }
 
-/// The environment file: the R2 memory profile (plan F1-2) and the node's native library, which
-/// `init` expects beside `bin/` in the distribution. The keystore password is not here: it is a
-/// systemd credential.
+/// The environment file: the R2 memory profile (plan F1-2), the R1 storage settings (plan F1-1,
+/// the values measured in the A/B: WAL 7.7 times smaller while syncing) and the node's native
+/// library, which `init` expects beside `bin/` in the distribution. The R1 variables are read by
+/// the radixd fork of the node and ignored by the official one, so they are always written. The
+/// keystore password is not here: it is a systemd credential.
 pub(crate) fn environment(spec: &InitSpec) -> String {
     format!(
         "MALLOC_ARENA_MAX=2\n\
+     # R1 (RocksDB): read by the radixd fork of the node, ignored by the official one.\n\
+     RADIXDLT_ROCKSDB_MAX_TOTAL_WAL_SIZE_MB=1024\n\
+     RADIXDLT_ROCKSDB_BLOCK_CACHE_SIZE_MB=512\n\
+     RADIXDLT_ROCKSDB_MAX_OPEN_FILES=20000\n\
      JAVA_OPTS=\"-Djava.library.path={dist} --enable-preview -server -Xms2g -Xmx2g \
      -XX:MaxDirectMemorySize=512m \
      -XX:+HeapDumpOnOutOfMemoryError -XX:+UseCompressedOops \

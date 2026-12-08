@@ -130,9 +130,18 @@ fn the_stokenet_genesis_is_the_pinned_one() {
 }
 
 #[test]
-fn the_environment_has_the_r2_profile_and_no_password() {
+fn the_environment_has_the_r1_and_r2_profiles_and_no_password() {
     let text = environment(&spec(InitNetwork::Stokenet, InitType::Full));
     assert_eq!(value(&text, "MALLOC_ARENA_MAX"), Some("2"));
+    for (name, mb) in [
+        ("RADIXDLT_ROCKSDB_MAX_TOTAL_WAL_SIZE_MB", "1024"),
+        ("RADIXDLT_ROCKSDB_BLOCK_CACHE_SIZE_MB", "512"),
+        ("RADIXDLT_ROCKSDB_MAX_OPEN_FILES", "20000"),
+    ] {
+        assert_eq!(value(&text, name), Some(mb), "{name}");
+    }
+    // The file stays one the supervisor reads.
+    assert!(radixd_supervisor::parse_env_file(&text).is_ok());
     let opts = value(&text, "JAVA_OPTS").unwrap();
     for flag in [
         "-Xmx2g",
