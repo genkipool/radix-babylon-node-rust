@@ -93,6 +93,9 @@ pub(crate) struct InitSpec {
     pub(crate) dist: String,
     /// The address other nodes reach this one at; unset, the node finds it out.
     pub(crate) host_ip: Option<String>,
+    /// The ledger indexes (`--indexes=on|off`, on by default). A node sharing a ledger takes the
+    /// first node's instead: the node refuses to change them on a ledger.
+    pub(crate) indexes: bool,
     /// The ledger of the other node type installed on this machine, when this node shares it.
     pub(crate) shared: Option<SharedLedger>,
 }
@@ -138,13 +141,16 @@ impl InitSpec {
 }
 
 /// The node's own `.config`: every API on loopback (O9), the R2 limits and a key the node makes
-/// on its first start. Both types keep the indexes, so a validator and a full node can share one
-/// ledger (the node never lets them change on a ledger); with pruning they cost little.
+/// on its first start. Both types keep the indexes unless `--indexes=off`, so a validator and a
+/// full node can share one ledger (the node never lets them change on a ledger); with pruning
+/// they cost little.
 pub(crate) fn node_config(spec: &InitSpec) -> String {
     let (execution_index, account_index) = spec
         .shared
         .as_ref()
-        .map_or((true, true), |s| (s.execution_index, s.account_index));
+        .map_or((spec.indexes, spec.indexes), |s| {
+            (s.execution_index, s.account_index)
+        });
     let mut out = format!(
         "# Written by `babylon-nodecli-rust init` for a {kind} node on {net}.\n\
          network.id={id}\n\

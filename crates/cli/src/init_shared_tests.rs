@@ -152,3 +152,49 @@ fn a_second_node_of_the_same_type_is_refused_and_nothing_is_written() {
     assert!(out.stderr.contains(DEFAULT_CONFIG), "{out:?}");
     assert!(h.ran.borrow().is_empty());
 }
+
+#[test]
+fn indexes_are_on_by_default_and_can_be_turned_off_but_not_against_a_shared_ledger() {
+    let es = Catalog::new(Lang::Es).unwrap();
+    let fresh = |indexes: &str| {
+        let mut h = FakeHost::new();
+        h.commands_succeed = true;
+        h.files.borrow_mut().insert(
+            "/opt/node/bin/core".to_owned(),
+            Ok("#!/bin/sh\n".to_owned()),
+        );
+        h.modes
+            .borrow_mut()
+            .insert("/opt/node/libcorerust.so".to_owned(), 0o644);
+        let mut args = vec!["--network=mainnet", "--dist=/opt/node"];
+        if !indexes.is_empty() {
+            args.push(indexes);
+        }
+        let out = init("b", &args, &es, &h);
+        (out, h)
+    };
+    for (arg, value) in [
+        ("", "true"),
+        ("--indexes=on", "true"),
+        ("--indexes=off", "false"),
+    ] {
+        let (out, h) = fresh(arg);
+        assert_eq!(out.code, exit::OK, "{out:?}");
+        let config = h.get("/srv/radixd/node.config");
+        assert!(config.contains(&format!(
+            "db.local_transaction_execution_index.enable={value}\n"
+        )));
+        assert!(config.contains(&format!("db.account_change_index.enable={value}\n")));
+    }
+    assert_eq!(fresh("--indexes=maybe").0.code, exit::USAGE);
+
+    // The shared ledger has them on: off is refused before anything is done, on is accepted.
+    let h = full_first();
+    let args = ["--network=mainnet", "--type=validator", "--dist=/opt/node"];
+    let out = init("b", &[args[0], args[1], args[2], "--indexes=off"], &es, &h);
+    assert_eq!(out.code, exit::CRITICAL);
+    assert!(out.stderr.contains("--indexes=on"), "{out:?}");
+    assert!(h.ran.borrow().is_empty());
+    let out = init("b", &[args[0], args[1], args[2], "--indexes=on"], &es, &h);
+    assert_eq!(out.code, exit::OK, "{out:?}");
+}

@@ -7,6 +7,7 @@ fn spec(network: InitNetwork, node_type: InitType) -> InitSpec {
         dir: "/srv/radixd/".to_owned(),
         dist: "/opt/node".to_owned(),
         host_ip: None,
+        indexes: true,
         shared: None,
     }
 }
