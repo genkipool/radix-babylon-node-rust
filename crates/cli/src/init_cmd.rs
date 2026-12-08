@@ -163,7 +163,9 @@ fn steps(
     if fetched.is_none() {
         check_dist(&spec.dist, host)?;
     }
-    if host.command("id", &["-u", user]).is_none() {
+    // A user made here runs this node alone, so its unit may clear the user's IPC on stop.
+    let created_user = host.command("id", &["-u", user]).is_none();
+    if created_user {
         run(
             host,
             "useradd",
@@ -223,6 +225,7 @@ fn steps(
         keystore_password_credential: cred.as_deref(),
         conflicts: spec.shared.as_ref().map(|_| FIRST_UNIT),
         ask_password: ask,
+        exclusive_user: created_user && spec.shared.is_none(),
     });
     host.create_new(&unit_file, &text)
         .map_err(|e| (e.message_id(), "path", unit_file.clone()))?;

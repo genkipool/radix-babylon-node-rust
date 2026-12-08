@@ -132,6 +132,8 @@ fn a_validator_is_added_beside_the_full_node_sharing_its_ledger() {
     assert!(unit.contains("\nConflicts=radixd.service\nAfter=radixd.service\n"));
     assert!(unit.contains("ExecStart=/usr/local/bin/radixd run /etc/radixd/validator.toml"));
     assert!(unit.contains("User=radixdlt\n"));
+    // The first node runs as the same user: a stop of this one must not clear its IPC.
+    assert!(!unit.contains("RemoveIPC"));
     assert!(unit.contains("ReadWritePaths=-/srv/radixdlt -/data/ledger\n"));
     assert!(unit.contains(
         "LoadCredentialEncrypted=keystore-password:/srv/radixdlt/validator-keystore-password.cred"

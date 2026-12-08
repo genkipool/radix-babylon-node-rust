@@ -61,6 +61,8 @@ fn a_new_stokenet_node_gets_its_user_files_credential_and_unit_in_order() {
     assert!(ran.contains(&"chmod 0600 /srv/radixd/keystore-password.cred".to_owned()));
     let unit = h.get(UNIT_PATH);
     assert!(unit.contains("\nRestartPreventExitStatus=2 243\n"));
+    // The user already existed: it may run other things, whose IPC a stop must not clear.
+    assert!(!unit.contains("RemoveIPC"));
     assert!(unit.contains("ExecStart=/usr/local/bin/radixd run /etc/radixd/radixd.toml"));
     assert!(
         unit.contains(
@@ -107,6 +109,12 @@ fn a_missing_user_is_made_and_a_validator_is_told_how_to_register() {
     assert_eq!(out.code, exit::OK, "{out:?}");
     assert!(out.stdout.contains("key info"));
     assert!(h.ran.borrow()[1].starts_with("useradd"));
+    // A user made for this node alone: its IPC is cleared on stop.
+    assert!(
+        h.get("/etc/systemd/system/radixd.service")
+            .lines()
+            .any(|l| l == "RemoveIPC=true")
+    );
     assert!(
         h.get("/var/node/node.config")
             .contains("network.host_ip=node.example.org")

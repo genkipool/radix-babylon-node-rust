@@ -184,25 +184,8 @@ fn command(
         ),
         // Only commands that read the configuration look at the environment, so a bad variable
         // never stops `version` or `help`.
-        ["systemd", "unit", rest @ ..] if rest.len() <= 2 => {
-            let (users, paths): (Vec<&str>, Vec<&str>) =
-                rest.iter().partition(|w| w.starts_with("--user="));
-            let user = users.first().map_or("radixd", |u| &u["--user=".len()..]);
-            let path = paths.first().copied().unwrap_or(DEFAULT_CONFIG);
-            if users.len() > 1 || paths.len() > 1 || user.is_empty() {
-                return Outcome::err(
-                    exit::USAGE,
-                    line(catalog.text("usage", &[("name", Arg::Text(name))])),
-                );
-            }
-            if !path.starts_with('/') {
-                // systemd runs the unit from `/`: a relative path would name another file.
-                return Outcome::err(
-                    exit::USAGE,
-                    line(catalog.text("systemd-absolute-path", &[("path", Arg::Text(path))])),
-                );
-            }
-            systemd_unit(path, user, vars, catalog, files)
+        ["systemd", "unit", rest @ ..] if rest.len() <= 3 => {
+            systemd_unit_args(name, rest, vars, catalog, files)
         }
         ["init", rest @ ..] => init_cmd::init(name, rest, catalog, files),
         ["node", rest @ ..] => node_cmd::node_command(name, rest, vars, catalog, files),
@@ -292,9 +275,41 @@ fn command(
     }
 }
 
+/// `systemd unit [--user=NAME] [--exclusive-user] [file]`.
+fn systemd_unit_args(
+    name: &str,
+    rest: &[&str],
+    vars: Vec<(OsString, OsString)>,
+    catalog: &Catalog,
+    files: &dyn Host,
+) -> Outcome {
+    let exclusive = rest.contains(&"--exclusive-user");
+    let (users, paths): (Vec<&str>, Vec<&str>) = rest
+        .iter()
+        .filter(|w| **w != "--exclusive-user")
+        .partition(|w| w.starts_with("--user="));
+    let user = users.first().map_or("radixd", |u| &u["--user=".len()..]);
+    let path = paths.first().copied().unwrap_or(DEFAULT_CONFIG);
+    if users.len() > 1 || paths.len() > 1 || user.is_empty() {
+        return Outcome::err(
+            exit::USAGE,
+            line(catalog.text("usage", &[("name", Arg::Text(name))])),
+        );
+    }
+    if !path.starts_with('/') {
+        // systemd runs the unit from `/`: a relative path would name another file.
+        return Outcome::err(
+            exit::USAGE,
+            line(catalog.text("systemd-absolute-path", &[("path", Arg::Text(path))])),
+        );
+    }
+    systemd_unit(path, user, exclusive, vars, catalog, files)
+}
+
 fn systemd_unit(
     path: &str,
     user: &str,
+    exclusive_user: bool,
     vars: Vec<(OsString, OsString)>,
     catalog: &Catalog,
     files: &dyn Host,
@@ -349,6 +364,7 @@ fn systemd_unit(
             .filter(|c| !c.is_empty()),
         conflicts: init_shared::is_second_node_config(path).then_some(init_shared::FIRST_UNIT),
         ask_password: (java.keystore_password_prompt == Some(true)).then_some(prompt.as_str()),
+        exclusive_user,
     })
 }
 

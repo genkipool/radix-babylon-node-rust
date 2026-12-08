@@ -10,7 +10,7 @@ usage =
       init --network=stokenet|mainnet --dist=DIR|--version=VERSION [--type=full|validator] [--indexes=on|off] [--dir=DIR] [--host-ip=IP] [--user=NAME] [--tpm2|--ask-password]
                               a new node from nothing (as root): user, files, credential and unit
       systemd start|stop|restart [--type=full|validator]  the radixd service; start waits until the node answers
-      systemd unit [--user=NAME] [file]  print the hardened systemd unit for radixd
+      systemd unit [--user=NAME] [--exclusive-user] [file]  print the hardened systemd unit for radixd
       import [--unit=FILE]    print a radixd.toml for a node babylon-nodecli runs under systemd
       key info [file]         the node's public key and address, to register it as a validator
       doctor [--json] [file]  check the installation and the machine, say what to fix (changes nothing)
