@@ -17,20 +17,37 @@ pub(crate) struct Release {
 }
 
 /// Releases `init` knows. A new one is added with the digests checked against GitHub's.
-pub(crate) const RELEASES: &[Release] = &[Release {
-    version: "v1.4.0.0",
-    dist_sha256: "78b6d535a65349dec63a6166c4adc623cd81f2c78afccc241a8766ee53f1de9a",
-    library_sha256: &[
-        (
-            "x86_64",
-            "2dadb6563b804bed8679ecc4a010377ba5ec93c8b103989b765ef51f9d22c428",
-        ),
-        (
-            "aarch64",
-            "ee19a0542dfccc703332f1b6b06091af2b9453b454eff32b4df801ffde10503c",
-        ),
-    ],
-}];
+pub(crate) const RELEASES: &[Release] = &[
+    Release {
+        version: "v1.4.0.0",
+        dist_sha256: "78b6d535a65349dec63a6166c4adc623cd81f2c78afccc241a8766ee53f1de9a",
+        library_sha256: &[
+            (
+                "x86_64",
+                "2dadb6563b804bed8679ecc4a010377ba5ec93c8b103989b765ef51f9d22c428",
+            ),
+            (
+                "aarch64",
+                "ee19a0542dfccc703332f1b6b06091af2b9453b454eff32b4df801ffde10503c",
+            ),
+        ],
+    },
+    // The release before, so an update from it (and back to it) can be done and tested.
+    Release {
+        version: "v1.3.0.5",
+        dist_sha256: "cc6d2a1de2213bd92d0990086f3ee5f0d47445aceaee99a81b078a4acfd5d5f1",
+        library_sha256: &[
+            (
+                "x86_64",
+                "70d991ec3ae406c1493635096b09b0c41f660e09249cd0d351b89f46a7392daf",
+            ),
+            (
+                "aarch64",
+                "29e945bc3214c10dbdf05a4b4a2012a3b6a41d176966d836d15b68ad00b882c5",
+            ),
+        ],
+    },
+];
 
 /// This machine's processor: radixd is built for the machine it runs on.
 pub(crate) const MACHINE: &str = std::env::consts::ARCH;
