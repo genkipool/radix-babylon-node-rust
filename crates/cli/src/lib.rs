@@ -302,7 +302,7 @@ fn systemd_unit(
             .keystore_password_credential
             .as_deref()
             .filter(|c| !c.is_empty()),
-        conflicts: None,
+        conflicts: init_shared::is_second_node_config(path).then_some(init_shared::FIRST_UNIT),
     })
 }
 
