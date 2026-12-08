@@ -1,0 +1,65 @@
+//! Measures a sync: `sync_lab <core api url> <network> <index dir> <until version>`; prints
+//! progress every 50 pages and, at the end, speed, the network's share and peak RSS.
+
+use std::rc::Rc;
+use std::time::Instant;
+
+fn peak_rss_mib() -> u64 {
+    std::fs::read_to_string("/proc/self/status")
+        .ok()
+        .and_then(|s| {
+            s.lines()
+                .find(|l| l.starts_with("VmHWM:"))
+                .and_then(|l| l.split_whitespace().nth(1)?.parse().ok())
+        })
+        .map_or(0, |kib: u64| kib / 1024)
+}
+
+fn main() -> Result<(), String> {
+    let args: Vec<String> = std::env::args().collect();
+    let [_, core_api, network, dir, until] = args.as_slice() else {
+        return Err("usage: sync_lab <core api url> <network> <index dir> <until version>".into());
+    };
+    let until: u64 = until.parse().map_err(|_| "until must be a version")?;
+    let store = Rc::new(
+        radixd_index_store::Store::open(std::path::Path::new(dir), false)
+            .map_err(|e| format!("{e:?}"))?,
+    );
+    let mut pipeline =
+        radixd_indexer::Pipeline::resume(store, 1 << 20).map_err(|e| format!("{e:?}"))?;
+    let source = radixd_sync::Source {
+        core_api: core_api.clone(),
+        network: network.clone(),
+        limit: 1000,
+        max_page_bytes: 2 << 30,
+        ahead: 4,
+        attempts: 5,
+    };
+    let from = pipeline.wanted_from();
+    let started = Instant::now();
+    let done = radixd_sync::follow_stream(&mut pipeline, &source, until, |p| {
+        if p.pages % 50 == 0 {
+            eprintln!(
+                "v{} pages {} written {} rss_peak {} MiB",
+                p.last_version,
+                p.pages,
+                p.written,
+                peak_rss_mib()
+            );
+        }
+    })
+    .map_err(|e| format!("{e:?}"))?;
+    let secs = started.elapsed().as_secs_f64();
+    eprintln!(
+        "from {from} to {}: {} verified, {} written in {secs:.1} s ({:.0}/s); waiting for the network {:.1} s, working {:.1} s; peak RSS {} MiB; links in memory {:?}",
+        done.last_version,
+        done.verified,
+        done.written,
+        done.verified as f64 / secs,
+        done.waiting.as_secs_f64(),
+        done.working.as_secs_f64(),
+        peak_rss_mib(),
+        pipeline.links_in_memory()
+    );
+    Ok(())
+}

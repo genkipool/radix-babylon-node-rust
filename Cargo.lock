@@ -1410,6 +1410,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "radixd-sync"
+version = "0.0.1"
+dependencies = [
+ "radixd-index-store",
+ "radixd-indexer",
+ "radixd-ledger-source",
+ "tempfile",
+ "ureq",
+]
+
+[[package]]
 name = "rand_core"
 version = "0.6.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"

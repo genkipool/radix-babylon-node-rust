@@ -1,0 +1,21 @@
+[package]
+name = "radixd-sync"
+description = "Follows a node's N10a stream into the verified index: download overlapped with verify, index and commit."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+radixd-indexer = { version = "0.0.1", path = "../indexer" }
+radixd-index-store = { version = "0.0.1", path = "../index-store" }
+radixd-ledger-source = { version = "0.0.1", path = "../ledger-source" }
+ureq = { version = "3.6.0", default-features = false }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true
