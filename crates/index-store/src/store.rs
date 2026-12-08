@@ -1,0 +1,162 @@
+//! The RocksDB side: open the tables, read the cursor, apply a batch atomically.
+
+use std::path::Path;
+
+use rocksdb::{ColumnFamilyDescriptor, DB, Options, WriteBatch, WriteOptions};
+
+use crate::{Batch, Table};
+
+/// A key and its value.
+pub type Row = (Vec<u8>, Vec<u8>);
+
+const META: &str = "meta";
+const CURSOR_KEY: &[u8] = b"cursor";
+
+/// Why the store refused or failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StoreError {
+    /// RocksDB's own error, as text.
+    Rocks(String),
+    /// A batch that does not start right after the cursor (a stretch would be missing).
+    Gap { cursor: u64, first: u64 },
+    /// A batch that overlaps the cursor without being wholly behind it.
+    Overlap { cursor: u64, first: u64, last: u64 },
+    /// The stored cursor is not 8 bytes.
+    BadCursor,
+}
+
+impl From<rocksdb::Error> for StoreError {
+    fn from(e: rocksdb::Error) -> Self {
+        Self::Rocks(e.into_string())
+    }
+}
+
+/// What [`Store::commit`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Applied {
+    /// Written; the cursor is now the batch's last version.
+    Written,
+    /// Already behind the cursor: nothing written (a replay after a restart).
+    AlreadyApplied,
+}
+
+/// The indexer's database.
+#[derive(Debug)]
+pub struct Store {
+    db: DB,
+    sync: bool,
+}
+
+impl Store {
+    /// Opens (creating if needed) the tables at `path`. With `sync`, every batch is flushed to
+    /// disk before `commit` returns.
+    ///
+    /// # Errors
+    /// RocksDB's.
+    pub fn open(path: &Path, sync: bool) -> Result<Self, StoreError> {
+        let mut options = Options::default();
+        options.create_if_missing(true);
+        options.create_missing_column_families(true);
+        options.set_compression_type(rocksdb::DBCompressionType::Zstd);
+        let families = std::iter::once(META)
+            .chain(Table::ALL.iter().map(|t| t.cf_name()))
+            .map(|name| ColumnFamilyDescriptor::new(name, options.clone()));
+        let db = DB::open_cf_descriptors(&options, path, families)?;
+        Ok(Self { db, sync })
+    }
+
+    fn family(&self, name: &str) -> &rocksdb::ColumnFamily {
+        // Every family is created by `open`, so a missing one is a bug, not a runtime state.
+        self.db
+            .cf_handle(name)
+            .unwrap_or_else(|| unreachable!("column family {name} is opened"))
+    }
+
+    /// The last ledger version applied, if any.
+    ///
+    /// # Errors
+    /// RocksDB's, or a malformed cursor.
+    pub fn cursor(&self) -> Result<Option<u64>, StoreError> {
+        match self.db.get_cf(self.family(META), CURSOR_KEY)? {
+            None => Ok(None),
+            Some(bytes) => {
+                let bytes: [u8; 8] = bytes
+                    .as_slice()
+                    .try_into()
+                    .map_err(|_| StoreError::BadCursor)?;
+                Ok(Some(u64::from_be_bytes(bytes)))
+            }
+        }
+    }
+
+    /// Writes a batch and moves the cursor to its last version, all in one atomic write. The
+    /// first batch may start anywhere (an indexer may start from a trusted epoch); after that
+    /// each batch must start right after the cursor, and one wholly behind it is skipped.
+    ///
+    /// # Errors
+    /// RocksDB's, a gap or a partial overlap.
+    pub fn commit(&self, batch: &Batch) -> Result<Applied, StoreError> {
+        if let Some(cursor) = self.cursor()? {
+            if batch.last() <= cursor {
+                return Ok(Applied::AlreadyApplied);
+            }
+            if batch.first() <= cursor {
+                return Err(StoreError::Overlap {
+                    cursor,
+                    first: batch.first(),
+                    last: batch.last(),
+                });
+            }
+            if batch.first() != cursor + 1 {
+                return Err(StoreError::Gap {
+                    cursor,
+                    first: batch.first(),
+                });
+            }
+        }
+        let mut write = WriteBatch::default();
+        for (table, key) in batch.deletes() {
+            write.delete_cf(self.family(table.cf_name()), key);
+        }
+        for (table, key, value) in batch.puts() {
+            write.put_cf(self.family(table.cf_name()), key, value);
+        }
+        write.put_cf(self.family(META), CURSOR_KEY, batch.last().to_be_bytes());
+        let mut options = WriteOptions::default();
+        options.set_sync(self.sync);
+        self.db.write_opt(write, &options)?;
+        Ok(Applied::Written)
+    }
+
+    /// A key's value.
+    ///
+    /// # Errors
+    /// RocksDB's.
+    pub fn lookup(&self, table: Table, key: &[u8]) -> Result<Option<Vec<u8>>, StoreError> {
+        Ok(self.db.get_cf(self.family(table.cf_name()), key)?)
+    }
+
+    /// Every key and value of a table starting with `prefix`, in key order.
+    ///
+    /// # Errors
+    /// RocksDB's.
+    pub fn scan_prefix(&self, table: Table, prefix: &[u8]) -> Result<Vec<Row>, StoreError> {
+        let mut out = Vec::new();
+        let iter = self.db.iterator_cf(
+            self.family(table.cf_name()),
+            rocksdb::IteratorMode::From(prefix, rocksdb::Direction::Forward),
+        );
+        for item in iter {
+            let (key, value) = item?;
+            if !key.starts_with(prefix) {
+                break;
+            }
+            out.push((key.to_vec(), value.to_vec()));
+        }
+        Ok(out)
+    }
+}
+
+#[cfg(test)]
+#[path = "store_tests.rs"]
+mod tests;

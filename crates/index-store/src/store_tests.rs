@@ -1,0 +1,115 @@
+use super::{Applied, Store, StoreError};
+use crate::{Batch, Table};
+
+fn batch(first: u64, last: u64, writes: &[(&str, &str)]) -> Batch {
+    let mut b = Batch::new(first, last);
+    for (k, v) in writes {
+        b.put(Table::TxFee, k.as_bytes().to_vec(), v.as_bytes().to_vec());
+    }
+    b
+}
+
+fn all(store: &Store) -> Vec<crate::Row> {
+    store.scan_prefix(Table::TxFee, b"").unwrap()
+}
+
+#[test]
+fn a_batch_and_the_cursor_survive_a_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let s = Store::open(dir.path(), true).unwrap();
+        assert_eq!(s.cursor(), Ok(None));
+        assert_eq!(
+            s.commit(&batch(5, 7, &[("a", "1"), ("b", "2")])),
+            Ok(Applied::Written)
+        );
+    }
+    let s = Store::open(dir.path(), true).unwrap();
+    assert_eq!(s.cursor(), Ok(Some(7)));
+    assert_eq!(s.lookup(Table::TxFee, b"a"), Ok(Some(b"1".to_vec())));
+    assert_eq!(s.lookup(Table::EntityTx, b"a"), Ok(None));
+}
+
+#[test]
+fn replaying_a_stretch_changes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Store::open(dir.path(), false).unwrap();
+    let (one, two) = (
+        batch(1, 3, &[("a", "1")]),
+        batch(4, 4, &[("a", "2"), ("c", "3")]),
+    );
+    s.commit(&one).unwrap();
+    s.commit(&two).unwrap();
+    let before = all(&s);
+    assert_eq!(s.commit(&one), Ok(Applied::AlreadyApplied));
+    assert_eq!(s.commit(&two), Ok(Applied::AlreadyApplied));
+    assert_eq!(all(&s), before);
+    assert_eq!(s.cursor(), Ok(Some(4)));
+}
+
+#[test]
+fn gaps_and_partial_overlaps_are_refused_without_writing() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Store::open(dir.path(), false).unwrap();
+    s.commit(&batch(1, 3, &[("a", "1")])).unwrap();
+    assert_eq!(
+        s.commit(&batch(5, 6, &[("x", "9")])),
+        Err(StoreError::Gap {
+            cursor: 3,
+            first: 5
+        })
+    );
+    assert_eq!(
+        s.commit(&batch(3, 6, &[("x", "9")])),
+        Err(StoreError::Overlap {
+            cursor: 3,
+            first: 3,
+            last: 6
+        })
+    );
+    assert_eq!(s.lookup(Table::TxFee, b"x"), Ok(None));
+    assert_eq!(s.cursor(), Ok(Some(3)));
+}
+
+#[test]
+fn deletes_and_last_put_wins_within_a_batch() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Store::open(dir.path(), false).unwrap();
+    s.commit(&batch(1, 1, &[("a", "1"), ("b", "1")])).unwrap();
+    let mut b = batch(2, 2, &[("c", "1"), ("c", "2")]);
+    b.delete(Table::TxFee, b"a".to_vec());
+    assert_eq!(b.len(), 3);
+    s.commit(&b).unwrap();
+    assert_eq!(
+        all(&s),
+        vec![
+            (b"b".to_vec(), b"1".to_vec()),
+            (b"c".to_vec(), b"2".to_vec())
+        ]
+    );
+}
+
+#[test]
+fn a_prefix_scan_stops_at_the_prefix() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Store::open(dir.path(), false).unwrap();
+    s.commit(&batch(
+        1,
+        1,
+        &[("ab1", ""), ("ab2", ""), ("ac", ""), ("a", "")],
+    ))
+    .unwrap();
+    let keys: Vec<Vec<u8>> = s
+        .scan_prefix(Table::TxFee, b"ab")
+        .unwrap()
+        .into_iter()
+        .map(|(k, _)| k)
+        .collect();
+    assert_eq!(keys, vec![b"ab1".to_vec(), b"ab2".to_vec()]);
+}
+
+#[test]
+#[should_panic(expected = "a batch covers")]
+fn an_empty_range_is_a_bug() {
+    let _ = Batch::new(5, 4);
+}

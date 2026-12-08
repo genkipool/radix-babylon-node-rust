@@ -1,0 +1,18 @@
+[package]
+name = "radixd-index-store"
+description = "The indexer's tables in RocksDB: atomic batches with the cursor, idempotent writes."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+rocksdb = { version = "=0.24.0", default-features = false, features = ["zstd", "bindgen-runtime"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true
