@@ -58,10 +58,21 @@ pub(crate) fn systemd_action(
         Ok(t) => t,
         Err(stop) => return failed(stop),
     };
-    let steps: Vec<Vec<&str>> = match (action, second) {
-        ("start", false) => vec![vec!["daemon-reload"], vec!["enable", "--now", &unit]],
-        ("start", true) => vec![vec!["daemon-reload"], vec!["start", &unit]],
-        _ => vec![vec![action, &unit]],
+    // A password typed at each start: systemctl must not wait for it with no terminal to ask
+    // on, so the start is queued and the question answered here.
+    let ask = action != "stop"
+        && load_config(&config, vars.clone(), catalog, &|p| host.read(p))
+            .is_ok_and(|c| c.config.java.keystore_password_prompt == Some(true));
+    let go: &[&str] = if ask { &["--no-block"] } else { &[] };
+    let steps: Vec<Vec<&str>> = match (action, second, ask) {
+        ("start", false, false) => vec![vec!["daemon-reload"], vec!["enable", "--now", &unit]],
+        ("start", false, true) => vec![
+            vec!["daemon-reload"],
+            vec!["enable", &unit],
+            vec!["start", "--no-block", &unit],
+        ],
+        ("start", true, _) => vec![vec!["daemon-reload"], [&["start"], go, &[&unit]].concat()],
+        _ => vec![[&[action], go, &[&unit]].concat()],
     };
     for args in &steps {
         if let Err(stop) = run(host, "systemctl", args) {
@@ -70,6 +81,13 @@ pub(crate) fn systemd_action(
     }
     if action == "stop" {
         return Outcome::out(exit::OK, String::new());
+    }
+    if ask && !answer_password(host) {
+        let args = [("unit", Arg::Text(&unit))];
+        return Outcome::err(
+            exit::CRITICAL,
+            line(catalog.text("systemd-no-password", &args)),
+        );
     }
     let checked = match load_config(&config, vars, catalog, &|p| host.read(p)) {
         Ok(c) => c,
@@ -112,6 +130,21 @@ pub(crate) fn systemd_action(
             &[("url", Arg::Text(url)), ("unit", Arg::Text(&unit))],
         )),
     )
+}
+
+/// Where systemd leaves the questions its password agents answer.
+const ASK_DIR: &str = "/run/systemd/ask-password";
+
+/// Waits up to a minute for the unit's question to appear, then answers it on this terminal
+/// with systemd's own agent (the password is never seen by radix-cli).
+fn answer_password(host: &dyn Host) -> bool {
+    for _ in 0..60 {
+        if host.list(ASK_DIR).iter().any(|n| n.starts_with("ask.")) {
+            return host.interactive("systemd-tty-ask-password-agent", &["--query"]);
+        }
+        host.pause(1);
+    }
+    false
 }
 
 /// What `start` watches while it waits: the service, and radixd's own count of node restarts.

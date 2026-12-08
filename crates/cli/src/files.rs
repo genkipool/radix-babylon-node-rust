@@ -88,6 +88,8 @@ pub trait Host {
     fn pause(&self, seconds: u64);
     /// The names of the entries of a directory, sorted; none when it cannot be read.
     fn list(&self, dir: &str) -> Vec<String>;
+    /// Runs a command on this terminal (it may ask the person something); whether it succeeded.
+    fn interactive(&self, program: &str, args: &[&str]) -> bool;
 }
 
 /// Why a new file could not be written.

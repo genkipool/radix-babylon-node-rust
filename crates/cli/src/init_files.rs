@@ -215,8 +215,13 @@ pub(crate) fn environment(spec: &InitSpec) -> String {
     )
 }
 
-/// `radixd.toml` pointing at the other files and at the keystore password credential.
-pub(crate) fn radixd_toml(spec: &InitSpec, credential: &str) -> String {
+/// `radixd.toml` pointing at the other files and at the keystore password credential, or saying
+/// the password is typed at each start when there is none.
+pub(crate) fn radixd_toml(spec: &InitSpec, credential: Option<&str>) -> String {
+    let password = credential.map_or_else(
+        || "keystore_password_prompt = true\n".to_owned(),
+        |c| format!("keystore_password_credential = \"{c}\"\n"),
+    );
     format!(
         "# Written by `radix-cli init`.\n\
          schema_version = 1\n\
@@ -229,14 +234,13 @@ pub(crate) fn radixd_toml(spec: &InitSpec, credential: &str) -> String {
          environment_file = \"{env}\"\n\
          working_dir = \"{dir}\"\n\
          class_data_archive = \"{CLASS_DATA_ARCHIVE}\"\n\
-         keystore_password_credential = \"{cred}\"\n",
+         {password}",
         net = spec.network.label(),
         kind = spec.node_type.label(),
         dist = spec.dist,
         config = spec.file("node.config"),
         env = spec.file("environment"),
         dir = spec.dir.trim_end_matches('/'),
-        cred = credential,
     )
 }
 

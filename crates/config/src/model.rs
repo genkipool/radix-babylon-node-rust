@@ -140,6 +140,10 @@ pub struct JavaSection {
     /// `RADIX_NODE_KEYSTORE_PASSWORD_FILE`), so the password never enters its environment. Leave
     /// it unset for the official node, which only reads the variable.
     pub keystore_password_file: Option<bool>,
+    /// The password is typed at each start instead of kept (`systemd-ask-password`, run by the
+    /// unit as root): radixd reads it from the service's runtime folder and removes the file.
+    /// Exclusive with `keystore_password_credential`.
+    pub keystore_password_prompt: Option<bool>,
 }
 
 /// `[admin]`: the local administration socket (plan §3.1).
@@ -315,6 +319,7 @@ impl Config {
                 working_dir: Some(String::new()),
                 keystore_password_credential: Some(String::new()),
                 keystore_password_file: Some(false),
+                keystore_password_prompt: Some(false),
             },
             admin: AdminSection {
                 socket: Some(String::new()),

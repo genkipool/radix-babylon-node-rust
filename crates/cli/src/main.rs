@@ -13,7 +13,7 @@ use std::process::ExitCode;
 use radix_babylon_node_rust::{
     AskError, CreateError, DEFAULT_CONFIG, Host, KEYSTORE_PASSWORD_FILE_VAR, KEYSTORE_PASSWORD_VAR,
     Outcome, PasswordSource, ReadError, WriteError, exit, hand_over_password, launch_refusal,
-    load_config, plan_launch, run,
+    load_config, plan_launch, prompted_password_file, run,
 };
 use radixd_i18n::{Arg, Catalog, Lang};
 
@@ -125,6 +125,13 @@ impl Host for RealHost {
 
     fn list(&self, dir: &str) -> Vec<String> {
         radix_babylon_node_rust::list_dir(dir)
+    }
+
+    fn interactive(&self, program: &str, args: &[&str]) -> bool {
+        std::process::Command::new(program)
+            .args(args)
+            .status()
+            .is_ok_and(|s| s.success())
     }
 
     fn command(&self, program: &str, args: &[&str]) -> Option<String> {
@@ -241,18 +248,25 @@ fn serve(path: Option<&OsString>, catalog: &Catalog) -> Outcome {
                 .iter()
                 .any(|v| std::env::var_os(v).is_some());
             let credentials = std::env::var_os("CREDENTIALS_DIRECTORY");
+            let runtime = std::env::var_os("RUNTIME_DIRECTORY");
             let source = PasswordSource {
                 credentials: credentials.as_deref().map(std::path::Path::new),
                 inherited,
+                runtime: runtime.as_deref().map(std::path::Path::new),
             };
-            if let Err(text) = hand_over_password(
+            let handed = hand_over_password(
                 &mut launch,
                 &checked.config.java,
                 &source,
                 &path,
                 catalog,
                 &read_file,
-            ) {
+            );
+            // A typed password is read once: it never stays on disk, even when refused.
+            if let Some(file) = prompted_password_file(&checked.config.java, &source) {
+                let _ = std::fs::remove_file(file);
+            }
+            if let Err(text) = handed {
                 return refuse(text);
             }
             if let Some(archive) = checked.config.java.class_data_archive.as_deref() {

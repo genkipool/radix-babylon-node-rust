@@ -26,6 +26,9 @@ pub struct UnitSpec<'a> {
     /// Another node's unit on this machine that shares the ledger (`radixd.service`): starting
     /// one stops the other, so they never run at once.
     pub conflicts: Option<&'a str>,
+    /// The sentence `systemd-ask-password` shows, when the keystore password is typed at each
+    /// start instead of kept (`[java] keystore_password_prompt`).
+    pub ask_password: Option<&'a str>,
 }
 
 /// The unit text.
@@ -70,6 +73,23 @@ pub fn unit(spec: &UnitSpec<'_>) -> String {
             extra,
             "{directive}={}:{cred}",
             crate::KEYSTORE_PASSWORD_CREDENTIAL
+        );
+    }
+    if let Some(prompt) = spec.ask_password {
+        // Root (`+`) asks, on the console or through `systemd-tty-ask-password-agent`, and
+        // leaves the answer in the runtime folder for the node's user only; radixd removes it
+        // once read. The start waits for the answer as long as it takes. `$$` is a `$` for sh.
+        let prompt: String = prompt
+            .chars()
+            .filter(|c| !matches!(c, '\'' | '"' | '\\' | '$' | '%' | ';' | '`'))
+            .collect();
+        let _ = writeln!(
+            extra,
+            "TimeoutStartSec=infinity\nExecStartPre=+/bin/sh -c 'umask 077; \
+             f=\"$${{RUNTIME_DIRECTORY}}/{file}\"; systemd-ask-password --timeout=0 \
+             --id=radixd:{file} \"$$1\" > \"$$f\" && chown {user}:{user} \"$$f\"' sh '{prompt}'",
+            file = crate::KEYSTORE_PASSWORD_CREDENTIAL,
+            user = spec.user,
         );
     }
     if spec.state_directory {

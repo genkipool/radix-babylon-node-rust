@@ -97,6 +97,21 @@ pub struct PasswordSource<'a> {
     pub credentials: Option<&'a std::path::Path>,
     /// radixd's own environment already sets the password or a file for it.
     pub inherited: bool,
+    /// systemd's `$RUNTIME_DIRECTORY`, where the unit leaves a password typed at the start.
+    pub runtime: Option<&'a std::path::Path>,
+}
+
+/// The file a typed password waits in, when `[java] keystore_password_prompt` is on: radixd
+/// removes it once read.
+#[must_use]
+pub fn prompted_password_file(
+    java: &radixd_config::JavaSection,
+    source: &PasswordSource<'_>,
+) -> Option<std::path::PathBuf> {
+    let dir = source
+        .runtime
+        .filter(|_| java.keystore_password_prompt == Some(true))?;
+    Some(dir.join(KEYSTORE_PASSWORD_CREDENTIAL))
 }
 
 /// Hands the keystore password to the node when `[java] keystore_password_credential` is set:
@@ -114,6 +129,23 @@ pub fn hand_over_password(
     catalog: &Catalog,
     read: &dyn Fn(&str) -> Result<String, crate::ReadError>,
 ) -> Result<(), String> {
+    let credential_set = java
+        .keystore_password_credential
+        .as_deref()
+        .is_some_and(|c| !c.is_empty());
+    if java.keystore_password_prompt == Some(true) {
+        if credential_set {
+            return Err(catalog.text("run-password-two-sources", &[("path", Arg::Text(path))]));
+        }
+        let Some(file) = prompted_password_file(java, source) else {
+            return Err(catalog.text("run-no-prompt", &[("path", Arg::Text(path))]));
+        };
+        let file = file.to_string_lossy();
+        let typed =
+            read(&file).map_err(|e| catalog.text(e.message_id(), &[("path", Arg::Text(&file))]))?;
+        return add_keystore_password(launch, &typed, source.inherited)
+            .map_err(|e| launch_refusal(path, &e, catalog));
+    }
     if java
         .keystore_password_credential
         .as_deref()
