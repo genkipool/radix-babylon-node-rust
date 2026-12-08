@@ -20,7 +20,7 @@ use radixd_index_store::{
 };
 use radixd_indexer::seed_end;
 use radixd_ingest::vault_creation_order;
-use radixd_ledger_types::LedgerHashes;
+use radixd_ledger_types::{LedgerHashes, RoundInfo, round_update};
 
 use crate::node_db::NodeDb;
 use crate::rules::{
@@ -43,6 +43,11 @@ pub enum SeedFailure {
     EmptyNode,
     /// No epoch ended in the last `searched` versions the node still holds.
     NoEpochStart {
+        tip: u64,
+        searched: u64,
+    },
+    /// No round update in the last `searched` versions the node still holds.
+    NoRoundUpdate {
         tip: u64,
         searched: u64,
     },
@@ -103,6 +108,8 @@ pub struct SeedReport {
     pub creation_order_known: u64,
     pub creation_order_unknown: u64,
     pub creation_order_time: Duration,
+    /// The round the seeded index stands in.
+    pub round: Option<RoundInfo>,
 }
 
 struct Chunked<'a> {
@@ -226,12 +233,34 @@ pub fn seed(node: &NodeDb, store: &Store, epoch_search: u64) -> Result<SeedRepor
     fill_creation_order(node, store, &mut report)?;
     report.creation_order_time = started.elapsed();
 
-    let end = seed_end(tip, epoch_start, &roots).ok_or(SeedFailure::NoEpochStart {
+    let round = last_round(node, tip, epoch_search)?;
+    report.round = Some(round);
+    let end = seed_end(tip, epoch_start, &roots, &round).ok_or(SeedFailure::NoEpochStart {
         tip,
         searched: epoch_search,
     })?;
     store.commit(&end)?;
     Ok(report)
+}
+
+/// The last round update at or before `tip`, searching back at most `search` versions (an
+/// epoch start is a round update too, so the epoch search bounds this one).
+fn last_round(node: &NodeDb, tip: u64, search: u64) -> Result<RoundInfo, SeedFailure> {
+    let lowest = tip.saturating_sub(search).max(1);
+    let mut version = tip;
+    while version >= lowest {
+        let Some(raw) = node.raw_transaction(version)? else {
+            break;
+        };
+        if let Some(round) = round_update(&raw) {
+            return Ok(round);
+        }
+        version -= 1;
+    }
+    Err(SeedFailure::NoRoundUpdate {
+        tip,
+        searched: tip - version,
+    })
 }
 
 fn find_epoch_start(

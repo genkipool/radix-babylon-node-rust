@@ -8,11 +8,28 @@ use radix_common::prelude::*;
 use radixd_index_store::{Applied, Batch, Store, StoreError, Table};
 use radixd_ingest::Ancestry;
 use radixd_ledger_source::Transaction;
-use radixd_ledger_types::{LedgerHashes, LedgerTransactionReceipt, StreamVerifier, VerifyError};
+use radixd_ledger_types::{
+    LedgerHashes, LedgerTransactionReceipt, RoundInfo, StreamVerifier, VerifyError, round_update,
+};
 
 use crate::{IndexError, store_backed_ancestry, stretch_batch};
 
 const EPOCH_START: &[u8] = b"epoch_start";
+/// The last round update at or before the cursor: the epoch, round and proposer round
+/// timestamp the API reports with the cursor's state version.
+const ROUND: &[u8] = b"round";
+
+/// The round the index stands in (the last round update it has taken), `None` before any.
+///
+/// # Errors
+/// The store's, or a malformed row.
+pub fn ledger_round(store: &Store) -> Result<Option<RoundInfo>, PipelineError> {
+    store
+        .lookup(Table::Checkpoint, ROUND)
+        .map_err(PipelineError::Store)?
+        .map(|row| RoundInfo::from_bytes(&row).ok_or(PipelineError::BadCheckpoint))
+        .transpose()
+}
 
 /// Why a page could not be taken. After any of them, drop the pipeline and open it again.
 #[derive(Debug)]
@@ -76,8 +93,14 @@ fn decode_checkpoint(row: &[u8]) -> Option<(u64, LedgerHashes)> {
 /// `version`, and stream verification restarts at the epoch start `epoch_start`, whose roots are
 /// `roots` (the transactions after it up to `version` are then verified again, not re-indexed).
 /// `None` when `epoch_start` is after `version`.
+/// `round` is the last round update at or before `version`.
 #[must_use]
-pub fn seed_end(version: u64, epoch_start: u64, roots: &LedgerHashes) -> Option<Batch> {
+pub fn seed_end(
+    version: u64,
+    epoch_start: u64,
+    roots: &LedgerHashes,
+    round: &RoundInfo,
+) -> Option<Batch> {
     if epoch_start > version {
         return None;
     }
@@ -87,6 +110,7 @@ pub fn seed_end(version: u64, epoch_start: u64, roots: &LedgerHashes) -> Option<
         EPOCH_START.to_vec(),
         encode_checkpoint(epoch_start, roots),
     );
+    batch.put(Table::Checkpoint, ROUND.to_vec(), round.to_bytes().to_vec());
     Some(batch)
 }
 
@@ -135,6 +159,7 @@ impl Pipeline {
             .unwrap_or(0);
         let mut fresh: Vec<(u64, LedgerTransactionReceipt)> = Vec::new();
         let mut epoch_start = None;
+        let mut round = None;
         for t in page {
             let v = self
                 .verifier
@@ -145,6 +170,9 @@ impl Pipeline {
             }
             if v.epoch_change {
                 epoch_start = Some((v.state_version, v.identifiers.resultant_ledger_hashes));
+            }
+            if let Some(r) = round_update(&t.raw) {
+                round = Some(r);
             }
             fresh.push((v.state_version, v.receipt));
         }
@@ -165,6 +193,9 @@ impl Pipeline {
                 EPOCH_START.to_vec(),
                 encode_checkpoint(version, &roots),
             );
+        }
+        if let Some(round) = round {
+            batch.put(Table::Checkpoint, ROUND.to_vec(), round.to_bytes().to_vec());
         }
         match self.store.commit(&batch) {
             Ok(Applied::Written | Applied::AlreadyApplied) => self.ancestry.committed(),

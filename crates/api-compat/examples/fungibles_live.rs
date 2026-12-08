@@ -83,6 +83,16 @@ fn main() {
     let enc = AddressBech32Encoder::new(&network);
     let store = Store::open(Path::new(index), false).expect("index");
     let tip = store.cursor().expect("cursor").expect("a seeded index");
+    let state = radixd_api_compat::ledger_state(&store, "")
+        .expect("ledger state")
+        .expect("a round");
+    println!(
+        "index ledger state: {}",
+        serde_json::to_string(&state).unwrap()
+    );
+    if max == 0 {
+        return;
+    }
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .http_status_as_error(false)
         .build()

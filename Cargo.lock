@@ -1322,6 +1322,7 @@ dependencies = [
  "hex",
  "radix-common",
  "radixd-index-store",
+ "radixd-indexer",
  "serde",
  "serde_json",
  "ureq",

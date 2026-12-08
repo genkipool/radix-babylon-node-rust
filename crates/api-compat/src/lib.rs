@@ -6,7 +6,9 @@
 //! the index without I/O beyond reading it, so the HTTP layer only parses and serialises.
 
 pub mod fungibles;
+pub mod ledger;
 pub mod model;
 
 pub use fungibles::{FungiblesError, FungiblesRequest, fungibles_page, page_from_rows};
+pub use ledger::{LedgerStateError, iso_millis, ledger_state};
 pub use model::LedgerState;

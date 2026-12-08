@@ -17,6 +17,7 @@ use sbor::{define_single_versioned, define_versioned};
 mod accumulator;
 mod merkle;
 mod proofs;
+mod round;
 mod verify;
 
 pub use accumulator::EpochAccumulator;
@@ -24,6 +25,7 @@ pub use merkle::merkle_root;
 pub use proofs::{
     CheckedProof, ProofError, Validator, ValidatorSet, announced_set, check_proof, quorum,
 };
+pub use round::{RoundInfo, round_update};
 pub use verify::{StreamVerifier, Verified, VerifyError, is_epoch_change};
 
 /// What a transaction did, as the ledger records it.

@@ -13,6 +13,7 @@ use radix_common::crypto::{Hash, hash};
 use radix_common::prelude::DatabaseUpdate;
 use radix_common::prelude::*;
 use radix_engine_interface::api::ModuleId;
+use radix_engine_interface::blueprints::consensus_manager::LeaderProposalHistory;
 use radix_engine_interface::types::{Emitter, EventTypeIdentifier};
 use radix_substate_store_impls::state_tree::put_at_next_version;
 use radix_substate_store_impls::state_tree::tree_store::{
@@ -25,18 +26,20 @@ use radix_transactions::model::{
     KindedTransactionHashesV2, LedgerTransactionHash, LedgerTransactionHashesV2,
     RoundUpdateTransactionHash,
 };
+use radix_transactions::model::{LedgerTransaction, RoundUpdateTransactionV1, TransactionPayload};
 use radixd_index_store::{
     CREATION_ORDER_UNKNOWN, Store, StoreError, Table, decode_vault_balance, entity_vault_value,
     vault_balance_value,
 };
-use radixd_indexer::Pipeline;
+use radixd_indexer::{Pipeline, ledger_round};
 use radixd_ledger_types::{
     ApplicationEvent, ByPartition, BySubstate, CommittedTransactionIdentifiersV2, LedgerHashes,
-    LedgerStateChanges, LedgerTransactionOutcome, LedgerTransactionReceiptV1, SubstateChangeAction,
-    VersionedCommittedTransactionIdentifiers, VersionedLedgerTransactionReceipt,
+    LedgerStateChanges, LedgerTransactionOutcome, LedgerTransactionReceiptV1, RoundInfo,
+    SubstateChangeAction, VersionedCommittedTransactionIdentifiers,
+    VersionedLedgerTransactionReceipt,
 };
 use radixd_state_seed::node_db::{
-    ACCOUNT_CHANGES, ANCESTRY, IDENTIFIERS, NodeDb, RECEIPTS, SUBSTATES, TREE,
+    ACCOUNT_CHANGES, ANCESTRY, IDENTIFIERS, NodeDb, RAW_TRANSACTIONS, RECEIPTS, SUBSTATES, TREE,
 };
 use radixd_state_seed::rules::{
     AncestryRecordV1, SeedError, SubstateReference, VersionedAncestryRecord,
@@ -115,6 +118,27 @@ fn receipt_changing(epoch_change: bool, created: &[NodeId], vaults: &[NodeId]) -
         application_events: events,
     };
     scrypto_encode(&VersionedLedgerTransactionReceipt::from(receipt)).unwrap()
+}
+
+/// Versions 3 and 4 are round updates (epoch 7, rounds 30 and 31); the rest are not.
+fn raw_transaction(version: u64) -> Vec<u8> {
+    match version {
+        3 | 4 => LedgerTransaction::RoundUpdateV1(Box::new(RoundUpdateTransactionV1 {
+            proposer_timestamp_ms: 1_000 * version as i64,
+            epoch: Epoch::of(7),
+            round: Round::of(27 + version),
+            leader_proposal_history: LeaderProposalHistory {
+                gap_round_leaders: Vec::new(),
+                current_leader: 0,
+                is_fallback: false,
+            },
+        }))
+        .to_raw()
+        .unwrap()
+        .as_slice()
+        .to_vec(),
+        _ => b"not a round update".to_vec(),
+    }
 }
 
 fn identifiers(version: u64) -> Vec<u8> {
@@ -276,7 +300,14 @@ fn write_node_full(
     if wal_subdir {
         options.set_wal_dir(path.join("wal"));
     }
-    let mut families = vec![SUBSTATES, ANCESTRY, IDENTIFIERS, RECEIPTS, TREE];
+    let mut families = vec![
+        SUBSTATES,
+        ANCESTRY,
+        IDENTIFIERS,
+        RECEIPTS,
+        TREE,
+        RAW_TRANSACTIONS,
+    ];
     if history.account_changes.is_some() {
         families.push(ACCOUNT_CHANGES);
     }
@@ -299,6 +330,8 @@ fn write_node_full(
         if v < history.pruned_below {
             continue;
         }
+        db.put_cf(cf(RAW_TRANSACTIONS), v.to_be_bytes(), raw_transaction(v))
+            .unwrap();
         let created: &[NodeId] = if v == 2 { &[other_vault, w.vault] } else { &[] };
         let changed: &[NodeId] = if history.vault_changed_at.contains(&v) {
             &[w.vault]
@@ -359,6 +392,13 @@ fn a_seed_reads_a_fixed_view_and_the_pipeline_resumes_at_the_epoch_start() {
     assert_eq!(report.epoch_start_roots, Some(roots(3)));
     assert_eq!((report.vault_balances, report.vault_resources), (1, 2));
     assert_eq!((report.parents, report.entity_vaults), (3, 1));
+    let round = RoundInfo {
+        epoch: 7,
+        round: 31,
+        proposer_timestamp_ms: 4_000,
+    };
+    assert_eq!(report.round, Some(round));
+    assert_eq!(ledger_round(&store).unwrap(), Some(round));
     assert_eq!(
         (report.creation_order_known, report.creation_order_unknown),
         (1, 0)

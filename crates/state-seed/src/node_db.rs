@@ -24,6 +24,7 @@ pub const ANCESTRY: &str = "substate_node_ancestry_records";
 pub const IDENTIFIERS: &str = "committed_transaction_identifiers";
 pub const RECEIPTS: &str = "transaction_receipts";
 pub const TREE: &str = "state_hash_tree_nodes";
+pub const RAW_TRANSACTIONS: &str = "raw_ledger_transactions";
 /// Optional: only on nodes with `db.account_change_index.enable`.
 pub const ACCOUNT_CHANGES: &str = "account_change_state_versions";
 
@@ -57,7 +58,14 @@ impl NodeDb {
         if wal.is_dir() {
             options.set_wal_dir(&wal);
         }
-        let mut families = vec![SUBSTATES, ANCESTRY, IDENTIFIERS, RECEIPTS, TREE];
+        let mut families = vec![
+            SUBSTATES,
+            ANCESTRY,
+            IDENTIFIERS,
+            RECEIPTS,
+            TREE,
+            RAW_TRANSACTIONS,
+        ];
         let has_account_changes = DB::list_cf(&options, primary)?
             .iter()
             .any(|name| name == ACCOUNT_CHANGES);
@@ -109,6 +117,16 @@ impl NodeDb {
         let receipt = self.db.get_cf(self.family(RECEIPTS)?, key)?;
         let ids = self.db.get_cf(self.family(IDENTIFIERS)?, key)?;
         Ok(receipt.zip(ids))
+    }
+
+    /// The stored raw transaction of `version` (`None`: pruned or not committed).
+    ///
+    /// # Errors
+    /// RocksDB's.
+    pub fn raw_transaction(&self, version: u64) -> Result<Option<Vec<u8>>, SeedFailure> {
+        Ok(self
+            .db
+            .get_cf(self.family(RAW_TRANSACTIONS)?, version.to_be_bytes())?)
     }
 
     /// Calls `f` on every row of a family, in key order, without filling the block cache.
