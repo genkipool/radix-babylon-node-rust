@@ -1,17 +1,32 @@
 # Threat model (kept per delivery; plan §4.6)
 
-## F0 — surface today
+## F1 — surface today
 
-| Input | Who controls it | Handling |
-|---|---|---|
-| `radixd.toml` | the operator (or whoever can write the config directory) | parsed by `toml`, unknown keys and values refused, schema version checked; nothing executed |
-| `RADIXD_<SECTION>__<KEY>` environment | the operator, systemd, containers | only known keys accepted; errors name the variable, never its value |
-| command line | the local user | fixed command set; unknown commands exit 2 |
+`radixd` supervises the official Java node and gives it an operator CLI, an admin socket and an
+MCP server. Each input below says who can reach it and what stops misuse.
 
-No network listener, no file written, no secret read in F0.
+| Input | Who controls it | Handling | Tests |
+|---|---|---|---|
+| `radixd.toml` | the operator (or whoever can write the config directory) | parsed by `toml`, unknown keys and values refused, schema version checked; values never reach a shell; nothing executed | fuzz (`config/src/fuzz_tests.rs`) |
+| `RADIXD_<SECTION>__<KEY>` environment | the operator, systemd, containers | only known keys accepted; errors name the variable, never its value | unit |
+| command line | the local user | fixed command set; unknown commands exit 2; actions that open APIs to the network or replace data need `--yes` | unit, integration |
+| admin socket `radix/admin/1` | local processes that can open the socket | created `0600` (the node's user and root only); the caller's uid/pid come from the kernel (`SO_PEERCRED`), never from the request; requests capped at 4 KiB and 200 ms per client; exact shape checked; settings are dangerous unless allow-listed, and dangerous ones need root; every action is appended to a `0600` audit log **before** it runs, and refused if that write fails | fuzz (`admin-core/src/fuzz_tests.rs`), unit, integration (`tests/actions.rs`) |
+| MCP on stdio | the AI agent the operator started | lines capped at 64 KiB, arguments at 1 KiB; read tools return counts and summaries only (no peer addresses); action tools only *ask* the admin socket, so the service applies the same tiers and audit as for the CLI | fuzz (`mcp/src/fuzz_tests.rs`), official MCP inspector |
+| metrics listener (TCP) | local processes (loopback) | loopback only: any other bind address is refused when the config is checked; request head capped, timeouts per client; serves only counters, never configuration or secrets | unit |
+| HTTPS downloads (`init`, `update`, `snapshot fetch`) | the release host, or a snapshot publisher | curl limited to `--proto =https` (and `file:` for local snapshots), TLS ≥ 1.2; node releases checked against sha256 sums compiled into radix-cli; release JSON and snapshot manifests are untrusted text | fuzz (`cli/src/parser_fuzz_tests.rs`) |
+| snapshot archive | whoever published it | sha256 checked before use; listed before unpacking and refused if any entry is outside `state_manager/` (absolute paths, `..`); unpacked with `--no-same-owner`; never carries peers, the safety store, keys or settings; the previous database is kept and restored if the node does not come back healthy | fuzz, unit, VM test |
+| keystore password | the operator at each start | read through `systemd-ask-password` or a credential file; never in `radixd.toml`, logs, metrics or `status`; passed to the node as a file, not an argument | unit, integration |
+| node `.config` and environment file | the operator | read for paths and ports only; `import` reads the unit babylon-nodecli wrote without executing it | unit |
+| Core API stream route (N10a, fork) | clients of the Core API (loopback by default) | page size 1–1000 and a byte cap; pruned history answers 410 with the first stored version | live diff against the official stream, fuzzed by requests |
+| ledger database (fork) | the node | write-ahead log kept where the official build replays it, so either build can open the other's database without losing writes; radixd also moves logs an earlier fork build left in `state_manager/wal` back before each start and snapshot | RocksDB interoperability tests (fork), integration (`tests/wal_layout.rs`) |
+
+Not exposed in F1: no listener on a public interface by default, no remote MCP, no iroh. Dangerous
+actions (shortening history, keys, binaries, public HTTP) are offered only to root on the local
+CLI until wallet approval exists (plan §3.7, F5).
 
 ## Rules that hold from now on
 
 - Secrets never in `radixd.toml`, logs, metrics or `status` (plan §3.1).
 - `unsafe` forbidden workspace-wide; any exception budgeted with a `SAFETY:` note.
 - Every reader of attacker-controlled bytes gets a fuzz target before it ships (plan §4.3).
+- Every action that changes the node is decided by the service and audited before it runs.

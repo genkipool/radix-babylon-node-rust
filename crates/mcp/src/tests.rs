@@ -182,4 +182,9 @@ fn protocol_errors_and_notifications() {
     assert_eq!(handle(r#"{"jsonrpc":"2.0"}"#, &fake), None);
     let long = format!(r#"{{"x":"{}"}}"#, "y".repeat(MAX_LINE_BYTES));
     assert_eq!(ask(&long)["error"]["code"], -32600);
+    // The limit itself is allowed; one byte more is not.
+    let base = r#"{"jsonrpc":"2.0","id":7,"method":"ping"}"#;
+    let at_limit = format!("{base}{}", " ".repeat(MAX_LINE_BYTES - base.len()));
+    assert_eq!(ask(&at_limit)["result"], serde_json::json!({}));
+    assert_eq!(ask(&format!("{at_limit} "))["error"]["code"], -32600);
 }

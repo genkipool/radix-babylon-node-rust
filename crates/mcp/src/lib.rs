@@ -215,7 +215,7 @@ fn tools_list() -> Value {
             tool("node_restart", "Stops the Java node and starts it again at once (radixd keeps running). The node is down for its stop and boot. Recorded in the audit log.", &none, &acts(false)),
             tool("node_stop", "Stops the Java node and keeps it stopped until node_start (radixd keeps running). A validator stops validating. Recorded in the audit log.", &none, &acts(true)),
             tool("node_start", "Starts the Java node stopped by node_stop. Recorded in the audit log.", &none, &acts(true)),
-            tool("config_set", "Changes one routine radixd.toml setting (java.stop_grace_seconds, metrics.enabled, snapshots.enabled, iroh.relay.enabled, archive.enabled), checks it and reloads; the answer lists settings that wait for a restart. Other keys are refused here. Recorded in the audit log.", &set_schema, &acts(true)),
+            tool("config_set", "Changes one routine radixd.toml setting (java.stop_grace_seconds, metrics.enabled, snapshots.enabled, iroh.relay.enabled, archive.enabled), checks it and reloads; the answer lists settings that wait for a restart. Other keys are refused here. Recorded in the audit log. radixd must be able to write radixd.toml: an install made by radix-cli init keeps it root-owned, so there the change is refused (config-write) and is made with radix-cli config set as root.", &set_schema, &acts(true)),
         ],
         "ttlMs": 0,
         "cacheScope": "private",

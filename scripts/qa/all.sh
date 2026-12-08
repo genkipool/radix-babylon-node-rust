@@ -4,7 +4,8 @@
 #
 # Gates whose subject does not exist yet (no recorded cases, no benchmarks, no ported unit) say so
 # and are reported with "applicable":false: present and wired, never silently green.
-# Mutation testing, miri, sanitizers, long fuzzing, Kani and Quint run on a schedule (mutants.sh).
+# Mutation testing runs before each phase gate and on a schedule (scripts/qa/mutants.sh); miri,
+# sanitizers, long fuzzing, Kani and Quint join it with the phases that need them.
 set -uo pipefail
 export LC_ALL=C
 ulimit -c 0
