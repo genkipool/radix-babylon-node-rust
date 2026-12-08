@@ -35,9 +35,10 @@ pub struct UnitSpec<'a> {
 /// - `ReadWritePaths` reopens what the node writes under the protected trees (`babylon-nodecli`
 ///   puts the ledger in `/home` or `/etc`); a `-` prefix skips a directory that does not exist yet.
 /// - `LimitNPROC` and `LimitMEMLOCK` are those of the node's own unit.
-/// - `RestartPreventExitStatus=2`: radixd restarts the Java node itself and exits 2 only for what
-///   a restart cannot mend (configuration, credential, socket), which systemd then leaves stopped
-///   instead of retrying every few seconds forever.
+/// - `RestartPreventExitStatus=2 243`: radixd restarts the Java node itself and exits 2 only for
+///   what a restart cannot mend (configuration, credential, socket); 243 is systemd's own exit
+///   when it cannot load a credential (a missing `.cred` file). systemd then leaves the service
+///   stopped instead of retrying every few seconds forever.
 #[must_use]
 pub fn unit(spec: &UnitSpec<'_>) -> String {
     let timeout = spec.stop_grace_seconds.saturating_add(30);
@@ -81,7 +82,7 @@ KillMode=mixed
 TimeoutStopSec={timeout}
 Restart=on-failure
 RestartSec=5
-RestartPreventExitStatus=2
+RestartPreventExitStatus=2 243
 RuntimeDirectory=radixd
 RuntimeDirectoryMode=0750
 LimitNOFILE=65536
