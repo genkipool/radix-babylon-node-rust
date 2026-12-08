@@ -183,6 +183,14 @@ fn steps(
         fetch(release, &spec.dir, host)?;
         check_dist(&spec.dist, host)?;
     }
+    // init runs as root, which opens anything: the node runs as `user`, who must reach the
+    // distribution through every folder above it.
+    let core = format!("{}/bin/core", spec.dist);
+    let library = format!("{}/libcorerust.so", spec.dist);
+    let as_user = ["-u", user, "--", "test", "-x", &core, "-a", "-r", &library];
+    if host.command("runuser", &as_user).is_none() {
+        return Err(("init-dist-not-for-user", "path", spec.dist.clone()));
+    }
     run(host, "install", &["-d", "-m", "0755", "/etc/radixd"])?;
     let config = spec.file("node.config");
     let env = spec.file("environment");

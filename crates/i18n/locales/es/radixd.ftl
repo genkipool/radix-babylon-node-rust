@@ -53,7 +53,10 @@ warning-archive-without-destination = Opción Archivo activada sin destino: el h
 run-no-dist-dir = { $path } no dice dónde está el nodo Java: fija [java] dist_dir.
 run-no-config-file = { $path } no dice qué configuración del nodo usar: fija [java] config_file.
 run-env-file-line = La línea { $line } del fichero de entorno indicado en { $path } no es NOMBRE=valor.
-run-cannot-start = No se pudo arrancar el nodo Java ({ $program }). Se volverá a intentar.
+run-cannot-start = No se pudo arrancar el nodo Java ({ $program }): { $reason }. Se volverá a intentar.
+run-reason-missing = no existe él o su carpeta de trabajo
+run-reason-permission = el usuario del servicio no puede abrirlo ni su carpeta de trabajo (revisa dueños y permisos de las carpetas que lo contienen)
+run-reason-other = el sistema se negó a ejecutarlo
 run-started = Nodo Java arrancado (proceso { $pid }).
 run-exited = El nodo Java se ha parado. Se reinicia en { $seconds } s (reinicio { $restarts }).
 run-hung = El nodo Java ha dejado de responder después de estar activo. Se reinicia.
@@ -180,6 +183,7 @@ init-no-unit-user = { $path } no dice qué usuario ejecuta el nodo (User=): el s
 init-next-pair = Siguiente: { $name } systemd start --type={ $type }. Comparte el ledger del nodo que ya hay: arrancar uno para el otro, y nunca corren a la vez. Tras un reinicio vuelve el primero.
 systemd-no-type = Esta máquina no tiene un nodo { $type } instalado con init. Los tipos son full y validator.
 init-shared-indexes = El ledger compartido tiene los índices en { $state }, y el nodo nunca los cambia sobre un ledger: ejecuta init sin --indexes, o con --indexes={ $state }.
+init-dist-not-for-user = El usuario del nodo no puede ejecutar { $path }/bin/core ni leer su libcorerust.so: alguna carpeta por encima es privada (por ejemplo, la de otro nodo). Pon la distribución donde ese usuario llegue, o usa --version.
 init-no-dist = No hay distribución del nodo en { $path }: debe contener bin/core.
 init-no-library = Falta la librería nativa del nodo: { $path }. Pon libcorerust.so junto a bin/ en la distribución.
 init-exists = { $path } ya existe: init nunca sustituye una instalación. Para un nodo que lleva babylon-nodecli, usa import.

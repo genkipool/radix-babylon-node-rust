@@ -81,6 +81,7 @@ fn a_missing_user_is_made_and_a_validator_is_told_how_to_register() {
     for ok in [
         "useradd --system --user-group --no-create-home --home-dir /var/node --shell /usr/sbin/nologin val",
         "install -d -m 0750 -o val -g val /var/node /var/node/ledger",
+        "runuser -u val -- test -x /opt/node/bin/core -a -r /opt/node/libcorerust.so",
         "install -d -m 0755 /etc/radixd",
         "chown root:val /var/node/node.config",
         "chmod 0640 /var/node/node.config",
@@ -184,6 +185,7 @@ fn a_failed_step_is_named_and_stops_the_rest() {
     for ok in [
         "id -u radixd",
         "install -d -m 0750 -o radixd -g radixd /srv/radixd /srv/radixd/ledger",
+        "runuser -u radixd -- test -x /opt/node/bin/core -a -r /opt/node/libcorerust.so",
         "install -d -m 0755 /etc/radixd",
     ] {
         h.commands.borrow_mut().insert(ok.to_owned(), String::new());
@@ -219,3 +221,27 @@ fn a_failed_step_is_named_and_stops_the_rest() {
 
 #[path = "init_tpm2_tests.rs"]
 mod tpm2;
+
+#[test]
+fn a_distribution_the_node_user_cannot_reach_is_refused_before_any_file() {
+    let mut h = host();
+    h.commands_succeed = false;
+    let ok = host();
+    let _ = init_with(&ok, &["--network=stokenet", &format!("--dist={DIST}")]);
+    for r in ok.ran.borrow().iter() {
+        let r = r.split(" <").next().unwrap();
+        if !r.starts_with("runuser") {
+            h.commands.borrow_mut().insert(r.to_owned(), String::new());
+        }
+    }
+    let out = init_with(&h, &["--network=stokenet", &format!("--dist={DIST}")]);
+    assert_eq!(out.code, exit::CRITICAL);
+    assert!(out.stderr.contains("/opt/node/bin/core"), "{out:?}");
+    assert!(h.mode(DEFAULT_CONFIG).is_none());
+    assert!(
+        ok.ran.borrow().contains(
+            &"runuser -u radixd -- test -x /opt/node/bin/core -a -r /opt/node/libcorerust.so"
+                .to_owned()
+        )
+    );
+}
