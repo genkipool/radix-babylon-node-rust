@@ -57,7 +57,7 @@ fn a_new_stokenet_node_gets_its_user_files_credential_and_unit_in_order() {
     );
     assert!(ran.contains(&"chmod 0600 /srv/radixd/keystore-password.cred".to_owned()));
     let unit = h.get(UNIT_PATH);
-    assert!(unit.contains("RestartPreventExitStatus=2"));
+    assert!(unit.contains("\nRestartPreventExitStatus=2 243\n"));
     assert!(unit.contains("ExecStart=/usr/local/bin/radixd run /etc/radixd/radixd.toml"));
     assert!(
         unit.contains(
