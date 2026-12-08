@@ -160,3 +160,59 @@ fn the_node_command_takes_an_action_and_an_optional_file() {
         );
     }
 }
+
+const WITH_URLS: &str = "schema_version = 1\nnetwork = \"stokenet\"\nnode_type = \"full\"\n[java]\nhealth_url = \"http://n:3334/system/health\"\nconfig_file = \"node.config\"\n";
+
+#[test]
+fn the_read_tools_summarise_the_node_s_own_apis() {
+    let c = catalog(Lang::En);
+    let h = FakeHost::of(WITH_URLS);
+    h.files.borrow_mut().insert(
+        "node.config".into(),
+        Ok("api.prometheus.port=4337\n".into()),
+    );
+    let tools = HostTools {
+        host: &h,
+        path: "f".into(),
+        vars: vec![],
+        catalog: &c,
+    };
+    // Nothing answers yet: each says where it looked.
+    for why in [
+        tools.sync().unwrap_err(),
+        tools.peers().unwrap_err(),
+        tools.metrics("").unwrap_err(),
+    ] {
+        assert!(why.contains("did not answer"), "{why}");
+    }
+    let mut http = h.http.borrow_mut();
+    http.insert(
+        "http://n:3334/system/network-sync-status".into(),
+        r#"{"sync_status":{"current_state_version":5,"target_state_version":8}}"#.into(),
+    );
+    http.insert(
+        "http://n:3334/system/health".into(),
+        r#"{"status":"SYNCING"}"#.into(),
+    );
+    http.insert(
+        "http://n:3334/system/peers".into(),
+        r#"{"peers":[{"channels":[{"type":"IN"}]}]}"#.into(),
+    );
+    http.insert(
+        "http://127.0.0.1:4337/prometheus/metrics".into(),
+        "rn_a 1\njvm_b 2\n".into(),
+    );
+    drop(http);
+    assert_eq!(tools.sync().unwrap()["versions_behind"], 3);
+    assert_eq!(tools.peers().unwrap()["inbound_channels"], 1);
+    let m = tools.metrics("rn_").unwrap();
+    assert_eq!(m["samples"].as_object().unwrap().len(), 1, "{m}");
+    let bad = FakeHost::of("not toml [");
+    let tools = HostTools {
+        host: &bad,
+        path: "f".into(),
+        vars: vec![],
+        catalog: &c,
+    };
+    assert!(tools.sync().is_err() && tools.peers().is_err() && tools.metrics("").is_err());
+}

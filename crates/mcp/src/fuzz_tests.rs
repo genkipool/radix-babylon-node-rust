@@ -21,6 +21,15 @@ impl Tools for Fake {
     fn doctor(&self) -> Result<Value, String> {
         Ok(json!({ "schema": 1 }))
     }
+    fn sync(&self) -> Result<Value, String> {
+        Ok(json!({ "versions_behind": 0 }))
+    }
+    fn peers(&self) -> Result<Value, String> {
+        Ok(json!({ "peers": 3 }))
+    }
+    fn metrics(&self, prefix: &str) -> Result<Value, String> {
+        Ok(json!({ "prefix": prefix }))
+    }
     fn act(&self, _op: &Operation) -> Result<Value, String> {
         Err("refused".to_owned())
     }

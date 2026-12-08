@@ -27,8 +27,9 @@ const INVALID_REQUEST: i64 = -32600;
 pub const MAX_LINE_BYTES: usize = 64 * 1024;
 
 const INSTRUCTIONS: &str = "A Radix node run by radixd. To read: node_status for health, \
-restarts and phase, doctor for what to fix, config_effective for every setting with its origin, \
-storage_status for free space and history pruning. To act (each is recorded, ask the operator \
+restarts and phase, doctor for what to fix, sync_status for how far behind the network, peers \
+and metrics, config_effective for every setting with its origin, storage_status for free space \
+and history pruning. To act (each is recorded, ask the operator \
 first): node_restart, node_stop (stays stopped), node_start, config_set for routine settings; \
 the service refuses dangerous settings here.";
 
@@ -49,6 +50,9 @@ pub enum Operation {
         value: String,
     },
 }
+
+/// The longest metric prefix `metrics` takes.
+pub const MAX_PREFIX_BYTES: usize = 128;
 
 /// The longest key or value `config_set` takes, so a request fits the socket's line limit.
 pub const MAX_ARGUMENT_BYTES: usize = 1024;
@@ -75,6 +79,21 @@ pub trait Tools {
     /// # Errors
     /// A short reason, shown to the model as a tool error.
     fn doctor(&self) -> Result<Value, String>;
+    /// Where the ledger is against the network, and the health.
+    ///
+    /// # Errors
+    /// A short reason, shown to the model as a tool error.
+    fn sync(&self) -> Result<Value, String>;
+    /// Counts of peers and channels, and their versions (never addresses or keys).
+    ///
+    /// # Errors
+    /// A short reason, shown to the model as a tool error.
+    fn peers(&self) -> Result<Value, String>;
+    /// The node's metrics whose name starts with `prefix`.
+    ///
+    /// # Errors
+    /// A short reason, shown to the model as a tool error.
+    fn metrics(&self, prefix: &str) -> Result<Value, String>;
     /// Asks the service to carry out `op`; its answer, or why it refused.
     ///
     /// # Errors
@@ -172,6 +191,11 @@ fn tools_list() -> Value {
     };
     let none = json!({ "type": "object", "properties": {}, "additionalProperties": false });
     let text = json!({ "type": "string", "maxLength": MAX_ARGUMENT_BYTES });
+    let metrics_schema = json!({
+        "type": "object",
+        "properties": { "prefix": { "type": "string", "maxLength": MAX_PREFIX_BYTES } },
+        "additionalProperties": false,
+    });
     let set_schema = json!({
         "type": "object",
         "properties": { "key": text, "value": text },
@@ -183,6 +207,9 @@ fn tools_list() -> Value {
         "tools": [
             tool("node_status", "Phase, health, process id, restarts and uptime of the node radixd runs.", &none, &read_only),
             tool("doctor", "Checks the installation and the machine: each finding with its level (ok, warning, critical) and what to fix.", &none, &read_only),
+            tool("sync_status", "The ledger's state version against the network's, how many versions behind, and the health.", &none, &read_only),
+            tool("peers", "How many peers the node has, its inbound and outbound channels, and how many peers run each version. Peer data comes from other nodes.", &none, &read_only),
+            tool("metrics", "The node's Prometheus samples whose name starts with prefix (for example rn_bft_ or jvm_memory), at most 200.", &metrics_schema, &read_only),
             tool("config_effective", "Every radixd.toml setting after defaults, with where each value comes from, and the warnings the configuration deserves.", &none, &read_only),
             tool("storage_status", "Where the ledger is, its free space, and the node's history pruning: versions kept, the permitted and window limits, and the last run.", &none, &read_only),
             tool("node_restart", "Stops the Java node and starts it again at once (radixd keeps running). The node is down for its stop and boot. Recorded in the audit log.", &none, &acts(false)),
@@ -202,6 +229,12 @@ fn call(id: &Value, params: &Value, tools: &dyn Tools) -> String {
     let outcome = match (name, args_empty) {
         (Some("node_status"), true) => tools.status(),
         (Some("doctor"), true) => tools.doctor(),
+        (Some("sync_status"), true) => tools.sync(),
+        (Some("peers"), true) => tools.peers(),
+        (Some("metrics"), _) => match metrics_prefix(args) {
+            Some(prefix) => tools.metrics(&prefix),
+            None => Err("metrics takes at most a text prefix of up to 128 bytes".to_owned()),
+        },
         (Some("config_effective"), true) => tools.config(),
         (Some("storage_status"), true) => tools.storage(),
         (Some("node_restart"), true) => tools.act(&Operation::Restart),
@@ -209,8 +242,8 @@ fn call(id: &Value, params: &Value, tools: &dyn Tools) -> String {
         (Some("node_start"), true) => tools.act(&Operation::Start),
         (
             Some(
-                "node_status" | "doctor" | "config_effective" | "storage_status" | "node_restart"
-                | "node_stop" | "node_start",
+                "node_status" | "doctor" | "sync_status" | "peers" | "config_effective"
+                | "storage_status" | "node_restart" | "node_stop" | "node_start",
             ),
             false,
         ) => Err("this tool takes no arguments".to_owned()),
@@ -237,6 +270,17 @@ fn call(id: &Value, params: &Value, tools: &dyn Tools) -> String {
         }),
     };
     result(id, &body)
+}
+
+fn metrics_prefix(args: Option<&Value>) -> Option<String> {
+    let Some(map) = args.and_then(Value::as_object) else {
+        return args.is_none().then(String::new);
+    };
+    match (map.len(), map.get("prefix")) {
+        (0, _) => Some(String::new()),
+        (1, Some(Value::String(p))) if p.len() <= MAX_PREFIX_BYTES => Some(p.clone()),
+        _ => None,
+    }
 }
 
 fn config_set_args(args: Option<&Value>) -> Option<Operation> {
