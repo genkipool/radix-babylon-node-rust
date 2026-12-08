@@ -7,7 +7,7 @@ usage =
       config get <key> [file]          show a setting and where it comes from
       config set <key> <value> [file]  change a setting (checked first)
       run [file]              run the node (service)
-      init --network=stokenet|mainnet --dist=DIR|--version=VERSION [--type=full|validator] [--indexes=on|off] [--dir=DIR] [--host-ip=IP] [--user=NAME] [--tpm2]
+      init --network=stokenet|mainnet --dist=DIR|--version=VERSION [--type=full|validator] [--indexes=on|off] [--dir=DIR] [--host-ip=IP] [--user=NAME] [--tpm2|--ask-password]
                               a new node from nothing (as root): user, files, credential and unit
       systemd start|stop|restart [--type=full|validator]  the radixd service; start waits until the node answers
       systemd unit [--user=NAME] [file]  print the hardened systemd unit for radixd
@@ -285,3 +285,8 @@ snapshot-installed = The snapshot is in place and the node answers. The previous
 snapshot-installed-stopped = The snapshot is in place; the node was stopped and stays stopped (start it with radix-cli systemd start). The previous database stays in { $old }.
 snapshot-rolled-back = The node did not come back healthy on the snapshot, so the previous database is back. The snapshot stays in { $failed }. What the start said: { $reason }
 snapshot-rollback-failed = The node did not come back healthy on the snapshot, and putting the previous database back failed. By hand: stop the node, move { $failed } away and { $old } to state_manager, and start it. What the start said: { $reason }
+keystore-prompt = Keystore password of the radixd node:
+init-ask-password = The keystore password is typed at each start, never kept: radix-cli systemd start asks for it here; after a reboot, answer with sudo systemd-tty-ask-password-agent. The first start makes the key with the password typed then, so type it carefully.
+systemd-no-password = The service { $unit } did not ask for the keystore password within a minute, or the answer was not given. Look at journalctl -u { $unit } -n 50.
+run-password-two-sources = { $path } sets both keystore_password_prompt and keystore_password_credential. Keep one: a typed password or a kept one.
+run-no-prompt = { $path } has the keystore password typed at each start, but radixd was not started by the unit that asks for it. Start it from the unit "radix-cli systemd unit" prints.

@@ -106,7 +106,7 @@ fn a_node_sharing_a_ledger_has_its_own_files_and_the_first_ones_flags() {
     );
     assert_eq!(s.toml_path(), "/etc/radixd/validator.toml");
     assert_eq!(s.unit_name(), "radixd-validator");
-    let toml = radixd_toml(&s, "/srv/radixd/validator-keystore-password.cred");
+    let toml = radixd_toml(&s, Some("/srv/radixd/validator-keystore-password.cred"));
     assert!(toml.contains("config_file = \"/srv/radixd/validator-node.config\""));
     assert!(toml.contains("environment_file = \"/srv/radixd/validator-environment\""));
 }
@@ -157,7 +157,7 @@ fn the_environment_has_the_r1_and_r2_profiles_and_no_password() {
 fn radixd_toml_is_valid_and_points_at_the_files() {
     let text = radixd_toml(
         &spec(InitNetwork::Stokenet, InitType::Validator),
-        "/srv/radixd/keystore-password.cred",
+        Some("/srv/radixd/keystore-password.cred"),
     );
     let checked = radixd_config::check(&text, std::iter::empty::<(&str, &str)>()).unwrap();
     assert!(checked.warnings.is_empty(), "{:?}", checked.warnings);

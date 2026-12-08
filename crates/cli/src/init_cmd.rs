@@ -35,17 +35,24 @@ struct InitArgs {
     /// The release to fetch, if `--version` names one.
     version: Option<String>,
     tpm2: Tpm2,
+    /// `--ask-password`: the keystore password is typed at each start, not kept.
+    ask: bool,
 }
 
 fn init_args(args: &[&str]) -> Option<InitArgs> {
     let mut network = None;
     let mut tpm2_asked = false;
+    let mut ask = false;
     let mut indexes = Some(true);
     let mut node_type = Some(InitType::Full);
     let (mut dist, mut dir, mut host_ip, mut user, mut version) = (None, None, None, None, None);
     for a in args {
         if *a == "--tpm2" {
             tpm2_asked = true;
+            continue;
+        }
+        if *a == "--ask-password" {
+            ask = true;
             continue;
         }
         let (key, value) = a.split_once('=')?;
@@ -76,7 +83,8 @@ fn init_args(args: &[&str]) -> Option<InitArgs> {
         _ => return None,
     };
     let user = user.unwrap_or_else(|| "radixd".to_owned());
-    if !absolute(&dir) || user.is_empty() {
+    // A password typed at each start is sealed nowhere.
+    if !absolute(&dir) || user.is_empty() || (ask && tpm2_asked) {
         return None;
     }
     let spec = InitSpec {
@@ -98,6 +106,7 @@ fn init_args(args: &[&str]) -> Option<InitArgs> {
         user,
         version,
         tpm2,
+        ask,
     })
 }
 
@@ -142,6 +151,7 @@ fn steps(
     user: &str,
     fetched: Option<&Release>,
     tpm2: Tpm2,
+    ask: Option<&str>,
     host: &dyn Host,
 ) -> Result<(Vec<String>, bool), Stop> {
     let (toml, unit_file) = (spec.toml_path(), unit_path(spec));
@@ -196,8 +206,11 @@ fn steps(
     let env = spec.file("environment");
     write(host, &config, &node_config(spec), user)?;
     write(host, &env, &environment(spec), user)?;
-    let (cred, sealed) = keystore_credential(spec, tpm2, host)?;
-    write(host, &toml, &radixd_toml(spec, &cred), user)?;
+    let (cred, sealed) = match ask {
+        Some(_) => (None, false),
+        None => keystore_credential(spec, tpm2, host).map(|(c, s)| (Some(c), s))?,
+    };
+    write(host, &toml, &radixd_toml(spec, cred.as_deref()), user)?;
     let mut writable = vec![spec.dir.clone()];
     writable.extend(spec.shared.as_ref().map(|s| s.location.clone()));
     let text = unit(&UnitSpec {
@@ -207,14 +220,17 @@ fn steps(
         stop_grace_seconds: radixd_config::DEFAULT_STOP_GRACE_SECONDS,
         writable: &writable,
         state_directory: true,
-        keystore_password_credential: Some(&cred),
+        keystore_password_credential: cred.as_deref(),
         conflicts: spec.shared.as_ref().map(|_| FIRST_UNIT),
+        ask_password: ask,
     });
     host.create_new(&unit_file, &text)
         .map_err(|e| (e.message_id(), "path", unit_file.clone()))?;
     // A unit holds no secret, and `systemctl cat` should work for anyone.
     run(host, "chmod", &["0644", &unit_file])?;
-    let written = vec![config, env, toml, cred, unit_file];
+    let mut written = vec![config, env, toml];
+    written.extend(cred);
+    written.push(unit_file);
     Ok((written, sealed))
 }
 
@@ -224,6 +240,7 @@ pub(crate) fn init(name: &str, args: &[&str], catalog: &Catalog, host: &dyn Host
         mut user,
         version,
         tpm2,
+        ask,
     }) = init_args(args)
     else {
         return Outcome::err(
@@ -293,7 +310,9 @@ pub(crate) fn init(name: &str, args: &[&str], catalog: &Catalog, host: &dyn Host
     ];
     let exists = |p: &str| host.mode(p).is_some() || host.read(p).is_ok();
     let before: Vec<bool> = ours.iter().map(|p| exists(p)).collect();
-    match steps(&spec, &user, fetched, tpm2, host) {
+    let prompt = catalog.text("keystore-prompt", &[]);
+    let ask = ask.then_some(prompt.as_str());
+    match steps(&spec, &user, fetched, tpm2, ask, host) {
         Ok((written, sealed)) => {
             let mut out = String::new();
             for path in &written {
@@ -303,6 +322,9 @@ pub(crate) fn init(name: &str, args: &[&str], catalog: &Catalog, host: &dyn Host
             }
             if sealed {
                 out.push_str(&line(catalog.text("init-sealed-tpm2", &[])));
+            }
+            if ask.is_some() {
+                out.push_str(&line(catalog.text("init-ask-password", &[])));
             }
             let next = match (spec.shared.is_some(), spec.node_type) {
                 (true, _) => "init-next-pair",

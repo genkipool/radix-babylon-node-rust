@@ -11,6 +11,7 @@ fn the_unit_runs_radixd_with_an_orderly_stop_and_hardening() {
         state_directory: false,
         keystore_password_credential: None,
         conflicts: None,
+        ask_password: None,
     });
     for line in [
         "ExecStart=/usr/local/bin/radixd run /etc/radixd/radixd.toml",
@@ -50,6 +51,7 @@ fn the_unit_runs_radixd_with_an_orderly_stop_and_hardening() {
             state_directory: false,
             keystore_password_credential: Some(cred),
             conflicts: None,
+            ask_password: None,
         });
         assert!(text.lines().any(|l| l == line), "missing {line}");
     }

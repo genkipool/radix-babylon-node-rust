@@ -7,7 +7,7 @@ usage =
       config get <clave> [fichero]           muestra un ajuste y de dónde sale
       config set <clave> <valor> [fichero]   cambia un ajuste (se comprueba antes)
       run [fichero]           ejecuta el nodo (servicio)
-      init --network=stokenet|mainnet --dist=DIR|--version=VERSIÓN [--type=full|validator] [--indexes=on|off] [--dir=DIR] [--host-ip=IP] [--user=NOMBRE] [--tpm2]
+      init --network=stokenet|mainnet --dist=DIR|--version=VERSIÓN [--type=full|validator] [--indexes=on|off] [--dir=DIR] [--host-ip=IP] [--user=NOMBRE] [--tpm2|--ask-password]
                               un nodo nuevo desde cero (como root): usuario, ficheros, credencial y unidad
       systemd start|stop|restart [--type=full|validator]  el servicio radixd; start espera a que el nodo responda
       systemd unit [--user=NOMBRE] [fichero]  muestra la unidad systemd endurecida para radixd
@@ -285,3 +285,8 @@ snapshot-installed = El snapshot está en su sitio y el nodo responde. La base a
 snapshot-installed-stopped = El snapshot está en su sitio; el nodo estaba parado y sigue parado (arráncalo con radix-cli systemd start). La base anterior queda en { $old }.
 snapshot-rolled-back = El nodo no volvió sano con el snapshot, así que se ha devuelto la base anterior. El snapshot queda en { $failed }. Lo que dijo el arranque: { $reason }
 snapshot-rollback-failed = El nodo no volvió sano con el snapshot, y ha fallado devolver la base anterior. A mano: para el nodo, aparta { $failed }, mueve { $old } a state_manager y arráncalo. Lo que dijo el arranque: { $reason }
+keystore-prompt = Contraseña del keystore del nodo radixd:
+init-ask-password = La contraseña del keystore se escribe en cada arranque y nunca se guarda: radix-cli systemd start la pide aquí; tras reiniciar la máquina, respóndela con sudo systemd-tty-ask-password-agent. El primer arranque crea la clave con la contraseña que se escriba entonces, así que escríbela con cuidado.
+systemd-no-password = El servicio { $unit } no pidió la contraseña del keystore en un minuto, o no se respondió. Mira journalctl -u { $unit } -n 50.
+run-password-two-sources = { $path } fija a la vez keystore_password_prompt y keystore_password_credential. Deja una: contraseña escrita o guardada.
+run-no-prompt = { $path } pide escribir la contraseña del keystore en cada arranque, pero radixd no lo ha arrancado la unidad que la pide. Arráncalo con la unidad que imprime "radix-cli systemd unit".

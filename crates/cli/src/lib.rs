@@ -51,7 +51,7 @@ pub use files::{
 pub use launch::{
     KEYSTORE_PASSWORD_CREDENTIAL, KEYSTORE_PASSWORD_FILE_VAR, KEYSTORE_PASSWORD_VAR, Launch,
     LaunchError, PasswordSource, add_keystore_password, add_keystore_password_file,
-    hand_over_password, launch_refusal, plan_launch,
+    hand_over_password, launch_refusal, plan_launch, prompted_password_file,
 };
 pub use mcp_cmd::HostTools;
 pub use metrics_http::{
@@ -325,6 +325,7 @@ fn systemd_unit(
         writable.push(dir);
     }
     writable.dedup();
+    let prompt = catalog.text("keystore-prompt", &[]);
     systemd_cmd::print_unit(&UnitSpec {
         binary: init_cmd::RADIXD_BINARY,
         config: path,
@@ -337,6 +338,7 @@ fn systemd_unit(
             .as_deref()
             .filter(|c| !c.is_empty()),
         conflicts: init_shared::is_second_node_config(path).then_some(init_shared::FIRST_UNIT),
+        ask_password: (java.keystore_password_prompt == Some(true)).then_some(prompt.as_str()),
     })
 }
 
@@ -349,5 +351,7 @@ pub(crate) fn line(mut text: String) -> String {
     text
 }
 
+#[cfg(test)]
+mod ask_password_tests;
 #[cfg(test)]
 mod tests;

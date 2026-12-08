@@ -137,6 +137,10 @@ impl Host for FakeHost {
         }
     }
 
+    fn interactive(&self, program: &str, args: &[&str]) -> bool {
+        self.command(program, args).is_some()
+    }
+
     fn command_input(&self, program: &str, args: &[&str], input: &str) -> Option<String> {
         let out = self.command(program, args);
         if let Some(last) = self.ran.borrow_mut().last_mut() {
