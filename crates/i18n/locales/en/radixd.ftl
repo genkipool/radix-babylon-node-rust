@@ -256,3 +256,4 @@ update-done = Updated to { $version }; the node answers. The previous distributi
 update-rolled-back = { $version } did not come back healthy, so the node is back on { $old }. What the restart said: { $reason }
 update-rollback-failed = { $version } did not come back healthy, and going back failed too ({ $reason }). Put it back by hand: dist_dir = { $old } in { $path }, and the same folder in -Djava.library.path in { $env }; then sudo radix-cli systemd restart.
 update-not-a-service = { $path } is not run by a radixd unit (/etc/radixd/radixd.toml, full.toml or validator.toml), so update cannot restart it. Nothing was changed.
+release-not-on-network = The node release { $version } cannot join { $network }: that network was started again with a genesis the release does not know. Nothing was changed.

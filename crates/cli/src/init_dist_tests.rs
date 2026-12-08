@@ -176,6 +176,16 @@ fn init_refuses_an_unknown_version_or_both_sources() {
         assert_eq!(init("b", &args, &es(), &h).code, exit::USAGE);
     }
     assert!(h.ran.borrow().is_empty());
+    let out = init(
+        "b",
+        &["--network=stokenet", "--version=v1.3.0.5"],
+        &es(),
+        &h,
+    );
+    assert_eq!(out.code, exit::USAGE);
+    assert!(out.stderr.contains("no puede unirse a stokenet"), "{out:?}");
+    assert!(release("v1.3.0.5").is_some_and(|r| r.runs_on("mainnet")));
+    assert!(h.ran.borrow().is_empty());
 }
 
 #[test]

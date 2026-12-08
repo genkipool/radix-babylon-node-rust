@@ -256,3 +256,4 @@ update-done = Actualizado a { $version }; el nodo responde. La distribución ant
 update-rolled-back = { $version } no arrancó sano, así que el nodo ha vuelto a { $old }. Lo que dijo el reinicio: { $reason }
 update-rollback-failed = { $version } no arrancó sano y la vuelta atrás también falló ({ $reason }). Restáuralo a mano: dist_dir = { $old } en { $path } y la misma carpeta en -Djava.library.path de { $env }; después sudo radix-cli systemd restart.
 update-not-a-service = { $path } no lo arranca ninguna unidad de radixd (/etc/radixd/radixd.toml, full.toml o validator.toml), así que update no puede reiniciarlo. No se ha cambiado nada.
+release-not-on-network = La versión del nodo { $version } no puede unirse a { $network }: esa red se reinició con un génesis que esa versión no conoce. No se ha cambiado nada.

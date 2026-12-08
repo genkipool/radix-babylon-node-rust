@@ -233,6 +233,16 @@ pub(crate) fn init(name: &str, args: &[&str], catalog: &Catalog, host: &dyn Host
     };
     let fetched = match version.as_deref().map(|v| (v, release(v))) {
         None => None,
+        Some((v, Some(r))) if !r.runs_on(spec.network.label()) => {
+            let args = [
+                ("version", Arg::Text(v)),
+                ("network", Arg::Text(spec.network.label())),
+            ];
+            return Outcome::err(
+                exit::USAGE,
+                line(catalog.text("release-not-on-network", &args)),
+            );
+        }
         Some((_, Some(r))) => Some(r),
         Some((v, None)) => {
             let known = known_versions();
