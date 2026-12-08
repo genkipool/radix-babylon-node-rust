@@ -53,7 +53,10 @@ warning-archive-without-destination = Archive option on with no destination: his
 run-no-dist-dir = { $path } does not say where the Java node is: set [java] dist_dir.
 run-no-config-file = { $path } does not say which node configuration to use: set [java] config_file.
 run-env-file-line = Line { $line } of the environment file named in { $path } is not NAME=value.
-run-cannot-start = Could not start the Java node ({ $program }). It will be tried again.
+run-cannot-start = Could not start the Java node ({ $program }): { $reason }. It will be tried again.
+run-reason-missing = it or its working folder does not exist
+run-reason-permission = the service user may not open it or its working folder (check the owners and modes of the folders above it)
+run-reason-other = the system refused to run it
 run-started = Java node started (process { $pid }).
 run-exited = The Java node stopped. Restarting in { $seconds } s (restart { $restarts }).
 run-hung = The Java node stopped answering after being up. Restarting it.
@@ -180,6 +183,7 @@ init-no-unit-user = { $path } does not say which user runs the node (User=): the
 init-next-pair = Next: { $name } systemd start --type={ $type }. It shares the ledger of the node already here: starting one stops the other, and they never run at once. After a reboot the first node comes back.
 systemd-no-type = This machine has no { $type } node installed by init. The types are full and validator.
 init-shared-indexes = The shared ledger has its indexes { $state }, and the node never changes them on a ledger: run init without --indexes, or with --indexes={ $state }.
+init-dist-not-for-user = The node's user cannot run { $path }/bin/core or read its libcorerust.so: a folder above it is private (for example another node's). Put the distribution where that user can reach it, or use --version.
 init-no-dist = No node distribution at { $path }: it must hold bin/core.
 init-no-library = The node's native library is missing: { $path }. Put libcorerust.so beside bin/ in the distribution.
 init-exists = { $path } already exists: init never replaces an installation. For a node that babylon-nodecli runs, use import.

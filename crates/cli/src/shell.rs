@@ -217,10 +217,24 @@ impl Runner<'_> {
                 self.last_health = None;
                 let _ = self.supervisor.on(Event::Started { at });
             }
-            Err(_) => {
+            Err(e) => {
+                // The reason, so the operator knows what to fix: a missing file or folder, or
+                // one the service user may not open (as in a distribution inside another
+                // node's private folder).
+                let reason = self.catalog.text(
+                    match e.kind() {
+                        std::io::ErrorKind::NotFound => "run-reason-missing",
+                        std::io::ErrorKind::PermissionDenied => "run-reason-permission",
+                        _ => "run-reason-other",
+                    },
+                    &[],
+                );
                 self.say(
                     "run-cannot-start",
-                    &[("program", Arg::Text(&self.launch.program))],
+                    &[
+                        ("program", Arg::Text(&self.launch.program)),
+                        ("reason", Arg::Text(&reason)),
+                    ],
                 );
                 // Counts as an exit, so the back-off applies to a missing or broken binary too.
                 let _ = self.supervisor.on(Event::Started { at });
