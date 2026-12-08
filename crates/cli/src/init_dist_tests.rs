@@ -131,8 +131,8 @@ fn a_release_already_in_place_is_not_fetched_again() {
 
 #[test]
 fn only_known_releases_are_offered() {
-    assert!(release("v1.3.0.5").is_none());
-    assert_eq!(known_versions(), "v1.4.0.0");
+    assert!(release("v1.3.0.4").is_none());
+    assert_eq!(known_versions(), "v1.4.0.0, v1.3.0.5");
     assert_eq!(dist_dir("/x", "v9"), "/x/dist/v9");
 }
 
