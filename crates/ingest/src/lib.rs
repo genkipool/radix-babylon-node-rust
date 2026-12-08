@@ -167,3 +167,6 @@ pub fn tip_paid(receipt: &LedgerTransactionReceipt) -> Result<Decimal, FeeError>
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod fuzz_tests;

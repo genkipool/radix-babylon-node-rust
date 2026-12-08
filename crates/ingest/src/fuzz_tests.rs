@@ -1,0 +1,158 @@
+//! Fuzzing of what F2 reads from the network (plan F2, tests): mutated receipt bytes either fail
+//! to decode or decode into a receipt every derivation handles without panicking; the same for
+//! mutated substate and event payloads inside a well-formed receipt. Deterministic (fixed seeds);
+//! `RADIXD_FUZZ_CASES` raises the number of cases.
+
+use radix_common::prelude::*;
+use radixd_ledger_types::{
+    LedgerTransactionReceipt, SubstateChangeAction, VersionedLedgerTransactionReceipt,
+    decode_receipt,
+};
+
+use crate::tests::{deposit_event, node, pay_event, receipt, vault_write, xrd_burn};
+use crate::{
+    Ancestry, entity_changes, fee_paid, fungible_vault_changes, non_fungible_changes,
+    non_fungible_vaults_touched, tip_paid,
+};
+
+/// xorshift64*: small, fast and the same on every machine.
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 >> 12;
+        self.0 ^= self.0 << 25;
+        self.0 ^= self.0 >> 27;
+        self.0.wrapping_mul(0x2545_f491_4f6c_dd1d)
+    }
+    fn below(&mut self, n: usize) -> usize {
+        usize::try_from(self.next() % (n.max(1) as u64)).unwrap_or(0)
+    }
+}
+
+fn cases() -> usize {
+    std::env::var("RADIXD_FUZZ_CASES")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(20_000)
+}
+
+/// A receipt with fee events, a finalization, a vault write and an owned vault.
+fn seed() -> LedgerTransactionReceipt {
+    let vault = node(EntityType::InternalFungibleVault, 9);
+    let account = node(EntityType::GlobalAccount, 8);
+    let mut r = receipt(vec![
+        pay_event(vault, "1.5"),
+        deposit_event("1"),
+        xrd_burn("0.5"),
+    ]);
+    vault_write(&mut r, vault, "10", "8.5");
+    let mut fields = index_map_new();
+    fields.insert(
+        SubstateKey::Field(0),
+        SubstateChangeAction::Create {
+            new: scrypto_encode(&(Own(vault),)).unwrap_or_default(),
+        },
+    );
+    r.state_changes
+        .substate_level_changes
+        .by_node_id
+        .entry(account)
+        .or_insert_with(index_map_new)
+        .insert(PartitionNumber(64), fields);
+    r
+}
+
+fn mutate(rng: &mut Rng, bytes: &mut Vec<u8>) {
+    for _ in 0..=rng.below(4) {
+        match rng.below(4) {
+            0 if !bytes.is_empty() => {
+                let i = rng.below(bytes.len());
+                bytes[i] ^= 1 << rng.below(8);
+            }
+            1 if !bytes.is_empty() => {
+                let i = rng.below(bytes.len());
+                bytes[i] = rng.next() as u8;
+            }
+            2 => {
+                let i = rng.below(bytes.len() + 1);
+                bytes.insert(i, rng.next() as u8);
+            }
+            _ if !bytes.is_empty() => {
+                bytes.truncate(rng.below(bytes.len()));
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Every derivation, on any receipt: results may be errors, never panics.
+fn derive_everything(r: &LedgerTransactionReceipt) {
+    let _ = fee_paid(r);
+    let _ = tip_paid(r);
+    let _ = fungible_vault_changes(r);
+    let _ = non_fungible_vaults_touched(r);
+    let mut ancestry = Ancestry::default();
+    let _ = ancestry.learn_from(r);
+    let _ = entity_changes(r, &ancestry);
+    let _ = non_fungible_changes(r, &ancestry);
+}
+
+#[test]
+fn mutated_receipt_bytes_never_panic() {
+    let bytes =
+        scrypto_encode(&VersionedLedgerTransactionReceipt::from(seed())).unwrap_or_default();
+    assert!(decode_receipt(&bytes).is_ok(), "the seed decodes");
+    let mut rng = Rng(0x5eed_f2f2);
+    let mut decoded = 0;
+    for _ in 0..cases() {
+        let mut b = bytes.clone();
+        mutate(&mut rng, &mut b);
+        if let Ok(r) = decode_receipt(&b) {
+            decoded += 1;
+            derive_everything(&r);
+        }
+    }
+    assert!(
+        decoded > 0,
+        "some mutants still decode, so the derivations were exercised"
+    );
+    eprintln!(
+        "{decoded} of {} mutants decoded and went through every derivation",
+        cases()
+    );
+}
+
+#[test]
+fn mutated_payloads_inside_a_good_receipt_never_panic() {
+    let base = seed();
+    let mut rng = Rng(0xf2f2_5eed);
+    for _ in 0..cases() {
+        let mut r = base.clone();
+        for e in &mut r.application_events {
+            if rng.below(2) == 0 {
+                mutate(&mut rng, &mut e.data);
+            }
+        }
+        for partitions in r
+            .state_changes
+            .substate_level_changes
+            .by_node_id
+            .values_mut()
+        {
+            for fields in partitions.values_mut() {
+                for action in fields.values_mut() {
+                    match action {
+                        SubstateChangeAction::Create { new } => mutate(&mut rng, new),
+                        SubstateChangeAction::Update { new, previous } => {
+                            mutate(&mut rng, new);
+                            mutate(&mut rng, previous);
+                        }
+                        SubstateChangeAction::Delete { previous } => mutate(&mut rng, previous),
+                    }
+                }
+            }
+        }
+        derive_everything(&r);
+    }
+}
