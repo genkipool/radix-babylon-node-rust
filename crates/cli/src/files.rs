@@ -146,3 +146,48 @@ pub fn list_dir(dir: &str) -> Vec<String> {
     names.sort();
     names
 }
+
+/// Replaces `path` with `text`: written beside it, synced, then renamed over it, so a crash leaves
+/// the old file or the new one, never half of each. The previous file is kept as `<path>.bak`.
+/// Both keep the file's permissions, owner and group, so a file the node's user reads stays
+/// readable to it when root edits it.
+///
+/// # Errors
+/// When the file cannot be read, written or renamed; the old file is then untouched.
+pub fn replace_atomically(path: &std::path::Path, text: &str) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let dir = path
+        .parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .unwrap_or(std::path::Path::new("."));
+    let name = path
+        .file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    let tmp = dir.join(format!(".{name}.tmp"));
+    let bak = dir.join(format!("{name}.bak"));
+    let meta = std::fs::metadata(path)?;
+    let mut file = std::fs::File::create(&tmp)?;
+    std::fs::set_permissions(&tmp, meta.permissions())?;
+    keep_owner(&tmp, &meta)?;
+    file.write_all(text.as_bytes())?;
+    file.sync_all()?;
+    std::fs::copy(path, &bak)?;
+    keep_owner(&bak, &meta)?;
+    std::fs::rename(&tmp, path)?;
+    std::fs::File::open(dir)?.sync_all()
+}
+
+/// Gives `path` the owner and group of `like`, when they differ (only root can, and only root
+/// meets a file of another user it may write).
+fn keep_owner(path: &std::path::Path, like: &std::fs::Metadata) -> std::io::Result<()> {
+    use std::os::unix::fs::MetadataExt as _;
+    let now = std::fs::metadata(path)?;
+    if (now.uid(), now.gid()) == (like.uid(), like.gid()) {
+        return Ok(());
+    }
+    std::os::unix::fs::chown(path, Some(like.uid()), Some(like.gid()))
+}
+
+#[cfg(test)]
+#[path = "files_tests.rs"]
+mod tests;
