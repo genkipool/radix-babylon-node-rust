@@ -26,6 +26,55 @@ pub const MAX_REQUEST_BYTES: usize = 4096;
 pub enum Request {
     /// One screen of state.
     Status,
+    /// Stop the node and start it again at once.
+    NodeRestart,
+    /// Stop the node and keep it stopped; `radixd` keeps running.
+    NodeStop,
+    /// Start a node stopped by `node_stop`.
+    NodeStart,
+    /// Change one `radixd.toml` setting and reload. The service decides from the key whether the
+    /// caller may (plan §3.7).
+    ConfigSet {
+        /// The dotted key.
+        key: String,
+        /// The new value, as `config set` takes it.
+        value: String,
+    },
+}
+
+impl Request {
+    /// The request's method name, as the audit record writes it.
+    #[must_use]
+    pub fn method(&self) -> &'static str {
+        match self {
+            Self::Status => "status",
+            Self::NodeRestart => "node_restart",
+            Self::NodeStop => "node_stop",
+            Self::NodeStart => "node_start",
+            Self::ConfigSet { .. } => "config_set",
+        }
+    }
+
+    /// Whether the request changes something (and so is recorded).
+    #[must_use]
+    pub fn is_action(&self) -> bool {
+        !matches!(self, Self::Status)
+    }
+}
+
+/// An action carried out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Done {
+    /// Answer schema.
+    pub schema: u32,
+    /// The method carried out.
+    pub done: String,
+    /// The phase right after it, as `status` names it.
+    pub phase: String,
+    /// For `config_set`: settings changed that only a restart applies.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pending_restart: Vec<String>,
 }
 
 /// The state `status` shows.
@@ -35,7 +84,7 @@ pub struct Status {
     pub schema: u32,
     /// `radixd`'s own version.
     pub version: String,
-    /// `waiting`, `booting`, `running`, `stopping` or `stopped`.
+    /// `waiting`, `booting`, `running`, `stopping`, `held` (stopped by the operator) or `stopped`.
     pub phase: String,
     /// The node's last health answer: `up`, `syncing`, `out_of_sync`, `booting_pre_genesis`,
     /// `unknown`, `unreachable`, or absent before the first probe.
@@ -56,7 +105,10 @@ pub struct Status {
 pub struct Refusal {
     /// Answer schema.
     pub schema: u32,
-    /// A stable code: `bad-request` or `too-long`.
+    /// A stable code: `bad-request`, `too-long`, `not-root` (a dangerous change from anyone but
+    /// root), `no-audit` (the action could not be recorded), `config-refused` (the file or the
+    /// new value), `config-write` (the file could not be written) or `config-hidden` (an
+    /// environment variable overrides the key, so the change would do nothing).
     pub error: String,
 }
 
@@ -79,6 +131,7 @@ pub fn phase_name(phase: Phase) -> &'static str {
         Phase::Booting => "booting",
         Phase::Running { .. } => "running",
         Phase::Stopping { .. } => "stopping",
+        Phase::Held => "held",
         Phase::Stopped => "stopped",
     }
 }
@@ -101,7 +154,7 @@ pub fn health_name(health: Health) -> &'static str {
 pub fn verdict(status: &Status) -> Verdict {
     match (status.phase.as_str(), status.health.as_deref()) {
         ("running", Some("up")) if status.pending_restart.is_empty() => Verdict::Healthy,
-        ("running", Some("out_of_sync" | "unreachable")) | ("stopped" | "stopping", _) => {
+        ("running", Some("out_of_sync" | "unreachable")) | ("stopped" | "stopping" | "held", _) => {
             Verdict::Critical
         }
         _ => Verdict::Warning,
@@ -116,20 +169,26 @@ pub fn parse_request(line: &str) -> Result<Request, Refusal> {
     if line.len() > MAX_REQUEST_BYTES {
         return Err(refuse_with("too-long"));
     }
-    // serde ignores `deny_unknown_fields` on the unit variants of a tagged enum, so the shape is
-    // checked by hand: exactly one key, `method`.
+    // serde ignores `deny_unknown_fields` on the variants of a tagged enum, so the shape is
+    // checked by hand: `method`, plus `key` and `value` for `config_set` only.
     let value: serde_json::Value =
         serde_json::from_str(line.trim()).map_err(|_| refuse_with("bad-request"))?;
-    let only_method = value
-        .as_object()
-        .is_some_and(|o| o.len() == 1 && o.contains_key("method"));
-    if !only_method {
+    let request: Request =
+        serde_json::from_value(value.clone()).map_err(|_| refuse_with("bad-request"))?;
+    let fields = if matches!(request, Request::ConfigSet { .. }) {
+        3
+    } else {
+        1
+    };
+    if value.as_object().map(serde_json::Map::len) != Some(fields) {
         return Err(refuse_with("bad-request"));
     }
-    serde_json::from_value(value).map_err(|_| refuse_with("bad-request"))
+    Ok(request)
 }
 
-fn refuse_with(code: &str) -> Refusal {
+/// A refusal with its stable code.
+#[must_use]
+pub fn refuse_with(code: &str) -> Refusal {
     Refusal {
         schema: SCHEMA,
         error: code.to_owned(),
@@ -154,5 +213,18 @@ pub fn parse_status(line: &str) -> Result<Status, String> {
     })
 }
 
+/// Reads the answer to an action.
+///
+/// # Errors
+/// The refusal code when the service refused, or `bad-answer` when the line is neither.
+pub fn parse_done(line: &str) -> Result<Done, String> {
+    serde_json::from_str::<Done>(line).map_err(|_| {
+        serde_json::from_str::<Refusal>(line).map_or_else(|_| "bad-answer".to_owned(), |r| r.error)
+    })
+}
+
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod action_tests;

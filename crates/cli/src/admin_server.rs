@@ -9,7 +9,8 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::time::Duration;
 
-use radixd_admin_core::{MAX_REQUEST_BYTES, Request, Status, encode, parse_request};
+use radix_babylon_node_rust::admin_actions::Caller;
+use radixd_admin_core::{MAX_REQUEST_BYTES, Refusal, Request, parse_request};
 
 const CLIENT_TIME: Duration = Duration::from_millis(200);
 const CLIENTS_PER_TICK: usize = 8;
@@ -38,14 +39,35 @@ impl AdminServer {
         Ok(Self { listener, path })
     }
 
-    /// Answers the clients waiting now, up to a few per tick.
-    pub(crate) fn serve(&self, status: &dyn Fn() -> Status) {
+    /// The requests waiting now, up to a few per tick, each with the kernel's word on who sent it.
+    /// A client that sends nothing readable in time is dropped.
+    pub(crate) fn pending(&self) -> Vec<Pending> {
+        let mut out = Vec::new();
         for _ in 0..CLIENTS_PER_TICK {
             let Ok((stream, _)) = self.listener.accept() else {
-                return;
+                break;
             };
-            let _ = answer(stream, status);
+            if let Ok(p) = read_request(stream) {
+                out.push(p);
+            }
         }
+        out
+    }
+}
+
+/// One request read from a client, still waiting for its answer.
+pub(crate) struct Pending {
+    stream: UnixStream,
+    /// The request, or the refusal to send back.
+    pub(crate) request: Result<Request, Refusal>,
+    /// Who sent it, when the kernel says.
+    pub(crate) caller: Option<Caller>,
+}
+
+impl Pending {
+    /// Sends the answer line; a client that left is not an error.
+    pub(crate) fn answer(mut self, reply: &str) {
+        let _ = self.stream.write_all(format!("{reply}\n").as_bytes());
     }
 }
 
@@ -55,16 +77,22 @@ impl Drop for AdminServer {
     }
 }
 
-fn answer(mut stream: UnixStream, status: &dyn Fn() -> Status) -> std::io::Result<()> {
+fn read_request(stream: UnixStream) -> std::io::Result<Pending> {
     stream.set_nonblocking(false)?;
     stream.set_read_timeout(Some(CLIENT_TIME))?;
     stream.set_write_timeout(Some(CLIENT_TIME))?;
+    let caller = rustix::net::sockopt::socket_peercred(&stream)
+        .ok()
+        .map(|c| Caller {
+            uid: c.uid.as_raw(),
+            pid: c.pid.as_raw_nonzero().get(),
+        });
     let mut line = String::new();
     let limit = u64::try_from(MAX_REQUEST_BYTES + 2).unwrap_or(u64::MAX);
     std::io::BufReader::new((&stream).take(limit)).read_line(&mut line)?;
-    let reply = match parse_request(&line) {
-        Ok(Request::Status) => encode(&status()),
-        Err(refusal) => encode(&refusal),
-    };
-    stream.write_all(format!("{reply}\n").as_bytes())
+    Ok(Pending {
+        request: parse_request(&line),
+        caller,
+        stream,
+    })
 }

@@ -66,6 +66,7 @@ fn verdicts_follow_the_plan_exit_codes() {
         ("running", Some("unreachable")),
         ("stopped", None),
         ("stopping", Some("up")),
+        ("held", None),
     ] {
         assert_eq!(verdict(&status(p, h)), Verdict::Critical, "{p} {h:?}");
     }
@@ -80,14 +81,17 @@ fn every_phase_and_health_has_a_name() {
         Phase::Running { last: Health::Up },
         Phase::Stopping {
             since: 0,
-            shutdown: true,
+            then: radixd_supervisor::AfterStop::Exit,
         },
+        Phase::Held,
         Phase::Stopped,
     ];
     let names: Vec<&str> = phases.into_iter().map(phase_name).collect();
     assert_eq!(
         names,
-        ["waiting", "booting", "running", "stopping", "stopped"]
+        [
+            "waiting", "booting", "running", "stopping", "held", "stopped"
+        ]
     );
     let healths = [
         Health::Up,

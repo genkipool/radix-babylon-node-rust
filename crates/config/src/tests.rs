@@ -270,12 +270,13 @@ fn known_keys_come_from_the_schema_and_cover_every_field() {
         "java.keystore_password_file",
         "java.keystore_password_prompt",
         "admin.socket",
+        "admin.audit_log",
         "metrics.enabled",
         "metrics.bind",
     ] {
         assert!(keys.iter().any(|x| x == k), "{k} missing");
     }
-    assert_eq!(keys.len(), 23);
+    assert_eq!(keys.len(), 24);
     // Every key can be overridden from the environment.
     for k in &keys {
         let name = format!("{ENV_PREFIX}{}", k.to_ascii_uppercase().replace('.', "__"));
