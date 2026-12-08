@@ -146,10 +146,7 @@ pub(crate) fn run(args: &ExportArgs<'_>, catalog: &Catalog) -> Outcome {
 }
 
 fn write_manifest(path: &Path, manifest: &Manifest) -> std::io::Result<()> {
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, manifest.to_json())?;
-    std::fs::File::open(&tmp)?.sync_all()?;
-    std::fs::rename(&tmp, path)
+    radix_babylon_node_rust::write_whole(path, &manifest.to_json(), 0o644)
 }
 
 fn fail(catalog: &Catalog, id: &str, dir: &str) -> Outcome {
@@ -216,7 +213,9 @@ pub(crate) fn verify_export(
             return refuse_allow(catalog, "export-allow-no-start", &[]);
         };
         let below_text = below.to_string();
-        if write_atomically(Path::new(a.file), &format!("{below}\n")).is_err() {
+        if radix_babylon_node_rust::write_whole(Path::new(a.file), &format!("{below}\n"), 0o644)
+            .is_err()
+        {
             return refuse_allow(catalog, "write-other", &[("path", a.file)]);
         }
         stdout.push_str(&catalog.text(
@@ -246,11 +245,4 @@ fn refuse_allow(catalog: &Catalog, id: &str, args: &[(&str, &str)]) -> Outcome {
         stdout: String::new(),
         stderr: format!("{}\n", catalog.text(id, &args)),
     }
-}
-
-/// Through a temporary file and a rename: the node never reads half a number.
-fn write_atomically(path: &Path, text: &str) -> std::io::Result<()> {
-    let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, text)?;
-    std::fs::rename(&tmp, path)
 }

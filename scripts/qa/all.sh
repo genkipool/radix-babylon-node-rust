@@ -50,7 +50,7 @@ step "Personal data"     ./scripts/qa/no-personal-data.sh || fail=1
 step "Tracked files"     ./scripts/qa/tracked-files.sh || fail=1
 step "Anti-stubs"        ./scripts/qa/anti-stubs.sh || fail=1
 step "Conformance"       ./scripts/qa/pending.sh conformance || fail=1
-step "Memory budget"     ./scripts/qa/pending.sh memory || fail=1
+step "Memory budget"     ./scripts/qa/memory.sh || fail=1
 step "Parity"            ./scripts/qa/pending.sh parity || fail=1
 step "Performance"       ./scripts/qa/pending.sh benches || fail=1
 

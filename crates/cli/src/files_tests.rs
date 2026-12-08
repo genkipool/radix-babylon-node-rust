@@ -61,3 +61,18 @@ fn only_root_gives_a_file_another_owner() {
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn a_whole_write_creates_with_its_mode_replaces_and_leaves_no_temporary() {
+    let dir = scratch("whole");
+    let path = dir.join("history_pruning_allowed");
+    write_whole(&path, "10\n", 0o600).unwrap();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "10\n");
+    let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+    write_whole(&path, "20\n", 0o600).unwrap();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "20\n");
+    assert!(!dir.join("history_pruning_allowed.tmp").exists());
+    assert!(write_whole(&dir.join("none/x"), "1", 0o600).is_err());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
