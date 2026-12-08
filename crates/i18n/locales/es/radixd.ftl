@@ -120,7 +120,8 @@ import-header-second =
     { $old } sigue instalado pero ya no arranca. Para usar este nodo en lugar del primero: radix-cli systemd start --type={ $type }
 import-already = radixd ya ejecuta aquí un nodo de este tipo ({ $path }) y no se encontró ninguna unidad del otro tipo. Indica otra con --unit=FICHERO.
 import-other-network = radixd ya ejecuta aquí un nodo de otra red ({ $path }): un segundo nodo tiene que ser de la misma red.
-import-no-unit = No hay ninguna unidad del nodo en los sitios habituales. Indícala con --unit=FICHERO (por ejemplo /etc/systemd/system/tu-nodo.service).
+import-no-unit = Ninguna unidad de systemd arranca el bin/core del nodo en /etc/systemd/system ni en las carpetas de unidades de paquetes. Indícala con --unit=FICHERO (por ejemplo, una guardada en otro sitio o una que arranca el nodo con un script).
+import-several-units = Hay varias unidades que arrancan el nodo: { $path }. Importa primero, con --unit=FICHERO, la que debe arrancar al encender la máquina; vuelve a ejecutar import y tomará la otra como segundo nodo.
 import-no-exec-start = { $path } no tiene ExecStart en [Service]. No se ha hecho nada.
 import-not-the-node = { $path } no arranca el bin/core del nodo, así que no es una unidad de un nodo Radix. No se ha hecho nada.
 import-no-node-config = { $path } no tiene argumento -config= ni WorkingDirectory, así que no se encuentra el .config del nodo. No se ha hecho nada.

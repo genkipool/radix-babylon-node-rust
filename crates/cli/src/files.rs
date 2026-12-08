@@ -86,6 +86,8 @@ pub trait Host {
     fn random_hex(&self, bytes: usize) -> Option<String>;
     /// Waits `seconds`.
     fn pause(&self, seconds: u64);
+    /// The names of the entries of a directory, sorted; none when it cannot be read.
+    fn list(&self, dir: &str) -> Vec<String>;
 }
 
 /// Why a new file could not be written.
@@ -133,3 +135,14 @@ impl AskError {
 
 /// Where the configuration is when a command is not given a path.
 pub const DEFAULT_CONFIG: &str = "/etc/radixd/radixd.toml";
+
+/// The names of a directory's entries, sorted; none when it cannot be read.
+#[must_use]
+pub fn list_dir(dir: &str) -> Vec<String> {
+    let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    let mut names: Vec<String> = entries
+        .filter_map(|e| e.file_name().into_string().ok())
+        .collect();
+    names.sort();
+    names
+}
