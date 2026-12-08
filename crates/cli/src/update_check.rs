@@ -42,8 +42,13 @@ pub(crate) fn latest_release(host: &dyn Host) -> Option<(String, String)> {
         "20",
         LATEST_URL,
     ];
-    let body = host.command("curl", &args)?;
-    let v: serde_json::Value = serde_json::from_str(&body).ok()?;
+    parse_latest(&host.command("curl", &args)?)
+}
+
+/// The tag and date (`YYYY-MM-DD`, or empty) of GitHub's latest-release answer, when the tag is a
+/// release version.
+pub(crate) fn parse_latest(body: &str) -> Option<(String, String)> {
+    let v: serde_json::Value = serde_json::from_str(body).ok()?;
     let tag = v.get("tag_name")?.as_str()?.to_owned();
     version_numbers(&tag)?;
     let date = v

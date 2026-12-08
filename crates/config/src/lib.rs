@@ -231,6 +231,8 @@ pub fn effective(config: &Config) -> BTreeMap<String, String> {
 }
 
 #[cfg(test)]
+mod accessor_tests;
+#[cfg(test)]
 mod fuzz_tests;
 #[cfg(test)]
 mod metrics_tests;

@@ -57,7 +57,8 @@ impl radixd_mcp::Tools for HostTools<'_> {
                     &[("socket", radixd_i18n::Arg::Text(socket))],
                 )
             })?;
-        let status = parse_status(&answer).map_err(|code| format!("refused: {code}"))?;
+        let status = parse_status(&answer)
+            .map_err(|code| crate::node_cmd::refusal_text(&code, self.catalog))?;
         serde_json::to_value(status).map_err(|_| "encode".to_owned())
     }
 

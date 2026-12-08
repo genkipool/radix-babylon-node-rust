@@ -62,7 +62,12 @@ fn status_tool_asks_the_service_or_says_why_not() {
         vars: vec![],
         catalog: &c,
     };
-    assert_eq!(tools.status().unwrap_err(), "refused: bad-request");
+    assert!(
+        tools
+            .status()
+            .unwrap_err()
+            .contains("did not understand the request")
+    );
     let tools = HostTools {
         host: &host,
         path: "missing".into(),

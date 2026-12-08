@@ -228,3 +228,6 @@ mod tests;
 
 #[cfg(test)]
 mod action_tests;
+
+#[cfg(test)]
+mod fuzz_tests;

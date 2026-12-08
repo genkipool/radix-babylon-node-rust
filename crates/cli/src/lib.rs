@@ -360,4 +360,6 @@ pub(crate) fn line(mut text: String) -> String {
 #[cfg(test)]
 mod ask_password_tests;
 #[cfg(test)]
+mod parser_fuzz_tests;
+#[cfg(test)]
 mod tests;

@@ -37,6 +37,14 @@ fn requests_are_read_and_anything_else_is_refused() {
         "x".repeat(MAX_REQUEST_BYTES)
     );
     assert_eq!(parse_request(&long).unwrap_err().error, "too-long");
+    // The limit itself is allowed; one byte more is not.
+    let base = r#"{"method":"status"}"#;
+    let at_limit = format!("{base}{}", " ".repeat(MAX_REQUEST_BYTES - base.len()));
+    assert_eq!(parse_request(&at_limit), Ok(Request::Status));
+    assert_eq!(
+        parse_request(&format!("{at_limit} ")).unwrap_err().error,
+        "too-long"
+    );
 }
 
 #[test]
