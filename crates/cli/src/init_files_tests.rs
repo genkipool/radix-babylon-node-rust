@@ -7,6 +7,7 @@ fn spec(network: InitNetwork, node_type: InitType) -> InitSpec {
         dir: "/srv/radixd/".to_owned(),
         dist: "/opt/node".to_owned(),
         host_ip: None,
+        shared: None,
     }
 }
 
@@ -56,7 +57,7 @@ fn a_full_stokenet_node_keeps_apis_on_loopback_and_its_indexes() {
 }
 
 #[test]
-fn a_mainnet_validator_has_no_indexes_and_the_built_in_genesis() {
+fn a_mainnet_validator_keeps_the_indexes_and_the_built_in_genesis() {
     let mut s = spec(InitNetwork::Mainnet, InitType::Validator);
     s.host_ip = Some("node.example.org".to_owned());
     let text = node_config(&s);
@@ -69,14 +70,44 @@ fn a_mainnet_validator_has_no_indexes_and_the_built_in_genesis() {
     );
     assert_eq!(value(&text, "network.genesis_data"), None);
     assert_eq!(value(&text, "network.host_ip"), Some("node.example.org"));
+    // The same flags as a full node, so the two can share a ledger.
+    for key in [
+        "db.local_transaction_execution_index.enable",
+        "db.account_change_index.enable",
+    ] {
+        assert_eq!(value(&text, key), Some("true"));
+    }
+    assert_eq!(s.toml_path(), "/etc/radixd/radixd.toml");
+    assert_eq!(s.unit_name(), "radixd");
+}
+
+#[test]
+fn a_node_sharing_a_ledger_has_its_own_files_and_the_first_ones_flags() {
+    let mut s = spec(InitNetwork::Mainnet, InitType::Validator);
+    s.shared = Some(SharedLedger {
+        location: "/data/ledger".to_owned(),
+        execution_index: true,
+        account_index: false,
+    });
+    let text = node_config(&s);
+    assert_eq!(value(&text, "db.location"), Some("/data/ledger"));
+    assert_eq!(
+        value(&text, "node.key.path"),
+        Some("/srv/radixd/validator-keystore.ks")
+    );
     assert_eq!(
         value(&text, "db.local_transaction_execution_index.enable"),
-        Some("false")
+        Some("true")
     );
     assert_eq!(
         value(&text, "db.account_change_index.enable"),
         Some("false")
     );
+    assert_eq!(s.toml_path(), "/etc/radixd/validator.toml");
+    assert_eq!(s.unit_name(), "radixd-validator");
+    let toml = radixd_toml(&s, "/srv/radixd/validator-keystore-password.cred");
+    assert!(toml.contains("config_file = \"/srv/radixd/validator-node.config\""));
+    assert!(toml.contains("environment_file = \"/srv/radixd/validator-environment\""));
 }
 
 #[test]

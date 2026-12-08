@@ -7,9 +7,9 @@ usage =
       config get <key> [file]          show a setting and where it comes from
       config set <key> <value> [file]  change a setting (checked first)
       run [file]              run the node (service)
-      init --network=stokenet|mainnet --dist=DIR|--version=VERSION [--type=full|validator] [--dir=DIR] [--host-ip=IP] [--user=NAME]
+      init --network=stokenet|mainnet --dist=DIR|--version=VERSION [--type=full|validator] [--dir=DIR] [--host-ip=IP] [--user=NAME] [--tpm2]
                               a new node from nothing (as root): user, files, credential and unit
-      systemd start|stop|restart  the radixd service; start waits until the node answers
+      systemd start|stop|restart [--type=full|validator]  the radixd service; start waits until the node answers
       systemd unit [--user=NAME] [file]  print the hardened systemd unit for radixd
       import [--unit=FILE]    print a radixd.toml for a node babylon-nodecli runs under systemd
       key info [file]         the node's public key and address, to register it as a validator
@@ -172,6 +172,13 @@ report-no-metrics = the node's metrics did not answer
 init-unknown-version = init does not know the node release { $version }. Known releases, with their sha256 pinned: { $known }.
 init-no-unzip = The release comes as zip files and { $command } is not installed: install it (apt install unzip) and run init again.
 init-bad-hash = The file downloaded from { $path } is not the published one: its sha256 does not match the pinned one. It was removed and nothing was installed from it.
+init-no-tpm2 = --tpm2 was asked for, but { $command } cannot seal to a TPM2 here (no TPM2, its tss2 libraries, or systemd 250). Nothing more was done; run init without --tpm2 to seal with the machine's key only.
+init-sealed-tpm2 = The keystore password is sealed to this machine's TPM2: a new board, a cleared TPM or a disk moved to another machine cannot open it, and the node then needs a new key.
+init-other-network = { $path } is a node of another network: a second node on this machine must be of the same network, to share its ledger.
+init-no-ledger = { $path } does not set db.location: the ledger a second node would share is unknown.
+init-no-unit-user = { $path } does not say which user runs the node (User=): the second node must run as the owner of the shared ledger.
+init-next-pair = Next: { $name } systemd start --type={ $type }. It shares the ledger of the node already here: starting one stops the other, and they never run at once. After a reboot the first node comes back.
+systemd-no-type = This machine has no { $type } node installed by init. The types are full and validator.
 init-no-dist = No node distribution at { $path }: it must hold bin/core.
 init-no-library = The node's native library is missing: { $path }. Put libcorerust.so beside bin/ in the distribution.
 init-exists = { $path } already exists: init never replaces an installation. For a node that babylon-nodecli runs, use import.

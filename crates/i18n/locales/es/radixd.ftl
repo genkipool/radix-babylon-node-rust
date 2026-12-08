@@ -7,9 +7,9 @@ usage =
       config get <clave> [fichero]           muestra un ajuste y de dónde sale
       config set <clave> <valor> [fichero]   cambia un ajuste (se comprueba antes)
       run [fichero]           ejecuta el nodo (servicio)
-      init --network=stokenet|mainnet --dist=DIR|--version=VERSIÓN [--type=full|validator] [--dir=DIR] [--host-ip=IP] [--user=NOMBRE]
+      init --network=stokenet|mainnet --dist=DIR|--version=VERSIÓN [--type=full|validator] [--dir=DIR] [--host-ip=IP] [--user=NOMBRE] [--tpm2]
                               un nodo nuevo desde cero (como root): usuario, ficheros, credencial y unidad
-      systemd start|stop|restart  el servicio radixd; start espera a que el nodo responda
+      systemd start|stop|restart [--type=full|validator]  el servicio radixd; start espera a que el nodo responda
       systemd unit [--user=NOMBRE] [fichero]  muestra la unidad systemd endurecida para radixd
       import [--unit=FICHERO] imprime un radixd.toml para un nodo que babylon-nodecli lleva con systemd
       key info [fichero]      la clave pública y la dirección del nodo, para registrarlo como validador
@@ -172,6 +172,13 @@ report-no-metrics = las métricas del nodo no respondieron
 init-unknown-version = init no conoce la versión del nodo { $version }. Versiones conocidas, con su sha256 fijado: { $known }.
 init-no-unzip = La versión viene en ficheros zip y { $command } no está instalado: instálalo (apt install unzip) y vuelve a ejecutar init.
 init-bad-hash = El fichero descargado de { $path } no es el publicado: su sha256 no coincide con el fijado. Se ha borrado y no se ha instalado nada de él.
+init-no-tpm2 = Se pidió --tpm2, pero { $command } no puede sellar con un TPM2 aquí (no hay TPM2, faltan sus librerías tss2 o systemd 250). No se hizo nada más; ejecuta init sin --tpm2 para sellar solo con la clave de la máquina.
+init-sealed-tpm2 = La contraseña del keystore queda sellada con el TPM2 de esta máquina: con otra placa, un TPM borrado o el disco en otra máquina no se puede abrir, y el nodo necesitará una clave nueva.
+init-other-network = { $path } es un nodo de otra red: un segundo nodo en esta máquina tiene que ser de la misma red para compartir su ledger.
+init-no-ledger = { $path } no fija db.location: no se sabe qué ledger compartiría el segundo nodo.
+init-no-unit-user = { $path } no dice qué usuario ejecuta el nodo (User=): el segundo nodo debe correr como el dueño del ledger compartido.
+init-next-pair = Siguiente: { $name } systemd start --type={ $type }. Comparte el ledger del nodo que ya hay: arrancar uno para el otro, y nunca corren a la vez. Tras un reinicio vuelve el primero.
+systemd-no-type = Esta máquina no tiene un nodo { $type } instalado con init. Los tipos son full y validator.
 init-no-dist = No hay distribución del nodo en { $path }: debe contener bin/core.
 init-no-library = Falta la librería nativa del nodo: { $path }. Pon libcorerust.so junto a bin/ en la distribución.
 init-exists = { $path } ya existe: init nunca sustituye una instalación. Para un nodo que lleva babylon-nodecli, usa import.

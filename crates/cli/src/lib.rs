@@ -17,14 +17,17 @@ mod doctor_system;
 mod files;
 mod import_cmd;
 mod init_cmd;
+mod init_cred;
 mod init_dist;
 mod init_files;
+mod init_shared;
 mod key_cmd;
 mod launch;
 mod mcp_cmd;
 mod node_config;
 mod redact;
 mod report_cmd;
+mod service_cmd;
 mod status_cmd;
 mod storage_cmd;
 mod systemd_cmd;
@@ -180,7 +183,18 @@ fn command(
         }
         ["init", rest @ ..] => init_cmd::init(name, rest, catalog, files),
         ["systemd", action @ ("start" | "stop" | "restart")] => {
-            init_cmd::systemd_action(name, action, vars, catalog, files)
+            service_cmd::systemd_action(name, action, None, vars, catalog, files)
+        }
+        ["systemd", action @ ("start" | "stop" | "restart"), kind] => {
+            match kind.strip_prefix("--type=") {
+                Some(kind) => {
+                    service_cmd::systemd_action(name, action, Some(kind), vars, catalog, files)
+                }
+                None => Outcome::err(
+                    exit::USAGE,
+                    line(catalog.text("usage", &[("name", Arg::Text(name))])),
+                ),
+            }
         }
         ["doctor"] => doctor_cmd::doctor(false, None, vars, catalog, files),
         ["doctor", "--report", out] => report_cmd::report(out, None, &vars, catalog, files),
@@ -288,6 +302,7 @@ fn systemd_unit(
             .keystore_password_credential
             .as_deref()
             .filter(|c| !c.is_empty()),
+        conflicts: None,
     })
 }
 

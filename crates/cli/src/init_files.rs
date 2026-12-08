@@ -58,7 +58,7 @@ impl InitNetwork {
     }
 }
 
-/// The node type: a validator only does consensus and keeps no indexes (plan §3.1).
+/// The node type (plan §3.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum InitType {
     Full,
@@ -74,7 +74,7 @@ impl InitType {
         }
     }
 
-    const fn label(self) -> &'static str {
+    pub(crate) const fn label(self) -> &'static str {
         match self {
             Self::Full => "full",
             Self::Validator => "validator",
@@ -93,18 +93,58 @@ pub(crate) struct InitSpec {
     pub(crate) dist: String,
     /// The address other nodes reach this one at; unset, the node finds it out.
     pub(crate) host_ip: Option<String>,
+    /// The ledger of the other node type installed on this machine, when this node shares it.
+    pub(crate) shared: Option<SharedLedger>,
+}
+
+/// The ledger of a node already installed on this machine, which a node of the other type shares:
+/// a validator and a full node on one server, one running at a time (owner, 2026-12-08). The node
+/// refuses to open a ledger whose index flags changed, so they are copied from the first one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SharedLedger {
+    pub(crate) location: String,
+    pub(crate) execution_index: bool,
+    pub(crate) account_index: bool,
 }
 
 impl InitSpec {
     pub(crate) fn path(&self, name: &str) -> String {
         format!("{}/{name}", self.dir.trim_end_matches('/'))
     }
+
+    /// A file of this node; a node sharing another's ledger names its own after its type.
+    pub(crate) fn file(&self, name: &str) -> String {
+        match self.shared {
+            None => self.path(name),
+            Some(_) => self.path(&format!("{}-{name}", self.node_type.label())),
+        }
+    }
+
+    /// Its `radixd.toml`.
+    pub(crate) fn toml_path(&self) -> String {
+        match self.shared {
+            None => crate::DEFAULT_CONFIG.to_owned(),
+            Some(_) => format!("/etc/radixd/{}.toml", self.node_type.label()),
+        }
+    }
+
+    /// Its systemd unit, without `.service`.
+    pub(crate) fn unit_name(&self) -> String {
+        match self.shared {
+            None => "radixd".to_owned(),
+            Some(_) => format!("radixd-{}", self.node_type.label()),
+        }
+    }
 }
 
-/// The node's own `.config`: every API on loopback (O9), the R2 limits, a key the node makes on
-/// its first start, and indexes only on a full node.
+/// The node's own `.config`: every API on loopback (O9), the R2 limits and a key the node makes
+/// on its first start. Both types keep the indexes, so a validator and a full node can share one
+/// ledger (the node never lets them change on a ledger); with pruning they cost little.
 pub(crate) fn node_config(spec: &InitSpec) -> String {
-    let indexes = spec.node_type == InitType::Full;
+    let (execution_index, account_index) = spec
+        .shared
+        .as_ref()
+        .map_or((true, true), |s| (s.execution_index, s.account_index));
     let mut out = format!(
         "# Written by `babylon-nodecli-rust init` for a {kind} node on {net}.\n\
          network.id={id}\n\
@@ -129,8 +169,8 @@ pub(crate) fn node_config(spec: &InitSpec) -> String {
          node.key.path={key}\n\
          node.key.create_if_missing=true\n\
          db.location={ledger}\n\
-         db.local_transaction_execution_index.enable={indexes}\n\
-         db.account_change_index.enable={indexes}\n\
+         db.local_transaction_execution_index.enable={execution_index}\n\
+         db.account_change_index.enable={account_index}\n\
          mempool.max_memory=268435456\n\
          api.core.bind_address=127.0.0.1\n\
          api.core.port=3333\n\
@@ -139,8 +179,11 @@ pub(crate) fn node_config(spec: &InitSpec) -> String {
          api.system.port=3334\n\
          api.prometheus.bind_address=127.0.0.1\n\
          api.prometheus.port=3335\n",
-        key = spec.path("keystore.ks"),
-        ledger = spec.path("ledger"),
+        key = spec.file("keystore.ks"),
+        ledger = spec
+            .shared
+            .as_ref()
+            .map_or_else(|| spec.path("ledger"), |s| s.location.clone()),
     );
     out
 }
@@ -178,8 +221,8 @@ pub(crate) fn radixd_toml(spec: &InitSpec, credential: &str) -> String {
         net = spec.network.label(),
         kind = spec.node_type.label(),
         dist = spec.dist,
-        config = spec.path("node.config"),
-        env = spec.path("environment"),
+        config = spec.file("node.config"),
+        env = spec.file("environment"),
         dir = spec.dir.trim_end_matches('/'),
         cred = credential,
     )

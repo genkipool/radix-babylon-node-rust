@@ -1,6 +1,9 @@
 use super::*;
+use crate::DEFAULT_CONFIG;
 use crate::tests::FakeHost;
 use radixd_i18n::Lang;
+
+const UNIT_PATH: &str = "/etc/systemd/system/radixd.service";
 
 const DIST: &str = "/opt/node";
 
@@ -47,7 +50,7 @@ fn a_new_stokenet_node_gets_its_user_files_credential_and_unit_in_order() {
     assert_eq!(
         creds,
         &format!(
-            "systemd-creds encrypt --name=keystore-password - /srv/radixd/keystore-password.cred <{}>",
+            "systemd-creds encrypt --with-key=host+tpm2 --name=keystore-password - /srv/radixd/keystore-password.cred <{}>",
             "ab".repeat(32)
         )
     );
@@ -205,60 +208,14 @@ fn a_failed_step_is_named_and_stops_the_rest() {
     {
         h.commands.borrow_mut().insert(r.clone(), String::new());
     }
+    h.commands.borrow_mut().insert(
+        "rm -f /srv/radixd/keystore-password.cred".to_owned(),
+        String::new(),
+    );
     let out = init_with(&h, &["--network=stokenet", "--dist=/opt/node"]);
     assert!(out.stderr.contains("systemd-creds encrypt"), "{out:?}");
     assert!(!out.stderr.contains("abab"));
 }
 
-#[test]
-fn start_waits_for_the_node_and_stop_and_restart_only_ask_systemd() {
-    let h = host();
-    h.files.borrow_mut().insert(
-        DEFAULT_CONFIG.to_owned(),
-        Ok("schema_version = 1\nnetwork = \"stokenet\"\nnode_type = \"full\"\n".to_owned()),
-    );
-    let out = systemd_action("babylon-nodecli-rust", "start", Vec::new(), &es(), &h);
-    assert_eq!(out.code, exit::WARNING);
-    assert!(out.stderr.contains("journalctl"));
-    assert_eq!(
-        h.paused.get(),
-        u64::from(START_CHECKS) * START_PAUSE_SECONDS
-    );
-    assert_eq!(
-        h.ran.borrow()[..2],
-        ["systemctl daemon-reload", "systemctl enable --now radixd"]
-    );
-
-    h.http.borrow_mut().insert(
-        radixd_config::DEFAULT_HEALTH_URL.to_owned(),
-        r#"{"status":"SYNCING"}"#.to_owned(),
-    );
-    let out = systemd_action("babylon-nodecli-rust", "start", Vec::new(), &es(), &h);
-    assert_eq!(out.code, exit::OK);
-    assert!(out.stdout.contains("SYNCING"));
-
-    for action in ["stop", "restart"] {
-        let out = systemd_action("babylon-nodecli-rust", action, Vec::new(), &es(), &h);
-        assert_eq!(out.code, exit::OK);
-        assert_eq!(
-            h.ran.borrow().last().unwrap(),
-            &format!("systemctl {action} radixd")
-        );
-    }
-
-    let mut down = host();
-    down.commands_succeed = false;
-    let out = systemd_action("babylon-nodecli-rust", "stop", Vec::new(), &es(), &down);
-    assert_eq!(out.code, exit::CRITICAL);
-    assert!(out.stderr.contains("systemctl stop radixd"));
-
-    let no_config = host();
-    let out = systemd_action(
-        "babylon-nodecli-rust",
-        "start",
-        Vec::new(),
-        &es(),
-        &no_config,
-    );
-    assert_ne!(out.code, exit::OK);
-}
+#[path = "init_tpm2_tests.rs"]
+mod tpm2;
