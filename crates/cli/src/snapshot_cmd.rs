@@ -120,7 +120,8 @@ pub(crate) fn snapshot_create(
         Err(o) => return o,
     };
     let out_dir = out_dir.trim_end_matches('/');
-    if out_dir.starts_with(&format!("{}/", t.ledger)) || host.mode(out_dir).is_none() {
+    let in_ledger = out_dir == t.ledger || out_dir.starts_with(&format!("{}/", t.ledger));
+    if in_ledger || host.mode(out_dir).is_none() {
         let args = [("path", Arg::Text(out_dir))];
         return fail(exit::USAGE, catalog, "snapshot-bad-folder", &args);
     }

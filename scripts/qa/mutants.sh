@@ -18,7 +18,7 @@ cargo mutants --no-shuffle -j "${MUTANTS_JOBS:-2}" -o "$out/cli" -p radix-babylo
     -f crates/cli/src/admin_actions.rs -f crates/cli/src/snapshot_manifest.rs \
     -f crates/cli/src/launch.rs -f crates/cli/src/reload.rs -f crates/cli/src/wal_layout.rs \
     -f crates/cli/src/admin_server.rs -f crates/cli/src/shell.rs -f crates/cli/src/shell_ops.rs \
-    -f crates/cli/src/service_rules.rs
+    -f crates/cli/src/service_rules.rs -f crates/cli/src/snapshot_cmd.rs
 for run in pure cli; do
     missed="$out/$run/mutants.out/missed.txt"
     [ -f "$out/$run/mutants.out/outcomes.json" ] || { echo "no result for $run" >&2; status=1; continue; }

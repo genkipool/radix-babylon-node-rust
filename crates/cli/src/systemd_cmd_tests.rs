@@ -20,7 +20,16 @@ fn the_unit_runs_radixd_with_an_orderly_stop_and_hardening() {
         "TimeoutStopSec=90",
         "RuntimeDirectory=radixd",
         "NoNewPrivileges=true",
-        "ProtectSystem=full",
+        "ProtectSystem=strict",
+        "CapabilityBoundingSet=",
+        "AmbientCapabilities=",
+        "LimitCORE=0",
+        "MemoryMax=90%",
+        "PrivateDevices=true",
+        "ProtectProc=invisible",
+        "RestrictNamespaces=true",
+        "SystemCallArchitectures=native",
+        "SystemCallFilter=@system-service",
         "LimitNPROC=65536",
         "LimitMEMLOCK=infinity",
     ] {
@@ -29,6 +38,10 @@ fn the_unit_runs_radixd_with_an_orderly_stop_and_hardening() {
     assert!(
         !text.contains("MemoryDenyWriteExecute"),
         "the JVM needs executable mappings"
+    );
+    assert!(
+        !text.contains("ProcSubset"),
+        "the JVM sizes itself from /proc/meminfo"
     );
     assert!(!text.contains("ReadWritePaths") && !text.contains("StateDirectory"));
     assert!(!text.contains("LoadCredential"));
@@ -128,10 +141,9 @@ fn the_unit_reopens_what_the_node_writes_under_protected_trees() {
         &host,
     );
     assert_eq!(out.code, exit::OK, "{}", out.stderr);
-    assert!(
-        out.stdout
-            .contains("ReadWritePaths=-/etc/radixdlt/babylon/data -/etc/node\n")
-    );
+    assert!(out.stdout.contains(
+        "ReadWritePaths=-/etc/radixdlt/babylon/data -/etc/node -/var/lib/radixd -/etc/radixd\n"
+    ));
     assert!(
         out.stdout
             .contains("StateDirectory=radixd\nStateDirectoryMode=0700\n")
@@ -149,7 +161,8 @@ fn the_unit_reopens_what_the_node_writes_under_protected_trees() {
         &host,
     );
     assert!(
-        out.stdout.contains("ReadWritePaths=-/opt/core -/srv/cds\n"),
+        out.stdout
+            .contains("ReadWritePaths=-/opt/core -/srv/cds -/var/lib/radixd -/etc/radixd\n"),
         "{}",
         out.stdout
     );
@@ -168,4 +181,21 @@ fn the_unit_reopens_what_the_node_writes_under_protected_trees() {
     );
     assert_eq!(out.code, exit::CRITICAL);
     assert!(out.stderr.contains("/missing.config"));
+}
+
+#[test]
+fn only_folders_of_their_own_are_opened_for_writing() {
+    assert_eq!(
+        crate::data_folder("/etc/radixd/radixd.toml").as_deref(),
+        Some("/etc/radixd")
+    );
+    assert_eq!(
+        crate::data_folder("/var/lib/radixd/admin-audit.jsonl").as_deref(),
+        Some("/var/lib/radixd")
+    );
+    assert_eq!(crate::data_folder("/etc/radixd.toml"), None);
+    assert_eq!(crate::data_folder("/radixd.toml"), None);
+    assert_eq!(crate::data_folder("radixd.toml"), None);
+    assert_eq!(crate::data_folder("conf/radixd.toml"), None);
+    assert_eq!(crate::data_folder("/etc/../x/y.toml"), None);
 }

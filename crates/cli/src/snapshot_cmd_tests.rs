@@ -92,9 +92,20 @@ fn create_refuses_before_stopping_anything() {
     let ask = host();
     let out = create_with(&ask, &["/out"]);
     assert!(out.stderr.contains("--yes"), "{out:?}");
+    // A folder inside the ledger is refused even when it exists, and so is the ledger itself.
     let inside = host();
-    let out = create_with(&inside, &[&format!("{LEDGER}/x"), "--yes"]);
-    assert!(out.stderr.contains("outside the ledger"), "{out:?}");
+    for dir in [
+        format!("{LEDGER}/x"),
+        LEDGER.to_owned(),
+        format!("{LEDGER}/"),
+    ] {
+        inside
+            .modes
+            .borrow_mut()
+            .insert(dir.trim_end_matches('/').to_owned(), 0o755);
+        let out = create_with(&inside, &[&dir, "--yes"]);
+        assert!(out.stderr.contains("outside the ledger"), "{dir}: {out:?}");
+    }
     let full = host();
     full.free.borrow_mut().insert("/out".into(), 10);
     let out = create_with(&full, &["/out", "--yes"]);
@@ -261,4 +272,43 @@ fn a_log_in_both_places_packs_nothing_says_why_and_starts_the_node_again() {
         ran.iter().any(|r| r == "systemctl enable --now radixd"),
         "{ran:?}"
     );
+}
+
+#[test]
+fn exactly_enough_room_is_enough() {
+    let just = host();
+    just.free.borrow_mut().insert("/out".into(), 3000);
+    assert_eq!(create_with(&just, &["/out", "--yes"]).code, exit::OK);
+    let short = host();
+    short.free.borrow_mut().insert("/out".into(), 2999);
+    let out = create_with(&short, &["/out", "--yes"]);
+    assert!(out.stderr.contains("no room"), "{out:?}");
+}
+
+#[test]
+fn a_core_api_on_every_address_is_asked_on_loopback() {
+    for (bind, url) in [
+        ("::", "http://[::1]:3333/core/status/network-status"),
+        ("[::]", "http://[::1]:3333/core/status/network-status"),
+        ("localhost", CORE),
+        (
+            "192.0.2.3",
+            "http://192.0.2.3:3333/core/status/network-status",
+        ),
+    ] {
+        let h = host();
+        h.files.borrow_mut().insert(
+            "/n.config".into(),
+            Ok(format!(
+                "db.location={LEDGER}/\napi.core.bind_address={bind}\n"
+            )),
+        );
+        let _ = create_with(&h, &["/out", "--yes"]);
+        let ran = h.ran.borrow();
+        assert!(
+            ran.iter()
+                .any(|r| r.starts_with("curl ") && r.ends_with(url)),
+            "{bind}: {ran:?}"
+        );
+    }
 }

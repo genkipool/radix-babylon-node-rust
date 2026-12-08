@@ -43,7 +43,8 @@ The toolchain is pinned in `rust-toolchain.toml`.
 
 Release binaries for other machines are built in Ubuntu 22.04, so they need glibc 2.35 at most
 (Ubuntu 22.04+, Debian 12+). `ARCH=aarch64` cross-builds for 64-bit ARM (Raspberry Pi 4/5,
-ARM servers) and checks the result under qemu-user:
+ARM servers) and checks the result under qemu-user; it has not yet been run on ARM hardware,
+so ARM is not supported yet:
 
 ```sh
 docker run --rm -e ARCH=aarch64 -v "$PWD":/src:ro -v radixd-build:/cache \

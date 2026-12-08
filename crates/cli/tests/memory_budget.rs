@@ -205,3 +205,58 @@ fn health_is_not_probed_before_its_interval() {
     std::thread::sleep(Duration::from_millis(3000));
     assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 0);
 }
+
+/// Many local clients trickling bytes and reconnecting do not hold supervision: `status` is
+/// answered at once and SIGTERM still stops radixd quickly (measured 7.8 s and 6.3 s before the
+/// socket stopped waiting on clients).
+#[test]
+fn slow_clients_do_not_hold_status_or_shutdown() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let dir = tempfile::tempdir().unwrap();
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let mut service = start(dir.path(), port);
+    let socket = dir.path().join("admin.sock");
+    let stop = Arc::new(AtomicBool::new(false));
+    let tricklers: Vec<_> = (0..32)
+        .map(|_| {
+            let (stop, socket) = (Arc::clone(&stop), socket.clone());
+            std::thread::spawn(move || {
+                while !stop.load(Ordering::Relaxed) {
+                    let Ok(mut s) = UnixStream::connect(&socket) else {
+                        std::thread::sleep(Duration::from_millis(20));
+                        continue;
+                    };
+                    while !stop.load(Ordering::Relaxed) && s.write_all(b"x").is_ok() {
+                        std::thread::sleep(Duration::from_millis(50));
+                    }
+                }
+            })
+        })
+        .collect();
+    std::thread::sleep(Duration::from_millis(1000));
+    let mut worst = Duration::ZERO;
+    for _ in 0..10 {
+        let asked = Instant::now();
+        ask(&socket, "{\"method\":\"status\"}\n");
+        worst = worst.max(asked.elapsed());
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(worst < Duration::from_millis(300), "{worst:?}");
+    let pid = rustix::process::Pid::from_child(&service.0);
+    let asked = Instant::now();
+    rustix::process::kill_process(pid, rustix::process::Signal::TERM).unwrap();
+    service.0.wait().unwrap();
+    let took = asked.elapsed();
+    // Already reaped: the guard must not signal a pid the system may have given to another.
+    std::mem::forget(service);
+    stop.store(true, Ordering::Relaxed);
+    for t in tricklers {
+        t.join().unwrap();
+    }
+    assert!(took < Duration::from_millis(1500), "{took:?}");
+}
