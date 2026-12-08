@@ -14,6 +14,15 @@ pub(crate) struct Release {
     /// `(processor, sha256)`, the processor as Rust names it (`std::env::consts::ARCH`) and as
     /// the release's file name does (`babylon-node-rust-arch-linux-<processor>-release-…`).
     library_sha256: &'static [(&'static str, &'static str)],
+    /// Networks the release cannot join: it expects another genesis than theirs today.
+    not_on: &'static [&'static str],
+}
+
+impl Release {
+    /// Whether the release can run a node of `network` (its name in `radixd.toml`).
+    pub(crate) fn runs_on(&self, network: &str) -> bool {
+        !self.not_on.contains(&network)
+    }
 }
 
 /// Releases `init` knows. A new one is added with the digests checked against GitHub's.
@@ -31,8 +40,11 @@ pub(crate) const RELEASES: &[Release] = &[
                 "ee19a0542dfccc703332f1b6b06091af2b9453b454eff32b4df801ffde10503c",
             ),
         ],
+        not_on: &[],
     },
-    // The release before, so an update from it (and back to it) can be done and tested.
+    // The release before, so an update from it (and back to it) can be done and tested. Stokenet
+    // was started again with v1.4.0.0 (babylon-node f13e64a103, "Update stokenet genesis"), so
+    // v1.3.0.5 stops at start there: "Inconsistent genesis configuration".
     Release {
         version: "v1.3.0.5",
         dist_sha256: "cc6d2a1de2213bd92d0990086f3ee5f0d47445aceaee99a81b078a4acfd5d5f1",
@@ -46,6 +58,7 @@ pub(crate) const RELEASES: &[Release] = &[
                 "29e945bc3214c10dbdf05a4b4a2012a3b6a41d176966d836d15b68ad00b882c5",
             ),
         ],
+        not_on: &["stokenet"],
     },
 ];
 

@@ -151,6 +151,14 @@ fn prepare(
         )
     })?;
     let config = load_config(path, vars, catalog, &|p| host.read(p))?.config;
+    let network = config.network.name();
+    if !release.runs_on(network) {
+        let args = [
+            ("version", Arg::Text(version)),
+            ("network", Arg::Text(network)),
+        ];
+        return Err(fail(exit::USAGE, catalog, "release-not-on-network", &args));
+    }
     let old_dist = config.java.dist_dir.clone().unwrap_or_default();
     let health_url = config.health_url().to_owned();
     let running = running_version(&health_url, host);

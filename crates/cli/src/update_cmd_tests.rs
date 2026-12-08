@@ -12,7 +12,7 @@ const VERSION_URL: &str = "http://127.0.0.1:3334/system/version";
 
 fn toml(kind: &str) -> String {
     format!(
-        "schema_version = 1\nnetwork = \"stokenet\"\nnode_type = \"{kind}\"\n[java]\n\
+        "schema_version = 1\nnetwork = \"mainnet\"\nnode_type = \"{kind}\"\n[java]\n\
          dist_dir = \"{OLD}\"\nconfig_file = \"/n.config\"\nenvironment_file = \"/env\"\n"
     )
 }
@@ -260,4 +260,18 @@ fn the_second_node_s_unit_is_the_one_restarted() {
             .borrow()
             .contains(&"systemctl show -p User --value radixd-full".to_owned())
     );
+}
+
+#[test]
+fn a_release_is_not_put_on_a_network_it_cannot_join() {
+    let h = host("full", Some("v1.4.0.0"));
+    let stokenet = toml("full").replace("mainnet", "stokenet");
+    h.files
+        .borrow_mut()
+        .insert(crate::DEFAULT_CONFIG.into(), Ok(stokenet.clone()));
+    let out = apply(&h, &["v1.3.0.5", "--yes"]);
+    assert_eq!(out.code, exit::USAGE);
+    assert!(out.stderr.contains("cannot join stokenet"), "{out:?}");
+    assert_eq!(h.get(crate::DEFAULT_CONFIG), stokenet);
+    assert!(h.ran.borrow().is_empty());
 }
