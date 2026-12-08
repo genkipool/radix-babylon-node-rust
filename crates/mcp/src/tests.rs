@@ -29,6 +29,15 @@ impl Tools for Fake {
         Ok(json!({ "schema": 1, "worst": "ok", "findings": [] }))
     }
 
+    fn sync(&self) -> Result<Value, String> {
+        Ok(json!({ "versions_behind": 0 }))
+    }
+    fn peers(&self) -> Result<Value, String> {
+        Ok(json!({ "peers": 3 }))
+    }
+    fn metrics(&self, prefix: &str) -> Result<Value, String> {
+        Ok(json!({ "prefix": prefix }))
+    }
     fn act(&self, op: &Operation) -> Result<Value, String> {
         match op {
             Operation::ConfigSet { key, .. } if key == "public_http" => {
@@ -66,6 +75,9 @@ fn initialize_negotiates_an_older_version_and_lists_tools() {
         [
             "node_status",
             "doctor",
+            "sync_status",
+            "peers",
+            "metrics",
             "config_effective",
             "storage_status",
             "node_restart",
@@ -78,6 +90,9 @@ fn initialize_negotiates_an_older_version_and_lists_tools() {
         let reads = [
             "node_status",
             "doctor",
+            "sync_status",
+            "peers",
+            "metrics",
             "config_effective",
             "storage_status",
         ]

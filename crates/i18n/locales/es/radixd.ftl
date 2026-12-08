@@ -93,6 +93,7 @@ status-phase-held = radixd { $version }: el operador paró el nodo Java y sigue 
 node-done-restart = El nodo Java se está reiniciando (ahora { $phase }).
 node-done-stop = El nodo Java se está parando y seguirá parado (ahora { $phase }). Vuelve a arrancarlo con "node start".
 node-done-start = El nodo Java está arrancando (ahora { $phase }).
+mcp-node-unreachable = El nodo no respondió en { $url }, o respondió algo inesperado: ¿está en marcha? (radix-cli status)
 admin-refused-not-root = Rechazado: este ajuste solo lo puede cambiar root en esta máquina (con sudo o editando el fichero).
 admin-refused-no-audit = Rechazado: radixd no pudo escribir su registro de auditoría, así que no actúa. Revisa [admin] audit_log y su carpeta.
 admin-refused-config-refused = Rechazado: el ajuste o su valor no es válido. No se ha cambiado nada.

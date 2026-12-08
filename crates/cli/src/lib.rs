@@ -27,6 +27,7 @@ mod init_shared;
 mod key_cmd;
 mod launch;
 mod mcp_cmd;
+pub mod mcp_reads;
 mod metrics_http;
 mod node_cmd;
 mod node_config;

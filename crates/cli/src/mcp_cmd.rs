@@ -35,6 +35,13 @@ impl HostTools<'_> {
         })
         .map_err(|refused| refused.stderr.trim_end().to_owned())
     }
+
+    fn unreachable(&self, url: &str) -> String {
+        self.catalog.text(
+            "mcp-node-unreachable",
+            &[("url", radixd_i18n::Arg::Text(url))],
+        )
+    }
 }
 
 impl radixd_mcp::Tools for HostTools<'_> {
@@ -69,6 +76,37 @@ impl radixd_mcp::Tools for HostTools<'_> {
             self.host,
         );
         serde_json::from_str(out.stdout.trim()).map_err(|_| out.stderr.trim_end().to_owned())
+    }
+
+    fn sync(&self) -> Result<Value, String> {
+        let checked = self.checked()?;
+        let health_url = checked.config.health_url();
+        let base = crate::mcp_reads::system_base(health_url);
+        let sync = self.host.get(&format!("{base}/network-sync-status"));
+        let health = self.host.get(health_url);
+        crate::mcp_reads::sync_summary(sync.as_deref(), health.as_deref())
+            .ok_or_else(|| self.unreachable(base))
+    }
+
+    fn peers(&self) -> Result<Value, String> {
+        let checked = self.checked()?;
+        let base = crate::mcp_reads::system_base(checked.config.health_url());
+        let body = self.host.get(&format!("{base}/peers"));
+        crate::mcp_reads::peers_summary(body.as_deref()).ok_or_else(|| self.unreachable(base))
+    }
+
+    fn metrics(&self, prefix: &str) -> Result<Value, String> {
+        let checked = self.checked()?;
+        let node_config = checked
+            .config
+            .java
+            .config_file
+            .as_deref()
+            .and_then(|p| self.host.read(p).ok())
+            .unwrap_or_default();
+        let url = crate::node_metrics_url(&node_config);
+        let text = self.host.get(&url).ok_or_else(|| self.unreachable(&url))?;
+        Ok(crate::mcp_reads::metrics_summary(&text, prefix))
     }
 
     fn act(&self, op: &radixd_mcp::Operation) -> Result<Value, String> {

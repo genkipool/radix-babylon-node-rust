@@ -24,6 +24,15 @@ impl Tools for Recorder {
     fn doctor(&self) -> Result<Value, String> {
         Ok(json!({ "worst": "warning" }))
     }
+    fn sync(&self) -> Result<Value, String> {
+        Ok(json!({ "versions_behind": 0 }))
+    }
+    fn peers(&self) -> Result<Value, String> {
+        Ok(json!({ "peers": 3 }))
+    }
+    fn metrics(&self, prefix: &str) -> Result<Value, String> {
+        Ok(json!({ "prefix": prefix }))
+    }
     fn act(&self, op: &Operation) -> Result<Value, String> {
         self.asked.borrow_mut().push(op.clone());
         match op {
@@ -105,4 +114,36 @@ fn malformed_arguments_never_reach_the_service() {
         assert_eq!(answer["result"]["isError"], true, "{name}");
     }
     assert!(r.asked.borrow().is_empty());
+}
+
+#[test]
+fn the_read_tools_reach_the_node_and_metrics_takes_only_a_prefix() {
+    let r = Recorder::default();
+    let got = |name: &str, args: &Value| call(&r, name, args)["result"].clone();
+    assert_eq!(
+        got("sync_status", &json!({}))["structuredContent"]["versions_behind"],
+        0
+    );
+    assert_eq!(got("peers", &json!({}))["structuredContent"]["peers"], 3);
+    assert_eq!(
+        got("metrics", &json!({}))["structuredContent"]["prefix"],
+        ""
+    );
+    let line = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"metrics"}}"#;
+    let v: Value = serde_json::from_str(&handle(line, &r).unwrap()).unwrap();
+    assert_eq!(v["result"]["structuredContent"]["prefix"], "");
+    let v = got("metrics", &json!({ "prefix": "rn_bft_" }));
+    assert_eq!(v["structuredContent"]["prefix"], "rn_bft_");
+    for bad in [
+        json!({ "prefix": 1 }),
+        json!({ "prefix": "a", "x": 1 }),
+        json!({ "other": "a" }),
+        json!({ "prefix": "p".repeat(MAX_PREFIX_BYTES + 1) }),
+        json!("rn_"),
+    ] {
+        assert_eq!(got("metrics", &bad)["isError"], true, "{bad}");
+    }
+    for name in ["sync_status", "peers"] {
+        assert_eq!(got(name, &json!({ "x": 1 }))["isError"], true, "{name}");
+    }
 }
