@@ -177,8 +177,8 @@ fn version_and_help() {
         out.stdout,
         format!("radixd {}\n", env!("CARGO_PKG_VERSION"))
     );
-    let help = invoke(Lang::En, &["babylon-nodecli-rust"], &[]);
-    assert!(help.stdout.starts_with("Usage: babylon-nodecli-rust"));
+    let help = invoke(Lang::En, &["radix-cli"], &[]);
+    assert!(help.stdout.starts_with("Usage: radix-cli"));
 }
 
 #[test]
@@ -229,10 +229,7 @@ fn every_warning_has_a_message_in_every_language() {
 #[test]
 fn program_name_strips_the_directory() {
     let name = |s: &str| program_name(Some(&OsString::from(s)));
-    assert_eq!(
-        name("/usr/bin/babylon-nodecli-rust"),
-        "babylon-nodecli-rust"
-    );
+    assert_eq!(name("/usr/bin/radix-cli"), "radix-cli");
     assert_eq!(name("radixd"), "radixd");
     assert_eq!(name("/usr/bin/"), "radixd");
     assert_eq!(program_name(None), "radixd");

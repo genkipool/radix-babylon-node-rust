@@ -13,7 +13,7 @@ use super::refusal;
 fn config_check_reports_values_origins_and_warnings_with_exit_1() {
     let out = invoke(
         Lang::En,
-        &["babylon-nodecli-rust", "config", "check", "validator.toml"],
+        &["radix-cli", "config", "check", "validator.toml"],
         &[("RADIXD_NETWORK", "mainnet"), ("HOME", "/somewhere")],
     );
     assert_eq!(out.code, exit::WARNING, "{}", out.stderr);

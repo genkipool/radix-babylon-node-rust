@@ -286,7 +286,7 @@ fn refuse(text: String) -> Outcome {
     }
 }
 
-/// `babylon-nodecli-rust mcp [config]`: the MCP server on stdin/stdout, one JSON line each way.
+/// `radix-cli mcp [config]`: the MCP server on stdin/stdout, one JSON line each way.
 fn mcp(path: Option<&OsString>, catalog: &Catalog) -> Outcome {
     use std::io::{BufRead as _, Read as _, Write as _};
     let tools = radix_babylon_node_rust::HostTools {

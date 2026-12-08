@@ -101,7 +101,7 @@ run-class-data-use = Arrancando el nodo con el archivo de datos de clases { $pat
 run-class-data-make = El nodo escribirá el archivo de datos de clases { $path } al pararse; el siguiente arranque lo usará.
 run-class-data-off = No se usa el archivo de datos de clases { $path }: su directorio debe pertenecer a este usuario, nadie más puede escribirlo y la ruta no puede tener espacios.
 import-header =
-    radixd.toml creado por "babylon-nodecli-rust import" a partir de { $unit }. No se ha cambiado nada de la instalación anterior.
+    radixd.toml creado por "radix-cli import" a partir de { $unit }. No se ha cambiado nada de la instalación anterior.
     Guárdalo como /etc/radixd/radixd.toml, instala la unidad y cambia de servicio. El servicio viejo se para primero, para que nunca haya dos procesos con la misma clave:
       sudo radixd systemd unit --user={ $user } /etc/radixd/radixd.toml | sudo tee /etc/systemd/system/radixd.service
       sudo systemctl daemon-reload

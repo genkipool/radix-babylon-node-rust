@@ -22,7 +22,7 @@ ureq = { version = "3.6.0", default-features = false }
 [lints]
 workspace = true
 
-# One binary, two names (like busybox): `radixd` is the service, `babylon-nodecli-rust` (a link to
+# One binary, two names (like busybox): `radixd` is the service, `radix-cli` (a link to
 # the same file) is the administration CLI.
 [[bin]]
 name = "radixd"
