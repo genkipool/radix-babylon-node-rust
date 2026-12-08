@@ -44,6 +44,7 @@ mod storage_cmd;
 mod systemd_cmd;
 mod update_check;
 mod update_cmd;
+pub mod wal_layout;
 
 pub use config_cmd::load_config;
 use config_cmd::{config_get, config_set, report};

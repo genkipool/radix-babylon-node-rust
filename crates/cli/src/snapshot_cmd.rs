@@ -148,7 +148,9 @@ pub(crate) fn snapshot_create(
     let kind = t.service.kind();
     let started = host.now_unix();
     let stopped = systemd_action(name, "stop", kind, vars.clone(), catalog, host);
-    let packed = (stopped.code == exit::OK)
+    // An archive restored on an official node must carry the log where that build replays it.
+    let layout = || crate::wal_layout::stock_wal_layout(std::path::Path::new(&t.ledger)).is_ok();
+    let packed = (stopped.code == exit::OK && layout())
         .then(|| pack(host, &t.ledger, &archive_path))
         .flatten();
     let back = systemd_action(name, "start", kind, vars, catalog, host);

@@ -299,6 +299,13 @@ impl Runner<'_> {
     }
 
     fn start(&mut self, at: u64) {
+        if !self.stock_wal_layout() {
+            // Counts as an exit: the back-off applies, and the operator is told what to fix.
+            let _ = self.supervisor.on(Event::Started { at });
+            let action = self.supervisor.on(Event::Exited { at });
+            let _ = self.act(action, at);
+            return;
+        }
         let spawned = Command::new(&self.launch.program)
             .args(&self.launch.args)
             .current_dir(&self.launch.cwd)
@@ -335,6 +342,32 @@ impl Runner<'_> {
                 let _ = self.supervisor.on(Event::Started { at });
                 let action = self.supervisor.on(Event::Exited { at });
                 let _ = self.act(action, at);
+            }
+        }
+    }
+
+    /// Moves write-ahead logs an earlier fork build left in `state_manager/wal` back to where
+    /// every build replays them (see `wal_layout`). False, said, when a log is in both places.
+    fn stock_wal_layout(&self) -> bool {
+        let Some(ledger) = self
+            .current
+            .java
+            .config_file
+            .as_deref()
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .and_then(|text| radix_babylon_node_rust::wal_layout::ledger_of(&text))
+        else {
+            return true; // no ledger named: the node itself will say what is missing
+        };
+        match radix_babylon_node_rust::wal_layout::stock_wal_layout(std::path::Path::new(&ledger)) {
+            Ok(0) => true,
+            Ok(n) => {
+                self.say("run-wal-moved", &[("count", Arg::Count(n as u64))]);
+                true
+            }
+            Err(_) => {
+                self.say("run-wal-conflict", &[("path", Arg::Text(&ledger))]);
+                false
             }
         }
     }
