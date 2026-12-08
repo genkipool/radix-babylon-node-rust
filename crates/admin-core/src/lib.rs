@@ -8,6 +8,9 @@
 //! script can rely on its fields.
 #![deny(clippy::pedantic)]
 
+mod metrics;
+pub use metrics::{PROMETHEUS_CONTENT_TYPE, prometheus_text};
+
 use radixd_supervisor::{Health, Phase};
 use serde::{Deserialize, Serialize};
 

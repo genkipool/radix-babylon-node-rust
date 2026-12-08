@@ -24,6 +24,7 @@ mod init_shared;
 mod key_cmd;
 mod launch;
 mod mcp_cmd;
+mod metrics_http;
 mod node_config;
 mod redact;
 mod report_cmd;
@@ -41,6 +42,9 @@ pub use launch::{
     hand_over_password, launch_refusal, plan_launch,
 };
 pub use mcp_cmd::HostTools;
+pub use metrics_http::{
+    MAX_REQUEST_HEAD, MetricsRoute, http_response, metrics_body, metrics_route, node_metrics_url,
+};
 pub use systemd_cmd::{UnitSpec, unit};
 
 /// Exit statuses, as plan §3.1 fixes them for scripts.

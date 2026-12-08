@@ -18,7 +18,8 @@ const PROBE_EVERY_MS: u64 = 10_000;
 const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Runs the node until SIGTERM or SIGINT, then stops it and returns.
-pub(crate) fn run(launch: &Launch, socket: &str, catalog: &Catalog) -> Outcome {
+pub(crate) fn run(launch: &Launch, config: &radixd_config::Config, catalog: &Catalog) -> Outcome {
+    let socket = config.admin_socket();
     let stop = Arc::new(AtomicBool::new(false));
     for signal in [signal_hook::consts::SIGTERM, signal_hook::consts::SIGINT] {
         if signal_hook::flag::register(signal, Arc::clone(&stop)).is_err() {
@@ -42,6 +43,24 @@ pub(crate) fn run(launch: &Launch, socket: &str, catalog: &Catalog) -> Outcome {
             };
         }
     };
+    let metrics: crate::metrics_server::SharedStatus = std::sync::Arc::default();
+    if config.metrics_enabled() {
+        // The node's `.config` names its metrics port; unreadable, the node's defaults apply.
+        let node_config = config
+            .java
+            .config_file
+            .as_deref()
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .unwrap_or_default();
+        let bind = config.metrics_bind();
+        let url = radix_babylon_node_rust::node_metrics_url(&node_config);
+        let id = match crate::metrics_server::start(bind, url, Arc::clone(&metrics)) {
+            Ok(()) => "run-metrics",
+            // Not fatal: supervising the node matters more than being scraped.
+            Err(_) => "run-no-metrics",
+        };
+        eprintln!("radixd: {}", catalog.text(id, &[("bind", Arg::Text(bind))]));
+    }
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(PROBE_TIMEOUT))
         .build()
@@ -60,6 +79,7 @@ pub(crate) fn run(launch: &Launch, socket: &str, catalog: &Catalog) -> Outcome {
         next_probe: 0,
         last_health: None,
         admin,
+        metrics,
     }
     .run(&stop)
 }
@@ -82,6 +102,7 @@ struct Runner<'a> {
     next_probe: u64,
     last_health: Option<Health>,
     admin: crate::admin_server::AdminServer,
+    metrics: crate::metrics_server::SharedStatus,
 }
 
 impl Runner<'_> {
@@ -125,6 +146,10 @@ impl Runner<'_> {
                 }
             }
             self.admin.serve(&|| self.status(at));
+            *self
+                .metrics
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(self.status(at));
             let action = self.supervisor.on(Event::Tick { at });
             if self.act(action, at) {
                 return done();
