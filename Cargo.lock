@@ -651,6 +651,7 @@ dependencies = [
  "radixd-mcp",
  "radixd-supervisor",
  "rustix",
+ "serde",
  "serde_json",
  "sha2",
  "signal-hook",

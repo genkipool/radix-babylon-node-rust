@@ -1,0 +1,238 @@
+use radixd_i18n::Lang;
+
+use super::*;
+use crate::snapshot_shell::{LIST, PACK};
+use crate::tests::{FAILS, FakeHost, catalog};
+
+pub(crate) const LEDGER: &str = "/srv/radixd/ledger";
+pub(crate) const SHA: &str = "2dadb6563b804bed8679ecc4a010377ba5ec93c8b103989b765ef51f9d22c428";
+const CORE: &str = "http://127.0.0.1:3333/core/status/network-status";
+const TIP: &str = r#"{"current_state_identifier":{"state_version":217479,"state_tree_hash":"9f"}}"#;
+
+pub(crate) fn bash(script: &str, args: &[&str]) -> String {
+    format!("bash -c {script} bash {}", args.join(" "))
+}
+
+/// A mainnet full node on its first unit, answering, whose commands all work.
+pub(crate) fn host() -> FakeHost {
+    let mut h = FakeHost::new();
+    h.commands_succeed = true;
+    h.now = 1000;
+    let toml = "schema_version = 1\nnetwork = \"mainnet\"\nnode_type = \"full\"\n[java]\n\
+                dist_dir = \"/d\"\nconfig_file = \"/n.config\"\nenvironment_file = \"/env\"\n";
+    let mut f = h.files.borrow_mut();
+    f.insert(crate::DEFAULT_CONFIG.into(), Ok(toml.into()));
+    f.insert(
+        "/n.config".into(),
+        Ok(format!(
+            "db.location={LEDGER}/\napi.core.bind_address=0.0.0.0\n"
+        )),
+    );
+    drop(f);
+    let mut web = h.http.borrow_mut();
+    web.insert(
+        radixd_config::DEFAULT_HEALTH_URL.into(),
+        r#"{"status":"SYNCING"}"#.into(),
+    );
+    web.insert(
+        "http://127.0.0.1:3334/system/version".into(),
+        r#"{"version":"v1.4.0.0"}"#.into(),
+    );
+    drop(web);
+    let curl = format!(
+        "curl -fsS --max-time 10 -H Content-Type: application/json -d {{\"network\":\"mainnet\"}} {CORE}"
+    );
+    let mut c = h.commands.borrow_mut();
+    c.insert(curl, TIP.into());
+    c.insert(format!("du -sb {LEDGER}/state_manager"), "3000\tx\n".into());
+    c.insert(
+        bash(PACK, &[LEDGER, "/out/snapshot-mainnet-217479.tar.zst"]),
+        format!("{SHA}\n2000\n"),
+    );
+    drop(c);
+    h.modes.borrow_mut().insert("/out".into(), 0o755);
+    h.free.borrow_mut().insert("/out".into(), 10_000);
+    h
+}
+
+fn create_with(h: &FakeHost, words: &[&str]) -> Outcome {
+    snapshot_create("radix-cli", words, Vec::new(), &catalog(Lang::En), h)
+}
+
+#[test]
+fn a_snapshot_is_packed_with_the_node_stopped_and_described() {
+    let h = host();
+    let out = create_with(&h, &["/out/", "--yes"]);
+    assert_eq!(out.code, exit::OK, "{out:?}");
+    assert!(
+        out.stdout.contains("/out/snapshot-mainnet-217479.json"),
+        "{out:?}"
+    );
+    let ran = h.ran.borrow();
+    let at = |c: &str| ran.iter().position(|r| r == c);
+    let packed = at(&bash(
+        PACK,
+        &[LEDGER, "/out/snapshot-mainnet-217479.tar.zst"],
+    ));
+    assert!(at("systemctl stop radixd") < packed);
+    assert!(packed < at("systemctl enable --now radixd"));
+    let tee = ran.iter().find(|r| r.starts_with("tee ")).cloned();
+    let text = tee.unwrap_or_default();
+    assert!(text.contains(r#""state_version": 217479"#), "{text}");
+    assert!(text.contains(r#""node_version": "v1.4.0.0""#), "{text}");
+    assert!(text.contains(r#""unpacked_bytes": 3000"#), "{text}");
+    assert!(text.contains(SHA));
+}
+
+#[test]
+fn create_refuses_before_stopping_anything() {
+    let usage = host();
+    assert_eq!(create_with(&usage, &[]).code, exit::USAGE);
+    assert_eq!(create_with(&usage, &["/out", "a", "b"]).code, exit::USAGE);
+    let ask = host();
+    let out = create_with(&ask, &["/out"]);
+    assert!(out.stderr.contains("--yes"), "{out:?}");
+    let inside = host();
+    let out = create_with(&inside, &[&format!("{LEDGER}/x"), "--yes"]);
+    assert!(out.stderr.contains("outside the ledger"), "{out:?}");
+    let full = host();
+    full.free.borrow_mut().insert("/out".into(), 10);
+    let out = create_with(&full, &["/out", "--yes"]);
+    assert!(out.stderr.contains("no room"), "{out:?}");
+    let no_zstd = host();
+    no_zstd
+        .commands
+        .borrow_mut()
+        .insert("zstd --version".into(), FAILS.into());
+    assert!(
+        create_with(&no_zstd, &["/out", "--yes"])
+            .stderr
+            .contains("zstd")
+    );
+    let silent = host();
+    silent.http.borrow_mut().clear();
+    let out = create_with(&silent, &["/out", "--yes"]);
+    assert!(out.stderr.contains("does not answer"), "{out:?}");
+    let other = host();
+    let out = create_with(&other, &["/out", "--yes", "/etc/other.toml"]);
+    assert!(out.stderr.contains("not run by a radixd unit"), "{out:?}");
+    for h in [usage, ask, inside, full, no_zstd, silent, other] {
+        assert!(!h.ran.borrow().iter().any(|r| r.contains("stop")));
+    }
+}
+
+#[test]
+fn a_failed_pack_removes_the_archive_and_starts_the_node_again() {
+    let h = host();
+    h.commands.borrow_mut().insert(
+        bash(PACK, &[LEDGER, "/out/snapshot-mainnet-217479.tar.zst"]),
+        FAILS.into(),
+    );
+    let out = create_with(&h, &["/out", "--yes"]);
+    assert_eq!(out.code, exit::CRITICAL);
+    let ran = h.ran.borrow();
+    assert!(ran.contains(&"rm -f /out/snapshot-mainnet-217479.tar.zst".to_owned()));
+    assert!(ran.contains(&"systemctl enable --now radixd".to_owned()));
+}
+
+#[test]
+fn a_manifest_that_cannot_be_written_or_a_node_that_does_not_come_back_is_reported() {
+    let h = host();
+    h.commands
+        .borrow_mut()
+        .insert("tee /out/snapshot-mainnet-217479.json".into(), FAILS.into());
+    let out = create_with(&h, &["/out", "--yes"]);
+    assert!(
+        out.stderr.contains("manifest could not be written"),
+        "{out:?}"
+    );
+    let down = host();
+    down.commands
+        .borrow_mut()
+        .insert("systemctl enable --now radixd".into(), FAILS.into());
+    let out = create_with(&down, &["/out", "--yes"]);
+    assert_eq!(out.code, exit::CRITICAL);
+    assert!(out.stderr.contains("Snapshot of version"), "{out:?}");
+}
+
+#[test]
+fn the_ledger_must_be_named_in_the_node_s_config() {
+    let h = host();
+    h.files
+        .borrow_mut()
+        .insert("/n.config".into(), Ok("network.id=1\n".into()));
+    let out = create_with(&h, &["/out", "--yes"]);
+    assert!(out.stderr.contains("db.location"), "{out:?}");
+    h.files.borrow_mut().remove("/n.config");
+    assert_eq!(create_with(&h, &["/out", "--yes"]).code, exit::CRITICAL);
+}
+
+fn manifest_text(network: &str, sha: &str) -> String {
+    format!(
+        r#"{{"format":1,"network":"{network}","node_version":"v1.4.0.0","state_version":5,
+        "state_tree_hash":"9f","created_unix":1,"archive":{{"name":"snapshot-{network}-5.tar.zst",
+        "bytes":20,"sha256":"{sha}"}},"unpacked_bytes":30,"signed":false}}"#
+    )
+}
+
+#[test]
+fn verify_checks_the_hash_and_what_the_archive_holds() {
+    let archive = "/out/snapshot-mainnet-5.tar.zst";
+    let h = host();
+    h.files
+        .borrow_mut()
+        .insert("/out/m.json".into(), Ok(manifest_text("mainnet", SHA)));
+    let mut c = h.commands.borrow_mut();
+    c.insert(
+        format!("sha256sum {archive}"),
+        format!("{SHA}  {archive}\n"),
+    );
+    c.insert(
+        bash(LIST, &[archive, "zstd"]),
+        "state_manager/\nstate_manager/CURRENT\n".into(),
+    );
+    drop(c);
+    let check = |h: &FakeHost, path: &str| snapshot_verify(path, &catalog(Lang::En), h);
+    let out = check(&h, "/out/m.json");
+    assert_eq!(out.code, exit::OK, "{out:?}");
+    assert!(out.stdout.contains("mainnet, version 5"), "{out:?}");
+    h.commands
+        .borrow_mut()
+        .insert(bash(LIST, &[archive, "zstd"]), "address_book/x\n".into());
+    assert!(check(&h, "/out/m.json").stderr.contains("address_book/x"));
+    h.commands
+        .borrow_mut()
+        .insert(bash(LIST, &[archive, "zstd"]), FAILS.into());
+    assert!(check(&h, "/out/m.json").stderr.contains("not an archive"));
+    h.commands
+        .borrow_mut()
+        .insert(format!("sha256sum {archive}"), "00  x\n".into());
+    assert!(check(&h, "/out/m.json").stderr.contains("not the expected"));
+    h.commands
+        .borrow_mut()
+        .insert("zstd --version".into(), FAILS.into());
+    assert!(check(&h, "/out/m.json").stderr.contains("not installed"));
+    assert!(
+        check(&h, "/out/none.json")
+            .stderr
+            .contains("does not exist")
+    );
+    h.files
+        .borrow_mut()
+        .insert("/out/bad.json".into(), Ok("{}".into()));
+    assert!(
+        check(&h, "/out/bad.json")
+            .stderr
+            .contains("not a snapshot manifest")
+    );
+    assert_eq!(
+        check_archive(&h, "/x.zip", SHA).map_err(|e| e.0),
+        Err("snapshot-bad-archive")
+    );
+}
+
+#[test]
+fn sizes_are_shown_in_gigabytes() {
+    assert_eq!(gigabytes(351_000_000_000), "351.00");
+    assert_eq!(gigabytes(0), "0.00");
+}
