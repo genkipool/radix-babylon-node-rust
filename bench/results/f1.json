@@ -24,8 +24,9 @@
     {"what": "mutants missed (scripts/qa/mutants.sh)", "before": 12, "after": 0}
   ],
   "open": [
-    "R2 RSS: 6 h sample of the lab node and a run with the full R2 profile",
-    "7-day endurance of node B (until 2026-12-15)",
+    "R2 RSS: partial profile done (lab plateau 2.84 GiB, peak 2.86, 6 h); full profile sampling until 2026-12-09 03:19 UTC",
+    "7-day endurance of node B with MemoryMax=8G (until 2026-12-15)",
+    "7-day endurance with MemoryMax=4.5G on the same Stokenet VM, 2026-12-15 to 2026-12-22 (the VM must not restart during the 8G run)",
     "aarch64: built, not run on hardware"
   ]
 }
