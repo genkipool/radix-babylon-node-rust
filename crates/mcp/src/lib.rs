@@ -189,3 +189,6 @@ fn error(id: &Value, code: i64, message: &str, data: Option<Value>) -> String {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod fuzz_tests;
