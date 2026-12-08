@@ -29,6 +29,11 @@ pub struct UnitSpec<'a> {
     /// The sentence `systemd-ask-password` shows, when the keystore password is typed at each
     /// start instead of kept (`[java] keystore_password_prompt`).
     pub ask_password: Option<&'a str>,
+    /// The user exists only to run this node (`init` created it, or `--exclusive-user`). Only
+    /// then is `RemoveIPC=true` set: on every stop systemd deletes all System V and POSIX IPC
+    /// objects of the user, `/dev/shm` included, which would break anything else running as it
+    /// (another node, a database, the operator's own sessions).
+    pub exclusive_user: bool,
 }
 
 /// The unit text.
@@ -48,6 +53,7 @@ pub struct UnitSpec<'a> {
 /// - `ReadWritePaths` reopens what the node writes under the protected trees (`babylon-nodecli`
 ///   puts the ledger in `/home` or `/etc`); a `-` prefix skips a directory that does not exist yet.
 /// - `LimitNPROC` and `LimitMEMLOCK` are those of the node's own unit.
+/// - `RemoveIPC=true` only for a user of its own ([`UnitSpec::exclusive_user`]).
 /// - `RestartPreventExitStatus=2 243`: radixd restarts the Java node itself and exits 2 only for
 ///   what a restart cannot mend (configuration, credential, socket); 243 is systemd's own exit
 ///   when it cannot load a credential (a missing `.cred` file). systemd then leaves the service
@@ -146,8 +152,7 @@ RestrictNamespaces=true
 RestrictRealtime=true
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 LockPersonality=true
-RemoveIPC=true
-SystemCallArchitectures=native
+{remove_ipc}SystemCallArchitectures=native
 SystemCallFilter=@system-service
 SystemCallErrorNumber=EPERM
 {extra}
@@ -155,6 +160,11 @@ SystemCallErrorNumber=EPERM
 WantedBy=multi-user.target
 ",
         user = spec.user,
+        remove_ipc = if spec.exclusive_user {
+            "RemoveIPC=true\n"
+        } else {
+            ""
+        },
         binary = spec.binary,
         config = spec.config,
     )

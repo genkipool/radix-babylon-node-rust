@@ -10,7 +10,7 @@ usage =
       init --network=stokenet|mainnet --dist=DIR|--version=VERSIÓN [--type=full|validator] [--indexes=on|off] [--dir=DIR] [--host-ip=IP] [--user=NOMBRE] [--tpm2|--ask-password]
                               un nodo nuevo desde cero (como root): usuario, ficheros, credencial y unidad
       systemd start|stop|restart [--type=full|validator]  el servicio radixd; start espera a que el nodo responda
-      systemd unit [--user=NOMBRE] [fichero]  muestra la unidad systemd endurecida para radixd
+      systemd unit [--user=NOMBRE] [--exclusive-user] [fichero]  muestra la unidad systemd endurecida para radixd
       import [--unit=FICHERO] imprime un radixd.toml para un nodo que babylon-nodecli lleva con systemd
       key info [fichero]      la clave pública y la dirección del nodo, para registrarlo como validador
       doctor [--json] [fichero] revisa la instalación y la máquina, dice qué arreglar (no cambia nada)

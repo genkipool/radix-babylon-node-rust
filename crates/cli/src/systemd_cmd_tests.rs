@@ -12,6 +12,7 @@ fn the_unit_runs_radixd_with_an_orderly_stop_and_hardening() {
         keystore_password_credential: None,
         conflicts: None,
         ask_password: None,
+        exclusive_user: true,
     });
     for line in [
         "ExecStart=/usr/local/bin/radixd run /etc/radixd/radixd.toml",
@@ -65,6 +66,7 @@ fn the_unit_runs_radixd_with_an_orderly_stop_and_hardening() {
             keystore_password_credential: Some(cred),
             conflicts: None,
             ask_password: None,
+            exclusive_user: true,
         });
         assert!(text.lines().any(|l| l == line), "missing {line}");
     }
@@ -198,4 +200,56 @@ fn only_folders_of_their_own_are_opened_for_writing() {
     assert_eq!(crate::data_folder("radixd.toml"), None);
     assert_eq!(crate::data_folder("conf/radixd.toml"), None);
     assert_eq!(crate::data_folder("/etc/../x/y.toml"), None);
+}
+
+#[test]
+fn ipc_is_cleared_on_stop_only_for_a_user_of_its_own() {
+    use crate::tests::{FakeHost, argv, catalog};
+    use crate::{exit, run};
+    let host = FakeHost::of(
+        "schema_version = 1\nnetwork = \"stokenet\"\nnode_type = \"full\"\n[java]\nstop_grace_seconds = 120\n",
+    );
+    let c = catalog(radixd_i18n::Lang::En);
+    let shared = run(
+        argv(&["b", "systemd", "unit", "--user=divi", "/f"]),
+        vec![],
+        &c,
+        &host,
+    );
+    assert_eq!(shared.code, exit::OK);
+    assert!(
+        !shared.stdout.contains("RemoveIPC"),
+        "a shared user keeps its IPC"
+    );
+    let own = run(
+        argv(&[
+            "b",
+            "systemd",
+            "unit",
+            "--user=radixd",
+            "--exclusive-user",
+            "/f",
+        ]),
+        vec![],
+        &c,
+        &host,
+    );
+    assert_eq!(own.code, exit::OK);
+    assert!(own.stdout.lines().any(|l| l == "RemoveIPC=true"));
+    assert!(own.stdout.contains("User=radixd"));
+    let twice = run(
+        argv(&[
+            "b",
+            "systemd",
+            "unit",
+            "--exclusive-user",
+            "--user=a",
+            "--user=b",
+            "/f",
+        ]),
+        vec![],
+        &c,
+        &host,
+    );
+    assert_eq!(twice.code, exit::USAGE);
 }

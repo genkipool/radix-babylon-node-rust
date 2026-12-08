@@ -23,6 +23,7 @@ fn spec(ask: Option<&str>) -> String {
         keystore_password_credential: None,
         conflicts: None,
         ask_password: ask,
+        exclusive_user: false,
     })
 }
 
