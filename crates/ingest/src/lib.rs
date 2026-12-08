@@ -9,6 +9,7 @@ use radixd_ledger_types::LedgerTransactionReceipt;
 mod ancestry;
 mod balances;
 mod entity_changes;
+mod nf_changes;
 
 pub use ancestry::{Ancestry, AncestryError, Parent};
 pub use balances::{
@@ -16,6 +17,7 @@ pub use balances::{
     non_fungible_vaults_touched,
 };
 pub use entity_changes::{ChangeError, EntityChanges, FeeKind, entity_changes};
+pub use nf_changes::{NonFungibleChange, non_fungible_changes};
 
 /// The event a fungible vault emits when it pays a fee at finalization (radix-engine
 /// `blueprints/resource/events/fungible_vault.rs`), mirrored so it decodes the same.

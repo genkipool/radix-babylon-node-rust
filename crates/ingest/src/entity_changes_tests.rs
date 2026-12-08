@@ -4,10 +4,13 @@ use radix_common::address::{AddressBech32Decoder, AddressBech32Encoder};
 use radix_common::prelude::*;
 
 use super::{ChangeError, FeeKind, entity_changes};
+use crate::non_fungible_changes;
 use crate::tests::{dec, deposit_event, node, pay_event, receipt, vault_write, xrd_burn};
 use crate::{Ancestry, Parent};
 
 type Side = (Vec<(String, String)>, BTreeMap<String, String>);
+/// (entity, resource) -> (added, removed), each sorted.
+type NonFungibleSide = BTreeMap<(String, String), (Vec<String>, Vec<String>)>;
 
 fn node_of(decoder: &AddressBech32Decoder, address: &str) -> NodeId {
     let (_, bytes) = decoder.validate_and_decode(address).unwrap();
@@ -107,6 +110,45 @@ fn official_changes(paths: &str) -> HashMap<u64, BTreeMap<String, Side>> {
     official
 }
 
+/// The node's non-fungible changes per version, from official stream pages.
+fn official_non_fungible(paths: &str) -> HashMap<u64, NonFungibleSide> {
+    let sorted = |v: &serde_json::Value| {
+        let mut ids: Vec<String> = v
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i.as_str().unwrap().to_string())
+            .collect();
+        ids.sort();
+        ids
+    };
+    let mut out = HashMap::new();
+    for path in paths.split(',') {
+        let page: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        for t in page["transactions"].as_array().unwrap() {
+            let v = t["resultant_state_identifiers"]["state_version"]
+                .as_u64()
+                .unwrap();
+            let changes = t["balance_changes"]["non_fungible_entity_balance_changes"]
+                .as_array()
+                .into_iter()
+                .flatten();
+            let side: NonFungibleSide = changes
+                .map(|e| {
+                    let key = (
+                        e["entity_address"].as_str().unwrap().into(),
+                        e["resource_address"].as_str().unwrap().into(),
+                    );
+                    (key, (sorted(&e["added"]), sorted(&e["removed"])))
+                })
+                .collect();
+            out.insert(v, side);
+        }
+    }
+    out
+}
+
 /// The node's own `balance_changes` (`RADIXD_BALANCE_PAGES`, official stream with
 /// `balance_changes=true`) against the ones derived from the N10a receipts of the same versions
 /// (`RADIXD_N10A_PAGES`). Vaults made before the window are seeded (`RADIXD_VAULT_SEED`: vault ->
@@ -123,6 +165,8 @@ fn entity_changes_match_the_node_s_balance_changes() {
     );
     let mut ancestry = seeded(&decoder, &env("RADIXD_VAULT_SEED"));
     let official = official_changes(&env("RADIXD_BALANCE_PAGES"));
+    let official_nf = official_non_fungible(&env("RADIXD_BALANCE_PAGES"));
+    let mut non_fungible = 0;
     let (mut transactions, mut entities) = (0, 0);
     let started = std::time::Instant::now();
     for path in env("RADIXD_N10A_PAGES").split(',') {
@@ -157,13 +201,36 @@ fn entity_changes_match_the_node_s_balance_changes() {
                 .get(&t.state_version)
                 .unwrap_or_else(|| panic!("no official {}", t.state_version));
             assert_eq!(&ours, want, "version {}", t.state_version);
+            let ours_nf: NonFungibleSide = non_fungible_changes(&r, &ancestry)
+                .unwrap_or_else(|e| panic!("{e:?} at {}", t.state_version))
+                .into_iter()
+                .map(|c| {
+                    let ids = |list: &[NonFungibleLocalId]| {
+                        let mut ids: Vec<String> = list.iter().map(ToString::to_string).collect();
+                        ids.sort();
+                        ids
+                    };
+                    let key = (
+                        encoder.encode(c.entity.as_bytes()).unwrap(),
+                        encoder.encode(c.resource.as_bytes()).unwrap(),
+                    );
+                    (key, (ids(&c.added), ids(&c.removed)))
+                })
+                .collect();
+            assert_eq!(
+                Some(&ours_nf),
+                official_nf.get(&t.state_version),
+                "non-fungible, version {}",
+                t.state_version
+            );
+            non_fungible += ours_nf.len();
             transactions += 1;
             entities += ours.len();
         }
     }
     assert!(transactions > 0);
     eprintln!(
-        "{transactions} transactions, {entities} entity changes equal to the node's, in {:.1} ms",
+        "{transactions} transactions, {entities} fungible and {non_fungible} non-fungible entity changes equal to the node's, in {:.1} ms",
         started.elapsed().as_secs_f64() * 1e3
     );
 }

@@ -38,6 +38,8 @@ pub enum ChangeError {
     UnknownOwner(NodeId),
     /// A vault whose resource is not known.
     UnknownResource(NodeId),
+    /// A non-fungible vault's id key that does not decode.
+    UndecodableId(NodeId),
     Overflow,
 }
 

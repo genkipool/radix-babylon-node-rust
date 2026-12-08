@@ -96,12 +96,19 @@ impl Ancestry {
                             },
                         );
                     }
-                    if *partition == TYPE_INFO_FIELD_PARTITION
-                        && node.entity_type() == Some(EntityType::InternalFungibleVault)
-                    {
-                        let resource = referenced.into_iter().find(|r| {
-                            r.entity_type() == Some(EntityType::GlobalFungibleResourceManager)
-                        });
+                    let resource_kind = match node.entity_type() {
+                        Some(EntityType::InternalFungibleVault) => {
+                            Some(EntityType::GlobalFungibleResourceManager)
+                        }
+                        Some(EntityType::InternalNonFungibleVault) => {
+                            Some(EntityType::GlobalNonFungibleResourceManager)
+                        }
+                        _ => None,
+                    };
+                    if *partition == TYPE_INFO_FIELD_PARTITION && resource_kind.is_some() {
+                        let resource = referenced
+                            .into_iter()
+                            .find(|r| r.entity_type() == resource_kind);
                         if let Some(resource) = resource {
                             self.resources.insert(*node, resource);
                         }
@@ -138,7 +145,7 @@ impl Ancestry {
         None
     }
 
-    /// The resource a fungible vault holds, if known.
+    /// The resource a vault holds, if known.
     #[must_use]
     pub fn resource_of(&self, vault: &NodeId) -> Option<NodeId> {
         self.resources.get(vault).copied()
