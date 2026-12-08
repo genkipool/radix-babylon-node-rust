@@ -24,6 +24,19 @@ impl Tools for Fake {
     fn storage(&self) -> Result<Value, String> {
         Ok(json!({ "schema": 1, "pruning": { "first_kept_version": 7 } }))
     }
+
+    fn doctor(&self) -> Result<Value, String> {
+        Ok(json!({ "schema": 1, "worst": "ok", "findings": [] }))
+    }
+
+    fn act(&self, op: &Operation) -> Result<Value, String> {
+        match op {
+            Operation::ConfigSet { key, .. } if key == "public_http" => {
+                Err("refused: not-root".to_owned())
+            }
+            other => Ok(json!({ "done": format!("{other:?}") })),
+        }
+    }
 }
 
 fn ask(line: &str) -> Value {
@@ -48,14 +61,31 @@ fn initialize_negotiates_an_older_version_and_lists_tools() {
         .iter()
         .map(|t| t["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names, ["node_status", "config_effective", "storage_status"]);
-    assert!(
-        r["result"]["tools"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|t| t["annotations"]["readOnlyHint"] == true)
+    assert_eq!(
+        names,
+        [
+            "node_status",
+            "doctor",
+            "config_effective",
+            "storage_status",
+            "node_restart",
+            "node_stop",
+            "node_start",
+            "config_set"
+        ]
     );
+    for t in r["result"]["tools"].as_array().unwrap() {
+        let reads = [
+            "node_status",
+            "doctor",
+            "config_effective",
+            "storage_status",
+        ]
+        .contains(&t["name"].as_str().unwrap());
+        assert_eq!(t["annotations"]["readOnlyHint"], reads, "{}", t["name"]);
+        assert_eq!(t["annotations"]["destructiveHint"], !reads, "{}", t["name"]);
+        assert_eq!(t["inputSchema"]["additionalProperties"], false);
+    }
 }
 
 #[test]

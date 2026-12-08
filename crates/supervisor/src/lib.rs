@@ -12,6 +12,8 @@
 //! - A child that exits is started again after an exponential wait; a run that stayed up for
 //!   `stable_after` resets the wait.
 //! - Shutdown asks the child to stop, and kills it only after `stop_grace`.
+//! - The operator may stop the child and keep the supervisor (held: nothing restarts it), start
+//!   it again, or restart it; an asked restart starts at once and is not counted as a failure.
 #![deny(clippy::pedantic)]
 
 mod env_file;
@@ -58,6 +60,12 @@ pub enum Event {
     Exited { at: u64 },
     /// The operator or systemd asked the supervisor to stop.
     ShutdownRequested { at: u64 },
+    /// The operator asked to restart the child now.
+    RestartRequested { at: u64 },
+    /// The operator asked to stop the child and keep it stopped.
+    HoldRequested { at: u64 },
+    /// The operator asked to start a held child again.
+    ResumeRequested { at: u64 },
     /// Time passed with nothing else happening (the shell ticks).
     Tick { at: u64 },
 }
@@ -79,6 +87,19 @@ pub enum Action {
     Exit,
 }
 
+/// What follows once a stopping child has exited.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AfterStop {
+    /// Start it again after the usual wait (it hung).
+    Restart,
+    /// Start it again at once (the operator asked for a restart).
+    StartNow,
+    /// Keep it stopped until the operator starts it.
+    Hold,
+    /// Exit the supervisor (shutdown).
+    Exit,
+}
+
 /// Where the child stands, as `status` shows it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Phase {
@@ -88,8 +109,10 @@ pub enum Phase {
     Booting,
     /// Running and has been `UP` in this run; the last answer is kept.
     Running { last: Health },
-    /// Asked to stop, since the given time.
-    Stopping { since: u64, shutdown: bool },
+    /// Asked to stop, since the given time; what follows its exit.
+    Stopping { since: u64, then: AfterStop },
+    /// Stopped by the operator; started again only when asked.
+    Held,
     /// Shut down for good.
     Stopped,
 }
@@ -149,6 +172,9 @@ impl Supervisor {
             Event::Probe { at, health } => self.on_probe(at, health),
             Event::Exited { at } => self.on_exit(at),
             Event::ShutdownRequested { at } => self.on_shutdown(at),
+            Event::RestartRequested { at } => self.on_operator_stop(at, AfterStop::StartNow),
+            Event::HoldRequested { at } => self.on_operator_stop(at, AfterStop::Hold),
+            Event::ResumeRequested { at } => self.on_resume(at),
             Event::Tick { at } => self.on_tick(at),
         }
     }
@@ -172,15 +198,35 @@ impl Supervisor {
         }
         self.phase = Phase::Stopping {
             since: at,
-            shutdown: false,
+            then: AfterStop::Restart,
         };
         Action::StopHung
     }
 
     fn on_exit(&mut self, at: u64) -> Action {
-        if let Phase::Stopping { shutdown: true, .. } = self.phase {
-            self.phase = Phase::Stopped;
-            return Action::Exit;
+        match self.phase {
+            Phase::Stopping {
+                then: AfterStop::Exit,
+                ..
+            } => {
+                self.phase = Phase::Stopped;
+                return Action::Exit;
+            }
+            Phase::Stopping {
+                then: AfterStop::Hold,
+                ..
+            } => {
+                self.phase = Phase::Held;
+                return Action::Nothing;
+            }
+            Phase::Stopping {
+                then: AfterStop::StartNow,
+                ..
+            } => {
+                self.phase = Phase::Waiting { start_at: at };
+                return Action::StartAt { at };
+            }
+            _ => {}
         }
         if at.saturating_sub(self.run_started_at) >= self.policy.stable_after_ms {
             self.streak = 0;
@@ -199,25 +245,74 @@ impl Supervisor {
 
     fn on_shutdown(&mut self, at: u64) -> Action {
         match self.phase {
-            Phase::Waiting { .. } | Phase::Stopped => {
+            Phase::Waiting { .. } | Phase::Held | Phase::Stopped => {
                 self.phase = Phase::Stopped;
                 Action::Exit
             }
             Phase::Stopping { since, .. } => {
                 self.phase = Phase::Stopping {
                     since,
-                    shutdown: true,
+                    then: AfterStop::Exit,
                 };
                 Action::Nothing
             }
             Phase::Booting | Phase::Running { .. } => {
                 self.phase = Phase::Stopping {
                     since: at,
-                    shutdown: true,
+                    then: AfterStop::Exit,
                 };
                 Action::Stop
             }
         }
+    }
+
+    /// A restart (`StartNow`) or a hold (`Hold`) the operator asked for. A shutdown under way
+    /// wins over both; otherwise the latest wish decides what follows the stop.
+    fn on_operator_stop(&mut self, at: u64, then: AfterStop) -> Action {
+        match self.phase {
+            Phase::Booting | Phase::Running { .. } => {
+                self.phase = Phase::Stopping { since: at, then };
+                Action::Stop
+            }
+            Phase::Stopping {
+                then: AfterStop::Exit,
+                ..
+            }
+            | Phase::Stopped => Action::Nothing,
+            Phase::Stopping { since, .. } => {
+                self.phase = Phase::Stopping { since, then };
+                Action::Nothing
+            }
+            Phase::Waiting { .. } | Phase::Held => match then {
+                AfterStop::Hold => {
+                    self.phase = Phase::Held;
+                    Action::Nothing
+                }
+                _ => self.start_now(at),
+            },
+        }
+    }
+
+    fn on_resume(&mut self, at: u64) -> Action {
+        match self.phase {
+            Phase::Held => self.start_now(at),
+            Phase::Stopping {
+                since,
+                then: AfterStop::Hold,
+            } => {
+                self.phase = Phase::Stopping {
+                    since,
+                    then: AfterStop::StartNow,
+                };
+                Action::Nothing
+            }
+            _ => Action::Nothing,
+        }
+    }
+
+    fn start_now(&mut self, at: u64) -> Action {
+        self.phase = Phase::Waiting { start_at: at };
+        Action::StartAt { at }
     }
 
     fn on_tick(&mut self, at: u64) -> Action {
@@ -235,3 +330,6 @@ impl Supervisor {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod operator_tests;

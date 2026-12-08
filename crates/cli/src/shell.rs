@@ -13,6 +13,9 @@ use radix_babylon_node_rust::{Launch, Outcome, exit};
 use radixd_i18n::{Arg, Catalog};
 use radixd_supervisor::{Action, Event, Health, Policy, Supervisor, parse_health};
 
+#[path = "shell_ops.rs"]
+mod ops;
+
 const TICK: Duration = Duration::from_millis(500);
 const PROBE_EVERY_MS: u64 = 10_000;
 const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
@@ -171,7 +174,7 @@ impl Runner<'_> {
                     return done();
                 }
             }
-            self.admin.serve(&|| self.status(at));
+            self.serve_admin(at);
             *self
                 .metrics
                 .lock()

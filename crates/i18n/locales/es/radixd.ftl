@@ -16,6 +16,7 @@ usage =
       doctor [--json] [fichero] revisa la instalación y la máquina, dice qué arreglar (no cambia nada)
       doctor --report <salida> [fichero]  escribe un fichero de diagnóstico para pedir ayuda, sin secretos, IPs ni identificadores
       status [--json] [fichero]  estado del nodo en marcha (sale 0 sano, 1 aviso, 2 crítico)
+      node restart|stop|start [fichero]  reinicia el nodo Java, lo para y lo deja parado, o lo vuelve a arrancar (radixd sigue en marcha; queda en el registro de auditoría)
       storage status [--json] [fichero]  espacio libre del ledger y cómo va la poda del historial
       api [fichero]           dónde escucha cada API y si la red puede llegar a ella
       api set <api> <IP[:puerto]> [--yes] [fichero]  cambia una API (core, system, prometheus, engine_state, metrics); abrirla a la red pide --yes
@@ -68,6 +69,9 @@ run-started = Nodo Java arrancado (proceso { $pid }).
 run-exited = El nodo Java se ha parado. Se reinicia en { $seconds } s (reinicio { $restarts }).
 run-hung = El nodo Java ha dejado de responder después de estar activo. Se reinicia.
 run-stopping = Parando el nodo Java.
+run-admin-action = Hecho por el socket de administración: { $method } (usuario { $uid }).
+run-admin-refused = Rechazado por el socket de administración: { $method } (usuario { $uid }): { $code }.
+run-no-audit = No se pudo escribir el registro de auditoría { $path }: la acción se rechazó.
 run-killed = El nodo Java no se paró a tiempo y se ha forzado su cierre.
 run-health = Salud del nodo Java: { $status }.
 run-no-signals = No se pueden vigilar las señales de parada; no se arranca.
@@ -85,6 +89,17 @@ status-phase-booting = radixd { $version }: el nodo Java está arrancando.
 status-phase-running = radixd { $version }: el nodo Java está en marcha.
 status-phase-stopping = radixd { $version }: el nodo Java se está parando.
 status-phase-stopped = radixd { $version }: parado.
+status-phase-held = radixd { $version }: el operador paró el nodo Java y sigue parado hasta "node start".
+node-done-restart = El nodo Java se está reiniciando (ahora { $phase }).
+node-done-stop = El nodo Java se está parando y seguirá parado (ahora { $phase }). Vuelve a arrancarlo con "node start".
+node-done-start = El nodo Java está arrancando (ahora { $phase }).
+admin-refused-not-root = Rechazado: este ajuste solo lo puede cambiar root en esta máquina (con sudo o editando el fichero).
+admin-refused-no-audit = Rechazado: radixd no pudo escribir su registro de auditoría, así que no actúa. Revisa [admin] audit_log y su carpeta.
+admin-refused-config-refused = Rechazado: el ajuste o su valor no es válido. No se ha cambiado nada.
+admin-refused-config-write = Rechazado: radixd no puede escribir su fichero de configuración. No se ha cambiado nada; cámbialo con "config set" como su dueño.
+admin-refused-config-hidden = Rechazado: una variable de entorno del servicio fija este ajuste, así que cambiar el fichero no haría nada.
+admin-refused-bad-request = radixd no entendió la petición; ¿radix-cli y radixd son la misma versión?
+admin-refused-too-long = Rechazado: la petición es demasiado larga.
 status-health-up = Salud: al día.
 status-health-syncing = Salud: poniéndose al día con la red.
 status-health-out_of_sync = Salud: por detrás de la red.

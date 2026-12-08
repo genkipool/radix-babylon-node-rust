@@ -18,6 +18,12 @@ impl Tools for Fake {
     fn storage(&self) -> Result<Value, String> {
         Ok(json!({ "schema": 1 }))
     }
+    fn doctor(&self) -> Result<Value, String> {
+        Ok(json!({ "schema": 1 }))
+    }
+    fn act(&self, _op: &Operation) -> Result<Value, String> {
+        Err("refused".to_owned())
+    }
 }
 
 /// xorshift64*: small, fast and the same on every machine.

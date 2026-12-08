@@ -96,7 +96,10 @@ impl Host for FakeHost {
     }
 
     fn ask(&self, _socket: &str, request: &str) -> Result<String, AskError> {
-        assert_eq!(request, r#"{"method":"status"}"#);
+        // Status is asked everywhere; actions are listed with the commands, in order.
+        if request != r#"{"method":"status"}"# {
+            self.ran.borrow_mut().push(format!("ask {request}"));
+        }
         self.answer.clone()
     }
 

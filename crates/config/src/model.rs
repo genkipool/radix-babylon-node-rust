@@ -152,6 +152,9 @@ pub struct JavaSection {
 pub struct AdminSection {
     /// Path of the Unix socket the CLI talks to; it is created 0600.
     pub socket: Option<String>,
+    /// The append-only record of every action asked over the socket (who, what, when, outcome).
+    /// An action that cannot be recorded is refused.
+    pub audit_log: Option<String>,
 }
 
 /// `[metrics]`: the Prometheus endpoint radixd serves, its own metrics followed by the Java
@@ -171,6 +174,9 @@ pub const DEFAULT_METRICS_BIND: &str = "127.0.0.1:3338";
 
 /// Default administration socket.
 pub const DEFAULT_ADMIN_SOCKET: &str = "/run/radixd/admin.sock";
+
+/// Default audit record: in the unit's `StateDirectory`, which survives reboots.
+pub const DEFAULT_AUDIT_LOG: &str = "/var/lib/radixd/admin-audit.jsonl";
 
 /// Default System API health URL of a node on this machine: the node's own default System API
 /// address and port (`RadixNodeModule.java:119,125` at v1.4.0.0; 3336 is the Engine State API).
@@ -251,6 +257,12 @@ impl Config {
         self.admin.socket.as_deref().unwrap_or(DEFAULT_ADMIN_SOCKET)
     }
 
+    /// The audit record of administration actions, after the default.
+    #[must_use]
+    pub fn audit_log(&self) -> &str {
+        self.admin.audit_log.as_deref().unwrap_or(DEFAULT_AUDIT_LOG)
+    }
+
     /// Whether the metrics endpoint is served, after the default.
     #[must_use]
     pub fn metrics_enabled(&self) -> bool {
@@ -281,6 +293,7 @@ impl Config {
         out.java.health_url = Some(self.health_url().to_owned());
         out.java.stop_grace_seconds = Some(self.stop_grace_seconds());
         out.admin.socket = Some(self.admin_socket().to_owned());
+        out.admin.audit_log = Some(self.audit_log().to_owned());
         out.metrics.enabled = Some(self.metrics_enabled());
         out.metrics.bind = Some(self.metrics_bind().to_owned());
         out
@@ -323,6 +336,7 @@ impl Config {
             },
             admin: AdminSection {
                 socket: Some(String::new()),
+                audit_log: Some(String::new()),
             },
             metrics: MetricsSection {
                 enabled: Some(true),

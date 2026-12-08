@@ -60,6 +60,37 @@ impl radixd_mcp::Tools for HostTools<'_> {
             .map_err(|refused| refused.stderr.trim_end().to_owned())
     }
 
+    fn doctor(&self) -> Result<Value, String> {
+        let out = crate::doctor_cmd::doctor(
+            true,
+            Some(&self.path),
+            self.vars.clone(),
+            self.catalog,
+            self.host,
+        );
+        serde_json::from_str(out.stdout.trim()).map_err(|_| out.stderr.trim_end().to_owned())
+    }
+
+    fn act(&self, op: &radixd_mcp::Operation) -> Result<Value, String> {
+        let request = match op {
+            radixd_mcp::Operation::Restart => Request::NodeRestart,
+            radixd_mcp::Operation::Stop => Request::NodeStop,
+            radixd_mcp::Operation::Start => Request::NodeStart,
+            radixd_mcp::Operation::ConfigSet { key, value } => Request::ConfigSet {
+                key: key.clone(),
+                value: value.clone(),
+            },
+        };
+        let done = crate::node_cmd::ask_action(
+            &request,
+            &self.path,
+            self.vars.clone(),
+            self.catalog,
+            self.host,
+        )?;
+        serde_json::to_value(done).map_err(|_| "encode".to_owned())
+    }
+
     fn config(&self) -> Result<Value, String> {
         let checked = self.checked()?;
         let values: serde_json::Map<String, Value> = radixd_config::effective(&checked.config)

@@ -10,6 +10,7 @@ use std::ffi::OsString;
 use radixd_config::ENV_PREFIX;
 use radixd_i18n::{Arg, Catalog};
 
+pub mod admin_actions;
 mod api_cmd;
 mod api_listen;
 pub mod class_data;
@@ -27,6 +28,7 @@ mod key_cmd;
 mod launch;
 mod mcp_cmd;
 mod metrics_http;
+mod node_cmd;
 mod node_config;
 mod redact;
 mod reload;
@@ -136,9 +138,10 @@ pub fn run(
 
 /// The `RADIXD_…` variables as text. Others are dropped unread, whatever their encoding; one of
 /// ours that is not UTF-8 is an error naming it.
-pub(crate) fn prefixed_env(
-    vars: Vec<(OsString, OsString)>,
-) -> Result<Vec<(String, String)>, String> {
+///
+/// # Errors
+/// The name of a `RADIXD_…` variable whose name or value is not UTF-8.
+pub fn prefixed_env(vars: Vec<(OsString, OsString)>) -> Result<Vec<(String, String)>, String> {
     let prefix = ENV_PREFIX.as_bytes();
     let mut out = Vec::new();
     for (key, value) in vars {
@@ -199,6 +202,7 @@ fn command(
             systemd_unit(path, user, vars, catalog, files)
         }
         ["init", rest @ ..] => init_cmd::init(name, rest, catalog, files),
+        ["node", rest @ ..] => node_cmd::node_command(name, rest, vars, catalog, files),
         ["systemd", action @ ("start" | "stop" | "restart")] => {
             service_cmd::systemd_action(name, action, None, vars, catalog, files)
         }

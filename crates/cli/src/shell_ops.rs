@@ -1,0 +1,118 @@
+//! The actions asked over the administration socket, carried out by `radixd run` (plan §3.7).
+//!
+//! What is allowed and what the record says is decided in `admin_actions`; this only does it.
+//! Every action is recorded before it is carried out, and one that cannot be recorded is refused.
+
+use std::path::Path;
+
+use radix_babylon_node_rust::admin_actions::{
+    Caller, append_audit, audit_line, authorize, prepare_config,
+};
+use radix_babylon_node_rust::replace_atomically;
+use radixd_admin_core::{Done, Refusal, Request, SCHEMA, encode, phase_name, refuse_with};
+use radixd_i18n::Arg;
+use radixd_supervisor::Event;
+
+use super::Runner;
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+impl Runner<'_> {
+    /// Answers the clients waiting now.
+    pub(super) fn serve_admin(&mut self, at: u64) {
+        for pending in self.admin.pending() {
+            let reply = match &pending.request {
+                Ok(Request::Status) => encode(&self.status(at)),
+                Ok(request) => match self.carry_out(request, pending.caller, at) {
+                    Ok(done) => encode(&done),
+                    Err(refusal) => encode(&refusal),
+                },
+                Err(refusal) => encode(refusal),
+            };
+            pending.answer(&reply);
+        }
+    }
+
+    fn carry_out(
+        &mut self,
+        request: &Request,
+        caller: Option<Caller>,
+        at: u64,
+    ) -> Result<Done, Refusal> {
+        let audit = self.current.audit_log().to_owned();
+        let record = |outcome: &str| {
+            append_audit(
+                Path::new(&audit),
+                &audit_line(unix_now(), caller, request, outcome),
+            )
+        };
+        let uid = caller.map_or_else(|| "?".to_owned(), |c| c.uid.to_string());
+        let refuse = |runner: &Self, refusal: Refusal| {
+            let _ = record(&refusal.error);
+            runner.say(
+                "run-admin-refused",
+                &[
+                    ("method", Arg::Text(request.method())),
+                    ("uid", Arg::Text(&uid)),
+                    ("code", Arg::Text(&refusal.error)),
+                ],
+            );
+            Err(refusal)
+        };
+        let new_text = match authorize(request, caller).and_then(|()| self.prepare(request)) {
+            Ok(text) => text,
+            Err(refusal) => return refuse(self, refusal),
+        };
+        if record("accepted").is_err() {
+            self.say("run-no-audit", &[("path", Arg::Text(&audit))]);
+            return Err(refuse_with("no-audit"));
+        }
+        let event = match request {
+            Request::NodeRestart => Some(Event::RestartRequested { at }),
+            Request::NodeStop => Some(Event::HoldRequested { at }),
+            Request::NodeStart => Some(Event::ResumeRequested { at }),
+            Request::Status | Request::ConfigSet { .. } => None,
+        };
+        if let Some(event) = event {
+            let action = self.supervisor.on(event);
+            // An operator's wish never ends the supervisor: only a shutdown does.
+            let _ = self.act(action, at);
+        }
+        let mut pending_restart = Vec::new();
+        if let Some(text) = new_text {
+            if replace_atomically(Path::new(self.path), &text).is_err() {
+                return refuse(self, refuse_with("config-write"));
+            }
+            self.reload();
+            pending_restart.clone_from(&self.pending_restart);
+        }
+        self.say(
+            "run-admin-action",
+            &[
+                ("method", Arg::Text(request.method())),
+                ("uid", Arg::Text(&uid)),
+            ],
+        );
+        Ok(Done {
+            schema: SCHEMA,
+            done: request.method().to_owned(),
+            phase: phase_name(self.supervisor.phase()).to_owned(),
+            pending_restart,
+        })
+    }
+
+    /// For `config_set`, the checked new file; nothing for the other actions.
+    fn prepare(&self, request: &Request) -> Result<Option<String>, Refusal> {
+        let Request::ConfigSet { key, value } = request else {
+            return Ok(None);
+        };
+        let text = std::fs::read_to_string(self.path).map_err(|_| refuse_with("config-refused"))?;
+        let env = radix_babylon_node_rust::prefixed_env(std::env::vars_os().collect())
+            .map_err(|_| refuse_with("config-refused"))?;
+        prepare_config(&text, key, value, &env).map(Some)
+    }
+}
