@@ -225,7 +225,7 @@ impl Cursor {
 
     /// The first version the next page will hold.
     #[must_use]
-    pub const fn position(&self) -> u64 {
+    pub const fn next_version(&self) -> u64 {
         self.next
     }
 

@@ -90,7 +90,7 @@ fn the_accumulator_root_is_the_merkle_root_of_every_leaf_so_far() {
     assert_eq!(tree.root(), leaves[0]);
     for n in 2..=leaves.len() {
         assert_eq!(
-            tree.push(leaves[n - 1]),
+            tree.add_leaf(leaves[n - 1]),
             merkle_root(&leaves[..n]),
             "{n} leaves"
         );
@@ -102,17 +102,17 @@ fn the_accumulator_root_is_the_merkle_root_of_every_leaf_so_far() {
 fn a_verifier_refuses_out_of_order_and_undecodable_input_and_stays_put() {
     let mut v = StreamVerifier::from_pre_genesis();
     assert_eq!(
-        v.verify(2, b"", b"", b"").unwrap_err(),
+        v.accept_next(2, b"", b"", b"").unwrap_err(),
         VerifyError::OutOfOrder {
             expected: 1,
             got: 2
         }
     );
     assert!(matches!(
-        v.verify(1, b"", b"", b"nope"),
+        v.accept_next(1, b"", b"", b"nope"),
         Err(VerifyError::Undecodable { version: 1, .. })
     ));
-    assert_eq!(v.position().0, 0);
+    assert_eq!(v.verified_up_to().0, 0);
 }
 
 /// Pages saved from a node, in order from version 1 (`RADIXD_N10A_PAGES`, paths separated by
@@ -126,17 +126,17 @@ fn real_pages_from_genesis_verify() {
     let (mut n, mut epochs) = (0u64, 0u64);
     for path in pages.split(',') {
         let body = std::fs::read(path).unwrap_or_default();
-        let page =
-            radixd_ledger_source::parse_page(&body, v.position().0 + 1, 1000, 1 << 30).unwrap();
+        let page = radixd_ledger_source::parse_page(&body, v.verified_up_to().0 + 1, 1000, 1 << 30)
+            .unwrap();
         for t in &page.transactions {
             let ok = v
-                .verify(t.state_version, &t.raw, &t.receipt, &t.identifiers)
+                .accept_next(t.state_version, &t.raw, &t.receipt, &t.identifiers)
                 .unwrap();
             n += 1;
             epochs += u64::from(ok.epoch_change);
         }
     }
-    let (last, roots) = v.position();
+    let (last, roots) = v.verified_up_to();
     eprintln!(
         "{n} transactions verified up to {last} ({epochs} epoch changes) in {:.1} ms; receipt_root {}",
         started.elapsed().as_secs_f64() * 1e3,
@@ -175,11 +175,11 @@ fn real_pages_reach_the_next_epoch_proofs() {
         .split(',')
     {
         let body = std::fs::read(path).unwrap_or_default();
-        let page =
-            radixd_ledger_source::parse_page(&body, v.position().0 + 1, 1000, 1 << 30).unwrap();
+        let page = radixd_ledger_source::parse_page(&body, v.verified_up_to().0 + 1, 1000, 1 << 30)
+            .unwrap();
         for t in &page.transactions {
             let ok = v
-                .verify(t.state_version, &t.raw, &t.receipt, &t.identifiers)
+                .accept_next(t.state_version, &t.raw, &t.receipt, &t.identifiers)
                 .unwrap();
             if let Some((_, want)) = expect.iter().find(|(at, _)| *at == t.state_version) {
                 assert!(ok.epoch_change, "{}", t.state_version);
@@ -197,7 +197,7 @@ fn real_pages_reach_the_next_epoch_proofs() {
     assert_eq!(reached, expect.len());
     eprintln!(
         "{} transactions from {version} verified, {reached} signed epoch proofs reached, in {:.1} ms",
-        v.position().0 - version,
+        v.verified_up_to().0 - version,
         started.elapsed().as_secs_f64() * 1e3
     );
 }

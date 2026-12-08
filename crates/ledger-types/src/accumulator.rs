@@ -29,12 +29,12 @@ impl EpochAccumulator {
             leaves: 0,
             frontier: Vec::new(),
         };
-        tree.push(previous_epoch_root);
+        tree.add_leaf(previous_epoch_root);
         tree
     }
 
     /// Appends a leaf and returns the root after it.
-    pub fn push(&mut self, leaf: Hash) -> Hash {
+    pub fn add_leaf(&mut self, leaf: Hash) -> Hash {
         let mut node = leaf;
         let mut level = 0;
         while (self.leaves >> level) & 1 == 1 {

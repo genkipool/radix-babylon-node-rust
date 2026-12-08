@@ -172,13 +172,13 @@ fn the_cursor_walks_page_by_page_and_stays_put_on_a_refusal() {
     let asked: Value = serde_json::from_str(&c.request().unwrap()).unwrap();
     assert_eq!(asked["from_state_version"], 1);
     assert!(c.accept(&page(1, 3, Some(4), &[1, 2, 3])).is_err());
-    assert_eq!(c.position(), 1);
+    assert_eq!(c.next_version(), 1);
     assert!(!c.caught_up());
     c.accept(&page(1, 3, Some(3), &[1, 2])).unwrap();
-    assert_eq!(c.position(), 3);
+    assert_eq!(c.next_version(), 3);
     assert!(!c.caught_up());
     c.accept(&page(3, 3, None, &[3])).unwrap();
-    assert_eq!(c.position(), 4);
+    assert_eq!(c.next_version(), 4);
     assert!(c.caught_up());
     // The ledger grows: the cursor is behind again once it hears so.
     c.accept(&page(4, 5, Some(5), &[4])).unwrap();

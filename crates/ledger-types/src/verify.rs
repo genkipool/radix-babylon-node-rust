@@ -87,7 +87,7 @@ impl StreamVerifier {
 
     /// The last verified version and the roots after it.
     #[must_use]
-    pub const fn position(&self) -> (u64, LedgerHashes) {
+    pub const fn verified_up_to(&self) -> (u64, LedgerHashes) {
         (self.last, self.roots)
     }
 
@@ -95,7 +95,7 @@ impl StreamVerifier {
     ///
     /// # Errors
     /// Any of [`VerifyError`].
-    pub fn verify(
+    pub fn accept_next(
         &mut self,
         version: u64,
         raw: &[u8],
@@ -128,14 +128,14 @@ impl StreamVerifier {
             return Err(VerifyError::TransactionHash { version });
         }
         let mut receipts = self.receipts.clone();
-        if receipts.push(consensus_receipt_hash(&receipt))
+        if receipts.add_leaf(consensus_receipt_hash(&receipt))
             != ids.resultant_ledger_hashes.receipt_root
         {
             return Err(VerifyError::ReceiptRoot { version });
         }
         let mut transactions = self.transactions.clone();
         let leaf = ids.transaction_hashes.ledger_transaction_hash.into_hash();
-        if transactions.push(leaf) != ids.resultant_ledger_hashes.transaction_root {
+        if transactions.add_leaf(leaf) != ids.resultant_ledger_hashes.transaction_root {
             return Err(VerifyError::TransactionRoot { version });
         }
         let epoch_change = is_epoch_change(&receipt);
