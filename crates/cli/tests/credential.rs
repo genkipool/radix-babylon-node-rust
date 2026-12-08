@@ -14,12 +14,18 @@ use std::time::{Duration, Instant};
 /// A dist whose `bin/core` records the password it was given, and a configuration that takes it
 /// from a credential.
 fn setup(dir: &Path, env_file: &str) {
+    setup_with(dir, env_file, "");
+}
+
+/// [`setup`] with more `[java]` lines.
+fn setup_with(dir: &Path, env_file: &str, java: &str) {
     std::fs::create_dir_all(dir.join("dist/bin")).unwrap();
     let core = dir.join("dist/bin/core");
     std::fs::write(
         &core,
         format!(
-            "#!/bin/sh\necho \"[$RADIX_NODE_KEYSTORE_PASSWORD]\" >> {}\nexec sleep 30\n",
+            "#!/bin/sh\necho \"[$RADIX_NODE_KEYSTORE_PASSWORD][$RADIX_NODE_KEYSTORE_PASSWORD_FILE]\" >> {}\n\
+             exec sleep 30\n",
             dir.join("got").display()
         ),
     )
@@ -33,7 +39,7 @@ fn setup(dir: &Path, env_file: &str) {
              dist_dir = \"{d}/dist\"\nconfig_file = \"{d}/node.config\"\n\
              environment_file = \"{d}/environment\"\n\
              health_url = \"http://127.0.0.1:9/system/health\"\nstop_grace_seconds = 2\n\
-             keystore_password_credential = \"/etc/radixd/keystore-password.cred\"\n\
+             keystore_password_credential = \"/etc/radixd/keystore-password.cred\"\n{java}\
              [admin]\nsocket = \"{d}/admin.sock\"\n",
             d = dir.display()
         ),
@@ -94,7 +100,7 @@ fn the_password_reaches_the_node_from_the_credential() {
     std::fs::write(creds.join("keystore-password"), "s3cret\n").unwrap();
     let (code, err, got) = run(dir.path(), Some(&creds));
     assert_eq!(code, 0, "{err}");
-    assert_eq!(got, "[s3cret]\n");
+    assert_eq!(got, "[s3cret][]\n");
     assert!(!err.contains("s3cret"), "the password is never printed");
 }
 
@@ -123,4 +129,23 @@ fn without_the_credential_or_with_a_plain_copy_left_the_node_is_not_started() {
     assert_eq!(code, 2);
     assert!(err.contains("Remove that line"), "{err}");
     assert!(got.is_empty());
+}
+
+#[test]
+fn a_node_that_reads_the_file_gets_only_its_path() {
+    let dir = tempfile::tempdir().unwrap();
+    setup_with(
+        dir.path(),
+        "JAVA_OPTS=\"-Xmx1g\"\n",
+        "keystore_password_file = true\n",
+    );
+    let creds = dir.path().join("creds");
+    std::fs::create_dir(&creds).unwrap();
+    std::fs::write(creds.join("keystore-password"), "s3cret\n").unwrap();
+    let (code, err, got) = run(dir.path(), Some(&creds));
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(
+        got,
+        format!("[][{}]\n", creds.join("keystore-password").display())
+    );
 }

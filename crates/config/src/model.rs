@@ -136,6 +136,10 @@ pub struct JavaSection {
     /// encrypted by `systemd-creds`, or a root-only plain file). radixd hands it to the node, so
     /// it is no longer in the environment file. Unset, the environment file holds it.
     pub keystore_password_credential: Option<String>,
+    /// The node reads the password from the credential file itself (the radixd fork of the node,
+    /// `RADIX_NODE_KEYSTORE_PASSWORD_FILE`), so the password never enters its environment. Leave
+    /// it unset for the official node, which only reads the variable.
+    pub keystore_password_file: Option<bool>,
 }
 
 /// `[admin]`: the local administration socket (plan §3.1).
@@ -278,6 +282,7 @@ impl Config {
                 class_data_archive: Some(String::new()),
                 working_dir: Some(String::new()),
                 keystore_password_credential: Some(String::new()),
+                keystore_password_file: Some(false),
             },
             admin: AdminSection {
                 socket: Some(String::new()),

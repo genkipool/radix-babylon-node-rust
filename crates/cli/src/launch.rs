@@ -66,6 +66,76 @@ pub fn add_keystore_password(
     Ok(())
 }
 
+/// The variable the radixd fork of the node reads a password file's path from.
+pub const KEYSTORE_PASSWORD_FILE_VAR: &str = "RADIX_NODE_KEYSTORE_PASSWORD_FILE";
+
+/// Gives the node the credential's path instead of the password, for a node that reads the file
+/// itself: the password then never enters its environment.
+///
+/// # Errors
+/// [`LaunchError::PasswordTwice`] when the environment file or radixd's own environment
+/// (`inherited`) already sets the password or a file for it.
+pub fn add_keystore_password_file(
+    launch: &mut Launch,
+    file: &str,
+    inherited: bool,
+) -> Result<(), LaunchError> {
+    let taken = [KEYSTORE_PASSWORD_VAR, KEYSTORE_PASSWORD_FILE_VAR];
+    if inherited || launch.env.iter().any(|(k, _)| taken.contains(&k.as_str())) {
+        return Err(LaunchError::PasswordTwice);
+    }
+    launch
+        .env
+        .push((KEYSTORE_PASSWORD_FILE_VAR.to_owned(), file.to_owned()));
+    Ok(())
+}
+
+/// Where `radixd run` finds the keystore password.
+#[derive(Debug, Clone, Copy)]
+pub struct PasswordSource<'a> {
+    /// systemd's `$CREDENTIALS_DIRECTORY`: the unit's private, memory-only credentials.
+    pub credentials: Option<&'a std::path::Path>,
+    /// radixd's own environment already sets the password or a file for it.
+    pub inherited: bool,
+}
+
+/// Hands the keystore password to the node when `[java] keystore_password_credential` is set:
+/// the password itself, or only the credential's path for a node that reads the file
+/// (`keystore_password_file`). The credential is read either way, so a missing one stops the
+/// start here with a clear sentence rather than in the node.
+///
+/// # Errors
+/// The sentence that refuses the start, naming `path` (the configuration) or the credential.
+pub fn hand_over_password(
+    launch: &mut Launch,
+    java: &radixd_config::JavaSection,
+    source: &PasswordSource<'_>,
+    path: &str,
+    catalog: &Catalog,
+    read: &dyn Fn(&str) -> Result<String, crate::ReadError>,
+) -> Result<(), String> {
+    if java
+        .keystore_password_credential
+        .as_deref()
+        .is_none_or(str::is_empty)
+    {
+        return Ok(());
+    }
+    let Some(dir) = source.credentials else {
+        return Err(catalog.text("run-no-credentials", &[("path", Arg::Text(path))]));
+    };
+    let file = dir.join(KEYSTORE_PASSWORD_CREDENTIAL);
+    let file = file.to_string_lossy();
+    let credential =
+        read(&file).map_err(|e| catalog.text(e.message_id(), &[("path", Arg::Text(&file))]))?;
+    let added = if java.keystore_password_file == Some(true) {
+        add_keystore_password_file(launch, &file, source.inherited)
+    } else {
+        add_keystore_password(launch, &credential, source.inherited)
+    };
+    added.map_err(|e| launch_refusal(path, &e, catalog))
+}
+
 /// Works out the launch. `env_file` is the text of `[java] environment_file` when one is set.
 ///
 /// # Errors
