@@ -82,3 +82,122 @@ fn a_real_page_decodes_and_reencodes_byte_for_byte() {
         started.elapsed().as_secs_f64() * 1e3
     );
 }
+
+#[test]
+fn the_accumulator_root_is_the_merkle_root_of_every_leaf_so_far() {
+    let leaves: Vec<Hash> = (0..70u8).map(leaf).collect();
+    let mut tree = EpochAccumulator::new(leaves[0]);
+    assert_eq!(tree.root(), leaves[0]);
+    for n in 2..=leaves.len() {
+        assert_eq!(
+            tree.push(leaves[n - 1]),
+            merkle_root(&leaves[..n]),
+            "{n} leaves"
+        );
+        assert_eq!(tree.root(), merkle_root(&leaves[..n]));
+    }
+}
+
+#[test]
+fn a_verifier_refuses_out_of_order_and_undecodable_input_and_stays_put() {
+    let mut v = StreamVerifier::from_pre_genesis();
+    assert_eq!(
+        v.verify(2, b"", b"", b"").unwrap_err(),
+        VerifyError::OutOfOrder {
+            expected: 1,
+            got: 2
+        }
+    );
+    assert!(matches!(
+        v.verify(1, b"", b"", b"nope"),
+        Err(VerifyError::Undecodable { version: 1, .. })
+    ));
+    assert_eq!(v.position().0, 0);
+}
+
+/// Pages saved from a node, in order from version 1 (`RADIXD_N10A_PAGES`, paths separated by
+/// commas): every transaction verified against the roots, from the pre-genesis state.
+#[test]
+#[ignore = "needs pages saved from a node"]
+fn real_pages_from_genesis_verify() {
+    let pages = std::env::var("RADIXD_N10A_PAGES").unwrap_or_default();
+    let mut v = StreamVerifier::from_pre_genesis();
+    let started = std::time::Instant::now();
+    let (mut n, mut epochs) = (0u64, 0u64);
+    for path in pages.split(',') {
+        let body = std::fs::read(path).unwrap_or_default();
+        let page =
+            radixd_ledger_source::parse_page(&body, v.position().0 + 1, 1000, 1 << 30).unwrap();
+        for t in &page.transactions {
+            let ok = v
+                .verify(t.state_version, &t.raw, &t.receipt, &t.identifiers)
+                .unwrap();
+            n += 1;
+            epochs += u64::from(ok.epoch_change);
+        }
+    }
+    let (last, roots) = v.position();
+    eprintln!(
+        "{n} transactions verified up to {last} ({epochs} epoch changes) in {:.1} ms; receipt_root {}",
+        started.elapsed().as_secs_f64() * 1e3,
+        roots.receipt_root
+    );
+}
+
+fn roots_of(text: &str) -> (u64, LedgerHashes) {
+    let parts: Vec<&str> = text.split(':').collect();
+    let h = |s: &str| Hash::from_str(s).unwrap();
+    let roots = LedgerHashes {
+        state_root: h(parts[1]),
+        transaction_root: h(parts[2]),
+        receipt_root: h(parts[3]),
+    };
+    (parts[0].parse().unwrap(), roots)
+}
+
+/// From an epoch proof's roots (`RADIXD_ANCHOR` = `version:state:transaction:receipt`) through
+/// pages saved from a node (`RADIXD_N10A_PAGES`), every later epoch proof listed in
+/// `RADIXD_EXPECT` (same form, separated by `;`) must be reached exactly, as an epoch change.
+#[test]
+#[ignore = "needs pages and proofs saved from a node"]
+fn real_pages_reach_the_next_epoch_proofs() {
+    let (version, roots) = roots_of(&std::env::var("RADIXD_ANCHOR").unwrap_or_default());
+    let expect: Vec<(u64, LedgerHashes)> = std::env::var("RADIXD_EXPECT")
+        .unwrap_or_default()
+        .split(';')
+        .map(roots_of)
+        .collect();
+    let mut v = StreamVerifier::at_epoch_start(version, roots);
+    let started = std::time::Instant::now();
+    let mut reached = 0;
+    for path in std::env::var("RADIXD_N10A_PAGES")
+        .unwrap_or_default()
+        .split(',')
+    {
+        let body = std::fs::read(path).unwrap_or_default();
+        let page =
+            radixd_ledger_source::parse_page(&body, v.position().0 + 1, 1000, 1 << 30).unwrap();
+        for t in &page.transactions {
+            let ok = v
+                .verify(t.state_version, &t.raw, &t.receipt, &t.identifiers)
+                .unwrap();
+            if let Some((_, want)) = expect.iter().find(|(at, _)| *at == t.state_version) {
+                assert!(ok.epoch_change, "{}", t.state_version);
+                assert_eq!(&ok.identifiers.resultant_ledger_hashes, want);
+                reached += 1;
+            } else {
+                assert!(
+                    !ok.epoch_change,
+                    "unexpected epoch change at {}",
+                    t.state_version
+                );
+            }
+        }
+    }
+    assert_eq!(reached, expect.len());
+    eprintln!(
+        "{} transactions from {version} verified, {reached} signed epoch proofs reached, in {:.1} ms",
+        v.position().0 - version,
+        started.elapsed().as_secs_f64() * 1e3
+    );
+}

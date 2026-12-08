@@ -14,9 +14,13 @@ use radix_transactions::model::LedgerTransactionHashesV1;
 use radix_transactions::model::LedgerTransactionHashesV2;
 use sbor::{define_single_versioned, define_versioned};
 
+mod accumulator;
 mod merkle;
+mod verify;
 
+pub use accumulator::EpochAccumulator;
 pub use merkle::merkle_root;
+pub use verify::{StreamVerifier, Verified, VerifyError};
 
 /// What a transaction did, as the ledger records it.
 #[derive(Debug, Clone, PartialEq, Eq, ScryptoSbor)]
