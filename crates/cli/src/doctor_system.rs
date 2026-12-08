@@ -2,7 +2,7 @@
 //! node's open-files limit. Pure functions over what `/proc` and `timedatectl` say, so they are
 //! tested without a machine.
 
-use crate::doctor_cmd::{Finding, Level, finding};
+use crate::doctor_cmd::{Finding, Level, Value, finding};
 
 /// The ledger store keeps many files open; the stock babylon-node unit sets this limit.
 pub(crate) const MIN_OPEN_FILES: u64 = 65_536;
@@ -46,18 +46,22 @@ pub(crate) fn memory_findings(meminfo: Option<&str>) -> Vec<Finding> {
         let tenths = kb * 10 / 1_048_576;
         format!("{}.{}", tenths / 10, tenths % 10)
     };
-    let args = [
-        ("total", gb(total)),
-        ("available", gb(available)),
-        ("swap", gb(swap_used)),
+    let args = vec![
+        ("total", Value::Decimal(gb(total))),
+        ("available", Value::Decimal(gb(available))),
+        ("swap", Value::Decimal(gb(swap_used))),
     ];
-    let args: Vec<(&str, &str)> = args.iter().map(|(k, v)| (*k, v.as_str())).collect();
-    let mut out = vec![finding(Level::Ok, "doctor-memory", &args)];
+    let with = |level, id| Finding {
+        level,
+        id,
+        args: args.clone(),
+    };
+    let mut out = vec![with(Level::Ok, "doctor-memory")];
     if available * 100 < total * MIN_AVAILABLE_PERCENT {
-        out.push(finding(Level::Warning, "doctor-memory-low", &args));
+        out.push(with(Level::Warning, "doctor-memory-low"));
     }
     if swap_total > 0 && swap_used * 100 > swap_total * MAX_SWAP_USED_PERCENT {
-        out.push(finding(Level::Warning, "doctor-swap-high", &args));
+        out.push(with(Level::Warning, "doctor-swap-high"));
     }
     out
 }

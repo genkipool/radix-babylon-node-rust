@@ -62,3 +62,16 @@ fn errors_name_the_catalog() {
     assert_eq!(e.to_string(), "message catalog: x");
     assert!(format!("{:?}", Catalog::new(Lang::En).unwrap()).contains("Catalog"));
 }
+
+#[test]
+fn decimals_take_the_language_mark() {
+    let es = Catalog::new(Lang::Es).unwrap();
+    let en = Catalog::new(Lang::En).unwrap();
+    let args = [
+        ("total", Arg::Decimal("31.3")),
+        ("available", Arg::Decimal("8.0")),
+        ("swap", Arg::Decimal("0.5")),
+    ];
+    assert!(es.text("doctor-memory", &args).contains("31,3 GiB"));
+    assert!(en.text("doctor-memory", &args).contains("31.3 GiB"));
+}
