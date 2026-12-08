@@ -1,5 +1,6 @@
-//! radixd's own memory budget (plan §4.4): under 4 000 admin-socket requests and 1 000 metrics
-//! scrapes its resident memory stays below a ceiling and stops growing once warm.
+//! radixd's own budget (plan §4.4): under 4 000 admin-socket requests and 1 000 metrics scrapes
+//! its resident memory stays below a ceiling and stops growing once warm; a request is answered
+//! within a fraction of the supervisor's tick, and an idle radixd does not spin.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers outside #[test] functions: a failure is the test failing"
@@ -36,6 +37,10 @@ fn rss_kb(pid: u32) -> u64 {
 }
 
 fn start(dir: &Path, metrics_port: u16) -> Service {
+    start_probing(dir, metrics_port, "http://127.0.0.1:9/system/health")
+}
+
+fn start_probing(dir: &Path, metrics_port: u16, health_url: &str) -> Service {
     let bin = dir.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     let core = bin.join("core");
@@ -46,7 +51,7 @@ fn start(dir: &Path, metrics_port: u16) -> Service {
     let text = format!(
         "schema_version = 1\nnetwork = \"localnet\"\nnode_type = \"full\"\n[java]\n\
          dist_dir = \"{d}\"\nconfig_file = \"{d}/node.config\"\n\
-         health_url = \"http://127.0.0.1:9/system/health\"\nstop_grace_seconds = 1\n\
+         health_url = \"{health_url}\"\nstop_grace_seconds = 1\n\
          [admin]\nsocket = \"{d}/admin.sock\"\naudit_log = \"{d}/audit.jsonl\"\n\
          [metrics]\nbind = \"127.0.0.1:{metrics_port}\"\n",
         d = dir.display()
@@ -66,12 +71,13 @@ fn start(dir: &Path, metrics_port: u16) -> Service {
     Service(child)
 }
 
-fn ask(socket: &Path, line: &str) {
+fn ask(socket: &Path, line: &str) -> String {
     let mut stream = UnixStream::connect(socket).unwrap();
     stream.write_all(line.as_bytes()).unwrap();
     let mut answer = String::new();
     BufReader::new(stream).read_line(&mut answer).unwrap();
     assert!(answer.contains("\"schema\""), "{answer}");
+    answer
 }
 
 fn scrape(port: u16) {
@@ -87,9 +93,9 @@ fn scrape(port: u16) {
 fn load(socket: &Path, port: u16, rounds: usize) {
     for i in 0..rounds {
         // Accepted and refused requests alike.
-        ask(socket, "{\"method\":\"status\"}\n");
-        ask(socket, "{\"method\":\"shutdown\"}\n");
-        ask(socket, "not json\n");
+        let _ = ask(socket, "{\"method\":\"status\"}\n");
+        let _ = ask(socket, "{\"method\":\"shutdown\"}\n");
+        let _ = ask(socket, "not json\n");
         ask(
             socket,
             &format!(
@@ -126,4 +132,76 @@ fn radixd_stays_under_its_ceiling_and_stops_growing() {
         end <= warm + GROWTH_KB,
         "RSS grew from {warm} kB to {end} kB under a steady load"
     );
+}
+
+/// CPU time (user + system) of `pid`, in clock ticks.
+fn cpu_ticks(pid: u32) -> u64 {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
+    // Fields after the command name, which ends with the last ')'.
+    let rest = &stat[stat.rfind(')').unwrap() + 2..];
+    let fields: Vec<&str> = rest.split_whitespace().collect();
+    fields[11].parse::<u64>().unwrap() + fields[12].parse::<u64>().unwrap()
+}
+
+#[test]
+fn a_request_is_answered_at_once_and_an_idle_radixd_does_not_spin() {
+    let dir = tempfile::tempdir().unwrap();
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let service = start(dir.path(), port);
+    let socket = dir.path().join("admin.sock");
+    let pid = service.0.id();
+    // The supervisor's tick is 500 ms: every answer here must come well before the next one.
+    for _ in 0..20 {
+        let asked = Instant::now();
+        let _ = ask(&socket, "{\"method\":\"status\"}\n");
+        let took = asked.elapsed();
+        assert!(took < Duration::from_millis(150), "answered in {took:?}");
+        std::thread::sleep(Duration::from_millis(37));
+    }
+    // Over a second since start: the uptime is counted in whole seconds.
+    std::thread::sleep(Duration::from_millis(1200));
+    let status: serde_json::Value =
+        serde_json::from_str(&ask(&socket, "{\"method\":\"status\"}\n")).unwrap();
+    let uptime = status["uptime_seconds"].as_u64().unwrap();
+    assert!((1..=10).contains(&uptime), "{status}");
+    let before = cpu_ticks(pid);
+    std::thread::sleep(Duration::from_secs(2));
+    let used = cpu_ticks(pid) - before;
+    // 2 s of wall time; a spinning loop would use about 200 ticks.
+    assert!(used < 20, "idle radixd used {used} ticks in 2 s");
+}
+
+/// A health endpoint that only counts the requests it gets.
+fn counting_health() -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/system/health", listener.local_addr().unwrap());
+    let hits = std::sync::Arc::new(AtomicUsize::new(0));
+    let counted = std::sync::Arc::clone(&hits);
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            counted.fetch_add(1, Ordering::SeqCst);
+            drop(stream);
+        }
+    });
+    (url, hits)
+}
+
+#[test]
+fn health_is_not_probed_before_its_interval() {
+    let dir = tempfile::tempdir().unwrap();
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let (url, hits) = counting_health();
+    let _service = start_probing(dir.path(), port, &url);
+    // The first probe is due 10 s after the node starts; the loop ticks every 500 ms.
+    std::thread::sleep(Duration::from_millis(3000));
+    assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 0);
 }

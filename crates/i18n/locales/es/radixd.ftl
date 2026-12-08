@@ -287,6 +287,7 @@ snapshot-no-room = En { $path } no cabe: hacen falta unos { $gb } GB. No se ha c
 snapshot-no-tip = El nodo no responde en sus API Core y System, así que no se pueden anotar la versión y la raíz de estado del snapshot. Arráncalo y vuelve a probar; no se ha cambiado nada.
 snapshot-create-needs-yes = Una copia coherente necesita el nodo parado mientras se empaqueta (minutos con un ledger pequeño, horas en mainnet). No se ha cambiado nada; repite con --yes.
 snapshot-pack-failed = Ha fallado el empaquetado de la base (por ejemplo, disco lleno); se ha borrado el archivo a medias y el nodo ha vuelto a arrancar.
+snapshot-wal-conflict = No se ha empaquetado nada: un fichero del registro de escritura está a la vez en { $path }/state_manager/wal y en { $path }/state_manager, y solo tú puedes saber cuál es el actual. Aparta el antiguo y vuelve a intentarlo.
 snapshot-write-failed = El archivo está listo, pero su manifiesto no se ha podido escribir en { $path }.
 snapshot-created = Snapshot de la versión { $version } listo: { $path } ({ $gb } GB empaquetado). El nodo estuvo parado { $seconds } s.
 snapshot-bad-manifest = { $value } no es un manifiesto de snapshot que lea este radix-cli. No se ha cambiado nada.

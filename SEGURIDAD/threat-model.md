@@ -10,8 +10,8 @@ MCP server. Each input below says who can reach it and what stops misuse.
 | `radixd.toml` | the operator (or whoever can write the config directory) | parsed by `toml`, unknown keys and values refused, schema version checked; values never reach a shell; nothing executed | fuzz (`config/src/fuzz_tests.rs`) |
 | `RADIXD_<SECTION>__<KEY>` environment | the operator, systemd, containers | only known keys accepted; errors name the variable, never its value | unit |
 | command line | the local user | fixed command set; unknown commands exit 2; actions that open APIs to the network or replace data need `--yes` | unit, integration |
-| admin socket `radix/admin/1` | local processes that can open the socket | created `0600` (the node's user and root only); the caller's uid/pid come from the kernel (`SO_PEERCRED`), never from the request; requests capped at 4 KiB and 200 ms per client; exact shape checked; settings are dangerous unless allow-listed, and dangerous ones need root; every action is appended to a `0600` audit log **before** it runs, and refused if that write fails | fuzz (`admin-core/src/fuzz_tests.rs`), unit, integration (`tests/actions.rs`) |
-| MCP on stdio | the AI agent the operator started | lines capped at 64 KiB, arguments at 1 KiB; read tools return counts and summaries only (no peer addresses); action tools only *ask* the admin socket, so the service applies the same tiers and audit as for the CLI | fuzz (`mcp/src/fuzz_tests.rs`), official MCP inspector |
+| admin socket `radix/admin/1` | local processes that can open the socket | created `0600` (the node's user and root only); the caller's uid/pid come from the kernel (`SO_PEERCRED`), never from the request; each client gets one line of at most 4 KiB and 200 ms in all to send it, however slowly it trickles bytes, and at most 8 clients are read per pass, so supervision is never held for long; exact shape checked; settings are dangerous unless allow-listed, and dangerous ones need root; every action is appended to a `0600` audit log **before** it runs, and refused if that write fails; the log is rotated at 8 MiB with one older file kept, so a flood of refused requests cannot fill the disk | fuzz (`admin-core/src/fuzz_tests.rs`), unit, integration (`tests/actions.rs`) |
+| MCP on stdio | the AI agent the operator started | lines capped at 64 KiB, arguments at 1 KiB; read tools return counts and summaries only (no peer addresses); action tools only *ask* the admin socket (`config_set` is offered only where radixd can write `radixd.toml`), so the service applies the same tiers and audit as for the CLI | fuzz (`mcp/src/fuzz_tests.rs`), official MCP inspector |
 | metrics listener (TCP) | local processes (loopback) | loopback only: any other bind address is refused when the config is checked; request head capped, timeouts per client; serves only counters, never configuration or secrets | unit |
 | HTTPS downloads (`init`, `update`, `snapshot fetch`) | the release host, or a snapshot publisher | curl limited to `--proto =https` (and `file:` for local snapshots), TLS ≥ 1.2; node releases checked against sha256 sums compiled into radix-cli; release JSON and snapshot manifests are untrusted text | fuzz (`cli/src/parser_fuzz_tests.rs`) |
 | snapshot archive | whoever published it | sha256 checked before use; listed before unpacking and refused if any entry is outside `state_manager/` (absolute paths, `..`); unpacked with `--no-same-owner`; never carries peers, the safety store, keys or settings; the previous database is kept and restored if the node does not come back healthy | fuzz, unit, VM test |
@@ -23,6 +23,20 @@ MCP server. Each input below says who can reach it and what stops misuse.
 Not exposed in F1: no listener on a public interface by default, no remote MCP, no iroh. Dangerous
 actions (shortening history, keys, binaries, public HTTP) are offered only to root on the local
 CLI until wallet approval exists (plan §3.7, F5).
+
+## Fuzzing: how it is done in F1
+
+The attacker-controlled parsers are fuzzed by deterministic mutation tests that run in every QA
+pass on the pinned stable toolchain: valid inputs mutated byte by byte (inserted JSON structure,
+path steps, odd numbers, non-ASCII), 20 000 cases per parser by default and more with
+`RADIXD_FUZZ_CASES`, each checking that nothing panics and that whatever is accepted keeps its
+promise. Covered: `radixd.toml` and its overrides, the MCP JSON-RPC handler, the admin request
+line, the snapshot manifest and archive listing, the Core API tip and the release JSON.
+
+Coverage-guided `cargo-fuzz` (libFuzzer) needs a nightly toolchain and is not hermetic, so it is
+not a gate in F1. It is added, as a scheduled job beside the mutation tests, with the first parser
+of bytes that are larger and binary: the SBOR decoding of the N10a stream in F2 (`ingest`), where
+deterministic mutation reaches less of the input space.
 
 ## Rules that hold from now on
 

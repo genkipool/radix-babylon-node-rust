@@ -7,6 +7,10 @@ struct Fake {
 }
 
 impl Tools for Fake {
+    /// A stopped fake also stands for a service that cannot write its file.
+    fn config_writable(&self) -> bool {
+        self.running
+    }
     fn status(&self) -> Result<Value, String> {
         if self.running {
             Ok(json!({ "schema": 1, "phase": "running", "health": "up" }))
@@ -187,4 +191,21 @@ fn protocol_errors_and_notifications() {
     let at_limit = format!("{base}{}", " ".repeat(MAX_LINE_BYTES - base.len()));
     assert_eq!(ask(&at_limit)["result"], serde_json::json!({}));
     assert_eq!(ask(&format!("{at_limit} "))["error"]["code"], -32600);
+}
+
+#[test]
+fn config_set_is_listed_by_default() {
+    let list = handle(
+        r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#,
+        &Fake { running: true },
+    )
+    .unwrap();
+    assert!(list.contains("\"config_set\""), "{list}");
+    let list = handle(
+        r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#,
+        &Fake { running: false },
+    )
+    .unwrap();
+    assert!(!list.contains("\"config_set\""), "{list}");
+    assert!(list.contains("\"node_start\""), "{list}");
 }

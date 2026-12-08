@@ -105,3 +105,28 @@ fn storage_tool_reads_the_same_facts_as_the_cli_or_says_why_not() {
     };
     assert!(missing.storage().unwrap_err().contains("/nope.toml"));
 }
+
+#[test]
+fn config_set_is_offered_only_where_the_service_can_write_the_file() {
+    let host = FakeHost::new();
+    let c = catalog(Lang::En);
+    let at = |path: &str| HostTools {
+        host: &host,
+        path: path.into(),
+        vars: vec![],
+        catalog: &c,
+    };
+    // Root's file in root's folder, as init lays it out; anything else the service may replace.
+    assert!(super::root_only(0, 0, 0o40755));
+    assert!(!super::root_only(1000, 0, 0o40755));
+    assert!(!super::root_only(0, 1000, 0o40755));
+    assert!(!super::root_only(0, 0, 0o40775));
+    assert!(!super::root_only(0, 0, 0o40757));
+    assert!(at("/no/such/radixd.toml").config_writable());
+    let list = radixd_mcp::handle(
+        r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#,
+        &at("/no/such/radixd.toml"),
+    )
+    .unwrap();
+    assert!(list.contains("\"config_set\""), "{list}");
+}

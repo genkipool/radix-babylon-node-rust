@@ -18,12 +18,8 @@ use radix_babylon_node_rust::{
 use radixd_i18n::{Arg, Catalog, Lang};
 
 fn read_file(path: &str) -> Result<String, ReadError> {
-    std::fs::read_to_string(path).map_err(|e| match e.kind() {
-        ErrorKind::NotFound => ReadError::NotFound,
-        ErrorKind::PermissionDenied => ReadError::PermissionDenied,
-        ErrorKind::InvalidData => ReadError::NotText,
-        _ => ReadError::Other,
-    })
+    std::fs::read_to_string(path)
+        .map_err(|e| radix_babylon_node_rust::service_rules::read_error_of(e.kind()))
 }
 
 /// The real file system. A replacement is atomic: the new text goes to a temporary file in the

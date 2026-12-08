@@ -25,12 +25,14 @@ fn node_that_counts(dir: &Path) {
     std::fs::set_permissions(&core, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
-/// The service under test, killed if the test fails before stopping it.
+/// The service under test, stopped with SIGTERM if the test fails before stopping it, so it stops
+/// its fake node too and no process is left behind.
 struct Service(Child);
 
 impl Drop for Service {
     fn drop(&mut self) {
-        let _ = self.0.kill();
+        let pid = rustix::process::Pid::from_child(&self.0);
+        let _ = rustix::process::kill_process(pid, rustix::process::Signal::TERM);
         let _ = self.0.wait();
     }
 }
@@ -224,6 +226,15 @@ fn stop_start_restart_and_settings_are_carried_out_and_recorded() {
         .lines()
         .map(|l| serde_json::from_str(l).unwrap())
         .collect();
+    // Each line carries the wall-clock time it was written (after 2026-01-01, not in the future).
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    for l in &lines {
+        let at = l["unix"].as_u64().unwrap();
+        assert!((1_767_225_600..=now).contains(&at), "{l}");
+    }
     let seen: Vec<(String, String)> = lines
         .iter()
         .map(|l| {

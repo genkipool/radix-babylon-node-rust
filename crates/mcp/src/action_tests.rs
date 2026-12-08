@@ -12,6 +12,9 @@ struct Recorder {
 }
 
 impl Tools for Recorder {
+    fn config_writable(&self) -> bool {
+        true
+    }
     fn status(&self) -> Result<Value, String> {
         Ok(json!({}))
     }
@@ -146,4 +149,12 @@ fn the_read_tools_reach_the_node_and_metrics_takes_only_a_prefix() {
     for name in ["sync_status", "peers"] {
         assert_eq!(got(name, &json!({ "x": 1 }))["isError"], true, "{name}");
     }
+}
+
+#[test]
+fn a_service_that_can_write_its_file_is_offered_config_set() {
+    let tools = Recorder::default();
+    assert!(tools.config_writable());
+    let list = handle(r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#, &tools).unwrap();
+    assert!(list.contains("\"config_set\""), "{list}");
 }

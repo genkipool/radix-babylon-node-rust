@@ -69,19 +69,35 @@ pub fn audit_line(unix: u64, caller: Option<Caller>, request: &Request, outcome:
     line.to_string()
 }
 
-/// Appends `line` to the audit record, created 0600 if missing, and waits for the disk.
+/// The audit record's size before it is rotated: with the one previous file kept, the record
+/// never takes more than twice this, however many requests a local client sends.
+pub const AUDIT_MAX_BYTES: u64 = 8 * 1024 * 1024;
+
+/// Appends `line` to the audit record, created 0600 if missing, and waits for the disk. A record
+/// that would pass [`AUDIT_MAX_BYTES`] is first renamed to `<path>.1`, replacing the older one.
 ///
 /// # Errors
-/// When the record cannot be opened or written: the action is then refused.
+/// When the record cannot be opened, rotated or written: the action is then refused.
 pub fn append_audit(path: &std::path::Path, line: &str) -> std::io::Result<()> {
+    append_audit_capped(path, line, AUDIT_MAX_BYTES)
+}
+
+fn append_audit_capped(path: &std::path::Path, line: &str, max: u64) -> std::io::Result<()> {
     use std::io::Write as _;
     use std::os::unix::fs::OpenOptionsExt as _;
+    let text = format!("{line}\n");
+    let size = std::fs::metadata(path).map_or(0, |m| m.len());
+    if size > 0 && size + text.len() as u64 > max {
+        let mut older = path.as_os_str().to_owned();
+        older.push(".1");
+        std::fs::rename(path, older)?;
+    }
     let mut file = std::fs::OpenOptions::new()
         .append(true)
         .create(true)
         .mode(0o600)
         .open(path)?;
-    file.write_all(format!("{line}\n").as_bytes())?;
+    file.write_all(text.as_bytes())?;
     file.sync_data()
 }
 

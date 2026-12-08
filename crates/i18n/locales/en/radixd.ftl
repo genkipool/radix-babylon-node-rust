@@ -287,6 +287,7 @@ snapshot-no-room = { $path } has no room for it: about { $gb } GB are needed. No
 snapshot-no-tip = The node does not answer on its Core and System APIs, so the snapshot's version and state root cannot be recorded. Start it and try again; nothing was changed.
 snapshot-create-needs-yes = A coherent copy needs the node stopped while it is packed (minutes on a small ledger, hours on mainnet). Nothing was changed; repeat with --yes.
 snapshot-pack-failed = Packing the database failed (a full disk, say); the partial archive was removed and the node started again.
+snapshot-wal-conflict = Nothing was packed: a write-ahead log is both in { $path }/state_manager/wal and in { $path }/state_manager, and only you can tell which copy is current. Move the stale one away and try again.
 snapshot-write-failed = The archive is ready, but its manifest could not be written to { $path }.
 snapshot-created = Snapshot of version { $version } ready: { $path } ({ $gb } GB packed). The node was stopped { $seconds } s.
 snapshot-bad-manifest = { $value } is not a snapshot manifest this radix-cli reads. Nothing was changed.
