@@ -25,6 +25,7 @@ fn main() -> Result<(), String> {
         radixd_index_store::Store::open(std::path::Path::new(dir), false)
             .map_err(|e| format!("{e:?}"))?,
     );
+    let store_for_sizes = store.clone();
     let mut pipeline =
         radixd_indexer::Pipeline::resume(store, 1 << 20).map_err(|e| format!("{e:?}"))?;
     let source = radixd_sync::Source {
@@ -61,5 +62,16 @@ fn main() -> Result<(), String> {
         peak_rss_mib(),
         pipeline.links_in_memory()
     );
+    for table in radixd_index_store::Table::ALL {
+        let (keys, sst, mem) = store_for_sizes
+            .table_size(table)
+            .map_err(|e| format!("{e:?}"))?;
+        eprintln!(
+            "table {:<15} ~{keys:>12} keys  {:>9.1} MiB on disk  {:>7.1} MiB in memtables",
+            table.cf_name(),
+            sst as f64 / 1048576.0,
+            mem as f64 / 1048576.0
+        );
+    }
     Ok(())
 }

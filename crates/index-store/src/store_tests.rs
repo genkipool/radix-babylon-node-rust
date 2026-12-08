@@ -113,3 +113,15 @@ fn a_prefix_scan_stops_at_the_prefix() {
 fn an_empty_range_is_a_bug() {
     let _ = Batch::new(5, 4);
 }
+
+#[test]
+fn table_sizes_count_what_was_written_and_only_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Store::open(dir.path(), false).unwrap();
+    s.commit(&batch(1, 1, &[("a", "1"), ("b", "2"), ("c", "3")]))
+        .unwrap();
+    let (keys, _, in_memory) = s.table_size(Table::TxFee).unwrap();
+    assert_eq!(keys, 3);
+    assert!(in_memory > 0);
+    assert_eq!(s.table_size(Table::EntityTx).unwrap().0, 0);
+}

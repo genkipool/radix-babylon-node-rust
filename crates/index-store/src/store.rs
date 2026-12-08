@@ -155,6 +155,22 @@ impl Store {
         }
         Ok(out)
     }
+
+    /// A table's size: (estimated keys, bytes on disk in SST files, bytes still in memtables).
+    ///
+    /// # Errors
+    /// RocksDB's.
+    pub fn table_size(&self, table: Table) -> Result<(u64, u64, u64), StoreError> {
+        let cf = self.family(table.cf_name());
+        let property = |name: &str| -> Result<u64, StoreError> {
+            Ok(self.db.property_int_value_cf(cf, name)?.unwrap_or(0))
+        };
+        Ok((
+            property("rocksdb.estimate-num-keys")?,
+            property("rocksdb.total-sst-files-size")?,
+            property("rocksdb.size-all-mem-tables")?,
+        ))
+    }
 }
 
 #[cfg(test)]
