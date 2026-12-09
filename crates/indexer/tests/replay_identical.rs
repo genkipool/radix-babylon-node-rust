@@ -40,7 +40,7 @@ fn index(
     let mut ancestry = Ancestry::default();
     let started = std::time::Instant::now();
     for chunk in receipts.chunks(stretch) {
-        let batch = stretch_batch(chunk, &mut ancestry).unwrap();
+        let batch = stretch_batch(chunk, &mut ancestry, Some(store)).unwrap();
         assert_eq!(store.commit(&batch).unwrap(), Applied::Written);
     }
     started.elapsed()
@@ -71,7 +71,7 @@ fn stretches_of_any_size_give_identical_tables() {
     let mut ancestry = Ancestry::default();
     for chunk in receipts.chunks(1000).take(3) {
         assert_eq!(
-            sa.commit(&stretch_batch(chunk, &mut ancestry).unwrap())
+            sa.commit(&stretch_batch(chunk, &mut ancestry, Some(&sa)).unwrap())
                 .unwrap(),
             Applied::AlreadyApplied
         );
@@ -108,7 +108,7 @@ fn a_restart_carries_on_from_the_tables_alone() {
     let mut ancestry = restore_ancestry(&s).unwrap();
     for chunk in receipts[half..].chunks(1000) {
         assert_eq!(
-            s.commit(&stretch_batch(chunk, &mut ancestry).unwrap())
+            s.commit(&stretch_batch(chunk, &mut ancestry, Some(&s)).unwrap())
                 .unwrap(),
             Applied::Written
         );
@@ -116,8 +116,8 @@ fn a_restart_carries_on_from_the_tables_alone() {
     let (dc, dr) = (dump(&continuous), dump(&s));
     assert!(
         dc.iter()
-            .all(|(t, rows)| *t == Table::Checkpoint || !rows.is_empty()),
-        "every table but the pipeline's checkpoint has rows"
+            .all(|(t, rows)| matches!(t, Table::Checkpoint | Table::Round) || !rows.is_empty()),
+        "every table but the pipeline's checkpoint and rounds has rows"
     );
     assert_eq!(dc, dr);
     eprintln!(

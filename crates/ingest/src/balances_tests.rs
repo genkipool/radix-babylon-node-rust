@@ -2,7 +2,8 @@ use radix_common::prelude::*;
 use radixd_ledger_types::LedgerTransactionReceipt;
 
 use super::{
-    BalanceError, VaultChange, fungible_vault_changes, fungible_vault_deltas, vault_creation_order,
+    BalanceError, VaultChange, fungible_vault_changes, fungible_vault_deltas,
+    non_fungible_vault_changes, vault_creation_order,
 };
 use crate::tests::{balance_bytes, dec, node, receipt};
 
@@ -215,4 +216,41 @@ fn creation_order_numbers_only_created_vaults_in_receipt_order() {
     let order = vault_creation_order(&r).unwrap();
     assert_eq!(order.len(), 2);
     assert_eq!((order[&late], order[&early]), (0, 1));
+}
+
+#[test]
+fn non_fungible_vault_counts_are_read_apart_and_numbered_with_the_fungible_vaults() {
+    use radixd_ledger_types::SubstateChangeAction::Create;
+    let fungible = node(EntityType::InternalFungibleVault, 50);
+    let nf = node(EntityType::InternalNonFungibleVault, 51);
+    let later = node(EntityType::InternalFungibleVault, 52);
+    let r = with_vault_changes(vec![
+        (
+            fungible,
+            Create {
+                new: balance_bytes("1.5"),
+            },
+        ),
+        (
+            nf,
+            Create {
+                new: balance_bytes("3"),
+            },
+        ),
+        (
+            later,
+            Create {
+                new: balance_bytes("2"),
+            },
+        ),
+    ]);
+    let counts = non_fungible_vault_changes(&r).unwrap();
+    assert_eq!(counts.keys().collect::<Vec<_>>(), vec![&nf]);
+    assert_eq!(counts[&nf].new, Some(dec("3")));
+    assert!(!fungible_vault_changes(&r).unwrap().contains_key(&nf));
+    let order = vault_creation_order(&r).unwrap();
+    assert_eq!(
+        order.into_iter().collect::<Vec<_>>(),
+        vec![(fungible, 0), (nf, 1), (later, 2)]
+    );
 }

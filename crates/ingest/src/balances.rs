@@ -1,4 +1,5 @@
-//! Fungible vault balances as the signed state changes move them.
+//! Vault balances as the signed state changes move them: a fungible vault's amount, and a
+//! non-fungible vault's count of ids (the same field, encoded the same).
 
 use radix_common::prelude::*;
 use radixd_ledger_types::{LedgerTransactionReceipt, SubstateChangeAction};
@@ -87,9 +88,27 @@ impl VaultChange {
 pub fn fungible_vault_changes(
     receipt: &LedgerTransactionReceipt,
 ) -> Result<IndexMap<NodeId, VaultChange>, BalanceError> {
+    vault_changes(receipt, |t| t == EntityType::InternalFungibleVault)
+}
+
+/// Every non-fungible vault's count of ids a transaction wrote, before and after (its balance
+/// field: `LiquidNonFungibleVault` is as transparent as `LiquidFungibleResource`).
+///
+/// # Errors
+/// A balance that does not decode.
+pub fn non_fungible_vault_changes(
+    receipt: &LedgerTransactionReceipt,
+) -> Result<IndexMap<NodeId, VaultChange>, BalanceError> {
+    vault_changes(receipt, |t| t == EntityType::InternalNonFungibleVault)
+}
+
+fn vault_changes(
+    receipt: &LedgerTransactionReceipt,
+    kind: impl Fn(EntityType) -> bool,
+) -> Result<IndexMap<NodeId, VaultChange>, BalanceError> {
     let mut changes = index_map_new();
     for (node, partitions) in &receipt.state_changes.substate_level_changes.by_node_id {
-        if node.entity_type() != Some(EntityType::InternalFungibleVault) {
+        if !node.entity_type().is_some_and(&kind) {
             continue;
         }
         let Some(fields) = partitions.get(&MAIN_PARTITION) else {
@@ -117,8 +136,9 @@ pub fn fungible_vault_changes(
     Ok(changes)
 }
 
-/// The fungible vaults a receipt creates, each with its place among them in the receipt's
-/// order: the order the Gateway gives them ids in, which breaks its ties of first-seen version.
+/// The vaults, fungible and non-fungible, a receipt creates, each with its place among them in
+/// the receipt's order: the order the Gateway gives them ids in, which breaks its ties of
+/// first-seen version.
 ///
 /// # Errors
 /// A balance substate that does not decode.
@@ -126,7 +146,13 @@ pub fn vault_creation_order(
     receipt: &LedgerTransactionReceipt,
 ) -> Result<IndexMap<NodeId, u32>, BalanceError> {
     let mut order = index_map_new();
-    for (vault, change) in fungible_vault_changes(receipt)? {
+    let any_vault = |t| {
+        matches!(
+            t,
+            EntityType::InternalFungibleVault | EntityType::InternalNonFungibleVault
+        )
+    };
+    for (vault, change) in vault_changes(receipt, any_vault)? {
         if change.previous.is_none() && change.new.is_some() {
             let place = u32::try_from(order.len()).unwrap_or(u32::MAX - 1);
             order.insert(vault, place);

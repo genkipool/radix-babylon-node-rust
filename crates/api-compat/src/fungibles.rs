@@ -27,7 +27,7 @@ use std::collections::BTreeMap;
 
 use radix_common::address::AddressBech32Encoder;
 use radix_common::math::{CheckedAdd, Decimal, I192};
-use radix_common::types::NodeId;
+use radix_common::types::{EntityType, NodeId};
 use radixd_index_store::{Store, StoreError, Table, decode_entity_vault, decode_vault_balance};
 
 use crate::model::{
@@ -101,11 +101,27 @@ pub fn fungibles_page(
 /// # Errors
 /// [`FungiblesError::Store`] or [`FungiblesError::BadRow`].
 pub fn entity_rows(store: &Store, owner: &NodeId) -> Result<Vec<VaultRow>, FungiblesError> {
+    vault_rows(store, owner, EntityType::InternalFungibleVault)
+}
+
+/// The entity's vaults of one kind (fungible or non-fungible) that still exist; a
+/// non-fungible vault's amount is its count of ids.
+///
+/// # Errors
+/// [`FungiblesError::Store`] or [`FungiblesError::BadRow`].
+pub fn vault_rows(
+    store: &Store,
+    owner: &NodeId,
+    kind: EntityType,
+) -> Result<Vec<VaultRow>, FungiblesError> {
     let mut rows = Vec::new();
     for (key, value) in store.scan_prefix(Table::EntityVault, owner.as_bytes())? {
         let bad = || FungiblesError::BadRow(hex::encode(&key));
         let resource = node_at(&key, 1).ok_or_else(bad)?;
         let vault = node_at(&key, 2).ok_or_else(bad)?;
+        if vault.entity_type() != Some(kind) {
+            continue;
+        }
         let created = decode_entity_vault(&value).ok_or_else(bad)?;
         // A vault the index has no balance for was deleted after its row was written.
         let Some(balance) = store.lookup(Table::VaultBalance, vault.as_bytes())? else {

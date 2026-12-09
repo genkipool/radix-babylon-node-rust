@@ -188,3 +188,26 @@ fn seeks_find_the_nearest_row_on_each_side() {
         None
     );
 }
+
+#[test]
+fn a_prefix_reads_backwards_from_a_bound_up_to_a_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Store::open(dir.path(), false).unwrap();
+    let mut b = Batch::new(1, 1);
+    for (prefix, n) in [(1u8, 1u8), (2, 1), (2, 2), (2, 3), (3, 1)] {
+        b.put(Table::NfOrder, vec![prefix, n], vec![n]);
+    }
+    s.commit(&b).unwrap();
+    let read = |from: Option<&[u8]>, limit| {
+        s.scan_prefix_rev(Table::NfOrder, &[2], from, limit)
+            .unwrap()
+            .into_iter()
+            .map(|(k, _)| k[1])
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(read(None, 10), vec![3, 2, 1]);
+    assert_eq!(read(None, 2), vec![3, 2]);
+    assert_eq!(read(Some(&[2, 2]), 10), vec![2, 1]);
+    assert_eq!(read(Some(&[2, 0]), 10), Vec::<u8>::new());
+    assert_eq!(read(None, 0), Vec::<u8>::new());
+}

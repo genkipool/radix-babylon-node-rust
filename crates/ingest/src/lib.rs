@@ -14,10 +14,11 @@ mod nf_changes;
 pub use ancestry::{Ancestry, AncestryError, AncestryLookup, Learned, Parent, vault_resource};
 pub use balances::{
     BalanceError, VaultChange, fungible_vault_amount, fungible_vault_changes,
-    fungible_vault_deltas, non_fungible_vaults_touched, vault_creation_order,
+    fungible_vault_deltas, non_fungible_vault_changes, non_fungible_vaults_touched,
+    vault_creation_order,
 };
 pub use entity_changes::{ChangeError, EntityChanges, FeeKind, entity_changes};
-pub use nf_changes::{NonFungibleChange, non_fungible_changes};
+pub use nf_changes::{NonFungibleChange, VaultIdChange, non_fungible_changes, vault_id_changes};
 
 /// The event a fungible vault emits when it pays a fee at finalization (radix-engine
 /// `blueprints/resource/events/fungible_vault.rs`), mirrored so it decodes the same.

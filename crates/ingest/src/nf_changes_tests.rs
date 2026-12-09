@@ -1,7 +1,7 @@
 use radix_common::prelude::*;
 use radixd_ledger_types::SubstateChangeAction::{Create, Delete};
 
-use super::{NonFungibleChange, non_fungible_changes};
+use super::{NonFungibleChange, non_fungible_changes, vault_id_changes};
 use crate::tests::{node, receipt};
 use crate::{Ancestry, ChangeError, Parent};
 
@@ -126,5 +126,39 @@ fn an_unknown_vault_or_a_bad_id_key_is_an_error() {
     assert_eq!(
         non_fungible_changes(&r, &a),
         Err(ChangeError::UndecodableId(vault))
+    );
+}
+
+#[test]
+fn vault_id_changes_keep_the_receipt_s_order() {
+    let mut r = receipt(vec![]);
+    let (v1, v2) = (
+        node(EntityType::InternalNonFungibleVault, 60),
+        node(EntityType::InternalNonFungibleVault, 61),
+    );
+    ids(&mut r, v2, vec![(9, true), (2, false)]);
+    ids(&mut r, v1, vec![(5, true)]);
+    // A fungible vault's map keys are not ids.
+    ids(
+        &mut r,
+        node(EntityType::InternalFungibleVault, 62),
+        vec![(1, true)],
+    );
+    let changes = vault_id_changes(&r).unwrap();
+    let seen: Vec<_> = changes
+        .iter()
+        .map(|c| (c.vault, c.id.clone(), c.deposited))
+        .collect();
+    assert_eq!(
+        seen,
+        vec![
+            (v2, NonFungibleLocalId::integer(9), true),
+            (v2, NonFungibleLocalId::integer(2), false),
+            (v1, NonFungibleLocalId::integer(5), true),
+        ]
+    );
+    assert_eq!(
+        changes[0].key,
+        scrypto_encode(&NonFungibleLocalId::integer(9)).unwrap()
     );
 }

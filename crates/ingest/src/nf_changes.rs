@@ -82,6 +82,53 @@ pub fn non_fungible_changes(
         .collect())
 }
 
+/// An id entering (`deposited`) or leaving a non-fungible vault: a key of its id index created
+/// or deleted. `key` is the key as stored (the id's SBOR).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VaultIdChange {
+    pub vault: NodeId,
+    pub key: Vec<u8>,
+    pub id: NonFungibleLocalId,
+    pub deposited: bool,
+}
+
+/// Every id that entered or left a non-fungible vault in one transaction, in the receipt's
+/// order: the order the Gateway first sees a vault's ids in, which breaks its ties of
+/// first-seen version.
+///
+/// # Errors
+/// An id key that does not decode.
+pub fn vault_id_changes(
+    receipt: &LedgerTransactionReceipt,
+) -> Result<Vec<VaultIdChange>, ChangeError> {
+    let mut out = Vec::new();
+    for (vault, partitions) in &receipt.state_changes.substate_level_changes.by_node_id {
+        if vault.entity_type() != Some(EntityType::InternalNonFungibleVault) {
+            continue;
+        }
+        let Some(ids) = partitions.get(&ID_INDEX_PARTITION) else {
+            continue;
+        };
+        for (key, change) in ids {
+            let deposited = match change {
+                SubstateChangeAction::Create { .. } => true,
+                SubstateChangeAction::Delete { .. } => false,
+                SubstateChangeAction::Update { .. } => continue,
+            };
+            let SubstateKey::Map(bytes) = key else {
+                return Err(ChangeError::UndecodableId(*vault));
+            };
+            out.push(VaultIdChange {
+                vault: *vault,
+                key: bytes.clone(),
+                id: local_id(vault, key)?,
+                deposited,
+            });
+        }
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 #[path = "nf_changes_tests.rs"]
 mod tests;

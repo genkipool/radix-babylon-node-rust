@@ -9,11 +9,13 @@ pub use pipeline::{
 
 use radix_common::prelude::*;
 use radixd_index_store::{
-    Batch, CREATION_ORDER_UNKNOWN, Table, entity_vault_value, vault_balance_value,
+    Batch, CREATION_ORDER_UNKNOWN, Store, StoreError, Table, decode_nf_entry, entity_vault_value,
+    nf_entry_value, nf_order_key, nf_order_value, vault_balance_value,
 };
 use radixd_ingest::{
     Ancestry, AncestryError, ChangeError, FeeError, entity_changes, fee_paid,
-    fungible_vault_changes, non_fungible_changes, tip_paid, vault_creation_order,
+    fungible_vault_changes, non_fungible_changes, non_fungible_vault_changes, tip_paid,
+    vault_creation_order, vault_id_changes,
 };
 use radixd_ledger_types::LedgerTransactionReceipt;
 
@@ -30,6 +32,32 @@ pub enum IndexError {
     },
     /// Nothing to index.
     Empty,
+    /// The store did not read (an `nf_entry` row), or held a malformed one.
+    Store(u64, String),
+}
+
+/// Where a vault's ids were first seen: the rows this stretch wrote, then the store's.
+struct NfEntries<'a> {
+    store: Option<&'a Store>,
+    written: HashMap<Vec<u8>, (u64, u32, bool)>,
+}
+
+impl NfEntries<'_> {
+    fn get(&self, key: &[u8], version: u64) -> Result<Option<(u64, u32, bool)>, IndexError> {
+        if let Some(entry) = self.written.get(key) {
+            return Ok(Some(*entry));
+        }
+        let Some(store) = self.store else {
+            return Ok(None);
+        };
+        let bad = |e: StoreError| IndexError::Store(version, format!("{e:?}"));
+        match store.lookup(Table::NfEntry, key).map_err(bad)? {
+            None => Ok(None),
+            Some(row) => decode_nf_entry(&row)
+                .map(Some)
+                .ok_or_else(|| IndexError::Store(version, "malformed nf_entry row".into())),
+        }
+    }
 }
 
 fn attos(amount: Decimal) -> [u8; 24] {
@@ -46,6 +74,7 @@ fn index_one(
     version: u64,
     receipt: &LedgerTransactionReceipt,
     ancestry: &mut Ancestry,
+    entries: &mut NfEntries<'_>,
 ) -> Result<(), IndexError> {
     let learned = ancestry
         .learn_from(receipt)
@@ -70,8 +99,9 @@ fn index_one(
             [attos(fee), attos(tip)].concat(),
         );
     }
-    let vaults = fungible_vault_changes(receipt)
-        .map_err(|e| IndexError::Changes(version, ChangeError::Balance(e)))?;
+    let balance = |e| IndexError::Changes(version, ChangeError::Balance(e));
+    let mut vaults = fungible_vault_changes(receipt).map_err(balance)?;
+    vaults.extend(non_fungible_vault_changes(receipt).map_err(balance)?);
     let creation_order = vault_creation_order(receipt)
         .map_err(|e| IndexError::Changes(version, ChangeError::Balance(e)))?;
     for (vault, change) in vaults {
@@ -105,6 +135,7 @@ fn index_one(
             );
         }
     }
+    index_vault_ids(batch, version, receipt, entries)?;
     let mut touched: IndexSet<NodeId> = index_set_new();
     for c in entity_changes(receipt, ancestry).map_err(|e| IndexError::Changes(version, e))? {
         touched.insert(c.entity);
@@ -118,7 +149,44 @@ fn index_one(
     Ok(())
 }
 
-/// One batch for consecutive transactions `(state version, receipt)`.
+/// The ids that entered and left non-fungible vaults: an id first seen in a vault gets its
+/// place, kept for good; every change sets whether the vault holds it.
+fn index_vault_ids(
+    batch: &mut Batch,
+    version: u64,
+    receipt: &LedgerTransactionReceipt,
+    entries: &mut NfEntries<'_>,
+) -> Result<(), IndexError> {
+    let mut next_place = 0u32;
+    for change in vault_id_changes(receipt).map_err(|e| IndexError::Changes(version, e))? {
+        let key = [change.vault.as_bytes(), &change.key[..]].concat();
+        let (first_seen, place) = match entries.get(&key, version)? {
+            Some((first_seen, place, _)) => (first_seen, place),
+            None => {
+                let place = next_place;
+                next_place = next_place.saturating_add(1);
+                (version, place)
+            }
+        };
+        batch.put(
+            Table::NfEntry,
+            key.clone(),
+            nf_entry_value(first_seen, place, change.deposited),
+        );
+        batch.put(
+            Table::NfOrder,
+            nf_order_key(change.vault.as_bytes(), first_seen, place),
+            nf_order_value(change.deposited, &change.key),
+        );
+        entries
+            .written
+            .insert(key, (first_seen, place, change.deposited));
+    }
+    Ok(())
+}
+
+/// One batch for consecutive transactions `(state version, receipt)`. `store` is the index the
+/// batch goes to, for the ids its vaults saw before (`None`: an empty index).
 ///
 /// # Errors
 /// Any of [`IndexError`]; the ancestry may then hold links of the failed stretch, so the
@@ -126,11 +194,16 @@ fn index_one(
 pub fn stretch_batch(
     receipts: &[(u64, LedgerTransactionReceipt)],
     ancestry: &mut Ancestry,
+    store: Option<&Store>,
 ) -> Result<Batch, IndexError> {
     let (Some((first, _)), Some((last, _))) = (receipts.first(), receipts.last()) else {
         return Err(IndexError::Empty);
     };
     let mut batch = Batch::new(*first, *last);
+    let mut entries = NfEntries {
+        store,
+        written: HashMap::new(),
+    };
     for (expected, (version, receipt)) in (*first..).zip(receipts) {
         if *version != expected {
             return Err(IndexError::NotConsecutive {
@@ -138,7 +211,7 @@ pub fn stretch_batch(
                 got: *version,
             });
         }
-        index_one(&mut batch, *version, receipt, ancestry)?;
+        index_one(&mut batch, *version, receipt, ancestry, &mut entries)?;
     }
     Ok(batch)
 }
@@ -195,7 +268,7 @@ pub fn index_and_commit(
     receipts: &[(u64, LedgerTransactionReceipt)],
     ancestry: &mut Ancestry,
 ) -> Result<radixd_index_store::Applied, CommitError> {
-    let result = stretch_batch(receipts, ancestry)
+    let result = stretch_batch(receipts, ancestry, Some(store))
         .map_err(CommitError::Index)
         .and_then(|batch| store.commit(&batch).map_err(CommitError::Store));
     if result.is_ok() {
@@ -264,11 +337,11 @@ mod tests {
     #[test]
     fn nothing_or_a_hole_is_refused() {
         let mut a = Ancestry::default();
-        assert_eq!(stretch_batch(&[], &mut a), Err(IndexError::Empty));
+        assert_eq!(stretch_batch(&[], &mut a, None), Err(IndexError::Empty));
         let r = empty_receipt();
         let holes = [(5, r.clone()), (7, r)];
         assert_eq!(
-            stretch_batch(&holes, &mut a),
+            stretch_batch(&holes, &mut a, None),
             Err(IndexError::NotConsecutive {
                 expected: 6,
                 got: 7
@@ -276,10 +349,101 @@ mod tests {
         );
     }
 
+    fn node(kind: EntityType, n: u8) -> NodeId {
+        let mut bytes = [n; NodeId::LENGTH];
+        bytes[0] = kind as u8;
+        NodeId(bytes)
+    }
+
+    /// A receipt moving ids `(n, deposited)` in and out of `vault`.
+    fn ids(vault: NodeId, changes: &[(u64, bool)]) -> LedgerTransactionReceipt {
+        use radixd_ledger_types::SubstateChangeAction::{Create, Delete};
+        let mut r = empty_receipt();
+        let mut keys = index_map_new();
+        for (n, deposited) in changes {
+            let key = SubstateKey::Map(scrypto_encode(&NonFungibleLocalId::integer(*n)).unwrap());
+            let unit = vec![0x5c, 0x21, 0x00];
+            let change = if *deposited {
+                Create { new: unit }
+            } else {
+                Delete { previous: unit }
+            };
+            keys.insert(key, change);
+        }
+        let mut parts = index_map_new();
+        parts.insert(PartitionNumber(65), keys);
+        r.state_changes
+            .substate_level_changes
+            .by_node_id
+            .insert(vault, parts);
+        r
+    }
+
+    /// (first seen, place, held, id) of the vault's ids, newest first.
+    fn order(store: &Store, vault: &NodeId) -> Vec<(u64, u32, bool, NonFungibleLocalId)> {
+        store
+            .scan_prefix_rev(Table::NfOrder, vault.as_bytes(), None, 100)
+            .unwrap()
+            .into_iter()
+            .map(|(key, value)| {
+                let first = u64::from_be_bytes(key[30..38].try_into().unwrap());
+                let place = u32::from_be_bytes(key[38..42].try_into().unwrap());
+                let (held, id) = radixd_index_store::decode_nf_order_value(&value).unwrap();
+                (first, place, held, scrypto_decode(id).unwrap())
+            })
+            .collect()
+    }
+
+    #[test]
+    fn an_id_keeps_its_first_place_in_a_vault_when_it_leaves_and_comes_back() {
+        #![allow(clippy::unwrap_used, reason = "test")]
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path(), false).unwrap();
+        let owner = node(EntityType::GlobalAccount, 1);
+        let resource = node(EntityType::GlobalNonFungibleResourceManager, 2);
+        let vault = node(EntityType::InternalNonFungibleVault, 3);
+        let mut a = Ancestry::default();
+        a.seed_vault(
+            vault,
+            radixd_ingest::Parent {
+                node: owner,
+                partition: PartitionNumber(64),
+            },
+            resource,
+        );
+        // 10: #7 and #3 arrive, in that order; 11: #7 leaves.
+        let first = [
+            (10, ids(vault, &[(7, true), (3, true)])),
+            (11, ids(vault, &[(7, false)])),
+        ];
+        store
+            .commit(&stretch_batch(&first, &mut a, Some(&store)).unwrap())
+            .unwrap();
+        // 12, another stretch: #7 comes back and #9 arrives.
+        let second = [(12, ids(vault, &[(9, true), (7, true)]))];
+        store
+            .commit(&stretch_batch(&second, &mut a, Some(&store)).unwrap())
+            .unwrap();
+        let id = NonFungibleLocalId::integer;
+        assert_eq!(
+            order(&store, &vault),
+            vec![
+                (12, 0, true, id(9)),
+                (10, 1, true, id(3)),
+                (10, 0, true, id(7)),
+            ]
+        );
+        // Without the store the stretch cannot know #7 was seen before.
+        let fresh = stretch_batch(&second, &mut a, None).unwrap();
+        assert!(fresh.puts().iter().any(|(t, k, _)| *t == Table::NfOrder
+            && k[30..38] == 12u64.to_be_bytes()
+            && k[38..42] == 1u32.to_be_bytes()));
+    }
+
     #[test]
     fn a_quiet_stretch_moves_the_cursor_and_writes_nothing_else() {
         let r = empty_receipt();
-        let b = stretch_batch(&[(10, r.clone()), (11, r)], &mut Ancestry::default()).unwrap();
+        let b = stretch_batch(&[(10, r.clone()), (11, r)], &mut Ancestry::default(), None).unwrap();
         assert_eq!((b.first(), b.last(), b.len()), (10, 11, 0));
     }
 }

@@ -217,10 +217,11 @@ impl Pipeline {
                 written,
             });
         }
-        let mut batch: Batch = stretch_batch(&fresh, &mut self.ancestry).map_err(|e| {
-            self.ancestry.discard();
-            PipelineError::Index(e)
-        })?;
+        let mut batch: Batch = stretch_batch(&fresh, &mut self.ancestry, Some(&self.store))
+            .map_err(|e| {
+                self.ancestry.discard();
+                PipelineError::Index(e)
+            })?;
         if let Some((version, roots)) = epoch_start {
             batch.put(
                 Table::Checkpoint,

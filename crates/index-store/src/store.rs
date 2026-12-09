@@ -179,6 +179,39 @@ impl Store {
         Ok(out)
     }
 
+    /// Rows starting with `prefix`, greatest key first, from `from` down (inclusive; `None`
+    /// starts at the prefix's greatest key), at most `limit` of them.
+    ///
+    /// # Errors
+    /// RocksDB's.
+    pub fn scan_prefix_rev(
+        &self,
+        table: Table,
+        prefix: &[u8],
+        from: Option<&[u8]>,
+        limit: usize,
+    ) -> Result<Vec<Row>, StoreError> {
+        // Past every key with the prefix: the prefix followed by 0xff bytes longer than any key.
+        let end = [prefix, &[0xff; 64]].concat();
+        let start = from.unwrap_or(&end);
+        let iter = self.db.iterator_cf(
+            self.family(table.cf_name()),
+            rocksdb::IteratorMode::From(start, rocksdb::Direction::Reverse),
+        );
+        let mut out = Vec::new();
+        for item in iter {
+            if out.len() >= limit {
+                break;
+            }
+            let (key, value) = item?;
+            if !key.starts_with(prefix) {
+                break;
+            }
+            out.push((key.to_vec(), value.to_vec()));
+        }
+        Ok(out)
+    }
+
     /// The row with the greatest key at or before `key`, if any.
     ///
     /// # Errors

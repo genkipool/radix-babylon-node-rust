@@ -27,10 +27,19 @@ pub enum Table {
     /// timestamp in ms (8, signed), big-endian: every round the index has taken, so an earlier
     /// version's ledger state can be told (the last row at or before it).
     Round,
+    /// non-fungible vault (30) ‖ id (its SBOR, as the vault's id index keys it) → the state
+    /// version the id first entered that vault (8, big-endian) ‖ its place among the ids first
+    /// seen in that transaction (4) ‖ whether the vault holds it now (1). An id that leaves
+    /// keeps its row, and its place when it comes back, as the Gateway's vault entry
+    /// definitions do. See [`nf_entry_value`].
+    NfEntry,
+    /// non-fungible vault (30) ‖ first-seen version (8) ‖ place (4) → held (1) ‖ id: a vault's
+    /// ids in the Gateway's order (newest first, read backwards). See [`nf_order_key`].
+    NfOrder,
 }
 
 impl Table {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 10] = [
         Self::EntityTx,
         Self::TxFee,
         Self::VaultBalance,
@@ -39,6 +48,8 @@ impl Table {
         Self::VaultResource,
         Self::Checkpoint,
         Self::Round,
+        Self::NfEntry,
+        Self::NfOrder,
     ];
 
     /// The column family's name.
@@ -53,6 +64,8 @@ impl Table {
             Self::VaultResource => "vault_resource",
             Self::Checkpoint => "checkpoint",
             Self::Round => "round",
+            Self::NfEntry => "nf_entry",
+            Self::NfOrder => "nf_order",
         }
     }
 }
@@ -157,4 +170,50 @@ pub fn decode_entity_vault(value: &[u8]) -> Option<(u64, u32)> {
     let (created, order) = value.split_first_chunk::<8>()?;
     let order: [u8; 4] = order.try_into().ok()?;
     Some((u64::from_be_bytes(*created), u32::from_be_bytes(order)))
+}
+
+/// An `nf_entry` value: first seen at `first_seen`, `place` among that transaction's, held now
+/// or not.
+#[must_use]
+pub fn nf_entry_value(first_seen: u64, place: u32, held: bool) -> Vec<u8> {
+    [
+        &first_seen.to_be_bytes()[..],
+        &place.to_be_bytes(),
+        &[u8::from(held)],
+    ]
+    .concat()
+}
+
+/// An `nf_entry` value back into (first seen, place, held); `None` when malformed.
+#[must_use]
+pub fn decode_nf_entry(value: &[u8]) -> Option<(u64, u32, bool)> {
+    let (first_seen, rest) = value.split_first_chunk::<8>()?;
+    let (place, rest) = rest.split_first_chunk::<4>()?;
+    let [held] = rest else {
+        return None;
+    };
+    Some((
+        u64::from_be_bytes(*first_seen),
+        u32::from_be_bytes(*place),
+        *held != 0,
+    ))
+}
+
+/// An `nf_order` key.
+#[must_use]
+pub fn nf_order_key(vault: &[u8], first_seen: u64, place: u32) -> Vec<u8> {
+    [vault, &first_seen.to_be_bytes(), &place.to_be_bytes()].concat()
+}
+
+/// An `nf_order` value: held or not, and the id's key.
+#[must_use]
+pub fn nf_order_value(held: bool, id_key: &[u8]) -> Vec<u8> {
+    [&[u8::from(held)][..], id_key].concat()
+}
+
+/// An `nf_order` value back into (held, id key); `None` when empty.
+#[must_use]
+pub fn decode_nf_order_value(value: &[u8]) -> Option<(bool, &[u8])> {
+    let (held, id) = value.split_first()?;
+    Some((*held != 0, id))
 }
