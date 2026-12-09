@@ -8,6 +8,7 @@
 pub mod fungibles;
 pub mod http;
 pub mod ledger;
+pub mod location;
 pub mod model;
 pub mod non_fungibles;
 pub mod status;

@@ -162,3 +162,106 @@ fn vault_id_changes_keep_the_receipt_s_order() {
         scrypto_encode(&NonFungibleLocalId::integer(9)).unwrap()
     );
 }
+
+/// A key-value entry as the engine stores it, built from plain SBOR values (not the mirror):
+/// `V1 { value: Option<_>, lock_status }`, Unlocked = 0, Locked = 1.
+fn entry(value: Option<u8>, locked: bool) -> Vec<u8> {
+    let option = match value {
+        None => ScryptoValue::Enum {
+            discriminator: 0,
+            fields: vec![],
+        },
+        Some(v) => ScryptoValue::Enum {
+            discriminator: 1,
+            fields: vec![ScryptoValue::U8 { value: v }],
+        },
+    };
+    let lock = ScryptoValue::Enum {
+        discriminator: u8::from(locked),
+        fields: vec![],
+    };
+    scrypto_encode(&ScryptoValue::Enum {
+        discriminator: 0,
+        fields: vec![ScryptoValue::Tuple {
+            fields: vec![option, lock],
+        }],
+    })
+    .unwrap()
+}
+
+#[test]
+fn a_burn_is_an_emptied_and_locked_data_entry_of_a_non_fungible_resource() {
+    use radixd_ledger_types::SubstateChangeAction::Update;
+    assert!(super::is_burned_entry(&entry(None, true)));
+    assert!(!super::is_burned_entry(&entry(None, false)));
+    assert!(!super::is_burned_entry(&entry(Some(7), true)));
+    assert!(!super::is_burned_entry(&entry(Some(7), false)));
+
+    let resource = node(EntityType::GlobalNonFungibleResourceManager, 70);
+    let fungible = node(EntityType::GlobalFungibleResourceManager, 71);
+    let key = |n: u64| scrypto_encode(&NonFungibleLocalId::integer(n)).unwrap();
+    let mut r = receipt(vec![]);
+    let mut data = index_map_new();
+    // Burned: updated to a tombstone, and minted and burned at once (created a tombstone).
+    data.insert(
+        SubstateKey::Map(key(1)),
+        Update {
+            new: entry(None, true),
+            previous: entry(Some(1), false),
+        },
+    );
+    data.insert(
+        SubstateKey::Map(key(2)),
+        Create {
+            new: entry(None, true),
+        },
+    );
+    // Not burned: data changed; a removed entry; a tombstone being deleted.
+    data.insert(
+        SubstateKey::Map(key(3)),
+        Update {
+            new: entry(Some(3), false),
+            previous: entry(Some(2), false),
+        },
+    );
+    data.insert(
+        SubstateKey::Map(key(4)),
+        Update {
+            new: entry(None, false),
+            previous: entry(Some(4), false),
+        },
+    );
+    data.insert(
+        SubstateKey::Map(key(5)),
+        Delete {
+            previous: entry(None, true),
+        },
+    );
+    // Tombstones elsewhere: another partition of the resource, a fungible resource's data.
+    let elsewhere = |n: u64| {
+        let mut m = index_map_new();
+        m.insert(
+            SubstateKey::Map(key(n)),
+            Create {
+                new: entry(None, true),
+            },
+        );
+        m
+    };
+    for (n, partition, entries) in [
+        (resource, 65, data),
+        (resource, 64, elsewhere(8)),
+        (fungible, 65, elsewhere(9)),
+    ] {
+        r.state_changes
+            .substate_level_changes
+            .by_node_id
+            .entry(n)
+            .or_insert_with(index_map_new)
+            .insert(PartitionNumber(partition), entries);
+    }
+    assert_eq!(
+        super::burned_ids(&r),
+        Ok(vec![(resource, key(1)), (resource, key(2))])
+    );
+}

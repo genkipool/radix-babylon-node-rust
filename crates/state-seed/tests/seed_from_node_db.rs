@@ -29,7 +29,7 @@ use radix_transactions::model::{
 use radix_transactions::model::{LedgerTransaction, RoundUpdateTransactionV1, TransactionPayload};
 use radixd_index_store::{
     CREATION_ORDER_UNKNOWN, Store, StoreError, Table, decode_vault_balance, entity_vault_value,
-    nf_order_key, nf_order_value, vault_balance_value, vault_history_key,
+    nf_location_value, nf_order_key, nf_order_value, vault_balance_value, vault_history_key,
 };
 use radixd_indexer::{Pipeline, ledger_round};
 use radixd_ledger_types::{
@@ -75,6 +75,42 @@ fn id_key(n: u64) -> Vec<u8> {
     scrypto_encode(&NonFungibleLocalId::integer(n)).unwrap()
 }
 
+/// The badge's data for #1, live (a value, unlocked): not a burn.
+fn live_data(badge: NodeId) -> (Vec<u8>, Vec<u8>) {
+    let id = id_key(1);
+    let sort = [&hash(&id).0[..20], &id[..]].concat();
+    let entry = |d, fields| ScryptoValue::Enum {
+        discriminator: d,
+        fields,
+    };
+    let live = scrypto_encode(&entry(
+        0,
+        vec![ScryptoValue::Tuple {
+            fields: vec![
+                entry(1, vec![ScryptoValue::U8 { value: 1 }]),
+                entry(0, vec![]),
+            ],
+        }],
+    ))
+    .unwrap();
+    (db_key(&badge, 65, &sort), live)
+}
+
+/// A burned id's data entry: `V1 { value: None, lock_status: Locked }`, from plain SBOR values.
+fn tombstone() -> Vec<u8> {
+    let unit = |d| ScryptoValue::Enum {
+        discriminator: d,
+        fields: vec![],
+    };
+    scrypto_encode(&ScryptoValue::Enum {
+        discriminator: 0,
+        fields: vec![ScryptoValue::Tuple {
+            fields: vec![unit(0), unit(1)],
+        }],
+    })
+    .unwrap()
+}
+
 fn unit() -> Vec<u8> {
     vec![0x5c, 0x21, 0x00]
 }
@@ -85,6 +121,7 @@ fn receipt_changing(
     created: &[NodeId],
     vaults: &[NodeId],
     touched: &[NodeId],
+    burned: Option<NodeId>,
 ) -> Vec<u8> {
     let events = if epoch_change {
         vec![ApplicationEvent {
@@ -147,6 +184,19 @@ fn receipt_changing(
         let mut partitions = index_map_new();
         partitions.insert(PartitionNumber(64), fields);
         by_node_id.insert(*vault, partitions);
+    }
+    if let Some(resource) = burned {
+        let mut data = index_map_new();
+        data.insert(
+            SubstateKey::Map(id_key(9)),
+            SubstateChangeAction::Update {
+                new: tombstone(),
+                previous: unit(),
+            },
+        );
+        let mut partitions = index_map_new();
+        partitions.insert(PartitionNumber(65), data);
+        by_node_id.insert(resource, partitions);
     }
     let receipt = LedgerTransactionReceiptV1 {
         outcome: LedgerTransactionOutcome::Success,
@@ -328,6 +378,8 @@ struct History {
     account_changes: Option<Vec<u64>>,
     /// Receipts below this version are gone, as on a pruned node.
     pruned_below: u64,
+    /// Receipts that burn the badge's id #9 (its tombstone is in the substates when any).
+    burned_at: Vec<u64>,
 }
 
 fn write_node_full(
@@ -393,7 +445,13 @@ fn write_node_full(
         db.put_cf(
             cf(RECEIPTS),
             v.to_be_bytes(),
-            receipt_changing(Some(v) == epoch_end, created, changed, touched),
+            receipt_changing(
+                Some(v) == epoch_end,
+                created,
+                changed,
+                touched,
+                history.burned_at.contains(&v).then_some(badge),
+            ),
         )
         .unwrap();
     }
@@ -409,6 +467,12 @@ fn write_node_full(
         let id = id_key(n);
         let sort = [&hash(&id).0[..20], &id[..]].concat();
         substates.push((db_key(&w.nf_vault, 65, &sort), unit()));
+    }
+    substates.push(live_data(badge));
+    if !history.burned_at.is_empty() {
+        let id = id_key(9);
+        let sort = [&hash(&id).0[..20], &id[..]].concat();
+        substates.push((db_key(&badge, 65, &sort), tombstone()));
     }
     substates.extend_from_slice(extra);
     write_tree(&db, &substates, &late);
@@ -428,6 +492,28 @@ fn write_node_full(
     }
     db.flush_cf(cf(SUBSTATES)).unwrap();
     (db, w)
+}
+
+/// Both ids are in the vault since 2, which their creating receipt confirms.
+fn assert_held_ids_located(store: &Store, w: &World, report: &radixd_state_seed::SeedReport) {
+    let badge = node(EntityType::GlobalNonFungibleResourceManager, 2);
+    for n in NF_IDS {
+        assert_eq!(
+            store.lookup(
+                Table::NfLocation,
+                &[badge.as_bytes(), &id_key(n)[..]].concat()
+            ),
+            Ok(Some(nf_location_value(2, Some(w.nf_vault.as_bytes()))))
+        );
+    }
+    assert_eq!(
+        (
+            report.location_versions_confirmed,
+            report.location_versions_corrected,
+            report.nf_burned
+        ),
+        (2, 0, 0)
+    );
 }
 
 #[test]
@@ -522,6 +608,7 @@ fn a_seed_reads_a_fixed_view_and_the_pipeline_resumes_at_the_epoch_start() {
             .unwrap()
             .is_some()
     );
+    assert_held_ids_located(&store, &w, &report);
 
     let pipeline = Pipeline::resume(store.clone(), 16).unwrap();
     assert_eq!(pipeline.wanted_from(), 4);
@@ -644,6 +731,7 @@ fn a_leaf_version_the_receipt_confirms_is_kept() {
         vault_touched_at: Vec::new(),
         account_changes: Some(vec![2, 4]),
         pruned_below: 0,
+        burned_at: Vec::new(),
     });
     assert_eq!(version, 4);
     // The non-fungible vault's count, written when its receipt created it, is confirmed too.
@@ -658,6 +746,7 @@ fn a_rewrite_without_change_moves_back_to_the_last_real_change() {
         vault_touched_at: Vec::new(),
         account_changes: Some(vec![1, 2, 3]),
         pruned_below: 0,
+        burned_at: Vec::new(),
     });
     assert_eq!(version, 2);
     assert_eq!(
@@ -677,6 +766,7 @@ fn without_an_account_change_index_the_receipts_are_read_back_to_the_last_real_c
         vault_touched_at: vec![3],
         account_changes: None,
         pruned_below: 0,
+        burned_at: Vec::new(),
     };
     let (version, report) = seeded_balance_version(&history);
     assert_eq!(version, 2);
@@ -702,6 +792,7 @@ fn the_scan_stops_at_a_pruned_receipt_and_leaves_the_leaf_version() {
         vault_touched_at: Vec::new(),
         account_changes: None,
         pruned_below: 3,
+        burned_at: Vec::new(),
     });
     assert_eq!(version, 4);
     // The non-fungible vault, created at the pruned 2, cannot be checked either.
@@ -785,4 +876,48 @@ fn reading_receipts_back_stops_at_the_first_missing_version() {
     })
     .unwrap();
     assert_eq!(seen, [4]);
+}
+
+/// The badge's #9 location after a seed whose tombstone leaf is at version 2.
+fn seeded_burn(history: &History) -> (Option<Vec<u8>>, radixd_state_seed::SeedReport) {
+    let dir = tempfile::tempdir().unwrap();
+    let (_primary, _) = write_node_full(&dir.path().join("node"), Some(3), false, &[], history);
+    let view = NodeDb::open_secondary(&dir.path().join("node"), &dir.path().join("sec")).unwrap();
+    let store = Store::open(&dir.path().join("index"), true).unwrap();
+    let report =
+        radixd_state_seed::seed_with(&view, &store, 100, radixd_state_seed::DEFAULT_REWRITE_SCAN)
+            .unwrap();
+    let badge = node(EntityType::GlobalNonFungibleResourceManager, 2);
+    let key = [badge.as_bytes(), &id_key(9)[..]].concat();
+    (store.lookup(Table::NfLocation, &key).unwrap(), report)
+}
+
+#[test]
+fn a_burn_is_located_at_its_receipt_or_read_back_to_it() {
+    let history = |burned_at: Vec<u64>, pruned_below| History {
+        vault_changed_at: Vec::new(),
+        vault_touched_at: Vec::new(),
+        account_changes: None,
+        pruned_below,
+        burned_at,
+    };
+    // The leaf (2) is the burn.
+    let (location, report) = seeded_burn(&history(vec![2], 0));
+    assert_eq!(location, Some(nf_location_value(2, None)));
+    assert_eq!(report.nf_burned, 1);
+    assert_eq!(report.location_versions_confirmed, 3);
+    // The leaf is a rewrite: the burn was at 1, found reading back.
+    let (location, report) = seeded_burn(&history(vec![1], 0));
+    assert_eq!(location, Some(nf_location_value(1, None)));
+    assert_eq!(report.location_versions_corrected, 1);
+    // Receipt 1 is pruned: the leaf's version stays, counted.
+    let (location, report) = seeded_burn(&history(vec![1], 2));
+    assert_eq!(location, Some(nf_location_value(2, None)));
+    assert_eq!(
+        (
+            report.location_versions_corrected,
+            report.location_versions_unverifiable
+        ),
+        (0, 1)
+    );
 }

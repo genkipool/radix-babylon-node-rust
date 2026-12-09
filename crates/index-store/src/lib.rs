@@ -7,8 +7,8 @@ mod batch;
 mod store;
 
 pub use batch::{
-    Batch, CREATION_ORDER_UNKNOWN, Table, decode_entity_vault, decode_nf_entry,
-    decode_nf_order_value, decode_vault_balance, entity_vault_value, nf_entry_value, nf_order_key,
-    nf_order_value, vault_balance_value, vault_history_key,
+    Batch, CREATION_ORDER_UNKNOWN, Table, decode_entity_vault, decode_nf_entry, decode_nf_location,
+    decode_nf_order_value, decode_vault_balance, entity_vault_value, nf_entry_value,
+    nf_location_value, nf_order_key, nf_order_value, vault_balance_value, vault_history_key,
 };
 pub use store::{Applied, Row, Store, StoreError};

@@ -529,3 +529,148 @@ fn behind_the_clock_reads_at_the_top_and_construction_are_refused_as_not_synced(
         },
     );
 }
+
+/// The base index plus, at 51: the non-fungible vault owned by an internal component of the
+/// account; #1 in it since 20, #3 since 48; #6 burned at 51; bytes id [0a] burned at 30.
+fn locations_index(dir: &std::path::Path) -> Store {
+    use radix_common::data::scrypto::model::NonFungibleLocalId;
+    use radix_common::data::scrypto::scrypto_encode;
+    use radixd_index_store::nf_location_value;
+    let (store, _) = index(dir);
+    let account = node(EntityType::GlobalAccount, 1);
+    let nft = node(EntityType::GlobalNonFungibleResourceManager, 5);
+    let nf_vault = node(EntityType::InternalNonFungibleVault, 6);
+    let component = node(EntityType::InternalGenericComponent, 7);
+    let mut rows = Batch::new(51, 51);
+    // The vault belongs to an internal component, which belongs to the account.
+    rows.put(
+        Table::Parent,
+        nf_vault.as_bytes().to_vec(),
+        [component.as_bytes(), &[64][..]].concat(),
+    );
+    rows.put(
+        Table::Parent,
+        component.as_bytes().to_vec(),
+        [account.as_bytes(), &[64][..]].concat(),
+    );
+    let key = |n: u64| {
+        [
+            nft.as_bytes(),
+            &scrypto_encode(&NonFungibleLocalId::integer(n)).unwrap()[..],
+        ]
+        .concat()
+    };
+    rows.put(
+        Table::NfLocation,
+        key(1),
+        nf_location_value(20, Some(nf_vault.as_bytes())),
+    );
+    rows.put(
+        Table::NfLocation,
+        key(3),
+        nf_location_value(48, Some(nf_vault.as_bytes())),
+    );
+    rows.put(Table::NfLocation, key(6), nf_location_value(51, None));
+    // A bytes id, whose canonical text is lowercase hex.
+    rows.put(
+        Table::NfLocation,
+        [
+            nft.as_bytes(),
+            &scrypto_encode(&NonFungibleLocalId::bytes(vec![0x0a]).unwrap()).unwrap()[..],
+        ]
+        .concat(),
+        nf_location_value(30, None),
+    );
+    store.commit(&rows).unwrap();
+    store
+}
+
+#[test]
+fn locations_answer_in_the_order_asked_with_ancestors_or_the_burn() {
+    use radix_common::address::AddressBech32Encoder;
+    let dir = tempfile::tempdir().unwrap();
+    let store = locations_index(dir.path());
+    let account = node(EntityType::GlobalAccount, 1);
+    let nft = node(EntityType::GlobalNonFungibleResourceManager, 5);
+    let nf_vault = node(EntityType::InternalNonFungibleVault, 6);
+    let component = node(EntityType::InternalGenericComponent, 7);
+    let enc = AddressBech32Encoder::new(&NetworkDefinition::stokenet());
+    let address = |n: &NodeId| enc.encode(n.as_bytes()).unwrap();
+    let resource = address(&nft);
+    let route = "/state/non-fungible/location";
+    let (vault, parent, global) = (address(&nf_vault), address(&component), address(&account));
+    let fungible = address(&node(EntityType::GlobalFungibleResourceManager, 2));
+    with_server(store, move |base| {
+        // Unknown (#99#), unparsable (#01#) and non-canonical ([0A]) ids are left out, as the
+        // Gateway's text match leaves them out.
+        let (status, body) = post_to(
+            base,
+            route,
+            &json!({"resource_address": resource,
+                    "non_fungible_ids": ["#6#", "#99#", "#01#", "[0A]", "#1#", "#3#", "[0a]"]}),
+        );
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body["ledger_state"]["state_version"], 51);
+        assert_eq!(body["resource_address"], resource.as_str());
+        let held = |id: &str, at: u64| {
+            json!({"non_fungible_id": id, "owning_vault_address": vault,
+                   "owning_vault_parent_ancestor_address": parent,
+                   "owning_vault_global_ancestor_address": global,
+                   "is_burned": false, "last_updated_at_state_version": at})
+        };
+        assert_eq!(
+            body["non_fungible_ids"],
+            json!([
+                {"non_fungible_id": "#6#", "is_burned": true, "last_updated_at_state_version": 51},
+                held("#1#", 20),
+                held("#3#", 48),
+                {"non_fungible_id": "[0a]", "is_burned": true, "last_updated_at_state_version": 30}
+            ])
+        );
+        // At 50 the ids not moved since are answered; #6 (burned at 51) is not.
+        let at = |v: u64, ids: Value| {
+            json!({"resource_address": resource, "non_fungible_ids": ids,
+                   "at_ledger_state": {"state_version": v}})
+        };
+        let (status, body) = post_to(base, route, &at(50, json!(["#1#", "#3#"])));
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body["ledger_state"]["state_version"], 50);
+        assert_eq!(body["non_fungible_ids"][1], held("#3#", 48));
+        let (status, _) = post_to(base, route, &at(50, json!(["#1#", "#6#"])));
+        assert_eq!(status, 400);
+        let (status, _) = post_to(base, route, &at(47, json!(["#3#"])));
+        assert_eq!(status, 400);
+        // The Gateway's checks.
+        let (status, body) = post_to(
+            base,
+            route,
+            &json!({"resource_address": resource, "non_fungible_ids": []}),
+        );
+        assert_eq!(status, 400);
+        assert_eq!(
+            body["details"]["validation_errors"][0]["path"],
+            "NonFungibleIds"
+        );
+        let many: Vec<String> = (0..101).map(|n| format!("#{n}#")).collect();
+        let (status, _) = post_to(
+            base,
+            route,
+            &json!({"resource_address": resource, "non_fungible_ids": many}),
+        );
+        assert_eq!(status, 400);
+        let hundred: Vec<String> = (0..100).map(|n| format!("#{n}#")).collect();
+        let (status, _) = post_to(
+            base,
+            route,
+            &json!({"resource_address": resource, "non_fungible_ids": hundred}),
+        );
+        assert_eq!(status, 200);
+        let (status, body) = post_to(
+            base,
+            route,
+            &json!({"resource_address": fungible, "non_fungible_ids": ["#1#"]}),
+        );
+        assert_eq!(status, 400);
+        assert_eq!(body["details"]["type"], "InvalidEntityError");
+    });
+}

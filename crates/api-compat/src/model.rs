@@ -144,3 +144,25 @@ pub struct NonFungibleVaultItem {
     pub vault_address: String,
     pub last_updated_at_state_version: u64,
 }
+
+/// `StateNonFungibleLocationResponseItem`: where one id is, or that it was burned.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct NonFungibleLocationItem {
+    pub non_fungible_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub owning_vault_address: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub owning_vault_parent_ancestor_address: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub owning_vault_global_ancestor_address: Option<String>,
+    pub is_burned: bool,
+    pub last_updated_at_state_version: u64,
+}
+
+/// `StateNonFungibleLocationResponse`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct NonFungibleLocationPage {
+    pub ledger_state: LedgerState,
+    pub resource_address: String,
+    pub non_fungible_ids: Vec<NonFungibleLocationItem>,
+}

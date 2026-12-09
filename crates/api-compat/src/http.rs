@@ -29,7 +29,8 @@ use crate::fungibles::{
     vault_rows, vault_rows_at, vaults_page_from_rows,
 };
 use crate::ledger::{human_duration, ledger_state, ledger_state_at, tip_round_ms};
-use crate::model::LedgerState;
+use crate::location::locate;
+use crate::model::{LedgerState, NonFungibleLocationPage};
 use crate::non_fungibles::{
     NonFungiblesRequest, ids_page, non_fungibles_page, resource_vaults_page,
 };
@@ -108,6 +109,112 @@ fn check_lag(api: &ApiState, request_type: &'static str) -> Result<(), Response>
     Err((StatusCode::INTERNAL_SERVER_ERROR, axum::Json(body)).into_response())
 }
 
+/// `non_fungible_ids`: 1 to 100 non-empty strings (the Gateway's `MaxPageSize`).
+fn parse_ids(value: &Value) -> Result<Vec<String>, Response> {
+    let Some(ids) = value.get("non_fungible_ids") else {
+        return Err(invalid(one(
+            "non_fungible_ids",
+            "Required property 'non_fungible_ids' not found in JSON.",
+        )));
+    };
+    let Some(ids) = ids.as_array() else {
+        return Err(invalid(one(
+            "non_fungible_ids",
+            "The JSON value could not be converted to a list of strings.",
+        )));
+    };
+    if ids.is_empty() {
+        return Err(invalid(one(
+            "NonFungibleIds",
+            "'Non Fungible Ids' must not be empty.",
+        )));
+    }
+    if ids.len() > PAGE_SIZE {
+        return Err(invalid(one(
+            "NonFungibleIds.Count",
+            format!("'Non Fungible Ids Count' must be less than or equal to '{PAGE_SIZE}'."),
+        )));
+    }
+    ids.iter()
+        .enumerate()
+        .map(|(i, id)| match id.as_str() {
+            Some(text) if !text.is_empty() => Ok(text.to_owned()),
+            _ => Err(invalid(one(
+                &format!("NonFungibleIds[{i}]"),
+                "'Non Fungible Ids' must not be empty.",
+            ))),
+        })
+        .collect()
+}
+
+async fn non_fungible_location(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
+    let value = match parse_body(&body) {
+        Ok(value) => value,
+        Err(refusal) => return refusal,
+    };
+    let (resource, resource_address) = match parse_address(
+        &value,
+        ("resource_address", "ResourceAddress"),
+        &api.network,
+    ) {
+        Ok(parsed) => parsed,
+        Err(refusal) => return refusal,
+    };
+    if resource.entity_type() != Some(EntityType::GlobalNonFungibleResourceManager) {
+        return invalid_entity(&resource_address);
+    }
+    let ids = match parse_ids(&value) {
+        Ok(ids) => ids,
+        Err(refusal) => return refusal,
+    };
+    let at_version = value
+        .get("at_ledger_state")
+        .and_then(|s| s.get("state_version"))
+        .and_then(Value::as_u64);
+    blocking(move || {
+        let network = &api.network.logical_name;
+        let current = match ledger_state(&api.store, network) {
+            Ok(Some(state)) => state,
+            Ok(None) => return not_synced(),
+            Err(_) => return internal("the ledger state does not read"),
+        };
+        let enc = AddressBech32Encoder::new(&api.network);
+        let items = match locate(&api.store, &enc, &resource, &ids) {
+            Ok(items) => items,
+            Err(_) => return internal("the index does not read"),
+        };
+        let state = match at_version {
+            None => {
+                if let Err(refusal) = check_lag(&api, "Read") {
+                    return refusal;
+                }
+                current
+            }
+            Some(at) if at == current.state_version => current,
+            Some(at) => {
+                // Only the current location is kept: an earlier version is answered while no
+                // asked id has moved since.
+                let then = match ledger_state_at(&api.store, network, at) {
+                    Ok(then) => then.filter(|_| at < current.state_version),
+                    Err(_) => return internal("the ledger state does not read"),
+                };
+                let moved = items.iter().any(|i| i.last_updated_at_state_version > at);
+                match then {
+                    Some(then) if !moved => then,
+                    _ => return invalid(one("AtLedgerState", not_readable(at, &current))),
+                }
+            }
+        };
+        let page = NonFungibleLocationPage {
+            ledger_state: state,
+            resource_address,
+            non_fungible_ids: items,
+        };
+        (StatusCode::OK, axum::Json(page)).into_response()
+    })
+    .await
+}
+
 async fn construction(State(api): State<Arc<ApiState>>) -> Response {
     blocking(move || {
         if let Err(refusal) = check_lag(&api, "Construction") {
@@ -139,6 +246,7 @@ pub fn router(state: Arc<ApiState>) -> Router {
     Router::new()
         .route("/state/entity/page/fungibles", post(fungibles))
         .route("/transaction/construction", post(construction))
+        .route("/state/non-fungible/location", post(non_fungible_location))
         .route("/state/entity/page/fungible-vaults", post(fungible_vaults))
         .route("/state/entity/page/non-fungibles", post(non_fungibles))
         .route(

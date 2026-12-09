@@ -45,10 +45,14 @@ pub enum Table {
     /// indexer wrote, by version, so the ones that fall out of the kept window are found
     /// without reading every vault. A seed's rows are not listed.
     HistoryByVersion,
+    /// non-fungible resource (30) ‖ id (its SBOR, as the resource's data and the vaults key it)
+    /// → where the id is: the state version it last entered a vault (8, big-endian) ‖ that
+    /// vault (30), or the version it was burned at alone. See [`nf_location_value`].
+    NfLocation,
 }
 
 impl Table {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::EntityTx,
         Self::TxFee,
         Self::VaultBalance,
@@ -61,6 +65,7 @@ impl Table {
         Self::NfOrder,
         Self::VaultHistory,
         Self::HistoryByVersion,
+        Self::NfLocation,
     ];
 
     /// The column family's name.
@@ -79,6 +84,7 @@ impl Table {
             Self::NfOrder => "nf_order",
             Self::VaultHistory => "vault_history",
             Self::HistoryByVersion => "history_by_version",
+            Self::NfLocation => "nf_location",
         }
     }
 }
@@ -190,6 +196,25 @@ pub fn decode_vault_balance(value: &[u8]) -> Option<([u8; 24], u64)> {
 #[must_use]
 pub fn vault_history_key(vault: &[u8], version: u64) -> Vec<u8> {
     [vault, &version.to_be_bytes()].concat()
+}
+
+/// An `nf_location` value: in `vault` since `version`, or burned at `version` (`None`).
+#[must_use]
+pub fn nf_location_value(version: u64, vault: Option<&[u8]>) -> Vec<u8> {
+    [&version.to_be_bytes()[..], vault.unwrap_or_default()].concat()
+}
+
+/// An `nf_location` value back into (version, vault; `None` when burned); `None` when
+/// malformed.
+#[must_use]
+pub fn decode_nf_location(value: &[u8]) -> Option<(u64, Option<[u8; 30]>)> {
+    let (version, vault) = value.split_first_chunk::<8>()?;
+    let vault = match vault.len() {
+        0 => None,
+        30 => Some(vault.try_into().ok()?),
+        _ => return None,
+    };
+    Some((u64::from_be_bytes(*version), vault))
 }
 
 /// A vault created in a transaction whose receipt is not there to tell its place.

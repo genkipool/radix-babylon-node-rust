@@ -9,31 +9,33 @@
 pub mod node_db;
 pub mod rules;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use radix_common::prelude::{EntityType, NodeId};
 
 use radixd_index_store::{
-    Store, StoreError, Table, decode_entity_vault, decode_vault_balance, entity_vault_value,
-    nf_entry_value, nf_order_key, nf_order_value, vault_balance_value, vault_history_key,
+    Store, StoreError, Table, decode_entity_vault, decode_nf_location, decode_vault_balance,
+    entity_vault_value, nf_entry_value, nf_location_value, nf_order_key, nf_order_value,
+    vault_balance_value, vault_history_key,
 };
 use radixd_indexer::seed_end;
-use radixd_ingest::{vault_creation_order, vault_id_changes};
+use radixd_ingest::{burned_ids, vault_creation_order, vault_id_changes};
 use radixd_ledger_types::{LedgerHashes, RoundInfo, round_update};
 
 use crate::node_db::NodeDb;
 use crate::rules::{
-    ID_INDEX_PARTITION, SeedError, SeedRow, VaultFact, ancestry_rows, balance_changed_in,
-    balance_leaf, creation_leaf, epoch_start_roots, node_key, vault_fact,
+    ID_INDEX_PARTITION, NF_DATA_PARTITION, SeedError, SeedRow, VaultFact, ancestry_rows,
+    balance_changed_in, balance_leaf, creation_leaf, epoch_start_roots, node_key, vault_fact,
 };
 
 /// Places given to ids that entered a vault in the same transaction when that receipt is
 /// pruned: after any known place, in id order (their order among themselves is unknown).
 const UNKNOWN_ID_PLACE: u32 = 0x8000_0000;
 
-/// A non-fungible vault and the ids it holds: each id's SBOR and its key as stored.
-type VaultIds = (NodeId, Vec<(Vec<u8>, Vec<u8>)>);
+/// A non-fungible vault, its resource (read from its `TypeInfo`, which a node's substates give
+/// before its ids) and the ids it holds: each id's SBOR and its key as stored.
+type VaultIds = (NodeId, Option<NodeId>, Vec<(Vec<u8>, Vec<u8>)>);
 
 /// Rows written per atomic seed write.
 const CHUNK: usize = 50_000;
@@ -128,6 +130,18 @@ pub struct SeedReport {
     pub nf_ids: u64,
     pub nf_id_ties_ordered: u64,
     pub nf_id_ties_unknown: u64,
+    /// Burned ids (their tombstones in the resources' data), each with its burn version read
+    /// from its leaf; and held ids whose vault's resource was not read before them (no
+    /// location written; 0 expected, as a node's `TypeInfo` sorts before its ids).
+    pub nf_burned: u64,
+    pub nf_ids_without_resource: u64,
+    /// Location versions (the leaf's last write) checked as the balance versions are: the
+    /// receipt deposits the id into its vault or burns it; moved back to the last receipt that
+    /// did (found reading receipts back); or left as is (pruned receipts, or past the scan).
+    pub location_versions_confirmed: u64,
+    pub location_versions_corrected: u64,
+    pub location_versions_unverifiable: u64,
+    pub location_scan_versions: u64,
     /// State-tree leaf lookups (balance versions, creation versions, ids), the tree nodes they
     /// read, and their time (inside the passes' times above).
     pub leaf_lookups: u64,
@@ -198,21 +212,20 @@ pub fn seed_with(
     };
     // A vault's ids come in one run (a node's substates are together), gathered then written.
     let mut ids: Option<VaultIds> = None;
+    let mut last_resource: Option<(NodeId, NodeId)> = None;
     node.for_each(node_db::SUBSTATES, |key, value| {
         report.substates_read += 1;
         let row = match vault_fact(key, value)? {
             None => return Ok(()),
             Some(VaultFact::Id { vault, id, sort }) => {
-                match &mut ids {
-                    Some((current, held)) if *current == vault => held.push((id, sort)),
-                    _ => {
-                        if let Some((done, held)) = ids.take() {
-                            write_vault_ids(node, tip, (done, held), &mut out, &mut report)?;
-                        }
-                        ids = Some((vault, vec![(id, sort)]));
-                    }
+                if let Some(done) = gather_id(&mut ids, last_resource, vault, (id, sort)) {
+                    write_vault_ids(node, tip, done, &mut out, &mut report)?;
                 }
                 return Ok(());
+            }
+            Some(VaultFact::Burned { resource, id, sort }) => {
+                report.nf_burned += 1;
+                burned_row(node, tip, &resource, &id, sort)?
             }
             Some(VaultFact::Balance { vault, attos }) => {
                 report.vault_balances += 1;
@@ -225,6 +238,7 @@ pub fn seed_with(
             }
             Some(VaultFact::Resource { vault, resource }) => {
                 report.vault_resources += 1;
+                last_resource = Some((vault, resource));
                 (
                     Table::VaultResource,
                     vault.as_bytes().to_vec(),
@@ -285,6 +299,7 @@ pub fn seed_with(
 
     let started = Instant::now();
     verify_balance_versions(node, store, rewrite_scan, &mut report)?;
+    verify_location_versions(node, store, rewrite_scan, &mut report)?;
     write_history_base(store)?;
     report.verify_time = started.elapsed();
 
@@ -307,10 +322,46 @@ pub fn seed_with(
 
 /// Writes one vault's ids, each first seen at its leaf's version; ids sharing a version are
 /// ordered as that receipt lists them entering the vault.
+/// Adds an id to the vault being gathered; when it is another vault's, starts that vault and
+/// gives back the finished one.
+fn gather_id(
+    ids: &mut Option<VaultIds>,
+    last_resource: Option<(NodeId, NodeId)>,
+    vault: NodeId,
+    id: (Vec<u8>, Vec<u8>),
+) -> Option<VaultIds> {
+    match ids {
+        Some((current, _, held)) if *current == vault => {
+            held.push(id);
+            None
+        }
+        _ => {
+            let resource = last_resource.and_then(|(v, r)| (v == vault).then_some(r));
+            ids.replace((vault, resource, vec![id]))
+        }
+    }
+}
+
+/// A burned id's `nf_location` row, its burn version read from its tombstone's leaf.
+fn burned_row(
+    node: &NodeDb,
+    tip: u64,
+    resource: &NodeId,
+    id: &[u8],
+    sort: Vec<u8>,
+) -> Result<SeedRow, SeedFailure> {
+    let burned = node.upsert_version(tip, (node_key(resource), NF_DATA_PARTITION, sort))?;
+    Ok((
+        Table::NfLocation,
+        [resource.as_bytes(), id].concat(),
+        nf_location_value(burned, None),
+    ))
+}
+
 fn write_vault_ids(
     node: &NodeDb,
     tip: u64,
-    (vault, held): VaultIds,
+    (vault, resource, held): VaultIds,
     out: &mut Chunked<'_>,
     report: &mut SeedReport,
 ) -> Result<(), SeedFailure> {
@@ -357,6 +408,14 @@ fn write_vault_ids(
                 nf_order_key(vault.as_bytes(), version, place),
                 nf_order_value(true, &id),
             ))?;
+            match resource {
+                Some(resource) => out.push((
+                    Table::NfLocation,
+                    [resource.as_bytes(), &id[..]].concat(),
+                    nf_location_value(version, Some(vault.as_bytes())),
+                ))?,
+                None => report.nf_ids_without_resource += 1,
+            }
         }
     }
     Ok(())
@@ -558,6 +617,97 @@ fn verify_balance_versions(
             vault_balance_value(attos, real),
         ))?;
     }
+    out.flush()?;
+    Ok(())
+}
+
+/// A location row being checked: its key and the vault it names (`None`: burned).
+type Location = (Vec<u8>, Option<[u8; 30]>);
+
+/// What a receipt does to ids' locations, one key per event: `D` ‖ vault ‖ id for an id
+/// deposited into a vault, `B` ‖ resource ‖ id for a burn.
+fn location_events(
+    receipt: &radixd_ledger_types::LedgerTransactionReceipt,
+    version: u64,
+) -> Result<HashSet<Vec<u8>>, SeedFailure> {
+    let bad = |e| SeedFailure::Rule(SeedError::Receipt(format!("{version}: {e:?}")));
+    let mut out = HashSet::new();
+    for change in vault_id_changes(receipt).map_err(bad)? {
+        if change.deposited {
+            out.insert([b"D", change.vault.as_bytes(), &change.key[..]].concat());
+        }
+    }
+    for (resource, key) in burned_ids(receipt).map_err(bad)? {
+        out.insert([b"B", resource.as_bytes(), &key[..]].concat());
+    }
+    Ok(out)
+}
+
+/// Checks every seeded location version against the receipt at that version, and moves the
+/// ones that are only a rewrite of the leaf back to the last receipt that put the id there.
+fn verify_location_versions(
+    node: &NodeDb,
+    store: &Store,
+    rewrite_scan: u64,
+    report: &mut SeedReport,
+) -> Result<(), SeedFailure> {
+    let mut by_version: BTreeMap<u64, Vec<(Vec<u8>, Location)>> = BTreeMap::new();
+    for (key, value) in store.scan_prefix(Table::NfLocation, b"")? {
+        let (version, vault) = decode_nf_location(&value)
+            .ok_or_else(|| SeedFailure::NodeLayout("a malformed nf_location value".into()))?;
+        let (resource, id) = key.split_at_checked(NodeId::LENGTH).ok_or_else(|| {
+            SeedFailure::NodeLayout("an nf_location key shorter than a node id".into())
+        })?;
+        let event = match vault {
+            Some(vault) => [b"D", &vault[..], id].concat(),
+            None => [b"B", resource, id].concat(),
+        };
+        by_version
+            .entry(version)
+            .or_default()
+            .push((event, (key.clone(), vault)));
+    }
+    let mut pending: HashMap<Vec<u8>, (u64, Location)> = HashMap::new();
+    let mut out = Chunked {
+        store,
+        rows: Vec::with_capacity(CHUNK),
+    };
+    for (version, rows) in by_version {
+        let Some(receipt) = decoded_receipt(node, version)? else {
+            report.location_versions_unverifiable += rows.len() as u64;
+            continue;
+        };
+        let events = location_events(&receipt, version)?;
+        for (event, location) in rows {
+            if events.contains(&event) {
+                report.location_versions_confirmed += 1;
+            } else {
+                pending.insert(event, (version, location));
+            }
+        }
+    }
+    let top = pending.values().map(|(v, _)| *v).max();
+    let mut read = 0u64;
+    if let Some(top) = top.filter(|_| rewrite_scan > 0) {
+        node.receipts_back(top, |version, bytes| {
+            let receipt = radixd_ledger_types::decode_receipt(bytes)
+                .map_err(|e| SeedFailure::Rule(SeedError::Receipt(format!("{version}: {e:?}"))))?;
+            read += 1;
+            for event in location_events(&receipt, version)? {
+                let found = pending
+                    .get(&event)
+                    .is_some_and(|(rewrite, _)| *rewrite > version);
+                if let Some((_, (key, vault))) = found.then(|| pending.remove(&event)).flatten() {
+                    report.location_versions_corrected += 1;
+                    let vault = vault.as_ref().map(|v| &v[..]);
+                    out.push((Table::NfLocation, key, nf_location_value(version, vault)))?;
+                }
+            }
+            Ok(pending.is_empty() || read >= rewrite_scan)
+        })?;
+    }
+    report.location_scan_versions = read;
+    report.location_versions_unverifiable += pending.len() as u64;
     out.flush()?;
     Ok(())
 }

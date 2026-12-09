@@ -129,6 +129,74 @@ pub fn vault_id_changes(
     Ok(out)
 }
 
+/// A non-fungible resource's data (its first collection): one key-value entry per id, which a
+/// burn empties and locks for good (radix-engine `NonFungibleResourceManagerBlueprint::burn`).
+const DATA_PARTITION: PartitionNumber = PartitionNumber(65);
+
+/// A key-value entry substate (`KeyValueEntrySubstate::V1`), mirrored so it decodes the same.
+#[derive(Debug, Clone, PartialEq, Eq, ScryptoSbor)]
+enum KeyValueEntry {
+    V1(KeyValueEntryV1),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, ScryptoSbor)]
+struct KeyValueEntryV1 {
+    value: Option<ScryptoValue>,
+    lock_status: EntryLock,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, ScryptoSbor)]
+enum EntryLock {
+    Unlocked,
+    Locked,
+}
+
+/// Whether a non-fungible data entry, as stored, is a burned id's tombstone: no value, locked.
+#[must_use]
+pub fn is_burned_entry(bytes: &[u8]) -> bool {
+    matches!(
+        scrypto_decode::<KeyValueEntry>(bytes),
+        Ok(KeyValueEntry::V1(KeyValueEntryV1 {
+            value: None,
+            lock_status: EntryLock::Locked,
+        }))
+    )
+}
+
+/// The ids one transaction burned: (resource, the id's SBOR key), in the receipt's order.
+///
+/// # Errors
+/// A data entry whose key is not a map key.
+pub fn burned_ids(
+    receipt: &LedgerTransactionReceipt,
+) -> Result<Vec<(NodeId, Vec<u8>)>, ChangeError> {
+    let mut out = Vec::new();
+    for (resource, partitions) in &receipt.state_changes.substate_level_changes.by_node_id {
+        if resource.entity_type() != Some(EntityType::GlobalNonFungibleResourceManager) {
+            continue;
+        }
+        let Some(entries) = partitions.get(&DATA_PARTITION) else {
+            continue;
+        };
+        for (key, change) in entries {
+            let new = match change {
+                SubstateChangeAction::Create { new } | SubstateChangeAction::Update { new, .. } => {
+                    new
+                }
+                SubstateChangeAction::Delete { .. } => continue,
+            };
+            if !is_burned_entry(new) {
+                continue;
+            }
+            let SubstateKey::Map(bytes) = key else {
+                return Err(ChangeError::UndecodableId(*resource));
+            };
+            out.push((*resource, bytes.clone()));
+        }
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 #[path = "nf_changes_tests.rs"]
 mod tests;

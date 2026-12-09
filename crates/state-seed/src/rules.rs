@@ -6,7 +6,7 @@
 use radix_common::crypto::hash;
 use radix_common::prelude::*;
 use radixd_index_store::{CREATION_ORDER_UNKNOWN, Table, entity_vault_value};
-use radixd_ingest::{fungible_vault_amount, vault_resource};
+use radixd_ingest::{fungible_vault_amount, is_burned_entry, vault_resource};
 use radixd_ledger_types::{LedgerHashes, decode_identifiers, decode_receipt, is_epoch_change};
 use sbor::define_single_versioned;
 
@@ -20,6 +20,8 @@ const TYPE_INFO_PARTITION: u8 = 0;
 const MAIN_PARTITION: u8 = 64;
 /// A non-fungible vault's index of the ids it holds.
 pub const ID_INDEX_PARTITION: u8 = 65;
+/// A non-fungible resource's data: one key-value entry per id, a burned one's empty and locked.
+pub const NF_DATA_PARTITION: u8 = 65;
 const FIELD_ZERO: &[u8] = &[0];
 
 /// Why a node row cannot be turned into seed rows.
@@ -80,6 +82,12 @@ pub enum VaultFact {
         id: Vec<u8>,
         sort: Vec<u8>,
     },
+    /// A burned id's tombstone in its resource's data: `id` its SBOR, `sort` the key as stored.
+    Burned {
+        resource: NodeId,
+        id: Vec<u8>,
+        sort: Vec<u8>,
+    },
 }
 
 /// The vault fact one substate gives, if any.
@@ -94,11 +102,31 @@ pub fn vault_fact(key: &[u8], value: &[u8]) -> Result<Option<VaultFact>, SeedErr
         .and_then(|b| EntityType::from_repr(*b));
     if !matches!(
         kind,
-        Some(EntityType::InternalFungibleVault | EntityType::InternalNonFungibleVault)
+        Some(
+            EntityType::InternalFungibleVault
+                | EntityType::InternalNonFungibleVault
+                | EntityType::GlobalNonFungibleResourceManager
+        )
     ) {
         return Ok(None);
     }
     let (node, partition, sort) = substate_key(key)?;
+    if kind == Some(EntityType::GlobalNonFungibleResourceManager) {
+        if partition != NF_DATA_PARTITION || !is_burned_entry(value) {
+            return Ok(None);
+        }
+        let (prefix, id) = sort
+            .split_at_checked(HASHED_PREFIX)
+            .ok_or(SeedError::BadIdKey(node))?;
+        if hash(id).0.get(..HASHED_PREFIX) != Some(prefix) {
+            return Err(SeedError::BadIdKey(node));
+        }
+        return Ok(Some(VaultFact::Burned {
+            resource: node,
+            id: id.to_vec(),
+            sort: sort.to_vec(),
+        }));
+    }
     if partition == ID_INDEX_PARTITION && kind == Some(EntityType::InternalNonFungibleVault) {
         let (prefix, id) = sort
             .split_at_checked(HASHED_PREFIX)

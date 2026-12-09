@@ -11,10 +11,11 @@ pub use pipeline::{
 use radix_common::prelude::*;
 use radixd_index_store::{
     Batch, CREATION_ORDER_UNKNOWN, Store, StoreError, Table, decode_nf_entry, entity_vault_value,
-    nf_entry_value, nf_order_key, nf_order_value, vault_balance_value, vault_history_key,
+    nf_entry_value, nf_location_value, nf_order_key, nf_order_value, vault_balance_value,
+    vault_history_key,
 };
 use radixd_ingest::{
-    Ancestry, AncestryError, ChangeError, FeeError, entity_changes, fee_paid,
+    Ancestry, AncestryError, ChangeError, FeeError, burned_ids, entity_changes, fee_paid,
     fungible_vault_changes, non_fungible_changes, non_fungible_vault_changes, tip_paid,
     vault_creation_order, vault_id_changes,
 };
@@ -161,6 +162,7 @@ fn index_one(
         }
     }
     index_vault_ids(batch, version, receipt, entries)?;
+    index_locations(batch, version, receipt, ancestry)?;
     let mut touched: IndexSet<NodeId> = index_set_new();
     for c in entity_changes(receipt, ancestry).map_err(|e| IndexError::Changes(version, e))? {
         touched.insert(c.entity);
@@ -206,6 +208,40 @@ fn index_vault_ids(
         entries
             .written
             .insert(key, (first_seen, place, change.deposited));
+    }
+    Ok(())
+}
+
+/// Where each id went: the vault it entered (its resource the vault's), or burned. A burn
+/// comes after the deposits of the same transaction, so it wins.
+fn index_locations(
+    batch: &mut Batch,
+    version: u64,
+    receipt: &LedgerTransactionReceipt,
+    ancestry: &Ancestry,
+) -> Result<(), IndexError> {
+    for change in vault_id_changes(receipt).map_err(|e| IndexError::Changes(version, e))? {
+        if !change.deposited {
+            continue;
+        }
+        let resource = ancestry
+            .resource_of(&change.vault)
+            .ok_or(IndexError::Changes(
+                version,
+                ChangeError::UnknownResource(change.vault),
+            ))?;
+        batch.put(
+            Table::NfLocation,
+            [resource.as_bytes(), &change.key[..]].concat(),
+            nf_location_value(version, Some(change.vault.as_bytes())),
+        );
+    }
+    for (resource, key) in burned_ids(receipt).map_err(|e| IndexError::Changes(version, e))? {
+        batch.put(
+            Table::NfLocation,
+            [resource.as_bytes(), &key[..]].concat(),
+            nf_location_value(version, None),
+        );
     }
     Ok(())
 }
@@ -463,6 +499,107 @@ mod tests {
         assert!(fresh.puts().iter().any(|(t, k, _)| *t == Table::NfOrder
             && k[30..38] == 12u64.to_be_bytes()
             && k[38..42] == 1u32.to_be_bytes()));
+    }
+
+    /// A receipt burning id `n` of `resource`: its data entry emptied and locked
+    /// (`V1 { value: None, lock_status: Locked }`, built from plain SBOR values).
+    fn burn(resource: NodeId, n: u64) -> LedgerTransactionReceipt {
+        use radixd_ledger_types::SubstateChangeAction::Update;
+        let unit = |d| ScryptoValue::Enum {
+            discriminator: d,
+            fields: vec![],
+        };
+        let tombstone = scrypto_encode(&ScryptoValue::Enum {
+            discriminator: 0,
+            fields: vec![ScryptoValue::Tuple {
+                fields: vec![unit(0), unit(1)],
+            }],
+        })
+        .unwrap();
+        let mut r = empty_receipt();
+        let mut keys = index_map_new();
+        keys.insert(
+            SubstateKey::Map(scrypto_encode(&NonFungibleLocalId::integer(n)).unwrap()),
+            Update {
+                new: tombstone,
+                previous: vec![0x5c, 0x21, 0x00],
+            },
+        );
+        let mut parts = index_map_new();
+        parts.insert(PartitionNumber(65), keys);
+        r.state_changes
+            .substate_level_changes
+            .by_node_id
+            .insert(resource, parts);
+        r
+    }
+
+    #[test]
+    fn an_id_s_location_is_the_vault_it_last_entered_or_its_burn() {
+        #![allow(clippy::unwrap_used, reason = "test")]
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path(), false).unwrap();
+        let owner = node(EntityType::GlobalAccount, 1);
+        let resource = node(EntityType::GlobalNonFungibleResourceManager, 2);
+        let (v1, v2) = (
+            node(EntityType::InternalNonFungibleVault, 3),
+            node(EntityType::InternalNonFungibleVault, 4),
+        );
+        let mut a = Ancestry::default();
+        for vault in [v1, v2] {
+            a.seed_vault(
+                vault,
+                radixd_ingest::Parent {
+                    node: owner,
+                    partition: PartitionNumber(64),
+                },
+                resource,
+            );
+        }
+        // 20: #1 and #2 into v1; 21: #1 to v2; 22: #2 leaves v1 and is burned.
+        let mut burned = burn(resource, 2);
+        burned
+            .state_changes
+            .substate_level_changes
+            .by_node_id
+            .extend(
+                ids(v1, &[(2, false)])
+                    .state_changes
+                    .substate_level_changes
+                    .by_node_id,
+            );
+        let mut moved = ids(v2, &[(1, true)]);
+        moved
+            .state_changes
+            .substate_level_changes
+            .by_node_id
+            .extend(
+                ids(v1, &[(1, false)])
+                    .state_changes
+                    .substate_level_changes
+                    .by_node_id,
+            );
+        let stretch = [
+            (20, ids(v1, &[(1, true), (2, true)])),
+            (21, moved),
+            (22, burned),
+        ];
+        store
+            .commit(&stretch_batch(&stretch, &mut a, Some(&store)).unwrap())
+            .unwrap();
+        let location = |n: u64| {
+            let key = [
+                resource.as_bytes(),
+                &scrypto_encode(&NonFungibleLocalId::integer(n)).unwrap()[..],
+            ]
+            .concat();
+            radixd_index_store::decode_nf_location(
+                &store.lookup(Table::NfLocation, &key).unwrap().unwrap(),
+            )
+            .unwrap()
+        };
+        assert_eq!(location(1), (21, Some(v2.0)));
+        assert_eq!(location(2), (22, None));
     }
 
     /// A fungible vault's balance field holding `amount`, as the engine encodes it:

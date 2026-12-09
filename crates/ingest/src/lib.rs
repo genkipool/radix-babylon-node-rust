@@ -18,7 +18,10 @@ pub use balances::{
     vault_creation_order,
 };
 pub use entity_changes::{ChangeError, EntityChanges, FeeKind, entity_changes};
-pub use nf_changes::{NonFungibleChange, VaultIdChange, non_fungible_changes, vault_id_changes};
+pub use nf_changes::{
+    NonFungibleChange, VaultIdChange, burned_ids, is_burned_entry, non_fungible_changes,
+    vault_id_changes,
+};
 
 /// The event a fungible vault emits when it pays a fee at finalization (radix-engine
 /// `blueprints/resource/events/fungible_vault.rs`), mirrored so it decodes the same.
