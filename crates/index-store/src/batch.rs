@@ -131,10 +131,26 @@ pub enum Table {
     /// account (30) ‖ badge ‖ state version (8) → the entry after that transaction (a
     /// [`kv_entry_value`] holding `()`).
     AuthorizedDepositorEntry,
+    /// locker (30) ‖ account (30) → the state version of the account's first claim in the
+    /// locker (8, big-endian) ‖ the key-value store holding its vaults (30): the Gateway's
+    /// `account_locker_entry_definition`.
+    LockerEntry,
+    /// node (30): a locker entry's key-value store or one of its vaults → locker (30) ‖
+    /// account (30).
+    LockerOf,
+    /// locker (30) ‖ account (30) ‖ state version (8) ‖ place among that transaction's writes
+    /// to lockers' vaults (4) → resource (30) ‖ vault (30): every write of a vault into a locker
+    /// entry, the Gateway's `account_locker_entry_resource_vault_definition` (newest first,
+    /// read backwards).
+    LockerVault,
+    /// locker (30) ‖ account (30) ‖ state version (8) → empty: the versions that wrote the
+    /// entry's vaults or changed their balances, the Gateway's
+    /// `account_locker_entry_touch_history`.
+    LockerTouch,
 }
 
 impl Table {
-    pub const ALL: [Self; 37] = [
+    pub const ALL: [Self; 41] = [
         Self::EntityTx,
         Self::TxFee,
         Self::VaultBalance,
@@ -172,6 +188,10 @@ impl Table {
         Self::AuthorizedDepositor,
         Self::AuthorizedDepositorOrder,
         Self::AuthorizedDepositorEntry,
+        Self::LockerEntry,
+        Self::LockerOf,
+        Self::LockerVault,
+        Self::LockerTouch,
     ];
 
     /// The column family's name.
@@ -215,6 +235,10 @@ impl Table {
             Self::AuthorizedDepositor => "authorized_depositor",
             Self::AuthorizedDepositorOrder => "authorized_depositor_order",
             Self::AuthorizedDepositorEntry => "authorized_depositor_entry",
+            Self::LockerEntry => "locker_entry",
+            Self::LockerOf => "locker_of",
+            Self::LockerVault => "locker_vault",
+            Self::LockerTouch => "locker_touch",
         }
     }
 }

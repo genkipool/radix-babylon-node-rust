@@ -100,6 +100,15 @@ const KEY_ITEM: Class = Class {
     fields: &[field("key_hex", STR), field("key_json", Ty::Sbor)],
 };
 
+const ACCOUNT_LOCKER_ADDRESS: Class = Class {
+    name: "AccountLockerAddress",
+    creator: false,
+    fields: &[
+        required("locker_address", STR),
+        required("account_address", STR),
+    ],
+};
+
 /// Address fields: their JSON name, property path and display name.
 type AddressField = (&'static str, &'static str, &'static str);
 const ADDRESS: AddressField = ("address", "Address", "Address");
@@ -372,5 +381,48 @@ request!(
     &[AT, CURSOR, LIMIT, required("account_address", STR)],
     |r, cx, f| {
         account_page(r, cx, f);
+    }
+);
+
+request!(
+    /// `/state/account-locker/page/vaults`.
+    StateAccountLockerPageVaultsRequest,
+    &[
+        AT,
+        CURSOR,
+        LIMIT,
+        required("locker_address", STR),
+        required("account_address", STR)
+    ],
+    |r, cx, f| {
+        f.address(r, ("locker_address", "LockerAddress", "Locker Address"), cx);
+        f.address(
+            r,
+            ("account_address", "AccountAddress", "Account Address"),
+            cx,
+        );
+        f.ledger_state(r, cx);
+        paging(r, f);
+    }
+);
+
+request!(
+    /// `/state/account-lockers/touched-at`.
+    StateAccountLockersTouchedAtRequest,
+    &[
+        AT,
+        required(
+            "account_lockers",
+            Ty::List(&Ty::Obj(&ACCOUNT_LOCKER_ADDRESS))
+        )
+    ],
+    |r, cx, f| {
+        f.list(
+            r,
+            ("account_lockers", "AccountLockers", "Account Lockers"),
+            MAX_PAGE_SIZE,
+            |f, path, item| f.locker_pair(path, item, cx),
+        );
+        f.ledger_state(r, cx);
     }
 );

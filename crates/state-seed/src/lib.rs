@@ -30,6 +30,7 @@ use radixd_ledger_types::{LedgerHashes, RoundInfo, round_update};
 use crate::node_db::NodeDb;
 
 mod kv_seed;
+mod lockers_seed;
 use crate::rules::{
     DataEntry, ID_INDEX_PARTITION, KvEntry, NF_DATA_PARTITION, SeedError, SeedRow, VaultFact,
     ancestry_rows, balance_changed_in, balance_leaf, creation_leaf, details_substate,
@@ -237,6 +238,11 @@ pub struct SeedReport {
     /// transaction's writes a receipt gave.
     pub resource_preferences: Dated,
     pub authorized_depositors: Dated,
+    /// Account lockers: entries (an account's claims in a locker), the vaults read from their
+    /// stores, and the touches dated (see `lockers_seed`).
+    pub locker_entries: u64,
+    pub locker_vaults: u64,
+    pub locker_touches: u64,
     /// Global entities, each dated by its `TypeInfo`'s leaf (its creation).
     pub global_entities: u64,
     /// Substates entity details read (`substate`), each dated by its leaf.
@@ -346,6 +352,9 @@ pub fn seed_with(
                 | VaultFact::IdType { .. }
                 | VaultFact::KvType { .. }),
             ) => return type_rows(fact, &mut out, &mut report),
+            Some(VaultFact::LockerClaim { claim, sort }) => {
+                return lockers_seed::claim(node, tip, (&claim, sort), &mut out);
+            }
             Some(VaultFact::Balance { vault, attos }) => {
                 report.vault_balances += 1;
                 let updated = node.upsert_version(tip, balance_leaf(&vault))?;
@@ -497,6 +506,7 @@ fn check_and_derive(
     verify_location_versions(node, store, rewrite_scan, report)?;
     verify_mint_versions(node, store, rewrite_scan, report)?;
     kv_seed::verify_versions(node, store, rewrite_scan, report)?;
+    lockers_seed::write_lockers(store, report)?;
     write_mint_order(store)?;
     write_history_base(store)?;
     report.verify_time = started.elapsed();

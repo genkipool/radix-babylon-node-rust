@@ -141,6 +141,12 @@ pub enum VaultFact {
     /// the account, `key` the entry's key SBOR, `value` its SBOR without the version wrapper
     /// (`None` when removed).
     AccountRule { partition: u8, entry: KvEntry },
+    /// An account's claim in a locker (its account-claims entry): `sort` the key as stored,
+    /// where its leaf (the claim's creation) is read.
+    LockerClaim {
+        claim: radixd_ingest::LockerClaim,
+        sort: Vec<u8>,
+    },
     /// A key-value store's key and value types, from its `TypeInfo`.
     KvType {
         store: NodeId,
@@ -170,6 +176,20 @@ fn kv_fact(key: &[u8], value: &[u8]) -> Result<Option<VaultFact>, SeedError> {
         value,
         locked,
     })))
+}
+
+/// A locker's account-claims entry (an entry of another shape gives nothing).
+fn locker_claim_fact(key: &[u8], value: &[u8]) -> Result<Option<VaultFact>, SeedError> {
+    let (locker, _, sort) = substate_key(key)?;
+    let account_key = map_key(locker, sort)?;
+    Ok(
+        radixd_ingest::locker_claim(locker, account_key, value).map(|claim| {
+            VaultFact::LockerClaim {
+                claim,
+                sort: sort.to_vec(),
+            }
+        }),
+    )
 }
 
 /// A global entity's metadata entry.
@@ -282,6 +302,11 @@ pub fn vault_fact(key: &[u8], value: &[u8]) -> Result<Option<VaultFact>, SeedErr
     }
     if kind == Some(EntityType::InternalKeyValueStore) {
         return kv_fact(key, value);
+    }
+    if kind == Some(EntityType::GlobalAccountLocker)
+        && partition_byte == Some(radixd_ingest::ACCOUNT_CLAIMS_PARTITION)
+    {
+        return locker_claim_fact(key, value);
     }
     if partition_byte == Some(radixd_ingest::METADATA_PARTITION)
         && kind.is_some_and(|k| k.is_global())

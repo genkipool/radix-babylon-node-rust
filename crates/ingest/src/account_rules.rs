@@ -97,4 +97,4 @@ pub fn account_rule_writes(
 
 #[cfg(test)]
 #[path = "account_rules_tests.rs"]
-mod tests;
+pub(crate) mod tests;

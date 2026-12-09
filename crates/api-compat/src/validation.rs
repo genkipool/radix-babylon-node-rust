@@ -318,6 +318,22 @@ impl Failures {
         }
     }
 
+    /// One `account_lockers` item: `NotEmpty`, then `AccountLockerAddressValidator` (each
+    /// address `NotEmpty` and a `RadixAddressValidator`).
+    pub fn locker_pair(&mut self, path: &str, value: &Value, cx: &Context<'_>) {
+        if value.is_null() {
+            self.add(path, "'Account Lockers' must not be empty.");
+            return;
+        }
+        for (json, property, words) in [
+            ("locker_address", "LockerAddress", "Locker Address"),
+            ("account_address", "AccountAddress", "Account Address"),
+        ] {
+            let at = format!("{path}.{property}");
+            self.address(value, (json, &at, words), cx);
+        }
+    }
+
     /// One `addresses` item: `NotNull`, then `RadixAddressValidator`.
     pub fn address_item(&mut self, path: &str, value: &Value, cx: &Context<'_>) {
         match value.as_str() {

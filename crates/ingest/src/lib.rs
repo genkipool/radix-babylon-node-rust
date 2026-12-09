@@ -10,6 +10,7 @@ mod account_rules;
 mod ancestry;
 mod balances;
 mod entity_changes;
+mod lockers;
 mod metadata;
 mod nf_changes;
 mod nf_schema;
@@ -26,6 +27,10 @@ pub use balances::{
     vault_creation_order,
 };
 pub use entity_changes::{ChangeError, EntityChanges, FeeKind, entity_changes};
+pub use lockers::{
+    ACCOUNT_CLAIMS_PARTITION, LockerClaim, locker_claim, locker_claims, owned_node,
+    referenced_node, vault_balance_writes,
+};
 pub use metadata::{
     METADATA_PARTITION, MetadataWrite, global_entities_created, metadata_entry, metadata_key_name,
     metadata_writes, unversioned,

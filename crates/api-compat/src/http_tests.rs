@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 
 use super::{ApiState, router};
 
-fn node(kind: EntityType, n: u32) -> NodeId {
+pub(super) fn node(kind: EntityType, n: u32) -> NodeId {
     let mut bytes = [0u8; NodeId::LENGTH];
     bytes[0] = kind as u8;
     bytes[1..5].copy_from_slice(&n.to_be_bytes());
@@ -30,7 +30,7 @@ fn node(kind: EntityType, n: u32) -> NodeId {
 /// An index at version 50 in epoch 9, round 4 (its round update at 47, the first it has), with
 /// one account holding 1.5 of one resource (vault created at 12, written at 40) and a
 /// transaction at 45 that changed the balances of a second account.
-fn index(dir: &std::path::Path) -> (Store, String) {
+pub(super) fn index(dir: &std::path::Path) -> (Store, String) {
     let store = Store::open(dir, false).unwrap();
     let account = node(EntityType::GlobalAccount, 1);
     let resource = node(EntityType::GlobalFungibleResourceManager, 2);
@@ -106,7 +106,7 @@ fn index(dir: &std::path::Path) -> (Store, String) {
 }
 
 /// Starts the router on a free port and runs `client` against its base URL.
-fn with_server(store: Store, client: impl FnOnce(&str) + Send + 'static) {
+pub(super) fn with_server(store: Store, client: impl FnOnce(&str) + Send + 'static) {
     with_server_at(store, None, || 0, client);
 }
 
@@ -349,7 +349,7 @@ fn an_earlier_version_of_a_changed_entity_reads_from_history_or_is_refused() {
     });
 }
 
-fn post_to(base: &str, route: &str, body: &Value) -> (u16, Value) {
+pub(super) fn post_to(base: &str, route: &str, body: &Value) -> (u16, Value) {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .http_status_as_error(false)
         .build()

@@ -2,6 +2,7 @@
 //! The ancestry it learns is written too, so the tables alone are enough to carry on.
 
 mod account_rules;
+mod lockers;
 mod metadata;
 mod pipeline;
 
@@ -24,7 +25,7 @@ use radixd_ingest::{
     nf_data_writes, nf_id_type_writes, non_fungible_changes, non_fungible_vault_changes,
     schema_writes, tip_paid, vault_creation_order, vault_id_changes,
 };
-use radixd_ingest::{kv_type_writes, kv_writes};
+use radixd_ingest::{KvWrite, kv_type_writes, kv_writes};
 use radixd_ledger_types::LedgerTransactionReceipt;
 
 /// Why a stretch cannot be indexed.
@@ -58,6 +59,8 @@ struct NfEntries<'a> {
     meta_keys: HashSet<Vec<u8>>,
     /// Each entity's count of metadata entries holding a value, after this stretch so far.
     meta_counts: HashMap<NodeId, u64>,
+    /// Account lockers' entries, stores and vaults learned in this stretch.
+    lockers: lockers::Lockers,
 }
 
 impl NfEntries<'_> {
@@ -265,7 +268,14 @@ fn index_one(
     index_locations(batch, version, receipt, ancestry)?;
     index_mints(batch, version, receipt, entries)?;
     index_data(batch, version, receipt)?;
-    index_kv(batch, version, receipt, entries)?;
+    let kv = index_kv(batch, version, receipt, entries)?;
+    lockers::index_lockers(
+        batch,
+        (version, receipt),
+        &kv,
+        entries.store,
+        &mut entries.lockers,
+    )?;
     metadata::index_metadata(batch, version, receipt, entries)?;
     metadata::index_substates(batch, version, receipt);
     account_rules::index_account_rules(batch, version, receipt)?;
@@ -385,10 +395,11 @@ fn index_kv(
     version: u64,
     receipt: &LedgerTransactionReceipt,
     entries: &mut NfEntries<'_>,
-) -> Result<(), IndexError> {
+) -> Result<Vec<KvWrite>, IndexError> {
     let mut deltas: Vec<(NodeId, i64)> = Vec::new();
     let mut place = 0u32;
-    for write in kv_writes(receipt).map_err(|e| IndexError::Changes(version, e))? {
+    let writes = kv_writes(receipt).map_err(|e| IndexError::Changes(version, e))?;
+    for write in &writes {
         let store_key = [write.store.as_bytes(), &write.key[..]].concat();
         batch.put(
             Table::KvEntry,
@@ -438,7 +449,7 @@ fn index_kv(
             scrypto_encode(&types).unwrap_or_default(),
         );
     }
-    Ok(())
+    Ok(writes)
 }
 
 /// Each id's data as written, and the schemas, blueprint types and resource data types that
@@ -511,6 +522,7 @@ pub fn stretch_batch(
         kv_counts: HashMap::new(),
         meta_keys: HashSet::new(),
         meta_counts: HashMap::new(),
+        lockers: lockers::Lockers::default(),
     };
     for (expected, (version, receipt)) in (*first..).zip(receipts) {
         if *version != expected {

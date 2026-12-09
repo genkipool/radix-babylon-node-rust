@@ -128,7 +128,7 @@ pub fn rules_at(
 
 /// Base64 as .NET's `Convert.FromBase64String` reads it: the standard alphabet, padded, with
 /// whitespace anywhere left out and stray bits after the last byte ignored.
-fn dotnet_base64(text: &str) -> Option<Vec<u8>> {
+pub(crate) fn dotnet_base64(text: &str) -> Option<Vec<u8>> {
     const LENIENT: GeneralPurpose = GeneralPurpose::new(
         &alphabet::STANDARD,
         GeneralPurposeConfig::new()

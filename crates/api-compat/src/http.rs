@@ -47,6 +47,8 @@ mod account_rules;
 mod details;
 #[path = "http_kv.rs"]
 mod kv;
+#[path = "http_lockers.rs"]
+mod lockers;
 #[path = "http_metadata.rs"]
 mod metadata;
 use crate::status::{gateway_status, network_configuration};
@@ -413,6 +415,11 @@ pub fn router(state: Arc<ApiState>) -> Router {
         .route(
             "/state/account/page/authorized-depositors",
             post(account_rules::authorized_depositors),
+        )
+        .route("/state/account-locker/page/vaults", post(lockers::vaults))
+        .route(
+            "/state/account-lockers/touched-at",
+            post(lockers::touched_at),
         )
         .route("/state/entity/page/fungible-vaults", post(fungible_vaults))
         .route("/state/entity/page/non-fungibles", post(non_fungibles))
