@@ -70,3 +70,53 @@ pub struct VaultItem {
     pub amount: String,
     pub last_updated_at_state_version: u64,
 }
+
+/// `StateEntityNonFungiblesPageResponse`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct NonFungiblesPage {
+    pub ledger_state: LedgerState,
+    pub total_count: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+    pub items: Vec<NonFungibleItem>,
+    pub address: String,
+}
+
+/// `NonFungibleResourcesCollectionItem`, by aggregation level.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "aggregation_level")]
+pub enum NonFungibleItem {
+    /// `NonFungibleResourcesCollectionItemGloballyAggregated`: `amount` is a count of ids.
+    Global {
+        resource_address: String,
+        amount: u64,
+        last_updated_at_state_version: u64,
+    },
+    /// `NonFungibleResourcesCollectionItemVaultAggregated`.
+    Vault {
+        resource_address: String,
+        vaults: NonFungibleVaultsPage,
+    },
+}
+
+/// `NonFungibleResourcesCollectionItemVaultAggregatedVault`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct NonFungibleVaultsPage {
+    pub total_count: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+    pub items: Vec<NonFungibleVaultItem>,
+}
+
+/// `NonFungibleResourcesCollectionItemVaultAggregatedVaultItem`: `total_count` is the vault's
+/// count of ids; `items` (the ids, newest first) only with `non_fungible_include_nfids`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct NonFungibleVaultItem {
+    pub total_count: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub items: Option<Vec<String>>,
+    pub vault_address: String,
+    pub last_updated_at_state_version: u64,
+}

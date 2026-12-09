@@ -173,7 +173,43 @@ pub fn unchanged_since(
 }
 
 /// A resource's or a vault's place in the order, newest first: (first seen, node id).
-type OrderKey = ((u64, u32), NodeId);
+pub(crate) type OrderKey = ((u64, u32), NodeId);
+
+/// The entity's resources newest first by (first seen, resource), each with its vaults newest
+/// first: a resource is first seen with its first vault.
+pub(crate) fn by_resource(rows: Vec<VaultRow>) -> Vec<(OrderKey, Vec<VaultRow>)> {
+    let mut grouped: BTreeMap<NodeId, Vec<VaultRow>> = BTreeMap::new();
+    for row in rows {
+        grouped.entry(row.resource).or_default().push(row);
+    }
+    let mut resources: Vec<(OrderKey, Vec<VaultRow>)> = grouped
+        .into_iter()
+        .filter_map(|(resource, mut vaults)| {
+            vaults.sort_by_key(|v| std::cmp::Reverse((v.created, v.vault)));
+            let first_seen = vaults.iter().map(|v| v.created).min()?;
+            Some(((first_seen, resource), vaults))
+        })
+        .collect();
+    resources.sort_by_key(|r| std::cmp::Reverse(r.0));
+    resources
+}
+
+/// Where a page starts: the first resource at or after the cursor's (newest first).
+///
+/// # Errors
+/// [`FungiblesError::BadCursor`].
+pub(crate) fn start_of<T>(
+    resources: &[(OrderKey, T)],
+    cursor: Option<&str>,
+) -> Result<usize, FungiblesError> {
+    Ok(match cursor {
+        None => 0,
+        Some(cursor) => {
+            let boundary = decode_cursor(cursor).ok_or(FungiblesError::BadCursor)?;
+            resources.partition_point(|(key, _)| *key > boundary)
+        }
+    })
+}
 
 /// The answer from the entity's vaults.
 ///
@@ -185,28 +221,9 @@ pub fn page_from_rows(
     ledger_state: LedgerState,
     request: &FungiblesRequest<'_>,
 ) -> Result<FungiblesPage, FungiblesError> {
-    let mut by_resource: BTreeMap<NodeId, Vec<VaultRow>> = BTreeMap::new();
-    for row in rows {
-        by_resource.entry(row.resource).or_default().push(row);
-    }
-    let mut resources: Vec<(OrderKey, Vec<VaultRow>)> = by_resource
-        .into_iter()
-        .filter_map(|(resource, mut vaults)| {
-            vaults.sort_by_key(|v| std::cmp::Reverse((v.created, v.vault)));
-            let first_seen = vaults.iter().map(|v| v.created).min()?;
-            Some(((first_seen, resource), vaults))
-        })
-        .collect();
-    resources.sort_by_key(|r| std::cmp::Reverse(r.0));
+    let resources = by_resource(rows);
     let total_count = resources.len() as u64;
-
-    let from = match request.cursor {
-        None => 0,
-        Some(cursor) => {
-            let boundary = decode_cursor(cursor).ok_or(FungiblesError::BadCursor)?;
-            resources.partition_point(|(key, _)| *key > boundary)
-        }
-    };
+    let from = start_of(&resources, request.cursor)?;
     let rest = resources.get(from..).unwrap_or_default();
     let next_cursor = rest.get(PAGE_SIZE).map(|(key, _)| encode_cursor(key));
     let items = rest
@@ -314,14 +331,14 @@ fn vault_item(enc: &AddressBech32Encoder, v: &VaultRow) -> Result<VaultItem, Fun
     })
 }
 
-fn encode(enc: &AddressBech32Encoder, node: &NodeId) -> Result<String, FungiblesError> {
+pub(crate) fn encode(enc: &AddressBech32Encoder, node: &NodeId) -> Result<String, FungiblesError> {
     enc.encode(node.as_bytes())
         .map_err(|e| FungiblesError::Encode(format!("{e:?}")))
 }
 
 /// The cursor names the first item of the next page (inclusive, as the Gateway's does), in
 /// hex: version (8 bytes) ‖ place (4) ‖ node id (30). Clients pass it back untouched.
-fn encode_cursor(key: &OrderKey) -> String {
+pub(crate) fn encode_cursor(key: &OrderKey) -> String {
     let ((version, place), node) = key;
     hex::encode(
         [
