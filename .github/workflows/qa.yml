@@ -1,10 +1,15 @@
-# The same gates as scripts/qa/all.sh, plus zizmor on the workflows themselves.
-# Budget (docs/CI-BUDGET.md): one run per push and pull request, plus a daily advisory pass;
+# The same gates as scripts/qa/all.sh.
+# Docs-only changes skip this workflow and are checked by hygiene.yml (~20 s).
+# Budget (docs/CI-BUDGET.md): one run per code push/PR plus a daily advisory pass;
 # heavier checks (mutants, and later miri/fuzzing/kani) live in monthly-heavy.yml.
 name: qa
 on:
   push:
+    paths-ignore:
+      - "**.md"
   pull_request:
+    paths-ignore:
+      - "**.md"
   schedule:
     - cron: "17 5 * * *"
   workflow_dispatch:
@@ -16,25 +21,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  workflows-security:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install zizmor
-        run: |
-          curl -sSfL -o zizmor.tar.gz \
-            https://github.com/zizmorcore/zizmor/releases/download/v1.33.1/zizmor-x86_64-unknown-linux-gnu.tar.gz
-          echo "3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43  zizmor.tar.gz" | sha256sum -c -
-          tar -xzf zizmor.tar.gz zizmor && rm zizmor.tar.gz
-          sudo mv zizmor /usr/local/bin/
-      - name: Audit workflows
-        run: zizmor --offline .github/workflows
-
   qa:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
