@@ -31,8 +31,8 @@ use crate::node_db::NodeDb;
 mod kv_seed;
 use crate::rules::{
     DataEntry, ID_INDEX_PARTITION, KvEntry, NF_DATA_PARTITION, SeedError, SeedRow, VaultFact,
-    ancestry_rows, balance_changed_in, balance_leaf, creation_leaf, epoch_start_roots, node_key,
-    vault_fact,
+    ancestry_rows, balance_changed_in, balance_leaf, creation_leaf, epoch_start_roots,
+    global_entity, node_key, vault_fact,
 };
 pub use kv_seed::Dated;
 
@@ -224,6 +224,8 @@ pub struct SeedReport {
     /// Global entities' metadata entries, read and dated as the key-value stores' entries are
     /// (the receipts read back are the same pass: `scan_versions` equals `kv_scan_versions`).
     pub metadata: Dated,
+    /// Global entities, each dated by its `TypeInfo`'s leaf (its creation).
+    pub global_entities: u64,
     /// State-tree leaf lookups (balance versions, creation versions, ids), the tree nodes they
     /// read, and their time (inside the passes' times above).
     pub leaf_lookups: u64,
@@ -307,6 +309,7 @@ pub fn seed_with(
     let mut counting = kv_seed::Counting::default();
     node.for_each(node_db::SUBSTATES, |key, value| {
         report.substates_read += 1;
+        global_row(node, tip, key, &mut out, &mut report)?;
         let row = match vault_fact(key, value)? {
             None => return Ok(()),
             Some(VaultFact::Id { vault, id, sort }) => {
@@ -415,6 +418,26 @@ pub fn seed_with(
     store.commit(&end)?;
     (report.leaf_lookups, report.tree_reads, report.leaf_time) = node.leaf_stats();
     Ok(report)
+}
+
+/// A global entity's row, when `key` is its `TypeInfo`: dated by that leaf (its creation).
+fn global_row(
+    node: &NodeDb,
+    tip: u64,
+    key: &[u8],
+    out: &mut Chunked<'_>,
+    report: &mut SeedReport,
+) -> Result<(), SeedFailure> {
+    if let Some(entity) = global_entity(key)? {
+        report.global_entities += 1;
+        let created = node.upsert_version(tip, creation_leaf(&entity))?;
+        out.push((
+            Table::GlobalEntity,
+            entity.as_bytes().to_vec(),
+            created.to_be_bytes().to_vec(),
+        ))?;
+    }
+    Ok(())
 }
 
 /// The passes over the written tables: versions checked against the receipts, then the rows

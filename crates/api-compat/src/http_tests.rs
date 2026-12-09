@@ -1494,3 +1494,190 @@ fn key_value_store_routes_refuse_as_the_gateway() {
         );
     });
 }
+
+/// An index (see [`index`]) holding an account created at 21 with metadata `name` "N" since 21
+/// and `description` "D" (locked) since 22, and one created at 51; with their addresses, an
+/// unknown resource's and a pre-allocated account's.
+fn metadata_index(dir: &std::path::Path) -> (Store, [String; 4]) {
+    use radix_common::address::AddressBech32Encoder;
+    use radix_common::prelude::*;
+    use radix_engine_interface::object_modules::metadata::MetadataValue;
+    use radixd_index_store::{kv_entry_value, nf_mint_order_key};
+    let (store, _) = index(dir);
+    let account = node(EntityType::GlobalAccount, 7);
+    let late = node(EntityType::GlobalAccount, 8);
+    let mut rows = Batch::new(51, 51);
+    for (entity, created) in [(account, 21u64), (late, 51)] {
+        rows.put(
+            Table::GlobalEntity,
+            entity.as_bytes().to_vec(),
+            created.to_be_bytes().to_vec(),
+        );
+    }
+    for (name, text, version) in [("name", "N", 21u64), ("description", "D", 22)] {
+        let k = scrypto_encode(&name.to_string()).unwrap();
+        rows.put(
+            Table::MetadataKeyOrder,
+            nf_mint_order_key(account.as_bytes(), version, 0, &k),
+            Vec::new(),
+        );
+        let value = scrypto_encode(&MetadataValue::String(text.into())).unwrap();
+        rows.put(
+            Table::MetadataEntry,
+            [account.as_bytes(), &k[..], &version.to_be_bytes()[..]].concat(),
+            kv_entry_value(Some(&value), version == 22),
+        );
+    }
+    rows.put(
+        Table::MetadataCount,
+        [account.as_bytes(), &22u64.to_be_bytes()[..]].concat(),
+        2u64.to_be_bytes().to_vec(),
+    );
+    store.commit(&rows).unwrap();
+    let enc = AddressBech32Encoder::new(&NetworkDefinition::stokenet());
+    let address = |n: &NodeId| enc.encode(n.as_bytes()).unwrap();
+    let pre_allocated = node(EntityType::GlobalPreallocatedSecp256k1Account, 9);
+    (
+        store,
+        [
+            address(&account),
+            address(&late),
+            address(&node(EntityType::GlobalFungibleResourceManager, 9)),
+            address(&pre_allocated),
+        ],
+    )
+}
+
+#[test]
+fn the_metadata_route_answers_as_the_gateway() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, [account, ..]) = metadata_index(dir.path());
+    with_server(store, move |base| {
+        let route = "/state/entity/page/metadata";
+        let (status, body) = post_to(base, route, &json!({"address": account}));
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body["total_count"], 2);
+        assert_eq!(body["address"], account.as_str());
+        assert!(body.get("next_cursor").is_none());
+        assert_eq!(body["items"][0]["key"], "description");
+        assert_eq!(body["items"][0]["is_locked"], true);
+        assert_eq!(body["items"][0]["last_updated_at_state_version"], 22);
+        assert_eq!(
+            body["items"][0]["value"]["typed"],
+            json!({"type": "String", "value": "D"})
+        );
+        assert_eq!(body["items"][1]["key"], "name");
+        // A page of one, then the rest by its cursor at a fixed version.
+        let (status, body) = post_to(
+            base,
+            route,
+            &json!({"address": account, "limit_per_page": 1}),
+        );
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body["items"].as_array().unwrap().len(), 1);
+        let cursor = body["next_cursor"].as_str().unwrap().to_owned();
+        let (status, body) = post_to(
+            base,
+            route,
+            &json!({"address": account, "cursor": cursor,
+                    "at_ledger_state": {"state_version": 50}}),
+        );
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body["items"][0]["key"], "name");
+        assert_eq!(body["ledger_state"]["state_version"], 50);
+    });
+}
+
+#[test]
+fn the_metadata_route_finds_entities_as_the_gateway() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, [_, late, _, pre_allocated]) = metadata_index(dir.path());
+    with_server(store, move |base| {
+        let route = "/state/entity/page/metadata";
+        // An entity created at 51 exists then, not at 50.
+        let (status, body) = post_to(base, route, &json!({"address": late}));
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(
+            (body["total_count"].clone(), body["items"].clone()),
+            (json!(0), json!([]))
+        );
+        let (status, body) = post_to(
+            base,
+            route,
+            &json!({"address": late, "at_ledger_state": {"state_version": 50}}),
+        );
+        assert_eq!(status, 404, "{body}");
+        // A pre-allocated account off the ledger: its owner keys and badge.
+        let (status, body) = post_to(base, route, &json!({"address": pre_allocated}));
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body["total_count"], 2);
+        assert_eq!(body["items"][0]["key"], "owner_keys");
+        assert_eq!(body["items"][1]["key"], "owner_badge");
+        assert_eq!(body["items"][1]["last_updated_at_state_version"], 0);
+    });
+}
+
+#[test]
+fn the_metadata_route_refuses_as_the_gateway() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, [account, _, unknown, _]) = metadata_index(dir.path());
+    with_server(store, move |base| {
+        let route = "/state/entity/page/metadata";
+        for (request, code, path, message) in [
+            (json!({"address": unknown}), 404, None, "Entity not found"),
+            (json!({}), 400, None, ""),
+            (
+                json!({"address": account, "limit_per_page": 0}),
+                400,
+                Some("LimitPerPage"),
+                "'Limit Per Page' must be greater than '0'.",
+            ),
+            (
+                json!({"address": account, "cursor": "zz",
+                       "at_ledger_state": {"state_version": 50}}),
+                400,
+                Some("Cursor"),
+                "'Cursor' must be Base64-encoded value.",
+            ),
+            (
+                json!({"address": account, "cursor": "zz"}),
+                400,
+                Some("AtLedgerState"),
+                "AtLedgerState.StateVersion is required if cursor is provided",
+            ),
+            (
+                json!({"address": "account_tdx_2_1nope"}),
+                400,
+                Some("Address"),
+                "",
+            ),
+            (
+                json!({"address": account, "at_ledger_state": {"state_version": 99}}),
+                400,
+                Some("AtLedgerState"),
+                "",
+            ),
+        ] {
+            let (status, body) = post_to(base, route, &request);
+            assert_eq!(status, code, "{request} {body}");
+            match path {
+                None if !message.is_empty() => assert_eq!(body["message"], message, "{body}"),
+                None => {}
+                Some(path) => {
+                    let error = &body["details"]["validation_errors"][0];
+                    assert_eq!(error["path"], path, "{body}");
+                    if !message.is_empty() {
+                        assert_eq!(error["errors"][0], message, "{body}");
+                    }
+                }
+            }
+        }
+        // The limit is capped at 100, as the Gateway's page size.
+        let (status, _) = post_to(
+            base,
+            route,
+            &json!({"address": account, "limit_per_page": 100_000}),
+        );
+        assert_eq!(status, 200);
+    });
+}

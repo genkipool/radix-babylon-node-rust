@@ -21,8 +21,8 @@ pub use balances::{
 };
 pub use entity_changes::{ChangeError, EntityChanges, FeeKind, entity_changes};
 pub use metadata::{
-    METADATA_PARTITION, MetadataWrite, metadata_entry, metadata_key_name, metadata_writes,
-    unversioned,
+    METADATA_PARTITION, MetadataWrite, global_entities_created, metadata_entry, metadata_key_name,
+    metadata_writes, unversioned,
 };
 pub use nf_changes::{
     NonFungibleChange, VaultIdChange, burned_ids, is_burned_entry, minted_ids,

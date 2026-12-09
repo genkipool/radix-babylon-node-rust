@@ -110,6 +110,26 @@ pub fn metadata_writes(
     Ok(out)
 }
 
+/// The global entities one transaction created: those whose `TypeInfo` (field 0 of partition
+/// 0, written once when an entity is made) it creates, in the receipt's order.
+#[must_use]
+pub fn global_entities_created(receipt: &LedgerTransactionReceipt) -> Vec<NodeId> {
+    receipt
+        .state_changes
+        .substate_level_changes
+        .by_node_id
+        .iter()
+        .filter(|(node, _)| node.is_global())
+        .filter(|(_, partitions)| {
+            partitions
+                .get(&PartitionNumber(0))
+                .and_then(|fields| fields.get(&SubstateKey::Field(0)))
+                .is_some_and(|change| matches!(change, SubstateChangeAction::Create { .. }))
+        })
+        .map(|(node, _)| *node)
+        .collect()
+}
+
 #[cfg(test)]
 #[path = "metadata_tests.rs"]
 mod tests;

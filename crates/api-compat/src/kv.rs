@@ -108,9 +108,20 @@ pub fn kv_known(store: &Store, kv: &NodeId) -> Result<bool, StoreError> {
 /// An entry as it stood at `at`: its last write's version, its value (`None` when removed or
 /// emptied) and its lock; `None` before its first write.
 fn entry_at(store: &Store, kv: &NodeId, key: &[u8], at: u64) -> Result<Option<Entry>, DataError> {
-    let prefix = [kv.as_bytes(), key].concat();
+    entry_in(store, Table::KvEntry, kv, key, at)
+}
+
+/// [`entry_at`] in `table` (node ‖ key ‖ version → [`decode_kv_entry`]).
+pub(crate) fn entry_in(
+    store: &Store,
+    table: Table,
+    node: &NodeId,
+    key: &[u8],
+    at: u64,
+) -> Result<Option<Entry>, DataError> {
+    let prefix = [node.as_bytes(), key].concat();
     let probe = [&prefix[..], &at.to_be_bytes()].concat();
-    let Some((row_key, row)) = store.last_at_or_before(Table::KvEntry, &probe)? else {
+    let Some((row_key, row)) = store.last_at_or_before(table, &probe)? else {
         return Ok(None);
     };
     // SBOR values are prefix-free: a row of this key is the prefix and a version, nothing else.
@@ -130,9 +141,19 @@ fn entry_at(store: &Store, kv: &NodeId, key: &[u8], at: u64) -> Result<Option<En
 /// # Errors
 /// [`DataError`].
 pub fn count_at(store: &Store, kv: &NodeId, at: u64) -> Result<u64, DataError> {
-    let probe = [kv.as_bytes(), &at.to_be_bytes()[..]].concat();
-    match store.last_at_or_before(Table::KvCount, &probe)? {
-        Some((key, value)) if key.starts_with(kv.as_bytes()) => value
+    count_in(store, Table::KvCount, kv, at)
+}
+
+/// [`count_at`] in `table` (node ‖ version → count).
+pub(crate) fn count_in(
+    store: &Store,
+    table: Table,
+    node: &NodeId,
+    at: u64,
+) -> Result<u64, DataError> {
+    let probe = [node.as_bytes(), &at.to_be_bytes()[..]].concat();
+    match store.last_at_or_before(table, &probe)? {
+        Some((key, value)) if key.starts_with(node.as_bytes()) => value
             .try_into()
             .map(u64::from_be_bytes)
             .map_err(|_| DataError::Malformed),
@@ -147,14 +168,14 @@ fn cursor_text(past: bool, row: &[u8]) -> String {
 }
 
 /// A cursor read back: (its row's full key, whether to start past it).
-fn read_cursor(kv: &NodeId, cursor: &str) -> Result<(Vec<u8>, bool), KvError> {
+fn read_cursor(node: &NodeId, cursor: &str) -> Result<(Vec<u8>, bool), KvError> {
     let bytes = hex::decode(cursor).map_err(|_| KvError::BadCursor)?;
     let (&past, rest) = bytes.split_first().ok_or(KvError::BadCursor)?;
     // First sighting (8) and place (4), then a key.
     if past > 1 || rest.len() <= 12 {
         return Err(KvError::BadCursor);
     }
-    Ok(([kv.as_bytes(), rest].concat(), past == 1))
+    Ok(([node.as_bytes(), rest].concat(), past == 1))
 }
 
 /// A page of the store's keys at `at`: (`total_count`, items, next cursor).
@@ -180,27 +201,62 @@ fn keys_page_reading(
     enc: &AddressBech32Encoder,
     kv: &NodeId,
     at: u64,
-    (cursor, limit): (Option<&str>, usize),
+    paging: (Option<&str>, usize),
     read_limit: usize,
 ) -> Result<KeysPage, KvError> {
-    let prefix = kv.as_bytes();
-    let (mut from, mut skip) = match cursor {
-        None => (None, None),
-        Some(text) => {
-            let (key, past) = read_cursor(kv, text)?;
-            (Some(key.clone()), past.then_some(key))
-        }
-    };
     let mut types = Types {
         store,
         kv,
         read: None,
     };
+    let tables = (Table::KvKeyOrder, Table::KvEntry);
+    let (items, next) = definitions_page(
+        store,
+        tables,
+        kv,
+        at,
+        paging,
+        read_limit,
+        |key, written, _, _| {
+            let (key_type, _) = types.get()?;
+            Ok(KeyValueStoreKeyItem {
+                key: sbor_value(key, key_type, enc)?,
+                last_updated_at_state_version: written,
+            })
+        },
+    )?;
+    Ok((count_at(store, kv, at)?, items, next))
+}
+
+/// A page of a node's map entries at `at`, as the Gateway pages key-value stores' keys and
+/// metadata (see the module's notes): `tables` the node's keys in first-seen order (node ‖
+/// first seen ‖ place ‖ key) and its entries (node ‖ key ‖ version); `item` writes an entry
+/// holding a value (its key, last write, value and lock). Gives the items and the next cursor.
+///
+/// # Errors
+/// [`KvError::BadCursor`] for a cursor that is not one of this route's, or `item`'s.
+pub(crate) fn definitions_page<T>(
+    store: &Store,
+    (order, entries): (Table, Table),
+    node: &NodeId,
+    at: u64,
+    (cursor, limit): (Option<&str>, usize),
+    read_limit: usize,
+    mut item: impl FnMut(&[u8], u64, &[u8], bool) -> Result<T, KvError>,
+) -> Result<(Vec<T>, Option<String>), KvError> {
+    let prefix = node.as_bytes();
+    let (mut from, mut skip) = match cursor {
+        None => (None, None),
+        Some(text) => {
+            let (key, past) = read_cursor(node, text)?;
+            (Some(key.clone()), past.then_some(key))
+        }
+    };
     let (mut read, mut numbered) = (0usize, 0usize);
     let mut items = Vec::new();
     let mut next = None;
     'page: loop {
-        let rows = store.scan_prefix_rev(Table::KvKeyOrder, prefix, from.as_deref(), READ_BATCH)?;
+        let rows = store.scan_prefix_rev(order, prefix, from.as_deref(), READ_BATCH)?;
         let full = rows.len() == READ_BATCH;
         let last = rows.last().map(|(key, _)| key.clone());
         for (row, _) in rows {
@@ -210,25 +266,21 @@ fn keys_page_reading(
             read += 1;
             let is_last = read == read_limit;
             let (_, _, _, key) = decode_nf_mint_order_key(&row).ok_or(DataError::Malformed)?;
-            let past_store = row.get(prefix.len()..).ok_or(DataError::Malformed)?;
+            let past_node = row.get(prefix.len()..).ok_or(DataError::Malformed)?;
             // A key first written after `at` has no entry then: not a row of the page.
-            if let Some((written, value, _)) = entry_at(store, kv, key, at)?
+            if let Some((written, value, locked)) = entry_in(store, entries, node, key, at)?
                 && (value.is_some() || is_last)
             {
                 numbered += 1;
                 if numbered == limit.saturating_add(1) {
-                    next = Some(cursor_text(false, past_store));
+                    next = Some(cursor_text(false, past_node));
                     break 'page;
                 }
-                if value.is_some() {
-                    let (key_type, _) = types.get()?;
-                    items.push(KeyValueStoreKeyItem {
-                        key: sbor_value(key, key_type, enc)?,
-                        last_updated_at_state_version: written,
-                    });
+                if let Some(value) = value {
+                    items.push(item(key, written, &value, locked)?);
                 }
                 if is_last {
-                    next = Some(cursor_text(true, past_store));
+                    next = Some(cursor_text(true, past_node));
                 }
             }
             if is_last {
@@ -241,7 +293,7 @@ fn keys_page_reading(
         skip.clone_from(&last);
         from = last;
     }
-    Ok((count_at(store, kv, at)?, items, next))
+    Ok((items, next))
 }
 
 /// The asked keys' entries at `at`, each key once, in the order asked; keys without a value

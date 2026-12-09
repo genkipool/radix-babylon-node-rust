@@ -256,3 +256,44 @@ fn metadata_entries_keep_their_history_first_sighting_and_the_entity_s_count() {
     assert_eq!(counts(&a), [(10, 1), (11, 2), (12, 1), (13, 2)]);
     assert_eq!(counts(&b), [(10, 1), (13, 2)]);
 }
+
+#[test]
+fn a_global_entity_is_kept_with_the_version_that_created_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path(), false).unwrap();
+    let account = node(EntityType::GlobalAccount, 3);
+    let pool = node(EntityType::GlobalOneResourcePool, 4);
+    let creating = |nodes: &[NodeId]| {
+        let mut r = receipt(vec![]);
+        for n in nodes {
+            r.state_changes
+                .substate_level_changes
+                .by_node_id
+                .entry(*n)
+                .or_insert_with(index_map_new)
+                .entry(PartitionNumber(0))
+                .or_insert_with(index_map_new)
+                .insert(
+                    SubstateKey::Field(0),
+                    Create {
+                        new: scrypto_encode(&()).unwrap(),
+                    },
+                );
+        }
+        r
+    };
+    commit(
+        &store,
+        &[(20, creating(&[pool])), (21, creating(&[account]))],
+    );
+    assert_eq!(
+        store
+            .lookup(Table::GlobalEntity, account.as_bytes())
+            .unwrap(),
+        Some(21u64.to_be_bytes().to_vec())
+    );
+    assert_eq!(
+        store.lookup(Table::GlobalEntity, pool.as_bytes()).unwrap(),
+        Some(20u64.to_be_bytes().to_vec())
+    );
+}

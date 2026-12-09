@@ -11,6 +11,7 @@ pub mod http;
 pub mod kv;
 pub mod ledger;
 pub mod location;
+pub mod metadata;
 pub mod metadata_value;
 pub mod minted;
 pub mod model;

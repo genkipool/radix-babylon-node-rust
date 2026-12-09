@@ -1631,6 +1631,17 @@ fn metadata_entries_and_counts_are_seeded_and_dated_by_their_receipts() {
     let vault = node(EntityType::InternalFungibleVault, 7);
     assert_eq!(metadata_rows(&store, &vault), []);
     assert_eq!(report.metadata.scan_versions, report.kv_scan_versions);
+    // The account's `TypeInfo` dates it (its leaf: 2); entities without one are not known.
+    assert_eq!(report.global_entities, 1);
+    assert_eq!(
+        store.lookup(Table::GlobalEntity, account.as_bytes()),
+        Ok(Some(2u64.to_be_bytes().to_vec()))
+    );
+    assert_eq!(store.lookup(Table::GlobalEntity, xrd.as_bytes()), Ok(None));
+    assert_eq!(
+        store.lookup(Table::GlobalEntity, vault.as_bytes()),
+        Ok(None)
+    );
 }
 
 #[test]

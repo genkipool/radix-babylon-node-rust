@@ -100,10 +100,14 @@ pub enum Table {
     /// global entity (30) ‖ state version (8) → the entity's count of metadata entries holding
     /// a value after that transaction (8, big-endian): the Gateway's totals excluding deleted.
     MetadataCount,
+    /// global entity (30) → the state version it was created at (8, big-endian): which
+    /// entities exist at a version (the Gateway's entity lookup). A seed dates an entity by
+    /// its `TypeInfo`'s leaf, written when it was created.
+    GlobalEntity,
 }
 
 impl Table {
-    pub const ALL: [Self; 29] = [
+    pub const ALL: [Self; 30] = [
         Self::EntityTx,
         Self::TxFee,
         Self::VaultBalance,
@@ -133,6 +137,7 @@ impl Table {
         Self::MetadataKey,
         Self::MetadataKeyOrder,
         Self::MetadataCount,
+        Self::GlobalEntity,
     ];
 
     /// The column family's name.
@@ -168,6 +173,7 @@ impl Table {
             Self::MetadataKey => "metadata_key",
             Self::MetadataKeyOrder => "metadata_key_order",
             Self::MetadataCount => "metadata_count",
+            Self::GlobalEntity => "global_entity",
         }
     }
 }

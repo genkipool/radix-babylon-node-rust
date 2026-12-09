@@ -182,6 +182,23 @@ fn metadata_fact(key: &[u8], value: &[u8]) -> Result<Option<VaultFact>, SeedErro
     })))
 }
 
+/// The global entity whose `TypeInfo` (field 0 of partition 0, written when it is created)
+/// this substate is, if it is one.
+///
+/// # Errors
+/// A malformed key.
+pub fn global_entity(key: &[u8]) -> Result<Option<NodeId>, SeedError> {
+    let kind = key
+        .get(1 + HASHED_PREFIX)
+        .and_then(|b| EntityType::from_repr(*b));
+    let partition = key.get(1 + HASHED_PREFIX + NodeId::LENGTH).copied();
+    if partition != Some(TYPE_INFO_PARTITION) || !kind.is_some_and(|k| k.is_global()) {
+        return Ok(None);
+    }
+    let (node, _, sort) = substate_key(key)?;
+    Ok((sort == FIELD_ZERO).then_some(node))
+}
+
 /// The vault fact one substate gives, if any.
 ///
 /// # Errors

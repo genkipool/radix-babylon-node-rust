@@ -378,3 +378,23 @@ pub struct EntityMetadataItemValue {
     pub programmatic_json: serde_json::Value,
     pub typed: MetadataTyped,
 }
+
+/// `EntityMetadataItem`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct EntityMetadataItem {
+    pub key: String,
+    pub value: EntityMetadataItemValue,
+    pub is_locked: bool,
+    pub last_updated_at_state_version: u64,
+}
+
+/// `StateEntityMetadataPageResponse`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct EntityMetadataPageResponse {
+    pub ledger_state: LedgerState,
+    pub total_count: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+    pub items: Vec<EntityMetadataItem>,
+    pub address: String,
+}

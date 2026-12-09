@@ -5,18 +5,25 @@
 
 use radix_common::prelude::NodeId;
 use radixd_index_store::{Batch, Table, kv_entry_value, nf_mint_order_key, nf_mint_value};
-use radixd_ingest::metadata_writes;
+use radixd_ingest::{global_entities_created, metadata_writes};
 use radixd_ledger_types::LedgerTransactionReceipt;
 
 use super::{IndexError, NfEntries};
 
-/// One transaction's metadata writes.
+/// One transaction's metadata writes, and the global entities it created.
 pub(super) fn index_metadata(
     batch: &mut Batch,
     version: u64,
     receipt: &LedgerTransactionReceipt,
     entries: &mut NfEntries<'_>,
 ) -> Result<(), IndexError> {
+    for entity in global_entities_created(receipt) {
+        batch.put(
+            Table::GlobalEntity,
+            entity.as_bytes().to_vec(),
+            version.to_be_bytes().to_vec(),
+        );
+    }
     let mut deltas: Vec<(NodeId, i64)> = Vec::new();
     let mut place = 0u32;
     for write in metadata_writes(receipt).map_err(|e| IndexError::Changes(version, e))? {

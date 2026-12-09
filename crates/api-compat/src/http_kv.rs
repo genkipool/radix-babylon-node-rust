@@ -30,7 +30,7 @@ const KV_ADDRESS: AddressField = (
 
 /// The ledger state to answer at: the top (if the index is not too far behind) or an earlier
 /// version the index holds a ledger state for.
-fn state_for(api: &ApiState, at_version: Option<u64>) -> Result<LedgerState, Response> {
+pub(super) fn state_for(api: &ApiState, at_version: Option<u64>) -> Result<LedgerState, Response> {
     let network = &api.network.logical_name;
     let current = match ledger_state(&api.store, network) {
         Ok(Some(state)) => state,

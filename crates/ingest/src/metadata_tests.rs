@@ -5,8 +5,8 @@ use radix_engine_interface::object_modules::metadata::MetadataValue;
 use radixd_ledger_types::{LedgerTransactionReceipt, SubstateChangeAction};
 
 use super::{
-    METADATA_PARTITION, MetadataWrite, metadata_entry, metadata_key_name, metadata_writes,
-    unversioned,
+    METADATA_PARTITION, MetadataWrite, global_entities_created, metadata_entry, metadata_key_name,
+    metadata_writes, unversioned,
 };
 use crate::NotAnEntry;
 use crate::tests::{node, receipt};
@@ -222,4 +222,40 @@ fn metadata_writes_refuse_what_is_not_an_entry() {
             },
         );
     assert!(metadata_writes(&field_key).is_err());
+}
+
+#[test]
+fn global_entities_created_are_those_whose_type_info_a_receipt_creates() {
+    use SubstateChangeAction::{Create, Update};
+    let account = node(EntityType::GlobalAccount, 1);
+    let pool = node(EntityType::GlobalOneResourcePool, 2);
+    let vault = node(EntityType::InternalFungibleVault, 3);
+    let component = node(EntityType::GlobalGenericComponent, 4);
+    let mut r = receipt(vec![]);
+    let mut put = |n: NodeId, partition: u8, field: u8, change: SubstateChangeAction| {
+        r.state_changes
+            .substate_level_changes
+            .by_node_id
+            .entry(n)
+            .or_insert_with(index_map_new)
+            .entry(PartitionNumber(partition))
+            .or_insert_with(index_map_new)
+            .insert(SubstateKey::Field(field), change);
+    };
+    put(pool, 0, 0, Create { new: vec![1] });
+    // Not creations: an internal node, an updated TypeInfo, another field or partition.
+    put(vault, 0, 0, Create { new: vec![1] });
+    put(
+        component,
+        0,
+        0,
+        Update {
+            new: vec![1],
+            previous: vec![0],
+        },
+    );
+    put(component, 64, 0, Create { new: vec![1] });
+    put(component, 0, 1, Create { new: vec![1] });
+    put(account, 0, 0, Create { new: vec![1] });
+    assert_eq!(global_entities_created(&r), [pool, account]);
 }
