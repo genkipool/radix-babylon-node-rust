@@ -1,14 +1,12 @@
-# Security policy / Política de seguridad
+# Security policy
+
+[Español](SECURITY.es.md) · [README](README.md)
 
 Report a vulnerability privately through GitHub's "Report a vulnerability" on this repository,
 never in a public issue. Include the version (`radixd --version`), what an attacker sends, and what
 happens. You will get an answer within 7 days.
 
-Informa de una vulnerabilidad en privado con "Report a vulnerability" de GitHub en este
-repositorio, nunca en una issue pública. Incluye la versión, qué envía el atacante y qué ocurre.
-Recibirás respuesta en 7 días.
-
-## Scope / Alcance
+## Scope
 
 This software is experimental (phase F1) and is not meant for validators. In scope: the `radixd`
 binary, its admin socket, its MCP server, the systemd units it writes and the release build

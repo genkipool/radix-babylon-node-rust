@@ -1,5 +1,7 @@
 # radix-babylon-node-rust
 
+[Español](README.es.md) · [Roadmap](ROADMAP.md) · [Security](SECURITY.md)
+
 A single Rust binary, `radixd`, for running a Radix Babylon node without the Babylon Gateway, and
 later without the JVM. The same binary, invoked as `radix-cli`, is the administration CLI.
 
@@ -8,28 +10,20 @@ later without the JVM. The same binary, invoked as `radix-cli`, is the administr
 > has run a mainnet full node in a lab, but it has not been audited. Do not run it on a validator
 > or on any node you cannot afford to resync.
 
-> **Experimental. No es para validadores.** Fase F1: `radixd` supervisa el nodo
-> Java oficial (v1.4.x) y le añade una CLI de operación, un socket de administración y un servidor
-> MCP para agentes de IA. Ha funcionado con un nodo completo de mainnet en laboratorio, pero no está
-> auditado. No lo uses en un validador ni en un nodo que no puedas permitirte resincronizar.
+## What F1 gives
 
-## What F1 gives / Qué da F1
-
-| | English | Español |
-|---|---|---|
-| Install | `radix-cli init` builds a node from nothing; `import` reads one that babylon-nodecli runs | `init` crea un nodo desde cero; `import` lee uno que ya gestiona babylon-nodecli |
-| Operate | `status`, `doctor`, `node restart\|stop\|start`, `config get\|set`, `api`, `storage status` | las mismas órdenes, con mensajes en español (`LANG=es_ES.UTF-8`) |
-| Update | `update check\|apply`, back to the previous release if the node does not come back healthy | vuelve a la versión anterior si el nodo no arranca sano |
-| Snapshots | `ledger snapshot create\|verify\|fetch` with a manifest and checksums | con manifiesto y sumas de comprobación |
-| Agents | `radixd mcp`: 11 tools; reads are free, actions are audited and refused for dangerous settings | 11 herramientas; las lecturas son libres, las acciones quedan auditadas |
+| Area | Details |
+|---|---|
+| Install | `radix-cli init` builds a node from nothing; `import` reads one that `babylon-nodecli` runs |
+| Operate | `status`, `doctor`, `node restart\|stop\|start`, `config get\|set`, `api`, `storage status` (English and Spanish messages via `LANG`) |
+| Update | `update check\|apply`, rolling back to the previous release if the node does not come back healthy |
+| Snapshots | `ledger snapshot create\|verify\|fetch` with a manifest and checksums |
+| Agents | `radixd mcp`: 11 tools; reads are free, actions are audited and refused for dangerous settings |
 
 Every action that changes the node (restart, stop, start, a setting) is decided by the service,
 written to an append-only audit log before it happens, and refused if the log cannot be written.
 
-Toda acción que cambia el nodo la decide el servicio, se anota antes en un registro de auditoría
-solo de añadido, y se rechaza si ese registro no se puede escribir.
-
-Security reports: see [`SECURITY.md`](SECURITY.md). / Vulnerabilidades: ver `SECURITY.md`.
+Security reports: see [`SECURITY.md`](SECURITY.md).
 
 ## Build and check
 
@@ -94,4 +88,4 @@ git config core.hooksPath .githooks   # pre-commit: secrets, personal data, trac
 
 ## Licence
 
-Radix License 1.0 (`LICENSE`); attributions in `NOTICE`. / Licencia Radix 1.0; atribuciones en `NOTICE`.
+Radix License 1.0 (`LICENSE`); attributions in `NOTICE`.
