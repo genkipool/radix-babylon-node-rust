@@ -9,6 +9,7 @@ pub use pipeline::{
 };
 
 use radix_common::prelude::*;
+use radixd_index_store::kv_entry_value;
 use radixd_index_store::{
     Batch, CREATION_ORDER_UNKNOWN, Store, StoreError, Table, blueprint_type_key, decode_nf_entry,
     entity_vault_value, nf_data_key, nf_data_value, nf_entry_value, nf_location_value,
@@ -21,6 +22,7 @@ use radixd_ingest::{
     nf_data_writes, nf_id_type_writes, non_fungible_changes, non_fungible_vault_changes,
     schema_writes, tip_paid, vault_creation_order, vault_id_changes,
 };
+use radixd_ingest::{kv_type_writes, kv_writes};
 use radixd_ledger_types::LedgerTransactionReceipt;
 
 /// Why a stretch cannot be indexed.
@@ -46,6 +48,10 @@ struct NfEntries<'a> {
     written: HashMap<Vec<u8>, (u64, u32, bool)>,
     /// Each resource's count of minted ids after this stretch's mints so far.
     minted: HashMap<NodeId, u64>,
+    /// Key-value store keys (store ‖ key) first seen in this stretch.
+    kv_keys: HashSet<Vec<u8>>,
+    /// Each key-value store's count of entries holding a value, after this stretch so far.
+    kv_counts: HashMap<NodeId, u64>,
 }
 
 impl NfEntries<'_> {
@@ -70,6 +76,45 @@ impl NfEntries<'_> {
                 .try_into()
                 .map(u64::from_be_bytes)
                 .map_err(|_| IndexError::Store(version, "malformed nf_mint_order row".into())),
+            _ => Ok(0),
+        }
+    }
+
+    /// Whether a key-value store key (store ‖ key) was seen before: in this stretch or in the
+    /// index.
+    fn kv_key_known(&self, key: &[u8], version: u64) -> Result<bool, IndexError> {
+        if self.kv_keys.contains(key) {
+            return Ok(true);
+        }
+        let Some(store) = self.store else {
+            return Ok(false);
+        };
+        Ok(store
+            .lookup(Table::KvKey, key)
+            .map_err(|e| IndexError::Store(version, format!("{e:?}")))?
+            .is_some())
+    }
+
+    /// A key-value store's count of entries holding a value before the next write: this
+    /// stretch's, or its last `kv_count` row's.
+    fn kv_count(&self, kv: &NodeId, version: u64) -> Result<u64, IndexError> {
+        if let Some(count) = self.kv_counts.get(kv) {
+            return Ok(*count);
+        }
+        let Some(store) = self.store else {
+            return Ok(0);
+        };
+        let bad = |e: StoreError| IndexError::Store(version, format!("{e:?}"));
+        let after = [kv.as_bytes(), &[0xff; 8][..]].concat();
+        match store
+            .last_at_or_before(Table::KvCount, &after)
+            .map_err(bad)?
+        {
+            Some((key, value)) if key.starts_with(kv.as_bytes()) => value
+                .as_slice()
+                .try_into()
+                .map(u64::from_be_bytes)
+                .map_err(|_| IndexError::Store(version, "malformed kv_count row".into())),
             _ => Ok(0),
         }
     }
@@ -194,6 +239,7 @@ fn index_one(
     index_locations(batch, version, receipt, ancestry)?;
     index_mints(batch, version, receipt, entries)?;
     index_data(batch, version, receipt)?;
+    index_kv(batch, version, receipt, entries)?;
     let mut touched: IndexSet<NodeId> = index_set_new();
     for c in entity_changes(receipt, ancestry).map_err(|e| IndexError::Changes(version, e))? {
         touched.insert(c.entity);
@@ -303,6 +349,69 @@ fn index_mints(
     Ok(())
 }
 
+/// Each key-value store write: the entry's new state, a key's first sighting and place, the
+/// store's count of entries holding a value when it changes, and new stores' types.
+fn index_kv(
+    batch: &mut Batch,
+    version: u64,
+    receipt: &LedgerTransactionReceipt,
+    entries: &mut NfEntries<'_>,
+) -> Result<(), IndexError> {
+    let mut deltas: Vec<(NodeId, i64)> = Vec::new();
+    let mut place = 0u32;
+    for write in kv_writes(receipt).map_err(|e| IndexError::Changes(version, e))? {
+        let store_key = [write.store.as_bytes(), &write.key[..]].concat();
+        batch.put(
+            Table::KvEntry,
+            [&store_key[..], &version.to_be_bytes()].concat(),
+            kv_entry_value(write.value.as_deref(), write.locked),
+        );
+        if write.created && !entries.kv_key_known(&store_key, version)? {
+            batch.put(
+                Table::KvKey,
+                store_key.clone(),
+                nf_mint_value(version, place),
+            );
+            batch.put(
+                Table::KvKeyOrder,
+                nf_mint_order_key(write.store.as_bytes(), version, place, &write.key),
+                Vec::new(),
+            );
+            entries.kv_keys.insert(store_key);
+            place += 1;
+        }
+        if write.delta != 0 {
+            match deltas.iter_mut().find(|(s, _)| *s == write.store) {
+                Some((_, d)) => *d += i64::from(write.delta),
+                None => deltas.push((write.store, i64::from(write.delta))),
+            }
+        }
+    }
+    for (kv, delta) in deltas {
+        if delta == 0 {
+            continue;
+        }
+        let before = entries.kv_count(&kv, version)?;
+        let after = before
+            .checked_add_signed(delta)
+            .ok_or_else(|| IndexError::Store(version, format!("{kv:?}: count below zero")))?;
+        entries.kv_counts.insert(kv, after);
+        batch.put(
+            Table::KvCount,
+            [kv.as_bytes(), &version.to_be_bytes()[..]].concat(),
+            after.to_be_bytes().to_vec(),
+        );
+    }
+    for (kv, types) in kv_type_writes(receipt) {
+        batch.put(
+            Table::KvType,
+            kv.as_bytes().to_vec(),
+            scrypto_encode(&types).unwrap_or_default(),
+        );
+    }
+    Ok(())
+}
+
 /// Each id's data as written, and the schemas, blueprint types and resource data types that
 /// let it be read as the Gateway writes it.
 fn index_data(
@@ -369,6 +478,8 @@ pub fn stretch_batch(
         store,
         written: HashMap::new(),
         minted: HashMap::new(),
+        kv_keys: HashSet::new(),
+        kv_counts: HashMap::new(),
     };
     for (expected, (version, receipt)) in (*first..).zip(receipts) {
         if *version != expected {
@@ -792,6 +903,201 @@ mod tests {
             .get_mut(&nft)
             .unwrap()
             .insert(PartitionNumber(64), id_type);
+    }
+
+    /// A receipt writing `changes` to key-value store entries (store, key byte, change).
+    fn kv_receipt(
+        changes: Vec<(NodeId, u8, radixd_ledger_types::SubstateChangeAction)>,
+    ) -> LedgerTransactionReceipt {
+        let mut r = empty_receipt();
+        for (kv, key, change) in changes {
+            r.state_changes
+                .substate_level_changes
+                .by_node_id
+                .entry(kv)
+                .or_insert_with(index_map_new)
+                .entry(PartitionNumber(64))
+                .or_insert_with(index_map_new)
+                .insert(SubstateKey::Map(scrypto_encode(&key).unwrap()), change);
+        }
+        r
+    }
+
+    #[test]
+    fn kv_entries_keep_their_history_first_sighting_and_the_store_s_count() {
+        #![allow(clippy::unwrap_used, reason = "test")]
+        use radixd_index_store::{decode_kv_entry, decode_nf_mint};
+        use radixd_ledger_types::SubstateChangeAction::{Create, Delete, Update};
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path(), false).unwrap();
+        let a = node(EntityType::InternalKeyValueStore, 3);
+        let b = node(EntityType::InternalKeyValueStore, 4);
+        let key = |n: u8| scrypto_encode(&n).unwrap();
+        let e = |v: Option<u8>| kv_entry(v);
+        let stretch = |receipts: &[(u64, LedgerTransactionReceipt)]| {
+            store
+                .commit(&stretch_batch(receipts, &mut Ancestry::default(), Some(&store)).unwrap())
+                .unwrap();
+        };
+        stretch(&[
+            // 10: a gets keys 1 and 2, b gets 7.
+            (
+                10,
+                kv_receipt(vec![
+                    (a, 1, Create { new: e(Some(1)) }),
+                    (b, 7, Create { new: e(Some(7)) }),
+                    (a, 2, Create { new: e(Some(2)) }),
+                ]),
+            ),
+            // 11: a's key 1 and b's key 7 removed; 12: b's key 7 back, in the same stretch.
+            (
+                11,
+                kv_receipt(vec![
+                    (
+                        a,
+                        1,
+                        Delete {
+                            previous: e(Some(1)),
+                        },
+                    ),
+                    (
+                        b,
+                        7,
+                        Delete {
+                            previous: e(Some(7)),
+                        },
+                    ),
+                ]),
+            ),
+            (12, kv_receipt(vec![(b, 7, Create { new: e(Some(8)) })])),
+        ]);
+        stretch(&[
+            // 13 (another stretch): key 1 back, key 2 emptied: the count stays.
+            (
+                13,
+                kv_receipt(vec![
+                    (a, 1, Create { new: e(Some(5)) }),
+                    (
+                        a,
+                        2,
+                        Update {
+                            new: e(None),
+                            previous: e(Some(2)),
+                        },
+                    ),
+                ]),
+            ),
+        ]);
+        let entry = |kv: &NodeId, n: u8, v: u64| {
+            store
+                .lookup(
+                    Table::KvEntry,
+                    &[kv.as_bytes(), &key(n)[..], &v.to_be_bytes()].concat(),
+                )
+                .unwrap()
+                .map(|row| {
+                    let (value, locked) = decode_kv_entry(&row).unwrap();
+                    (value.map(<[u8]>::to_vec), locked)
+                })
+        };
+        assert_eq!(entry(&a, 1, 10), Some((Some(vec![0x5c, 0x07, 1]), false)));
+        assert_eq!(entry(&a, 1, 11), Some((None, false)));
+        assert_eq!(entry(&a, 1, 13), Some((Some(vec![0x5c, 0x07, 5]), false)));
+        assert_eq!(entry(&a, 2, 13), Some((None, true)));
+        // First sightings: a's key 1 and b's key 7 keep 10 though created again; places count new keys
+        // across stores, in the receipt's order (grouped by store).
+        let first = |kv: &NodeId, n: u8| {
+            decode_nf_mint(
+                &store
+                    .lookup(Table::KvKey, &[kv.as_bytes(), &key(n)[..]].concat())
+                    .unwrap()
+                    .unwrap(),
+            )
+            .unwrap()
+        };
+        assert_eq!(
+            [first(&a, 1), first(&b, 7), first(&a, 2)],
+            [(10, 0), (10, 2), (10, 1)]
+        );
+        let order: Vec<Vec<u8>> = store
+            .scan_prefix(Table::KvKeyOrder, a.as_bytes())
+            .unwrap()
+            .into_iter()
+            .map(|(k, _)| k)
+            .collect();
+        assert_eq!(
+            order,
+            [
+                nf_mint_order_key(a.as_bytes(), 10, 0, &key(1)),
+                nf_mint_order_key(a.as_bytes(), 10, 1, &key(2)),
+            ]
+        );
+        // Counts: a 2 at 10, 1 at 11, 1 at 13 (+1 -1: no row); b 1, 0, 1.
+        let counts = |kv: &NodeId| -> Vec<(u64, u64)> {
+            store
+                .scan_prefix(Table::KvCount, kv.as_bytes())
+                .unwrap()
+                .into_iter()
+                .map(|(k, v)| {
+                    (
+                        u64::from_be_bytes(k[30..].try_into().unwrap()),
+                        u64::from_be_bytes(v.try_into().unwrap()),
+                    )
+                })
+                .collect()
+        };
+        assert_eq!(counts(&a), [(10, 2), (11, 1)]);
+        assert_eq!(counts(&b), [(10, 1), (11, 0), (12, 1)]);
+    }
+
+    #[test]
+    fn a_new_key_value_store_s_types_are_kept() {
+        #![allow(clippy::unwrap_used, reason = "test")]
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path(), false).unwrap();
+        let kv = node(EntityType::InternalKeyValueStore, 3);
+        let sub = |n: u8| {
+            GenericSubstitution::Local(ScopedTypeId(
+                SchemaHash(Hash([n; 32])),
+                LocalTypeId::SchemaLocalIndex(usize::from(n)),
+            ))
+        };
+        let value_of = |s: &GenericSubstitution| {
+            scrypto_decode::<ScryptoValue>(&scrypto_encode(s).unwrap()).unwrap()
+        };
+        // KeyValueStore(KeyValueStoreInfo { { key, value, allow ownership } }).
+        let info = scrypto_encode(&ScryptoValue::Enum {
+            discriminator: 1,
+            fields: vec![ScryptoValue::Tuple {
+                fields: vec![ScryptoValue::Tuple {
+                    fields: vec![
+                        value_of(&sub(1)),
+                        value_of(&sub(2)),
+                        ScryptoValue::Bool { value: false },
+                    ],
+                }],
+            }],
+        })
+        .unwrap();
+        let mut r = empty_receipt();
+        r.state_changes
+            .substate_level_changes
+            .by_node_id
+            .entry(kv)
+            .or_insert_with(index_map_new)
+            .entry(PartitionNumber(0))
+            .or_insert_with(index_map_new)
+            .insert(
+                SubstateKey::Field(0),
+                radixd_ledger_types::SubstateChangeAction::Create { new: info },
+            );
+        store
+            .commit(&stretch_batch(&[(10, r)], &mut Ancestry::default(), Some(&store)).unwrap())
+            .unwrap();
+        assert_eq!(
+            store.lookup(Table::KvType, kv.as_bytes()).unwrap(),
+            Some(scrypto_encode(&(sub(1), sub(2))).unwrap())
+        );
     }
 
     /// A blueprint definition naming `ticket`, and a resource's object info whose data type is

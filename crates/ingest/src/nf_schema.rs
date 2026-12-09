@@ -394,6 +394,29 @@ pub fn nf_id_type_writes(receipt: &LedgerTransactionReceipt) -> Vec<(NodeId, Non
     out
 }
 
+/// The key and value types of the key-value stores one transaction created.
+#[must_use]
+pub fn kv_type_writes(
+    receipt: &LedgerTransactionReceipt,
+) -> Vec<(NodeId, (GenericSubstitution, GenericSubstitution))> {
+    let mut out = Vec::new();
+    for (store, partitions) in &receipt.state_changes.substate_level_changes.by_node_id {
+        if store.entity_type() != Some(EntityType::InternalKeyValueStore) {
+            continue;
+        }
+        let Some(change) = partitions
+            .get(&PartitionNumber(0))
+            .and_then(|fields| fields.get(&SubstateKey::Field(0)))
+        else {
+            continue;
+        };
+        if let Some(found) = written(change).and_then(|new| kv_types(new)) {
+            out.push((*store, found));
+        }
+    }
+    out
+}
+
 /// The data types of the non-fungible resources one transaction created.
 #[must_use]
 pub fn nf_data_type_writes(

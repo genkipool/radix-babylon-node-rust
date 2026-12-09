@@ -72,10 +72,25 @@ pub enum Table {
     NfDataType,
     /// non-fungible resource (30) → its id type (`NonFungibleIdType` SBOR).
     NfIdType,
+    /// key-value store (30) ‖ key (its SBOR, prefix-free) ‖ state version (8, big-endian) → the
+    /// entry after that transaction. See [`kv_entry_value`].
+    KvEntry,
+    /// key-value store (30) ‖ key → the version the key was first seen at (8) ‖ its place among
+    /// that transaction's new keys (4); see [`MINT_PLACE_UNKNOWN`].
+    KvKey,
+    /// key-value store (30) ‖ first seen (8) ‖ place (4) ‖ key → empty: the store's keys in the
+    /// order they were first seen.
+    KvKeyOrder,
+    /// key-value store (30) ‖ state version (8) → the store's count of entries holding a value
+    /// after that transaction (8, big-endian).
+    KvCount,
+    /// key-value store (30) → its key and value types (`(GenericSubstitution,
+    /// GenericSubstitution)` SBOR).
+    KvType,
 }
 
 impl Table {
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 25] = [
         Self::EntityTx,
         Self::TxFee,
         Self::VaultBalance,
@@ -96,6 +111,11 @@ impl Table {
         Self::BlueprintType,
         Self::NfDataType,
         Self::NfIdType,
+        Self::KvEntry,
+        Self::KvKey,
+        Self::KvKeyOrder,
+        Self::KvCount,
+        Self::KvType,
     ];
 
     /// The column family's name.
@@ -122,6 +142,11 @@ impl Table {
             Self::BlueprintType => "blueprint_type",
             Self::NfDataType => "nf_data_type",
             Self::NfIdType => "nf_id_type",
+            Self::KvEntry => "kv_entry",
+            Self::KvKey => "kv_key",
+            Self::KvKeyOrder => "kv_key_order",
+            Self::KvCount => "kv_count",
+            Self::KvType => "kv_type",
         }
     }
 }
@@ -310,6 +335,25 @@ pub fn decode_nf_data(value: &[u8]) -> Option<Option<&[u8]>> {
     match value.split_first()? {
         (1, payload) => Some(Some(payload)),
         (0, []) => Some(None),
+        _ => None,
+    }
+}
+
+/// A `kv_entry` value: a flags byte (1: holds a value, 2: locked), then the value.
+#[must_use]
+pub fn kv_entry_value(value: Option<&[u8]>, locked: bool) -> Vec<u8> {
+    let flags = u8::from(value.is_some()) | (u8::from(locked) << 1);
+    [&[flags][..], value.unwrap_or_default()].concat()
+}
+
+/// A `kv_entry` value back: (value, locked); `None` when malformed.
+#[must_use]
+pub fn decode_kv_entry(bytes: &[u8]) -> Option<(Option<&[u8]>, bool)> {
+    let (&flags, value) = bytes.split_first()?;
+    let locked = flags & 2 != 0;
+    match flags & !2 {
+        1 => Some((Some(value), locked)),
+        0 if value.is_empty() => Some((None, locked)),
         _ => None,
     }
 }

@@ -224,3 +224,25 @@ fn a_prefix_reads_backwards_from_a_bound_up_to_a_limit() {
     assert_eq!(read(Some(&[2, 0]), 10), Vec::<u8>::new());
     assert_eq!(read(None, 0), Vec::<u8>::new());
 }
+
+#[test]
+fn a_kv_entry_value_reads_back_with_its_value_and_lock() {
+    use crate::{decode_kv_entry, kv_entry_value};
+    for (value, locked) in [
+        (Some(&[0x5c, 1][..]), false),
+        (Some(&[][..]), true),
+        (None, false),
+        (None, true),
+    ] {
+        assert_eq!(
+            decode_kv_entry(&kv_entry_value(value, locked)),
+            Some((value, locked))
+        );
+    }
+    assert_eq!(kv_entry_value(Some(&[7]), true), [3, 7]);
+    // Empty, an unknown flag, or bytes after an empty entry: malformed.
+    assert_eq!(decode_kv_entry(&[]), None);
+    assert_eq!(decode_kv_entry(&[4]), None);
+    assert_eq!(decode_kv_entry(&[0, 1]), None);
+    assert_eq!(decode_kv_entry(&[2, 1]), None);
+}

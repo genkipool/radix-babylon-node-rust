@@ -8,8 +8,8 @@ use radixd_ledger_types::{LedgerTransactionReceipt, SubstateChangeAction};
 
 use super::{
     KvWrite, NotAnEntry, TypeInfoSubstate, blueprint_type, blueprint_type_writes, blueprint_types,
-    data_type, entry_parts, entry_payload, entry_value, id_type, kv_types, kv_writes,
-    nf_data_type_writes, nf_data_writes, nf_id_type_writes, schema_entry, schema_writes,
+    data_type, entry_parts, entry_payload, entry_value, id_type, kv_type_writes, kv_types,
+    kv_writes, nf_data_type_writes, nf_data_writes, nf_id_type_writes, schema_entry, schema_writes,
 };
 use crate::tests::{node, receipt};
 
@@ -681,4 +681,43 @@ fn kv_writes_refuse_what_is_not_an_entry() {
         Delete { previous: vec![1] },
     )]);
     assert!(kv_writes(&bad_previous).is_err());
+}
+
+#[test]
+fn kv_type_writes_give_the_types_of_stores_a_transaction_created() {
+    use SubstateChangeAction::{Create, Update};
+    let kv = node(EntityType::InternalKeyValueStore, 3);
+    let nft = node(EntityType::GlobalNonFungibleResourceManager, 2);
+    let key = GenericSubstitution::Local(ScopedTypeId(
+        SchemaHash(Hash([1; 32])),
+        LocalTypeId::SchemaLocalIndex(0),
+    ));
+    let value = GenericSubstitution::Local(ScopedTypeId(
+        SchemaHash(Hash([2; 32])),
+        LocalTypeId::SchemaLocalIndex(1),
+    ));
+    let info = kv_store_info(&key, &value);
+    let r = writing(vec![
+        (kv, 0, SubstateKey::Field(0), Create { new: info.clone() }),
+        // Another node kind, or another field: left out.
+        (nft, 0, SubstateKey::Field(0), Create { new: info.clone() }),
+    ]);
+    assert_eq!(kv_type_writes(&r), vec![(kv, (key.clone(), value.clone()))]);
+    let other_field = writing(vec![(
+        kv,
+        0,
+        SubstateKey::Field(1),
+        Create { new: info.clone() },
+    )]);
+    assert_eq!(kv_type_writes(&other_field), vec![]);
+    let updated = writing(vec![(
+        kv,
+        0,
+        SubstateKey::Field(0),
+        Update {
+            new: info.clone(),
+            previous: info,
+        },
+    )]);
+    assert_eq!(kv_type_writes(&updated), vec![(kv, (key, value))]);
 }
