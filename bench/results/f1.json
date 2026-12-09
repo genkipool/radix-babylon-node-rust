@@ -19,7 +19,7 @@
     {"what": "admin socket: worst status with 32 slow clients", "before": 7.77, "after": 0.001},
     {"what": "admin socket: SIGTERM to exit with 32 slow clients", "before": 6.29, "after": 0.11},
     {"what": "radixd RSS under 4000 requests and 1000 scrapes, kB", "warm": 12532, "end": 12540, "ceiling": 32768},
-    {"what": "Java node RSS, GiB: mainnet, 16 GB heap (A) against the lab with the full R2 profile, 6 h", "node": "A/lab", "before": 9.51, "after_plateau": 2.61, "after_peak": 2.61, "after_last_25_min_pct_per_h": 0.1, "budget": 4.0},
+    {"what": "Java node RSS, GiB: mainnet, 16 GB heap (A) against the lab with the full R2 profile, 6 h", "node": "A/lab", "before": 9.51, "after_plateau": 2.61, "after_peak": 2.61, "after_last_25_min_pct_per_h": 0.1, "after_rss_plus_swap_2h13m_pct": -0.9, "budget": 4.0},
     {"what": "systemd-analyze security exposure of the generated unit", "before": 7.5, "after": 1.6},
     {"what": "fork database opened by the stock build after an unflushed write", "before": "write lost", "after": "write kept"},
     {"what": "mutants missed (scripts/qa/mutants.sh)", "before": 12, "after": 0}
