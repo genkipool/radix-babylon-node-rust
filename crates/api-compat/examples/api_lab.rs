@@ -46,7 +46,11 @@ fn main() -> Result<(), String> {
             "serving on {}",
             listener.local_addr().map_err(|e| e.to_string())?
         );
-        axum::serve(listener, router(state))
+        let guarded = radixd_api_compat::guard::GuardedListener::new(
+            listener,
+            radixd_api_compat::guard::LIMITS,
+        );
+        axum::serve(guarded, router(state))
             .await
             .map_err(|e| e.to_string())
     })

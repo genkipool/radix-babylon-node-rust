@@ -6,6 +6,7 @@
 //! the index without I/O beyond reading it, so the HTTP layer only parses and serialises.
 
 pub mod fungibles;
+pub mod guard;
 pub mod http;
 pub mod ledger;
 pub mod location;

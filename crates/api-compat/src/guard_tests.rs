@@ -1,0 +1,183 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, reason = "tests")]
+
+use std::time::Duration;
+
+use axum::Router;
+use axum::routing::post;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::time::{Instant, timeout};
+
+use super::{GuardedListener, Limits};
+
+const REQUEST: &[u8] = b"POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 2\r\n\r\n{}";
+
+/// A server answering "ok" behind the guard; the test gets its address.
+async fn server(limits: Limits) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap().to_string();
+    // Reads the whole body before answering, as the real routes do.
+    let app = Router::new().route("/", post(|_body: axum::body::Bytes| async { "ok" }));
+    tokio::spawn(async move { axum::serve(GuardedListener::new(listener, limits), app).await });
+    addr
+}
+
+/// What the server sends before closing or within `wait`: `None` when it sent nothing and
+/// kept the connection open that long.
+async fn read_for(stream: &mut TcpStream, wait: Duration) -> Option<Vec<u8>> {
+    let mut got = Vec::new();
+    let mut buf = [0u8; 1024];
+    let end = Instant::now() + wait;
+    loop {
+        match timeout(
+            end.saturating_duration_since(Instant::now()),
+            stream.read(&mut buf),
+        )
+        .await
+        {
+            Err(_) => return (!got.is_empty()).then_some(got),
+            Ok(Ok(0) | Err(_)) => return Some(got),
+            Ok(Ok(n)) => {
+                got.extend_from_slice(&buf[..n]);
+                if got.windows(2).any(|w| w == b"ok") {
+                    return Some(got);
+                }
+            }
+        }
+    }
+}
+
+fn answered(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"HTTP/1.1 200")
+}
+
+fn run(test: impl Future<Output = ()>) {
+    tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(test);
+}
+
+const LAX: Limits = Limits {
+    max_connections: 100,
+    per_ip: 100,
+    idle: Duration::from_millis(300),
+};
+
+#[test]
+fn a_connection_without_traffic_is_closed_after_the_idle_time() {
+    run(async {
+        let addr = server(LAX).await;
+        // Half a request, then nothing: closed after about 300 ms. axum may still say why
+        // (400: the body could not be read) before it closes; never a 200.
+        let mut half = TcpStream::connect(&addr).await.unwrap();
+        half.write_all(b"POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\n{")
+            .await
+            .unwrap();
+        let started = Instant::now();
+        let got = read_for(&mut half, Duration::from_secs(3)).await.unwrap();
+        assert!(
+            got.is_empty() || got.starts_with(b"HTTP/1.1 400"),
+            "{got:?}"
+        );
+        assert_eq!(
+            read_for(&mut half, Duration::from_secs(3)).await,
+            Some(Vec::new())
+        );
+        let waited = started.elapsed();
+        assert!(waited >= Duration::from_millis(250) && waited < Duration::from_secs(2));
+        // Nothing at all: closed too.
+        let mut silent = TcpStream::connect(&addr).await.unwrap();
+        assert_eq!(
+            read_for(&mut silent, Duration::from_secs(3)).await,
+            Some(Vec::new())
+        );
+        // An answered keep-alive connection left idle: closed after its answer.
+        let mut kept = TcpStream::connect(&addr).await.unwrap();
+        kept.write_all(REQUEST).await.unwrap();
+        assert!(answered(
+            &read_for(&mut kept, Duration::from_secs(3)).await.unwrap()
+        ));
+        assert_eq!(
+            read_for(&mut kept, Duration::from_secs(3)).await,
+            Some(Vec::new())
+        );
+    });
+}
+
+#[test]
+fn traffic_keeps_a_connection_open_past_the_idle_time() {
+    run(async {
+        let addr = server(LAX).await;
+        let mut slow = TcpStream::connect(&addr).await.unwrap();
+        let (head, body) = REQUEST.split_at(REQUEST.len() - 2);
+        // 3 pieces 200 ms apart: 600 ms in all, never 300 ms without a byte.
+        slow.write_all(head).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        slow.write_all(&body[..1]).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        slow.write_all(&body[1..]).await.unwrap();
+        assert!(answered(
+            &read_for(&mut slow, Duration::from_secs(3)).await.unwrap()
+        ));
+    });
+}
+
+#[test]
+fn one_address_gets_at_most_its_share_of_connections() {
+    run(async {
+        let addr = server(Limits {
+            max_connections: 100,
+            per_ip: 2,
+            idle: Duration::from_secs(10),
+        })
+        .await;
+        let first = TcpStream::connect(&addr).await.unwrap();
+        let _second = TcpStream::connect(&addr).await.unwrap();
+        // The third is closed at once.
+        let mut third = TcpStream::connect(&addr).await.unwrap();
+        third.write_all(REQUEST).await.ok();
+        assert_eq!(
+            read_for(&mut third, Duration::from_secs(2)).await,
+            Some(Vec::new())
+        );
+        // One fewer, and a new one is served.
+        drop(first);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let mut fourth = TcpStream::connect(&addr).await.unwrap();
+        fourth.write_all(REQUEST).await.unwrap();
+        assert!(answered(
+            &read_for(&mut fourth, Duration::from_secs(3)).await.unwrap()
+        ));
+    });
+}
+
+#[test]
+fn past_the_connection_limit_a_client_waits_for_a_free_slot() {
+    run(async {
+        let addr = server(Limits {
+            max_connections: 1,
+            per_ip: 10,
+            idle: Duration::from_secs(10),
+        })
+        .await;
+        let holder = TcpStream::connect(&addr).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let mut waiting = TcpStream::connect(&addr).await.unwrap();
+        waiting.write_all(REQUEST).await.unwrap();
+        // Not served while the slot is taken...
+        assert_eq!(
+            read_for(&mut waiting, Duration::from_millis(500)).await,
+            None
+        );
+        // ...and served once it is free.
+        drop(holder);
+        assert!(answered(
+            &read_for(&mut waiting, Duration::from_secs(3))
+                .await
+                .unwrap()
+        ));
+    });
+}
