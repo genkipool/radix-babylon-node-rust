@@ -24,10 +24,12 @@ use radix_common::types::NodeId;
 use radixd_index_store::{Store, Table, decode_nf_order_value};
 
 use crate::fungibles::{
-    FungiblesError, PAGE_SIZE, VaultRow, by_resource, encode, encode_cursor, start_of,
+    FungiblesError, PAGE_SIZE, VaultRow, by_resource, encode, encode_cursor, resource_vaults,
+    start_of,
 };
 use crate::model::{
-    LedgerState, NonFungibleItem, NonFungibleVaultItem, NonFungibleVaultsPage, NonFungiblesPage,
+    LedgerState, NonFungibleIdsPage, NonFungibleItem, NonFungibleResourceVaultsPage,
+    NonFungibleVaultItem, NonFungibleVaultsPage, NonFungiblesPage,
 };
 
 /// The request's choices.
@@ -69,6 +71,74 @@ pub fn non_fungibles_page(
         next_cursor,
         items,
         address: request.address.to_owned(),
+    })
+}
+
+/// `POST /state/entity/page/non-fungible-vaults`: the entity's vaults of one resource, newest
+/// first, 100 a page, each with its ids when `include_ids` asks for them.
+///
+/// # Errors
+/// As [`non_fungibles_page`].
+pub fn resource_vaults_page(
+    store: &Store,
+    rows: Vec<VaultRow>,
+    enc: &AddressBech32Encoder,
+    ledger_state: LedgerState,
+    (owner, resource): (&NodeId, &NodeId),
+    (cursor, include_ids): (Option<&str>, bool),
+) -> Result<NonFungibleResourceVaultsPage, FungiblesError> {
+    let (total_count, page, next_cursor) = resource_vaults(rows, resource, cursor)?;
+    let items = page
+        .iter()
+        .map(|v| vault_item(store, enc, v, include_ids))
+        .collect::<Result<_, _>>()?;
+    Ok(NonFungibleResourceVaultsPage {
+        ledger_state,
+        total_count,
+        next_cursor,
+        items,
+        address: encode(enc, owner)?,
+        resource_address: encode(enc, resource)?,
+    })
+}
+
+/// `POST /state/entity/page/non-fungible-vault/ids`: `limit` of a vault's ids from `cursor`.
+///
+/// The vault is looked for among the entity's vaults of the resource; one that is not there
+/// gets an empty page (the Gateway reads any vault's ids, whoever holds it).
+///
+/// # Errors
+/// [`FungiblesError::BadCursor`] for a cursor that is not one of this page's, or as
+/// [`non_fungibles_page`].
+pub fn ids_page(
+    store: &Store,
+    rows: &[VaultRow],
+    enc: &AddressBech32Encoder,
+    ledger_state: LedgerState,
+    (owner, resource, vault): (&NodeId, &NodeId, &NodeId),
+    (cursor, limit): (Option<&str>, usize),
+) -> Result<NonFungibleIdsPage, FungiblesError> {
+    let from = match cursor {
+        None => None,
+        Some(cursor) => Some(id_cursor_key(vault, cursor).ok_or(FungiblesError::BadCursor)?),
+    };
+    let held = rows
+        .iter()
+        .find(|r| r.vault == *vault && r.resource == *resource);
+    let (total_count, items, next_cursor) = match held {
+        Some(row) => {
+            let (ids, next) = held_ids(store, vault, from, limit)?;
+            (count(row.amount)?, ids, next)
+        }
+        None => (0, Vec::new(), None),
+    };
+    Ok(NonFungibleIdsPage {
+        ledger_state,
+        total_count,
+        next_cursor,
+        items,
+        address: encode(enc, owner)?,
+        resource_address: encode(enc, resource)?,
     })
 }
 

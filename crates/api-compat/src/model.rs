@@ -99,6 +99,30 @@ pub enum NonFungibleItem {
     },
 }
 
+/// `StateEntityNonFungibleResourceVaultsPageResponse`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct NonFungibleResourceVaultsPage {
+    pub ledger_state: LedgerState,
+    pub total_count: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+    pub items: Vec<NonFungibleVaultItem>,
+    pub address: String,
+    pub resource_address: String,
+}
+
+/// `StateEntityNonFungibleIdsPageResponse`: one vault's ids, newest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct NonFungibleIdsPage {
+    pub ledger_state: LedgerState,
+    pub total_count: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+    pub items: Vec<String>,
+    pub address: String,
+    pub resource_address: String,
+}
+
 /// `NonFungibleResourcesCollectionItemVaultAggregatedVault`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct NonFungibleVaultsPage {

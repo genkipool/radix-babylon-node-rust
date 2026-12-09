@@ -291,6 +291,28 @@ pub fn vaults_page_from_rows(
     (owner, resource): (&NodeId, &NodeId),
     cursor: Option<&str>,
 ) -> Result<FungibleVaultsPage, FungiblesError> {
+    let (total_count, page, next_cursor) = resource_vaults(rows, resource, cursor)?;
+    let items = page
+        .iter()
+        .map(|v| vault_item(enc, v))
+        .collect::<Result<_, _>>()?;
+    Ok(FungibleVaultsPage {
+        ledger_state,
+        total_count,
+        next_cursor,
+        items,
+        address: encode(enc, owner)?,
+        resource_address: encode(enc, resource)?,
+    })
+}
+
+/// One resource's vaults among `rows`, newest first: their count, the page from `cursor` and
+/// the next page's cursor.
+pub(crate) fn resource_vaults(
+    rows: Vec<VaultRow>,
+    resource: &NodeId,
+    cursor: Option<&str>,
+) -> Result<(u64, Vec<VaultRow>, Option<String>), FungiblesError> {
     let mut vaults: Vec<VaultRow> = rows
         .into_iter()
         .filter(|r| r.resource == *resource)
@@ -304,23 +326,12 @@ pub fn vaults_page_from_rows(
             vaults.partition_point(|v| (v.created, v.vault) > boundary)
         }
     };
-    let rest = vaults.get(from..).unwrap_or_default();
-    let next_cursor = rest
+    let mut page: Vec<VaultRow> = vaults.into_iter().skip(from).take(PAGE_SIZE + 1).collect();
+    let next_cursor = page
         .get(PAGE_SIZE)
         .map(|v| encode_cursor(&(v.created, v.vault)));
-    let items = rest
-        .iter()
-        .take(PAGE_SIZE)
-        .map(|v| vault_item(enc, v))
-        .collect::<Result<_, _>>()?;
-    Ok(FungibleVaultsPage {
-        ledger_state,
-        total_count,
-        next_cursor,
-        items,
-        address: encode(enc, owner)?,
-        resource_address: encode(enc, resource)?,
-    })
+    page.truncate(PAGE_SIZE);
+    Ok((total_count, page, next_cursor))
 }
 
 fn vault_item(enc: &AddressBech32Encoder, v: &VaultRow) -> Result<VaultItem, FungiblesError> {

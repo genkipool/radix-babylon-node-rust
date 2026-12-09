@@ -25,12 +25,14 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::fungibles::{
-    FungiblesError, FungiblesRequest, VaultRow, page_from_rows, unchanged_since, vault_rows,
-    vaults_page_from_rows,
+    FungiblesError, FungiblesRequest, PAGE_SIZE, VaultRow, page_from_rows, unchanged_since,
+    vault_rows, vaults_page_from_rows,
 };
 use crate::ledger::{ledger_state, ledger_state_at};
 use crate::model::LedgerState;
-use crate::non_fungibles::{NonFungiblesRequest, non_fungibles_page};
+use crate::non_fungibles::{
+    NonFungiblesRequest, ids_page, non_fungibles_page, resource_vaults_page,
+};
 use crate::status::{gateway_status, network_configuration};
 
 /// What the routes read.
@@ -46,6 +48,14 @@ pub fn router(state: Arc<ApiState>) -> Router {
         .route("/state/entity/page/fungibles", post(fungibles))
         .route("/state/entity/page/fungible-vaults", post(fungible_vaults))
         .route("/state/entity/page/non-fungibles", post(non_fungibles))
+        .route(
+            "/state/entity/page/non-fungible-vaults",
+            post(non_fungible_vaults),
+        )
+        .route(
+            "/state/entity/page/non-fungible-vault/ids",
+            post(non_fungible_ids),
+        )
         .route("/status/gateway-status", post(status))
         .route("/status/network-configuration", post(configuration))
         .with_state(state)
@@ -372,6 +382,134 @@ async fn non_fungibles(State(api): State<Arc<ApiState>>, body: Bytes) -> Respons
         };
         let enc = AddressBech32Encoder::new(&api.network);
         match non_fungibles_page(&api.store, rows, &enc, state, &request) {
+            Ok(page) => (StatusCode::OK, axum::Json(page)).into_response(),
+            Err(FungiblesError::BadCursor) => bad_cursor(),
+            Err(_) => internal("the index does not read"),
+        }
+    })
+    .await
+}
+
+/// `address` and `resource_address`, the resource a non-fungible one (else `InvalidEntityError`).
+fn parse_owner_and_nf_resource(
+    value: &Value,
+    api: &ApiState,
+) -> Result<(NodeId, NodeId), Response> {
+    let (owner, _) = parse_address(value, ("address", "Address"), &api.network)?;
+    let (resource, resource_address) =
+        parse_address(value, ("resource_address", "ResourceAddress"), &api.network)?;
+    if resource.entity_type() != Some(EntityType::GlobalNonFungibleResourceManager) {
+        return Err(invalid_entity(&resource_address));
+    }
+    Ok((owner, resource))
+}
+
+async fn non_fungible_vaults(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
+    let value = match parse_body(&body) {
+        Ok(value) => value,
+        Err(refusal) => return refusal,
+    };
+    let (owner, resource) = match parse_owner_and_nf_resource(&value, &api) {
+        Ok(parsed) => parsed,
+        Err(refusal) => return refusal,
+    };
+    let include_ids = value
+        .get("opt_ins")
+        .and_then(|o| o.get("non_fungible_include_nfids"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let (cursor, at_version) = match parse_paging(&value) {
+        Ok(paging) => paging,
+        Err(refusal) => return refusal,
+    };
+    blocking(move || {
+        let (state, rows) = match read_entity(
+            &api,
+            &owner,
+            at_version,
+            EntityType::InternalNonFungibleVault,
+        ) {
+            Ok(read) => read,
+            Err(refusal) => return refusal,
+        };
+        let enc = AddressBech32Encoder::new(&api.network);
+        match resource_vaults_page(
+            &api.store,
+            rows,
+            &enc,
+            state,
+            (&owner, &resource),
+            (cursor.as_deref(), include_ids),
+        ) {
+            Ok(page) => (StatusCode::OK, axum::Json(page)).into_response(),
+            Err(FungiblesError::BadCursor) => bad_cursor(),
+            Err(_) => internal("the index does not read"),
+        }
+    })
+    .await
+}
+
+/// `limit_per_page`: 100 when absent, at most 100, and above 0 (the Gateway's validator).
+fn parse_limit(value: &Value) -> Result<usize, Response> {
+    match value.get("limit_per_page") {
+        None | Some(Value::Null) => Ok(PAGE_SIZE),
+        Some(limit) => match limit.as_i64() {
+            Some(n) if n > 0 => Ok(usize::try_from(n).map_or(PAGE_SIZE, |n| n.min(PAGE_SIZE))),
+            _ => Err(invalid(one(
+                "LimitPerPage",
+                "'Limit Per Page' must be greater than '0'.",
+            ))),
+        },
+    }
+}
+
+async fn non_fungible_ids(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
+    let value = match parse_body(&body) {
+        Ok(value) => value,
+        Err(refusal) => return refusal,
+    };
+    let (owner, resource) = match parse_owner_and_nf_resource(&value, &api) {
+        Ok(parsed) => parsed,
+        Err(refusal) => return refusal,
+    };
+    let (vault, vault_address) =
+        match parse_address(&value, ("vault_address", "VaultAddress"), &api.network) {
+            Ok(parsed) => parsed,
+            Err(refusal) => return refusal,
+        };
+    if !matches!(
+        vault.entity_type(),
+        Some(EntityType::InternalNonFungibleVault | EntityType::InternalFungibleVault)
+    ) {
+        return invalid_entity(&vault_address);
+    }
+    let limit = match parse_limit(&value) {
+        Ok(limit) => limit,
+        Err(refusal) => return refusal,
+    };
+    let (cursor, at_version) = match parse_paging(&value) {
+        Ok(paging) => paging,
+        Err(refusal) => return refusal,
+    };
+    blocking(move || {
+        let (state, rows) = match read_entity(
+            &api,
+            &owner,
+            at_version,
+            EntityType::InternalNonFungibleVault,
+        ) {
+            Ok(read) => read,
+            Err(refusal) => return refusal,
+        };
+        let enc = AddressBech32Encoder::new(&api.network);
+        match ids_page(
+            &api.store,
+            &rows,
+            &enc,
+            state,
+            (&owner, &resource, &vault),
+            (cursor.as_deref(), limit),
+        ) {
             Ok(page) => (StatusCode::OK, axum::Json(page)).into_response(),
             Err(FungiblesError::BadCursor) => bad_cursor(),
             Err(_) => internal("the index does not read"),
