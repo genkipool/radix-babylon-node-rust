@@ -1,0 +1,59 @@
+//! Accounts' resource preferences and authorized depositors, as the Gateway's
+//! `AccountResourcePreferenceRulesProcessor` and `AccountAuthorizedDepositorsProcessor` keep
+//! them: every write (a removal included) with its version and its place among the
+//! transaction's writes, in the order table read newest first; each entry after each write;
+//! and each entry's last write.
+
+use radixd_index_store::{Batch, Table, kv_entry_value, nf_mint_order_key, nf_mint_value};
+use radixd_ingest::{AUTHORIZED_DEPOSITORS_PARTITION, account_rule_writes};
+use radixd_ledger_types::LedgerTransactionReceipt;
+
+use super::IndexError;
+
+/// The tables of one collection: last write, order, entries.
+#[must_use]
+pub(super) const fn tables(partition: u8) -> (Table, Table, Table) {
+    if partition == AUTHORIZED_DEPOSITORS_PARTITION {
+        (
+            Table::AuthorizedDepositor,
+            Table::AuthorizedDepositorOrder,
+            Table::AuthorizedDepositorEntry,
+        )
+    } else {
+        (
+            Table::ResourcePreference,
+            Table::ResourcePreferenceOrder,
+            Table::ResourcePreferenceEntry,
+        )
+    }
+}
+
+/// One transaction's writes to accounts' resource preferences and authorized depositors.
+pub(super) fn index_account_rules(
+    batch: &mut Batch,
+    version: u64,
+    receipt: &LedgerTransactionReceipt,
+) -> Result<(), IndexError> {
+    let writes = account_rule_writes(receipt).map_err(|e| IndexError::Changes(version, e))?;
+    for (place, write) in (0u32..).zip(writes) {
+        let (last, order, entry) = tables(write.partition);
+        let account = write.account.as_bytes();
+        let key = [account, &write.key[..]].concat();
+        batch.put(last, key.clone(), nf_mint_value(version, place));
+        batch.put(
+            order,
+            nf_mint_order_key(account, version, place, &write.key),
+            Vec::new(),
+        );
+        batch.put(
+            entry,
+            [&key[..], &version.to_be_bytes()].concat(),
+            kv_entry_value(write.value.as_deref(), write.locked),
+        );
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "account_rules_tests.rs"]
+mod tests;

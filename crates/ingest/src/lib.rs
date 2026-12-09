@@ -6,6 +6,7 @@ use radix_engine_interface::api::ModuleId;
 use radix_engine_interface::types::Emitter;
 use radixd_ledger_types::LedgerTransactionReceipt;
 
+mod account_rules;
 mod ancestry;
 mod balances;
 mod entity_changes;
@@ -14,6 +15,10 @@ mod nf_changes;
 mod nf_schema;
 mod substates;
 
+pub use account_rules::{
+    AUTHORIZED_DEPOSITORS_PARTITION, AccountRuleWrite, RESOURCE_PREFERENCES_PARTITION,
+    account_rule_writes, is_account,
+};
 pub use ancestry::{Ancestry, AncestryError, AncestryLookup, Learned, Parent, vault_resource};
 pub use balances::{
     BalanceError, VaultChange, fungible_vault_amount, fungible_vault_changes,

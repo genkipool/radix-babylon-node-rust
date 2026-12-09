@@ -1,6 +1,7 @@
 //! The indexer's rules: a stretch of verified receipts becomes one [`Batch`] of absolute writes.
 //! The ancestry it learns is written too, so the tables alone are enough to carry on.
 
+mod account_rules;
 mod metadata;
 mod pipeline;
 
@@ -267,6 +268,7 @@ fn index_one(
     index_kv(batch, version, receipt, entries)?;
     metadata::index_metadata(batch, version, receipt, entries)?;
     metadata::index_substates(batch, version, receipt);
+    account_rules::index_account_rules(batch, version, receipt)?;
     let mut touched: IndexSet<NodeId> = index_set_new();
     for c in entity_changes(receipt, ancestry).map_err(|e| IndexError::Changes(version, e))? {
         touched.insert(c.entity);

@@ -109,10 +109,32 @@ pub enum Table {
     /// or nothing when it was deleted: the substates entity details read (see
     /// `radixd_ingest::kept`). A seed writes each at its leaf's version. See [`substate_key`].
     Substate,
+    /// account (30) ‖ resource (its `ResourceAddress` SBOR) → the state version of the
+    /// preference's last write (8, big-endian) ‖ its place among that transaction's writes to
+    /// accounts' preferences (4); see [`MINT_PLACE_UNKNOWN`]. Values in
+    /// [`Table::ResourcePreferenceEntry`].
+    ResourcePreference,
+    /// account (30) ‖ write version (8) ‖ place (4) ‖ resource → empty: every write to an
+    /// account's resource preferences, the Gateway's order (its last write first, read
+    /// backwards; an earlier write of the same resource is passed over).
+    ResourcePreferenceOrder,
+    /// account (30) ‖ resource ‖ state version (8, big-endian) → the entry after that
+    /// transaction: a [`kv_entry_value`] holding the `ResourcePreference` SBOR (without its
+    /// version wrapper).
+    ResourcePreferenceEntry,
+    /// account (30) ‖ badge (its `ResourceOrNonFungible` SBOR) → as
+    /// [`Table::ResourcePreference`], for the account's authorized depositors.
+    AuthorizedDepositor,
+    /// account (30) ‖ write version (8) ‖ place (4) ‖ badge → empty: as
+    /// [`Table::ResourcePreferenceOrder`].
+    AuthorizedDepositorOrder,
+    /// account (30) ‖ badge ‖ state version (8) → the entry after that transaction (a
+    /// [`kv_entry_value`] holding `()`).
+    AuthorizedDepositorEntry,
 }
 
 impl Table {
-    pub const ALL: [Self; 31] = [
+    pub const ALL: [Self; 37] = [
         Self::EntityTx,
         Self::TxFee,
         Self::VaultBalance,
@@ -144,6 +166,12 @@ impl Table {
         Self::MetadataCount,
         Self::GlobalEntity,
         Self::Substate,
+        Self::ResourcePreference,
+        Self::ResourcePreferenceOrder,
+        Self::ResourcePreferenceEntry,
+        Self::AuthorizedDepositor,
+        Self::AuthorizedDepositorOrder,
+        Self::AuthorizedDepositorEntry,
     ];
 
     /// The column family's name.
@@ -181,6 +209,12 @@ impl Table {
             Self::MetadataCount => "metadata_count",
             Self::GlobalEntity => "global_entity",
             Self::Substate => "substate",
+            Self::ResourcePreference => "resource_preference",
+            Self::ResourcePreferenceOrder => "resource_preference_order",
+            Self::ResourcePreferenceEntry => "resource_preference_entry",
+            Self::AuthorizedDepositor => "authorized_depositor",
+            Self::AuthorizedDepositorOrder => "authorized_depositor_order",
+            Self::AuthorizedDepositorEntry => "authorized_depositor_entry",
         }
     }
 }
