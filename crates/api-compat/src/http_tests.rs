@@ -270,3 +270,71 @@ fn an_earlier_version_is_refused_once_the_entity_changed_after_it() {
         assert_eq!(body["total_count"], 0);
     });
 }
+
+fn post_to(base: &str, route: &str, body: &Value) -> (u16, Value) {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .build()
+        .into();
+    let mut response = agent
+        .post(&format!("{base}{route}"))
+        .header("Content-Type", "application/json")
+        .send(body.to_string())
+        .unwrap();
+    let status = response.status().as_u16();
+    let text = response.body_mut().read_to_string().unwrap();
+    (status, serde_json::from_str(&text).unwrap())
+}
+
+#[test]
+fn the_vaults_route_answers_and_refuses_as_the_gateway_does() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, address) = index(dir.path());
+    let enc = radix_common::address::AddressBech32Encoder::new(&NetworkDefinition::stokenet());
+    let resource = enc
+        .encode(node(EntityType::GlobalFungibleResourceManager, 2).as_bytes())
+        .unwrap();
+    let non_fungible = enc
+        .encode(node(EntityType::GlobalNonFungibleResourceManager, 5).as_bytes())
+        .unwrap();
+    with_server(store, move |base| {
+        let route = "/state/entity/page/fungible-vaults";
+        let (status, body) = post_to(
+            base,
+            route,
+            &json!({"address": address, "resource_address": resource}),
+        );
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body["total_count"], 1);
+        assert_eq!(body["items"][0]["amount"], "1.5");
+        assert_eq!(body["resource_address"], resource.as_str());
+
+        let (status, body) = post_to(base, route, &json!({"address": address}));
+        assert_eq!(status, 400);
+        assert_eq!(
+            body["details"]["validation_errors"][0]["path"],
+            "resource_address"
+        );
+
+        let (status, body) = post_to(
+            base,
+            route,
+            &json!({"address": address, "resource_address": "resource_tdx_2_bad"}),
+        );
+        assert_eq!(status, 400);
+        assert_eq!(
+            body["details"]["validation_errors"][0]["path"],
+            "ResourceAddress"
+        );
+
+        let (status, body) = post_to(
+            base,
+            route,
+            &json!({"address": address, "resource_address": non_fungible}),
+        );
+        assert_eq!(status, 400);
+        assert_eq!(body["message"], "Invalid entity");
+        assert_eq!(body["details"]["type"], "InvalidEntityError");
+        assert_eq!(body["details"]["address"], non_fungible.as_str());
+    });
+}

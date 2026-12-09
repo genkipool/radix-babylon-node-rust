@@ -19,13 +19,14 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use radix_common::address::{AddressBech32Decoder, AddressBech32Encoder};
 use radix_common::network::NetworkDefinition;
-use radix_common::types::NodeId;
+use radix_common::types::{EntityType, NodeId};
 use radixd_index_store::Store;
 use serde::Serialize;
 use serde_json::Value;
 
 use crate::fungibles::{
-    FungiblesError, FungiblesRequest, entity_rows, page_from_rows, unchanged_since,
+    FungiblesError, FungiblesRequest, VaultRow, entity_rows, page_from_rows, unchanged_since,
+    vaults_page_from_rows,
 };
 use crate::ledger::{ledger_state, ledger_state_at};
 use crate::model::LedgerState;
@@ -41,6 +42,7 @@ pub struct ApiState {
 pub fn router(state: Arc<ApiState>) -> Router {
     Router::new()
         .route("/state/entity/page/fungibles", post(fungibles))
+        .route("/state/entity/page/fungible-vaults", post(fungible_vaults))
         .with_state(state)
 }
 
@@ -123,46 +125,66 @@ fn not_synced() -> Response {
     (StatusCode::SERVICE_UNAVAILABLE, axum::Json(body)).into_response()
 }
 
-/// The parts of a fungibles request this route reads, checked.
-struct Parsed {
-    owner: NodeId,
-    address: String,
-    per_vault: bool,
-    cursor: Option<String>,
-    at_version: Option<u64>,
+fn invalid_entity(address: &str) -> Response {
+    #[derive(Serialize)]
+    struct Details<'a> {
+        #[serde(rename = "type")]
+        kind: &'static str,
+        address: &'a str,
+    }
+    #[derive(Serialize)]
+    struct Body<'a> {
+        message: &'static str,
+        code: u16,
+        details: Details<'a>,
+        trace_id: String,
+    }
+    let body = Body {
+        message: "Invalid entity",
+        code: 400,
+        details: Details {
+            kind: "InvalidEntityError",
+            address,
+        },
+        trace_id: trace_id(),
+    };
+    (StatusCode::BAD_REQUEST, axum::Json(body)).into_response()
 }
 
-fn parse_fungibles(body: &[u8], network: &NetworkDefinition) -> Result<Parsed, Response> {
-    let value: Value = serde_json::from_slice(body)
-        .map_err(|e| invalid(one("", format!("The body is not JSON: {e}"))))?;
-    let Some(address) = value.get("address") else {
+fn parse_body(body: &[u8]) -> Result<Value, Response> {
+    serde_json::from_slice(body).map_err(|e| invalid(one("", format!("The body is not JSON: {e}"))))
+}
+
+/// A required address field (`field` in the JSON, `path` in the Gateway's messages).
+fn parse_address(
+    value: &Value,
+    (field, path): (&str, &str),
+    network: &NetworkDefinition,
+) -> Result<(NodeId, String), Response> {
+    let Some(address) = value.get(field) else {
         return Err(invalid(one(
-            "address",
-            "Required property 'address' not found in JSON.",
+            field,
+            format!("Required property '{field}' not found in JSON."),
         )));
     };
-    let bad_address = || {
+    let bad = || {
         invalid(one(
-            "Address",
-            "'Address' must be a valid Bech32M-encoded RadixAddress.",
+            path,
+            format!("'{path}' must be a valid Bech32M-encoded RadixAddress."),
         ))
     };
-    let address = address.as_str().ok_or_else(bad_address)?;
+    let address = address.as_str().ok_or_else(bad)?;
     let (_, bytes) = AddressBech32Decoder::new(network)
         .validate_and_decode(address)
-        .map_err(|_| bad_address())?;
-    let owner = NodeId(bytes.try_into().map_err(|_| bad_address())?);
-    let per_vault = match value.get("aggregation_level") {
-        None | Some(Value::Null) => false,
-        Some(Value::String(level)) if level == "Global" => false,
-        Some(Value::String(level)) if level == "Vault" => true,
-        Some(other) => {
-            return Err(invalid(one(
-                "aggregation_level",
-                format!("requested value {other} was not found"),
-            )));
-        }
-    };
+        .map_err(|_| bad())?;
+    Ok((
+        NodeId(bytes.try_into().map_err(|_| bad())?),
+        address.to_owned(),
+    ))
+}
+
+/// `cursor` and `at_ledger_state.state_version`; the Gateway wants the version with a cursor.
+fn parse_paging(value: &Value) -> Result<(Option<String>, Option<u64>), Response> {
     let cursor = match value.get("cursor") {
         None | Some(Value::Null) => None,
         Some(Value::String(c)) => Some(c.clone()),
@@ -183,72 +205,134 @@ fn parse_fungibles(body: &[u8], network: &NetworkDefinition) -> Result<Parsed, R
             "AtLedgerState.StateVersion is required if cursor is provided",
         )));
     }
-    Ok(Parsed {
-        owner,
-        address: address.to_owned(),
-        per_vault,
-        cursor,
-        at_version,
-    })
+    Ok((cursor, at_version))
 }
 
-async fn fungibles(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
-    let parsed = match parse_fungibles(&body, &api.network) {
-        Ok(p) => p,
-        Err(refusal) => return refusal,
-    };
-    let read = tokio::task::spawn_blocking(move || answer_fungibles(&api, &parsed)).await;
-    match read {
-        Ok(response) => response,
-        Err(_) => internal("the read stopped"),
-    }
-}
-
-fn answer_fungibles(api: &ApiState, parsed: &Parsed) -> Response {
+/// The ledger state to answer at, with the entity's vaults; an earlier version only while the
+/// entity is as it was then (the answer is then the current one with that version's state).
+fn read_entity(
+    api: &ApiState,
+    owner: &NodeId,
+    at_version: Option<u64>,
+) -> Result<(LedgerState, Vec<VaultRow>), Response> {
     let network = &api.network.logical_name;
     let current = match ledger_state(&api.store, network) {
         Ok(Some(state)) => state,
-        Ok(None) => return not_synced(),
-        Err(_) => return internal("the ledger state does not read"),
+        Ok(None) => return Err(not_synced()),
+        Err(_) => return Err(internal("the ledger state does not read")),
     };
-    let rows = match entity_rows(&api.store, &parsed.owner) {
-        Ok(rows) => rows,
-        Err(_) => return internal("the index does not read"),
-    };
-    // An earlier version is answered when the entity is as it was then: the answer is the
-    // current one, with that version's ledger state.
-    let state = match parsed.at_version {
+    let rows = entity_rows(&api.store, owner).map_err(|_| internal("the index does not read"))?;
+    let state = match at_version {
         None => current,
         Some(at) if at == current.state_version => current,
         Some(at) => {
-            let then = match ledger_state_at(&api.store, network, at) {
-                Ok(then) => then,
-                Err(_) => return internal("the ledger state does not read"),
-            };
-            let unchanged = match unchanged_since(&api.store, &parsed.owner, &rows, at) {
-                Ok(unchanged) => unchanged,
-                Err(_) => return internal("the index does not read"),
-            };
+            let then = ledger_state_at(&api.store, network, at)
+                .map_err(|_| internal("the ledger state does not read"))?;
+            let unchanged = unchanged_since(&api.store, owner, &rows, at)
+                .map_err(|_| internal("the index does not read"))?;
             match then {
                 Some(then) if unchanged => then,
-                _ => return invalid(one("AtLedgerState", not_readable(at, &current))),
+                _ => return Err(invalid(one("AtLedgerState", not_readable(at, &current)))),
             }
         }
     };
-    let request = FungiblesRequest {
-        owner: parsed.owner,
-        address: &parsed.address,
-        per_vault: parsed.per_vault,
-        cursor: parsed.cursor.as_deref(),
+    Ok((state, rows))
+}
+
+fn bad_cursor() -> Response {
+    invalid(one("Cursor", "'Cursor' must be Base64-encoded value."))
+}
+
+/// Runs a read off the async threads.
+async fn blocking(read: impl FnOnce() -> Response + Send + 'static) -> Response {
+    tokio::task::spawn_blocking(read)
+        .await
+        .unwrap_or_else(|_| internal("the read stopped"))
+}
+
+async fn fungibles(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
+    let value = match parse_body(&body) {
+        Ok(value) => value,
+        Err(refusal) => return refusal,
     };
-    let enc = AddressBech32Encoder::new(&api.network);
-    match page_from_rows(rows, &enc, state, &request) {
-        Ok(page) => (StatusCode::OK, axum::Json(page)).into_response(),
-        Err(FungiblesError::BadCursor) => {
-            invalid(one("Cursor", "'Cursor' must be Base64-encoded value."))
+    let (owner, address) = match parse_address(&value, ("address", "Address"), &api.network) {
+        Ok(parsed) => parsed,
+        Err(refusal) => return refusal,
+    };
+    let per_vault = match value.get("aggregation_level") {
+        None | Some(Value::Null) => false,
+        Some(Value::String(level)) if level == "Global" => false,
+        Some(Value::String(level)) if level == "Vault" => true,
+        Some(other) => {
+            return invalid(one(
+                "aggregation_level",
+                format!("requested value {other} was not found"),
+            ));
         }
-        Err(_) => internal("the index does not read"),
+    };
+    let (cursor, at_version) = match parse_paging(&value) {
+        Ok(paging) => paging,
+        Err(refusal) => return refusal,
+    };
+    blocking(move || {
+        let (state, rows) = match read_entity(&api, &owner, at_version) {
+            Ok(read) => read,
+            Err(refusal) => return refusal,
+        };
+        let request = FungiblesRequest {
+            owner,
+            address: &address,
+            per_vault,
+            cursor: cursor.as_deref(),
+        };
+        let enc = AddressBech32Encoder::new(&api.network);
+        match page_from_rows(rows, &enc, state, &request) {
+            Ok(page) => (StatusCode::OK, axum::Json(page)).into_response(),
+            Err(FungiblesError::BadCursor) => bad_cursor(),
+            Err(_) => internal("the index does not read"),
+        }
+    })
+    .await
+}
+
+async fn fungible_vaults(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
+    let value = match parse_body(&body) {
+        Ok(value) => value,
+        Err(refusal) => return refusal,
+    };
+    let (owner, _) = match parse_address(&value, ("address", "Address"), &api.network) {
+        Ok(parsed) => parsed,
+        Err(refusal) => return refusal,
+    };
+    let (resource, resource_address) = match parse_address(
+        &value,
+        ("resource_address", "ResourceAddress"),
+        &api.network,
+    ) {
+        Ok(parsed) => parsed,
+        Err(refusal) => return refusal,
+    };
+    // The Gateway looks the resource up as a fungible resource and refuses any other entity.
+    if resource.entity_type() != Some(EntityType::GlobalFungibleResourceManager) {
+        return invalid_entity(&resource_address);
     }
+    let (cursor, at_version) = match parse_paging(&value) {
+        Ok(paging) => paging,
+        Err(refusal) => return refusal,
+    };
+    blocking(move || {
+        let (state, rows) = match read_entity(&api, &owner, at_version) {
+            Ok(read) => read,
+            Err(refusal) => return refusal,
+        };
+        let enc = AddressBech32Encoder::new(&api.network);
+        match vaults_page_from_rows(rows, &enc, state, (&owner, &resource), cursor.as_deref()) {
+            Ok(page) => (StatusCode::OK, axum::Json(page)).into_response(),
+            Err(FungiblesError::BadCursor) => bad_cursor(),
+            Err(_) => internal("the index does not read"),
+        }
+    })
+    .await
 }
 
 fn not_readable(at: u64, current: &LedgerState) -> String {

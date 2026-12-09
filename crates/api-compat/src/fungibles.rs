@@ -30,7 +30,9 @@ use radix_common::math::{CheckedAdd, Decimal, I192};
 use radix_common::types::NodeId;
 use radixd_index_store::{Store, StoreError, Table, decode_entity_vault, decode_vault_balance};
 
-use crate::model::{FungibleItem, FungiblesPage, LedgerState, VaultItem, VaultsPage};
+use crate::model::{
+    FungibleItem, FungibleVaultsPage, FungiblesPage, LedgerState, VaultItem, VaultsPage,
+};
 
 /// Resources per page, and vaults per resource: the Gateway's default page size, which this
 /// route uses whatever the request asks.
@@ -219,13 +221,7 @@ fn item(
         let items = vaults
             .iter()
             .take(PAGE_SIZE)
-            .map(|v| {
-                Ok(VaultItem {
-                    vault_address: encode(enc, &v.vault)?,
-                    amount: v.amount.to_string(),
-                    last_updated_at_state_version: v.last_updated,
-                })
-            })
+            .map(|v| vault_item(enc, v))
             .collect::<Result<_, FungiblesError>>()?;
         return Ok(FungibleItem::Vault {
             resource_address,
@@ -246,6 +242,59 @@ fn item(
         resource_address,
         amount: amount.to_string(),
         last_updated_at_state_version: vaults.iter().map(|v| v.last_updated).max().unwrap_or(0),
+    })
+}
+
+/// `POST /state/entity/page/fungible-vaults`: one resource's vaults of an entity, newest first
+/// as on the fungibles page, 100 a page from `cursor` (a vault cursor either route gave). The
+/// Gateway echoes both addresses in their canonical form.
+///
+/// # Errors
+/// [`FungiblesError::BadCursor`] or [`FungiblesError::Encode`].
+pub fn vaults_page_from_rows(
+    rows: Vec<VaultRow>,
+    enc: &AddressBech32Encoder,
+    ledger_state: LedgerState,
+    (owner, resource): (&NodeId, &NodeId),
+    cursor: Option<&str>,
+) -> Result<FungibleVaultsPage, FungiblesError> {
+    let mut vaults: Vec<VaultRow> = rows
+        .into_iter()
+        .filter(|r| r.resource == *resource)
+        .collect();
+    vaults.sort_by_key(|v| std::cmp::Reverse((v.created, v.vault)));
+    let total_count = vaults.len() as u64;
+    let from = match cursor {
+        None => 0,
+        Some(cursor) => {
+            let boundary = decode_cursor(cursor).ok_or(FungiblesError::BadCursor)?;
+            vaults.partition_point(|v| (v.created, v.vault) > boundary)
+        }
+    };
+    let rest = vaults.get(from..).unwrap_or_default();
+    let next_cursor = rest
+        .get(PAGE_SIZE)
+        .map(|v| encode_cursor(&(v.created, v.vault)));
+    let items = rest
+        .iter()
+        .take(PAGE_SIZE)
+        .map(|v| vault_item(enc, v))
+        .collect::<Result<_, _>>()?;
+    Ok(FungibleVaultsPage {
+        ledger_state,
+        total_count,
+        next_cursor,
+        items,
+        address: encode(enc, owner)?,
+        resource_address: encode(enc, resource)?,
+    })
+}
+
+fn vault_item(enc: &AddressBech32Encoder, v: &VaultRow) -> Result<VaultItem, FungiblesError> {
+    Ok(VaultItem {
+        vault_address: encode(enc, &v.vault)?,
+        amount: v.amount.to_string(),
+        last_updated_at_state_version: v.last_updated,
     })
 }
 

@@ -51,6 +51,18 @@ pub struct VaultsPage {
     pub items: Vec<VaultItem>,
 }
 
+/// `StateEntityFungibleResourceVaultsPageResponse`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct FungibleVaultsPage {
+    pub ledger_state: LedgerState,
+    pub total_count: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+    pub items: Vec<VaultItem>,
+    pub address: String,
+    pub resource_address: String,
+}
+
 /// `FungibleResourcesCollectionItemVaultAggregatedVaultItem`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct VaultItem {
