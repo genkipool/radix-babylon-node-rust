@@ -10,7 +10,8 @@ producción.
 
 | Workflow | Disparador | Duración estimada (con caché) | Presupuesto mensual |
 |---|---|---|---|
-| `qa.yml` (`workflows-security` + `qa`) | push, PR, diario (`05:17 UTC`) | ~6–10 min | ~300–500 min |
+| `hygiene.yml` (`zizmor`, secretos, datos personales, ficheros rastreados) | cada push y PR (incluidos cambios solo de `.md`) | < 1 min | ~15–30 min |
+| `qa.yml` (`scripts/qa/all.sh`) | push/PR (excluyendo `**.md`), diario (`05:17 UTC`) | ~6–10 min | ~250–450 min |
 | `release-build.yml` (`x86_64`, `aarch64`) | push a `main` (rutas Rust/build), semanal (dom `04:23 UTC`) | ~15–25 min en total (2 jobs) | ~120–250 min |
 | `monthly-heavy.yml` (`mutants`) | mensual (día 1, `03:11 UTC`), manual | ~30–60 min | ~60 min |
 | `upstream-watch.yml` | diario (`06:15 UTC`), manual | < 1 min | ~15 min |

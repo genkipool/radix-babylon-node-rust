@@ -9,7 +9,8 @@ pinned by full commit SHA, minimal `permissions`, and no production secrets.
 
 | Workflow | Trigger | Estimated duration (cached) | Monthly budget |
 |---|---|---|---|
-| `qa.yml` (`workflows-security` + `qa`) | push, PR, daily (`05:17 UTC`) | ~6–10 min | ~300–500 min |
+| `hygiene.yml` (`zizmor`, secrets, personal data, tracked files) | every push and PR (including docs-only) | < 1 min | ~15–30 min |
+| `qa.yml` (`scripts/qa/all.sh`) | push/PR (excluding `**.md`), daily (`05:17 UTC`) | ~6–10 min | ~250–450 min |
 | `release-build.yml` (`x86_64`, `aarch64`) | push to `main` (Rust/build paths), weekly (Sun `04:23 UTC`) | ~15–25 min total (2 jobs) | ~120–250 min |
 | `monthly-heavy.yml` (`mutants`) | monthly (1st, `03:11 UTC`), manual | ~30–60 min | ~60 min |
 | `upstream-watch.yml` | daily (`06:15 UTC`), manual | < 1 min | ~15 min |

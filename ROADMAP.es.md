@@ -23,9 +23,9 @@ independiente que ponga 9/10 o más en todas las dimensiones.
 | F1 | `radixd` como binario único que instala, configura y supervisa un nodo Java más ligero, con la memoria controlada | ✅ código y revisión aprobados; 🔄 pruebas de resistencia de 7 días |
 | F2 | Ingesta e índices: leer y verificar el *stream* del ledger, derivar saldos, vaults y NFT, sembrar los índices desde el estado de un nodo | 🔄 |
 | F3 | API compatible con el Gateway (las apps funcionan cambiando solo la URL), envío de transacciones, modo público | 🔄 |
-| F4 | Exportación del historial a Parquet con índices, subida automática (archive.org, Hugging Face, S3) y una API sobre ella | ⏳ |
+| F4 | Exportación del historial a Parquet con índices, subida automática al almacenamiento que elija cada operador y una API sobre ella | ⏳ |
 | F5 | iroh: acceso sin certificados ni puertos abiertos, distribución P2P de segmentos del historial, relés propios | ⏳ |
-| F6 | Clientes (wallets, conector, dApp toolkit) que ya no necesitan una URL central | ⏳ |
+| F6 | Clientes (wallets, conector, dApp toolkit, web `radix-community`) que ya no necesitan una URL central | ⏳ |
 | F7 | Lecturas nativas en el nodo, indexador opcional y retirada del Gateway | ⏳ |
 
 ### Bloque B: el nodo en Rust
