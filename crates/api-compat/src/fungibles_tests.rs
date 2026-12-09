@@ -191,23 +191,22 @@ fn a_resource_with_more_than_a_page_of_vaults_gives_a_vault_cursor() {
 }
 
 #[test]
-fn a_cursor_this_route_did_not_give_is_refused() {
+fn a_cursor_this_route_did_not_give_starts_at_the_first_page() {
+    let page = |cursor| {
+        page_from_rows(
+            vec![row(1, 1, (1, 0), "1", 1)],
+            &enc(),
+            state(),
+            &FungiblesRequest {
+                owner: owner(),
+                address: "a",
+                per_vault: false,
+                cursor,
+            },
+        )
+    };
     for bad in ["", "zz", "00", &"00".repeat(41)] {
-        assert_eq!(
-            page_from_rows(
-                vec![row(1, 1, (1, 0), "1", 1)],
-                &enc(),
-                state(),
-                &FungiblesRequest {
-                    owner: owner(),
-                    address: "a",
-                    per_vault: false,
-                    cursor: Some(bad),
-                },
-            ),
-            Err(FungiblesError::BadCursor),
-            "{bad}"
-        );
+        assert_eq!(page(Some(bad)), page(None), "{bad}");
     }
 }
 

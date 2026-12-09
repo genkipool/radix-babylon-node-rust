@@ -87,7 +87,7 @@ pub fn lookup(store: &Store, entity: &NodeId, at: u64) -> Result<Lookup, DataErr
 /// A page of the entity's metadata at `at`: (`total_count`, items, next cursor).
 ///
 /// # Errors
-/// [`KvError::BadCursor`] for a cursor that is not one of this route's, or [`DataError`] (a
+/// [`DataError`] (a
 /// stored value that is not a metadata value among them).
 pub fn metadata_page(
     store: &Store,

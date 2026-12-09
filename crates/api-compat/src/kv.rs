@@ -37,8 +37,6 @@ const READ_BATCH: usize = 256;
 #[derive(Debug)]
 pub enum KvError {
     Data(DataError),
-    /// A cursor this route did not give.
-    BadCursor,
 }
 
 impl From<DataError> for KvError {
@@ -164,24 +162,24 @@ pub(crate) fn count_in(
 /// A next cursor: whether it starts at its row (0) or past it (1), then the row's key past the
 /// store.
 fn cursor_text(past: bool, row: &[u8]) -> String {
-    hex::encode([&[u8::from(past)][..], row].concat())
+    crate::fungibles::cursor_text(&[&[u8::from(past)][..], row].concat())
 }
 
 /// A cursor read back: (its row's full key, whether to start past it).
-fn read_cursor(node: &NodeId, cursor: &str) -> Result<(Vec<u8>, bool), KvError> {
-    let bytes = hex::decode(cursor).map_err(|_| KvError::BadCursor)?;
-    let (&past, rest) = bytes.split_first().ok_or(KvError::BadCursor)?;
+fn read_cursor(node: &NodeId, cursor: &str) -> Option<(Vec<u8>, bool)> {
+    let bytes = crate::fungibles::cursor_bytes(cursor)?;
+    let (&past, rest) = bytes.split_first()?;
     // First sighting (8) and place (4), then a key.
     if past > 1 || rest.len() <= 12 {
-        return Err(KvError::BadCursor);
+        return None;
     }
-    Ok(([node.as_bytes(), rest].concat(), past == 1))
+    Some(([node.as_bytes(), rest].concat(), past == 1))
 }
 
 /// A page of the store's keys at `at`: (`total_count`, items, next cursor).
 ///
 /// # Errors
-/// [`KvError::BadCursor`] for a cursor that is not one of this route's, or [`DataError`].
+/// [`DataError`].
 pub fn keys_page(
     store: &Store,
     enc: &AddressBech32Encoder,
@@ -234,7 +232,7 @@ fn keys_page_reading(
 /// holding a value (its key, last write, value and lock). Gives the items and the next cursor.
 ///
 /// # Errors
-/// [`KvError::BadCursor`] for a cursor that is not one of this route's, or `item`'s.
+/// `item`'s.
 pub(crate) fn definitions_page<T>(
     store: &Store,
     (order, entries): (Table, Table),
@@ -247,10 +245,12 @@ pub(crate) fn definitions_page<T>(
     let prefix = node.as_bytes();
     let (mut from, mut skip) = match cursor {
         None => (None, None),
-        Some(text) => {
-            let (key, past) = read_cursor(node, text)?;
-            (Some(key.clone()), past.then_some(key))
-        }
+        // A cursor that is not one of this route's starts at the first page, as the Gateway
+        // reads a cursor it cannot decode.
+        Some(text) => match read_cursor(node, text) {
+            Some((key, past)) => (Some(key.clone()), past.then_some(key)),
+            None => (None, None),
+        },
     };
     let (mut read, mut numbered) = (0usize, 0usize);
     let mut items = Vec::new();

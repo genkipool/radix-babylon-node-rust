@@ -6,7 +6,7 @@ use radix_common::prelude::*;
 use radixd_index_store::{Batch, Store, Table, kv_entry_value, nf_mint_order_key, nf_mint_value};
 use serde_json::json;
 
-use super::{KvError, count_at, keys_page, keys_page_reading, kv_known, read_entries};
+use super::{count_at, keys_page, keys_page_reading, kv_known, read_entries};
 
 const HASH: SchemaHash = SchemaHash(Hash([9; 32]));
 
@@ -135,11 +135,10 @@ fn a_cursor_carries_on_where_the_page_ended() {
     let (_, items, next) = page(&store, &kv, 40, next.as_deref(), 1);
     assert_eq!((items, next), (vec![(hex_key(1), 20)], None));
     for bad in ["zz", "", "02", &format!("02{}", "00".repeat(13)), "0000"] {
-        assert!(
-            matches!(
-                keys_page(&store, &enc(), &kv, 40, (Some(bad), 1)),
-                Err(KvError::BadCursor)
-            ),
+        // Not one of this route's: the first page.
+        assert_eq!(
+            page(&store, &kv, 40, Some(bad), 1),
+            page(&store, &kv, 40, None, 1),
             "{bad}"
         );
     }

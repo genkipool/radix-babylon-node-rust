@@ -7,8 +7,8 @@
 //! or 0 on an empty page; a next cursor when one more id follows the page.
 //!
 //! Mints only add rows, so any version the index has a ledger state for is read exactly.
-//! Known differences: the cursor is this index's own (a Gateway cursor is refused, and the
-//! other way round); an index seeded from a node's state keeps the leaf's version and an
+//! Known differences: the cursor is this index's own (a Gateway cursor reads as the first page,
+//! and the other way round); an index seeded from a node's state keeps the leaf's version and an
 //! unknown place for an id whose minting receipt was pruned (see the seed's report).
 
 use radix_common::data::scrypto::scrypto_decode;
@@ -44,7 +44,7 @@ pub fn minted_count(store: &Store, resource: &NodeId, version: u64) -> Result<u6
 /// A page of the resource's ids at `version`: (`total_count`, ids, next cursor).
 ///
 /// # Errors
-/// [`FungiblesError::BadCursor`] for a cursor that is not one of this route's, or the store's.
+/// The store's.
 pub fn minted_page(
     store: &Store,
     resource: &NodeId,
@@ -54,13 +54,12 @@ pub fn minted_page(
     let prefix = resource.as_bytes();
     let from = match cursor {
         None => prefix.to_vec(),
-        Some(cursor) => {
-            let rest = hex::decode(cursor).map_err(|_| FungiblesError::BadCursor)?;
-            if rest.len() <= CURSOR_HEAD {
-                return Err(FungiblesError::BadCursor);
-            }
-            [prefix, &rest[..]].concat()
-        }
+        // A cursor that is not one of this route's starts at the first page, as the Gateway
+        // reads a cursor it cannot decode.
+        Some(cursor) => match crate::fungibles::cursor_bytes(cursor) {
+            Some(rest) if rest.len() > CURSOR_HEAD => [prefix, &rest[..]].concat(),
+            _ => prefix.to_vec(),
+        },
     };
     let rows = store.rows_from(Table::NfMintOrder, &from, limit.saturating_add(1))?;
     let mut ids = Vec::new();
@@ -72,7 +71,7 @@ pub fn minted_page(
             break;
         }
         if ids.len() == limit {
-            next = key.get(prefix.len()..).map(hex::encode);
+            next = key.get(prefix.len()..).map(crate::fungibles::cursor_text);
             break;
         }
         let id: NonFungibleLocalId = scrypto_decode(id).map_err(|_| bad())?;

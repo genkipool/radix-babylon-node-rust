@@ -13,10 +13,9 @@ use radix_common::types::{EntityType, NodeId};
 use serde_json::Value;
 
 use super::{
-    AddressField, ApiState, PAGE_SIZE, ValidationError, bad_cursor, blocking, check_lag,
-    entity_not_found, internal, invalid, invalid_entity, ledger_state, ledger_state_at,
-    not_readable, not_synced, one, parse_address, parse_at_version, parse_body, parse_limit,
-    parse_paging,
+    AddressField, ApiState, PAGE_SIZE, ValidationError, blocking, check_lag, entity_not_found,
+    internal, invalid, invalid_entity, ledger_state, ledger_state_at, not_readable, not_synced,
+    one, parse_address, parse_at_version, parse_body, parse_limit, parse_paging,
 };
 use crate::kv::{KvError, keys_page, kv_known, read_entries};
 use crate::model::{KeyValueStoreDataResponse, KeyValueStoreKeysResponse, LedgerState};
@@ -161,7 +160,6 @@ pub(super) async fn kv_keys(State(api): State<Arc<ApiState>>, body: Bytes) -> Re
                 };
                 (StatusCode::OK, axum::Json(page)).into_response()
             }
-            Err(KvError::BadCursor) => bad_cursor(),
             Err(KvError::Data(_)) => internal("the index does not read"),
         }
     })

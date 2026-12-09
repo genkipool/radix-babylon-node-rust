@@ -25,8 +25,8 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::fungibles::{
-    FungiblesError, FungiblesRequest, PAGE_SIZE, VaultRow, page_from_rows, unchanged_since,
-    vault_rows, vault_rows_at, vaults_page_from_rows,
+    FungiblesRequest, PAGE_SIZE, VaultRow, page_from_rows, unchanged_since, vault_rows,
+    vault_rows_at, vaults_page_from_rows,
 };
 use crate::ledger::{human_duration, ledger_state, ledger_state_at, tip_round_ms};
 use crate::location::{holder, locate};
@@ -362,7 +362,6 @@ async fn minted_ids(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
                 };
                 (StatusCode::OK, axum::Json(page)).into_response()
             }
-            Err(FungiblesError::BadCursor) => bad_cursor(),
             Err(_) => internal("the index does not read"),
         }
     })
@@ -889,7 +888,6 @@ async fn fungibles(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
         let at = state.state_version;
         match page_from_rows(rows, &enc, state, &request) {
             Ok(page) => page_with_metadata(&api, &enc, page, explicit.as_ref(), at),
-            Err(FungiblesError::BadCursor) => bad_cursor(),
             Err(_) => internal("the index does not read"),
         }
     })
@@ -940,7 +938,6 @@ async fn non_fungibles(State(api): State<Arc<ApiState>>, body: Bytes) -> Respons
         let at = state.state_version;
         match non_fungibles_page(&api.store, rows, &enc, state, &request) {
             Ok(page) => page_with_metadata(&api, &enc, page, explicit.as_ref(), at),
-            Err(FungiblesError::BadCursor) => bad_cursor(),
             Err(_) => internal("the index does not read"),
         }
     })
@@ -1001,7 +998,6 @@ async fn non_fungible_vaults(State(api): State<Arc<ApiState>>, body: Bytes) -> R
             (cursor.as_deref(), include_ids),
         ) {
             Ok(page) => (StatusCode::OK, axum::Json(page)).into_response(),
-            Err(FungiblesError::BadCursor) => bad_cursor(),
             Err(_) => internal("the index does not read"),
         }
     })
@@ -1076,7 +1072,6 @@ async fn non_fungible_ids(State(api): State<Arc<ApiState>>, body: Bytes) -> Resp
             (cursor.as_deref(), limit),
         ) {
             Ok(page) => (StatusCode::OK, axum::Json(page)).into_response(),
-            Err(FungiblesError::BadCursor) => bad_cursor(),
             Err(_) => internal("the index does not read"),
         }
     })
@@ -1116,7 +1111,6 @@ async fn fungible_vaults(State(api): State<Arc<ApiState>>, body: Bytes) -> Respo
         let enc = AddressBech32Encoder::new(&api.network);
         match vaults_page_from_rows(rows, &enc, state, (&owner, &resource), cursor.as_deref()) {
             Ok(page) => (StatusCode::OK, axum::Json(page)).into_response(),
-            Err(FungiblesError::BadCursor) => bad_cursor(),
             Err(_) => internal("the index does not read"),
         }
     })

@@ -493,15 +493,17 @@ fn the_ids_page_walks_with_its_cursor_and_knows_only_the_entitys_vaults() {
     )
     .unwrap();
     assert_eq!((page.total_count, page.items.len()), (0, 0));
-    assert!(
+    // A cursor that is not one of this route's: the first page.
+    let ids = |cursor| {
         ids_page(
             &store,
             &rows,
             &enc(),
             state(),
             (&owner, &resource, &vault),
-            (Some("zz"), 2)
+            (cursor, 2),
         )
-        .is_err()
-    );
+        .map(|page| page.items)
+    };
+    assert_eq!(ids(Some("zz")).unwrap(), ids(None).unwrap());
 }

@@ -11,7 +11,7 @@ use radix_common::address::AddressBech32Encoder;
 
 use super::kv::state_for;
 use super::{
-    ADDRESS, ApiState, bad_cursor, blocking, entity_not_found, internal, parse_address, parse_body,
+    ADDRESS, ApiState, blocking, entity_not_found, internal, parse_address, parse_body,
     parse_limit, parse_paging,
 };
 use crate::kv::KvError;
@@ -69,7 +69,6 @@ pub(super) async fn metadata(State(api): State<Arc<ApiState>>, body: Bytes) -> R
                 };
                 (StatusCode::OK, axum::Json(page)).into_response()
             }
-            Err(KvError::BadCursor) => bad_cursor(),
             Err(KvError::Data(_)) => internal("the index does not read"),
         }
     })

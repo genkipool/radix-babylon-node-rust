@@ -6,7 +6,6 @@ use radix_common::types::NodeId;
 use radixd_index_store::{Store, Table, nf_mint_order_key};
 
 use super::{minted_count, minted_page};
-use crate::fungibles::FungiblesError;
 
 fn resource(n: u8) -> NodeId {
     let mut bytes = [n; NodeId::LENGTH];
@@ -83,10 +82,11 @@ fn a_page_s_cursor_starts_the_next_at_the_id_after_it() {
     // A full last page at the version has no cursor: the next id is later.
     let (_, ids, next) = minted_page(&store, &a, 12, (Some(&next), 1)).unwrap();
     assert_eq!((ids, next), (strings(&["#9#"]), None));
-    for bad in ["zz", "", "00", &"00".repeat(12)] {
-        assert!(matches!(
-            minted_page(&store, &a, 20, (Some(bad), 2)),
-            Err(FungiblesError::BadCursor)
-        ));
+    for bad in ["zz", "", "00", "AAAA"] {
+        // Not one of this route's: the first page.
+        assert_eq!(
+            minted_page(&store, &a, 20, (Some(bad), 2)).unwrap(),
+            minted_page(&store, &a, 20, (None, 2)).unwrap()
+        );
     }
 }

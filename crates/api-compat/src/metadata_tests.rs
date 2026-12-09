@@ -8,7 +8,6 @@ use radixd_index_store::{Batch, Store, Table, kv_entry_value, nf_mint_order_key,
 use serde_json::json;
 
 use super::{Lookup, lookup, metadata_page, metadata_page_reading, pre_allocated_page};
-use crate::kv::KvError;
 
 fn node(kind: EntityType, n: u8) -> NodeId {
     let mut bytes = [n; NodeId::LENGTH];
@@ -162,12 +161,12 @@ fn a_cursor_carries_on_where_the_page_ended() {
     assert_eq!((total, items), (3, named(&[("info", 30), ("tags", 12)])));
     let (_, items, next) = page(&store, &entity, 40, next.as_deref(), 2);
     assert_eq!((items, next), (named(&[("name", 20)]), None));
-    // A cursor that is not this entity's, or not a cursor.
+    // A cursor that is not this entity's, or not a cursor: the first page.
     for bad in ["zz", "", "00"] {
-        assert!(matches!(
-            metadata_page(&store, &enc(), &entity, 40, (Some(bad), 2)),
-            Err(KvError::BadCursor)
-        ));
+        assert_eq!(
+            page(&store, &entity, 40, Some(bad), 2),
+            page(&store, &entity, 40, None, 2)
+        );
     }
 }
 

@@ -57,7 +57,7 @@ pub fn non_fungibles_page(
 ) -> Result<NonFungiblesPage, FungiblesError> {
     let resources = by_resource(rows);
     let total_count = resources.len() as u64;
-    let from = start_of(&resources, request.cursor)?;
+    let from = start_of(&resources, request.cursor);
     let rest = resources.get(from..).unwrap_or_default();
     let next_cursor = rest.get(PAGE_SIZE).map(|(key, _)| encode_cursor(key));
     let items = rest
@@ -109,8 +109,7 @@ pub fn resource_vaults_page(
 /// asked). A vault not among them (unknown, or a fungible one) gets an empty page.
 ///
 /// # Errors
-/// [`FungiblesError::BadCursor`] for a cursor that is not one of this page's, or as
-/// [`non_fungibles_page`].
+/// As [`non_fungibles_page`].
 pub fn ids_page(
     store: &Store,
     rows: &[VaultRow],
@@ -119,10 +118,9 @@ pub fn ids_page(
     (owner, resource, vault): (&NodeId, &NodeId, &NodeId),
     (cursor, limit): (Option<&str>, usize),
 ) -> Result<NonFungibleIdsPage, FungiblesError> {
-    let from = match cursor {
-        None => None,
-        Some(cursor) => Some(id_cursor_key(vault, cursor).ok_or(FungiblesError::BadCursor)?),
-    };
+    // A cursor that is not one of this route's starts at the first page, as the Gateway reads a
+    // cursor it cannot decode.
+    let from = cursor.and_then(|cursor| id_cursor_key(vault, cursor));
     let held = rows.iter().find(|r| r.vault == *vault);
     let (total_count, items, next_cursor) = match held {
         Some(row) => {
@@ -236,7 +234,7 @@ pub fn held_ids(
             }
             if ids.len() == n {
                 let place = key.get(prefix.len()..).ok_or_else(bad)?;
-                return Ok((ids, Some(hex::encode(place))));
+                return Ok((ids, Some(crate::fungibles::cursor_text(place))));
             }
             let id: NonFungibleLocalId = scrypto_decode(id).map_err(|_| bad())?;
             ids.push(id.to_string());
@@ -271,7 +269,7 @@ fn step_back(key: &mut [u8]) -> bool {
 /// An id cursor back into the `nf_order` key it names, for `vault`.
 #[must_use]
 pub fn id_cursor_key(vault: &NodeId, cursor: &str) -> Option<Vec<u8>> {
-    let place = hex::decode(cursor).ok()?;
+    let place = crate::fungibles::cursor_bytes(cursor)?;
     (place.len() == 12).then(|| [vault.as_bytes(), &place[..]].concat())
 }
 

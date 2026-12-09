@@ -59,8 +59,6 @@ pub enum FungiblesError {
     Store(StoreError),
     /// A row that is not what the index writes (a bug or a damaged index).
     BadRow(String),
-    /// A cursor this route did not give.
-    BadCursor,
     /// An address that does not encode (a node id of no known entity type).
     Encode(String),
     /// More attos than a `Decimal` holds, summing an entity's vaults.
@@ -250,26 +248,21 @@ pub(crate) fn by_resource(rows: Vec<VaultRow>) -> Vec<(OrderKey, Vec<VaultRow>)>
 }
 
 /// Where a page starts: the first resource at or after the cursor's (newest first).
-///
-/// # Errors
-/// [`FungiblesError::BadCursor`].
-pub(crate) fn start_of<T>(
-    resources: &[(OrderKey, T)],
-    cursor: Option<&str>,
-) -> Result<usize, FungiblesError> {
-    Ok(match cursor {
+pub(crate) fn start_of<T>(resources: &[(OrderKey, T)], cursor: Option<&str>) -> usize {
+    match cursor {
         None => 0,
-        Some(cursor) => {
-            let boundary = decode_cursor(cursor).ok_or(FungiblesError::BadCursor)?;
+        // A cursor that is not one of this route's starts at the first page, as the Gateway
+        // reads a cursor it cannot decode.
+        Some(cursor) => decode_cursor(cursor).map_or(0, |boundary| {
             resources.partition_point(|(key, _)| *key > boundary)
-        }
-    })
+        }),
+    }
 }
 
 /// The answer from the entity's vaults.
 ///
 /// # Errors
-/// [`FungiblesError::BadCursor`], [`FungiblesError::Encode`] or [`FungiblesError::Overflow`].
+/// [`FungiblesError::Encode`] or [`FungiblesError::Overflow`].
 pub fn page_from_rows(
     rows: Vec<VaultRow>,
     enc: &AddressBech32Encoder,
@@ -278,7 +271,7 @@ pub fn page_from_rows(
 ) -> Result<FungiblesPage, FungiblesError> {
     let resources = by_resource(rows);
     let total_count = resources.len() as u64;
-    let from = start_of(&resources, request.cursor)?;
+    let from = start_of(&resources, request.cursor);
     let rest = resources.get(from..).unwrap_or_default();
     let next_cursor = rest.get(PAGE_SIZE).map(|(key, _)| encode_cursor(key));
     let items = rest
@@ -338,7 +331,7 @@ fn item(
 /// Gateway echoes both addresses in their canonical form.
 ///
 /// # Errors
-/// [`FungiblesError::BadCursor`] or [`FungiblesError::Encode`].
+/// [`FungiblesError::Encode`].
 pub fn vaults_page_from_rows(
     rows: Vec<VaultRow>,
     enc: &AddressBech32Encoder,
@@ -376,10 +369,9 @@ pub(crate) fn resource_vaults(
     let total_count = vaults.len() as u64;
     let from = match cursor {
         None => 0,
-        Some(cursor) => {
-            let boundary = decode_cursor(cursor).ok_or(FungiblesError::BadCursor)?;
+        Some(cursor) => decode_cursor(cursor).map_or(0, |boundary| {
             vaults.partition_point(|v| (v.created, v.vault) > boundary)
-        }
+        }),
     };
     let mut page: Vec<VaultRow> = vaults.into_iter().skip(from).take(PAGE_SIZE + 1).collect();
     let next_cursor = page
@@ -406,8 +398,8 @@ pub(crate) fn encode(enc: &AddressBech32Encoder, node: &NodeId) -> Result<String
 /// hex: version (8 bytes) ‖ place (4) ‖ node id (30). Clients pass it back untouched.
 pub(crate) fn encode_cursor(key: &OrderKey) -> String {
     let ((version, place), node) = key;
-    hex::encode(
-        [
+    cursor_text(
+        &[
             &version.to_be_bytes()[..],
             &place.to_be_bytes(),
             node.as_bytes(),
@@ -416,8 +408,22 @@ pub(crate) fn encode_cursor(key: &OrderKey) -> String {
     )
 }
 
+/// A cursor of this index's: its bytes in base64, a text the Gateway's `Base64` rule takes.
+pub(crate) fn cursor_text(bytes: &[u8]) -> String {
+    use base64::Engine as _;
+    base64::engine::general_purpose::STANDARD.encode(bytes)
+}
+
+/// The bytes of a cursor [`cursor_text`] wrote (`None` for any other text).
+pub(crate) fn cursor_bytes(cursor: &str) -> Option<Vec<u8>> {
+    use base64::Engine as _;
+    base64::engine::general_purpose::STANDARD
+        .decode(cursor)
+        .ok()
+}
+
 fn decode_cursor(cursor: &str) -> Option<OrderKey> {
-    let bytes = hex::decode(cursor).ok()?;
+    let bytes = cursor_bytes(cursor)?;
     let (version, rest) = bytes.split_first_chunk::<8>()?;
     let (place, node) = rest.split_first_chunk::<4>()?;
     let node: [u8; NodeId::LENGTH] = node.try_into().ok()?;
