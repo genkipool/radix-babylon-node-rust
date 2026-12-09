@@ -254,3 +254,29 @@ fn non_fungible_vault_counts_are_read_apart_and_numbered_with_the_fungible_vault
         vec![(fungible, 0), (nf, 1), (later, 2)]
     );
 }
+
+#[test]
+fn a_negative_vault_balance_is_refused_not_read() {
+    use radixd_ledger_types::SubstateChangeAction::Create;
+    let a = node(EntityType::InternalFungibleVault, 26);
+    let r = with_vault_changes(vec![(
+        a,
+        Create {
+            new: balance_bytes("-0.000000000000000001"),
+        },
+    )]);
+    assert_eq!(fungible_vault_deltas(&r), Err(BalanceError::Negative(a)));
+    assert_eq!(
+        super::fungible_vault_amount(&a, &balance_bytes("-5")),
+        Err(BalanceError::Negative(a))
+    );
+    // Zero and the largest Decimal are balances.
+    assert_eq!(
+        super::fungible_vault_amount(&a, &balance_bytes("0")),
+        Ok(Decimal::ZERO)
+    );
+    assert_eq!(
+        super::fungible_vault_amount(&a, &balance_bytes(&Decimal::MAX.to_string())),
+        Ok(Decimal::MAX)
+    );
+}

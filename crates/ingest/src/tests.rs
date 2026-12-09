@@ -6,7 +6,7 @@ use radixd_ledger_types::{
     LedgerTransactionReceipt,
 };
 
-use super::{AmountEvent, FeeError, PayFeeEvent, fee_paid, tip_paid};
+use super::{AmountEvent, FeeError, PayFeeEvent, fee_paid, network_fee_shares, tip_paid};
 
 pub(crate) fn node(kind: EntityType, n: u8) -> NodeId {
     let mut bytes = [n; NodeId::LENGTH];
@@ -188,6 +188,39 @@ fn an_odd_burn_takes_the_smaller_consistent_tip() {
         burn(XRD.into_node_id(), "0.000000000000000003"),
     ]);
     assert_eq!(tip_paid(&r), Ok(dec("0.000000000000000007")));
+}
+
+#[test]
+fn a_tip_is_never_negative() {
+    let vault = node(EntityType::InternalFungibleVault, 13);
+    let attos = |n: u64| Decimal::from_attos(I192::from(n));
+    let fee = |deposit: u64, burn_attos: u64| {
+        receipt(vec![
+            pay_event(vault, &(deposit + burn_attos).to_string()),
+            deposit_event(&attos(deposit).to_string()),
+            burn(XRD.into_node_id(), &attos(burn_attos).to_string()),
+        ])
+    };
+    // N = 6 attos (N mod 4 = 2), q = 1, no tip: deposit 2, burn 4. The burn's parity alone
+    // says N mod 4 is 0 or 2; 0 would make the tip -2 attos, so it is 2: tip 0.
+    assert_eq!(
+        network_fee_shares(&fee(2, 4)),
+        Ok((attos(2), Decimal::ZERO))
+    );
+    // N = 7 (mod 4 = 3), no tip: deposit 2, burn 5; 1 would give -2, so 3: tip 0.
+    assert_eq!(
+        network_fee_shares(&fee(2, 5)),
+        Ok((attos(2), Decimal::ZERO))
+    );
+    // N = 7, tip 1 attos: deposit 3, burn 5.
+    assert_eq!(network_fee_shares(&fee(3, 5)), Ok((attos(2), attos(1))));
+    // A burn no N could give with this deposit: refused, not a negative tip.
+    assert_eq!(network_fee_shares(&fee(0, 10)), Err(FeeError::Negative));
+    // A negative amount in a fee event is refused.
+    let r = receipt(vec![pay_event(vault, "-1"), deposit_event("1")]);
+    assert_eq!(fee_paid(&r), Err(FeeError::Negative));
+    let r = receipt(vec![pay_event(vault, "1"), deposit_event("-1")]);
+    assert_eq!(tip_paid(&r), Err(FeeError::Negative));
 }
 
 #[test]

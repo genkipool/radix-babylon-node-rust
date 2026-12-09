@@ -37,6 +37,8 @@ const BALANCE_FIELD: u8 = 0;
 pub enum BalanceError {
     /// A vault balance that does not decode.
     Undecodable(NodeId),
+    /// A vault balance below zero, which the engine never writes.
+    Negative(NodeId),
     /// A delta that does not fit a `Decimal`.
     Overflow(NodeId),
 }
@@ -46,7 +48,9 @@ fn amount(node: &NodeId, bytes: &[u8]) -> Result<Decimal, BalanceError> {
         Ok(BalanceField::V1(BalanceFieldV1 {
             payload: VersionedBalance::V1(amount),
             ..
-        })) => Ok(amount),
+        })) if !amount.is_negative() => Ok(amount),
+        // The engine never leaves a vault below zero: such a balance is not one.
+        Ok(_) => Err(BalanceError::Negative(*node)),
         Err(_) => Err(BalanceError::Undecodable(*node)),
     }
 }

@@ -674,3 +674,49 @@ fn locations_answer_in_the_order_asked_with_ancestors_or_the_burn() {
         assert_eq!(body["details"]["type"], "InvalidEntityError");
     });
 }
+
+#[test]
+fn a_bad_at_ledger_state_is_refused_never_read_as_the_top() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, address) = index(dir.path());
+    with_server(store, move |base| {
+        let at = |selector: Value| json!({"address": address, "at_ledger_state": selector});
+        for (selector, path) in [
+            (json!({"state_version": 0}), "AtLedgerState.StateVersion"),
+            (json!({"state_version": -5}), "AtLedgerState.StateVersion"),
+            (
+                json!({"state_version": 1.5}),
+                "at_ledger_state.state_version",
+            ),
+            (
+                json!({"state_version": "50"}),
+                "at_ledger_state.state_version",
+            ),
+            (
+                json!({"state_version": 18_446_744_073_709_551_615u64}),
+                "at_ledger_state.state_version",
+            ),
+            (
+                json!({"timestamp": "2025-12-08T22:56:07Z"}),
+                "AtLedgerState",
+            ),
+            (json!({"epoch": 9}), "AtLedgerState"),
+            (json!({"state_version": 50, "epoch": 9}), "AtLedgerState"),
+            (json!({}), "AtLedgerState"),
+            (json!(50), "at_ledger_state"),
+        ] {
+            let (status, body) = post(base, &at(selector.clone()));
+            assert_eq!(status, 400, "{selector}: {body}");
+            assert_eq!(
+                body["details"]["validation_errors"][0]["path"], path,
+                "{selector}"
+            );
+        }
+        // Null, and a version that is right, still answer.
+        let (status, _) = post(base, &at(Value::Null));
+        assert_eq!(status, 200);
+        let (status, body) = post(base, &at(json!({"state_version": 50})));
+        assert_eq!(status, 200);
+        assert_eq!(body["ledger_state"]["state_version"], 50);
+    });
+}

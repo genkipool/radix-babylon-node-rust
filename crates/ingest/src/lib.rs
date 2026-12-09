@@ -50,6 +50,9 @@ pub enum FeeError {
     /// Fees were paid but the finalization's deposit to the consensus manager is not where the
     /// engine puts it (right after the last fee payment).
     NoFinalizationDeposit,
+    /// A fee amount below zero, or a finalization deposit and burn that leave no tip of 0 or
+    /// more: not what the engine pays, so never read as a negative fee or tip.
+    Negative,
 }
 
 fn is_pay_fee(event: &radixd_ledger_types::ApplicationEvent) -> bool {
@@ -59,6 +62,7 @@ fn is_pay_fee(event: &radixd_ledger_types::ApplicationEvent) -> bool {
 }
 
 fn amount_of(event: &radixd_ledger_types::ApplicationEvent) -> Result<Decimal, FeeError> {
+    // A negative deposit or burn always leaves a negative share, refused below.
     scrypto_decode::<AmountEvent>(&event.data)
         .map(|e| e.amount)
         .map_err(|_| FeeError::Undecodable)
@@ -80,6 +84,9 @@ pub fn paying_vaults(
         let amount = scrypto_decode::<PayFeeEvent>(&event.data)
             .map_err(|_| FeeError::Undecodable)?
             .amount;
+        if amount.is_negative() {
+            return Err(FeeError::Negative);
+        }
         let entry = paid.entry(*vault).or_insert(Decimal::ZERO);
         *entry = entry.checked_add(amount).ok_or(FeeError::Overflow)?;
     }
@@ -123,9 +130,10 @@ fn finalization(
 /// Finalization (radix-engine `system_callback.rs`, `fee_summary.rs`) deposits `tip + 2q`
 /// (`q = floor(N / 4)` in attos of the network fee `N`) and burns `N - 2q`, so
 /// `tip = deposit - burn + (N mod 4)`. From these two events `N mod 4` is only known to have the
-/// burn's parity; the smaller choice is taken, so a tip can be off by at most 2 attos when the
-/// network fee is not a multiple of 4 attos (never seen on mainnet: costs are multiples of the
-/// cost-unit and storage prices). No fee payment means no shares.
+/// burn's parity: the smaller choice that leaves a tip of 0 or more is taken (a tip is never
+/// negative), so a tip can be off by at most 2 attos when the network fee is not a multiple of
+/// 4 attos (never seen on mainnet: costs are multiples of the cost-unit and storage prices).
+/// No fee payment means no shares.
 ///
 /// # Errors
 /// A fee whose finalization events are missing or do not decode.
@@ -140,11 +148,20 @@ pub fn network_fee_shares(
     } else {
         Decimal::from_attos(I192::ONE)
     };
-    let tip = deposit
+    let low = deposit
         .checked_sub(burn)
         .and_then(|t| t.checked_add(parity))
         .ok_or(FeeError::Overflow)?;
+    let tip = if low.is_negative() {
+        low.checked_add(Decimal::from_attos(I192::from(2)))
+            .ok_or(FeeError::Overflow)?
+    } else {
+        low
+    };
     let distributed = deposit.checked_sub(tip).ok_or(FeeError::Overflow)?;
+    if tip.is_negative() || distributed.is_negative() {
+        return Err(FeeError::Negative);
+    }
     Ok((distributed, tip))
 }
 

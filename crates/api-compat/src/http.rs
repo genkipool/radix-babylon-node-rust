@@ -167,10 +167,10 @@ async fn non_fungible_location(State(api): State<Arc<ApiState>>, body: Bytes) ->
         Ok(ids) => ids,
         Err(refusal) => return refusal,
     };
-    let at_version = value
-        .get("at_ledger_state")
-        .and_then(|s| s.get("state_version"))
-        .and_then(Value::as_u64);
+    let at_version = match parse_at_version(&value) {
+        Ok(at) => at,
+        Err(refusal) => return refusal,
+    };
     blocking(move || {
         let network = &api.network.logical_name;
         let current = match ledger_state(&api.store, network) {
@@ -399,6 +399,53 @@ fn parse_address(
     ))
 }
 
+/// `at_ledger_state`: absent or null for the top, else a `state_version` above 0 (the
+/// Gateway's `LedgerStateSelectorValidator`). A version that is not a whole number, is 0 or
+/// below, or does not fit, is refused, never read as "the top". The Gateway's other selectors
+/// (timestamp, epoch and round) are not served yet: refused too, rather than answered at the
+/// top.
+fn parse_at_version(value: &Value) -> Result<Option<u64>, Response> {
+    let selector = match value.get("at_ledger_state") {
+        None | Some(Value::Null) => return Ok(None),
+        Some(Value::Object(selector)) => selector,
+        Some(_) => {
+            return Err(invalid(one(
+                "at_ledger_state",
+                "The JSON value could not be converted to LedgerStateSelector.",
+            )));
+        }
+    };
+    let given = |k: &str| selector.get(k).is_some_and(|v| !v.is_null());
+    if ["timestamp", "epoch", "round"].into_iter().any(given) {
+        return Err(invalid(one(
+            "AtLedgerState",
+            "only at_ledger_state.state_version is available on this node yet",
+        )));
+    }
+    match selector.get("state_version") {
+        None | Some(Value::Null) => Err(invalid(one(
+            "AtLedgerState",
+            "The property was not either (A) missing; (B) with only a State Version; (C) with \
+             only a Timestamp; (D) with only an Epoch; or (E) with only an Epoch and Round",
+        ))),
+        Some(Value::Number(n)) => match n.as_i64() {
+            Some(v) if v > 0 => Ok(u64::try_from(v).ok()),
+            Some(_) => Err(invalid(one(
+                "AtLedgerState.StateVersion",
+                "'State Version' must be greater than '0'.",
+            ))),
+            None => Err(invalid(one(
+                "at_ledger_state.state_version",
+                "The JSON value could not be converted to System.Int64.",
+            ))),
+        },
+        Some(_) => Err(invalid(one(
+            "at_ledger_state.state_version",
+            "The JSON value could not be converted to System.Int64.",
+        ))),
+    }
+}
+
 /// `cursor` and `at_ledger_state.state_version`; the Gateway wants the version with a cursor.
 fn parse_paging(value: &Value) -> Result<(Option<String>, Option<u64>), Response> {
     let cursor = match value.get("cursor") {
@@ -411,10 +458,7 @@ fn parse_paging(value: &Value) -> Result<(Option<String>, Option<u64>), Response
             )));
         }
     };
-    let at_version = value
-        .get("at_ledger_state")
-        .and_then(|s| s.get("state_version"))
-        .and_then(Value::as_u64);
+    let at_version = parse_at_version(value)?;
     if cursor.is_some() && at_version.is_none() {
         return Err(invalid(one(
             "AtLedgerState",
