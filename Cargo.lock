@@ -783,6 +783,9 @@ name = "hex"
 version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "http"
@@ -904,6 +907,8 @@ checksum = "cc4e190f5d26ca7051642629da2c52fc03bde85a03197c99408dcd291734c855"
 dependencies = [
  "equivalent",
  "hashbrown",
+ "serde",
+ "serde_core",
 ]
 
 [[package]]
@@ -1344,6 +1349,7 @@ dependencies = [
  "radix-sbor-derive",
  "sbor",
  "secp256k1",
+ "serde",
  "sha3",
  "strum",
  "zeroize",
@@ -1389,6 +1395,7 @@ source = "git+https://github.com/radixdlt/radixdlt-scrypto?rev=25e5fff46a7037d46
 dependencies = [
  "indexmap",
  "preinterpret",
+ "serde",
 ]
 
 [[package]]
@@ -1464,7 +1471,10 @@ dependencies = [
  "radix-common",
  "radixd-index-store",
  "radixd-indexer",
+ "radixd-ingest",
  "radixd-ledger-types",
+ "radixd-state-seed",
+ "sbor",
  "serde",
  "serde_json",
  "serde_path_to_error",
@@ -1521,6 +1531,7 @@ version = "0.0.1"
 dependencies = [
  "dhat",
  "radix-common",
+ "radix-engine-interface",
  "radixd-index-store",
  "radixd-ingest",
  "radixd-ledger-source",
