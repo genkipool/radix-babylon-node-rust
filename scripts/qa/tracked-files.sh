@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Nothing tracked is a core dump, a program or larger than 5 MiB (except tracked-files-allowed.txt),
-# and nothing from the plan, the Gateway recordings or the owner's measurements (plan §4.10).
+# and nothing from private planning docs, Gateway recordings or local measurements.
 set -uo pipefail
 export LC_ALL=C
 cd "$(dirname "$0")/../.." || exit 1

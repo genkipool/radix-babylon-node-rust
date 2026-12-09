@@ -1,4 +1,4 @@
-//! `radix-cli mcp`: the node's MCP server over stdio (plan §3.7, F1-6).
+//! `radix-cli mcp`: the node's MCP server over stdio.
 //!
 //! Pure: one JSON-RPC line in, at most one line out; what the tools read comes from a [`Tools`]
 //! implementation the binary provides. Read tools, and the operation tier of §3.7: restart, stop

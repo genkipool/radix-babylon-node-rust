@@ -1,5 +1,5 @@
 //! `status [--json] [file]`: one screen of the running service's state, asked over the local
-//! administration socket. Exit 0 healthy, 1 warning, 2 critical (plan §3.1).
+//! administration socket. Exit 0 healthy, 1 warning, 2 critical.
 
 use std::ffi::OsString;
 use std::fmt::Write as _;

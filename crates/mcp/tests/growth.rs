@@ -1,4 +1,4 @@
-//! Growth test (plan §4.4): 3 000 rounds of MCP lines (initialize, tool lists, reads, actions,
+//! Growth test: 3 000 rounds of MCP lines (initialize, tool lists, reads, actions,
 //! malformed and oversized lines) leave no live bytes behind.
 #![allow(
     clippy::unwrap_used,

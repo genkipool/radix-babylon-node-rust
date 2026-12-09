@@ -1,5 +1,5 @@
 //! Takes out of a text what could identify a machine or a person before an operator shares it
-//! (`doctor --report`, plan §3.1 and §8.9): IP addresses, e-mail addresses, Radix addresses and
+//! (`doctor --report`): IP addresses, e-mail addresses, Radix addresses and
 //! keys, long hexadecimal identifiers (keys, hashes, iroh `EndpointId`s), shortened node names
 //! (`no...ag74n78x4`), home directories and the machine's own name. Loopback, unspecified and
 //! documentation addresses stay: they say how the node is set up, not who runs it.

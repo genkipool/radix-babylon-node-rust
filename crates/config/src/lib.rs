@@ -1,4 +1,4 @@
-//! `radixd.toml`: the node's single source of truth (plan §3.1).
+//! `radixd.toml`: the node's single source of truth.
 //!
 //! Pure: no file system, environment or clock. The caller reads the file and the environment and
 //! hands both in, so every rule here is testable byte for byte.

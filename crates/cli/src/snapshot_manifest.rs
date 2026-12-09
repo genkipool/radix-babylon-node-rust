@@ -1,4 +1,4 @@
-//! A ledger snapshot's manifest and the checks on what an archive holds (plan §3.5.7). Pure: no
+//! A ledger snapshot's manifest and the checks on what an archive holds. Pure: no
 //! file, no command.
 //!
 //! A snapshot is the node's `state_manager` database only. It never carries `address_book`

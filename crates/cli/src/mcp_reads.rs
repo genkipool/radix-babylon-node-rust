@@ -1,4 +1,4 @@
-//! The read tools that summarise the node's own APIs for an agent (plan §3.7): synchronisation,
+//! The read tools that summarise the node's own APIs for an agent: synchronisation,
 //! peers and metrics. Pure: they take the bodies the APIs answered and return small JSON values.
 //!
 //! Peers are third-party data: only counts and versions are returned, never their addresses or

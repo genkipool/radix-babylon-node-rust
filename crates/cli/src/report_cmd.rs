@@ -1,4 +1,4 @@
-//! `doctor --report <out> [file]`: one text file to attach when asking for help (plan §3.1):
+//! `doctor --report <out> [file]`: one text file to attach when asking for help:
 //! versions, the effective configuration with the origin of each value, `status`, `doctor`,
 //! `storage status`, the service's last log lines and the node's metrics. Everything passes
 //! through [`redact`] before it is written; the environment file and the keystore are never read.

@@ -4,7 +4,7 @@
 set -uo pipefail
 export LC_ALL=C
 cd "$(dirname "$0")/../.." || exit 1
-MAX_RUST_FILE_LINES=400   # plan §4.11.8
+MAX_RUST_FILE_LINES=400
 fail=0
 echo "== file size (max $MAX_RUST_FILE_LINES) =="
 while read -r n f; do

@@ -1,5 +1,5 @@
 //! `import [--unit=FILE]`: a `radixd.toml` for a node that `babylon-nodecli` (or a hand-written
-//! unit) runs under systemd (plan §3.1, migration). The unit says how the node is started; the
+//! unit) runs under systemd (migration). The unit says how the node is started; the
 //! node's `.config` says the network, the node type and the System API.
 //!
 //! The file is printed, like the systemd unit, so the operator installs it with their own

@@ -1,5 +1,5 @@
 //! `node restart|stop|start [file]`: the node's operations over the administration socket, the
-//! same ones the MCP tools ask (plan §3.7). The service checks and records each one; `stop` keeps
+//! same ones the MCP tools ask. The service checks and records each one; `stop` keeps
 //! the node stopped, with radixd running, until `start`.
 
 use std::ffi::OsString;

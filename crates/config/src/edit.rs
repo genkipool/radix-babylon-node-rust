@@ -1,5 +1,5 @@
 //! `config set`: change one key of `radixd.toml` keeping every comment, blank line and order, and
-//! only if the result is a valid configuration (plan §3.1: validation before applying).
+//! only if the result is a valid configuration (validation before applying).
 
 use toml_edit::{DocumentMut, Item, Table, Value};
 

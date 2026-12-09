@@ -1,4 +1,4 @@
-//! Fuzzing of the admin socket's request line (plan §4.3): valid requests, mutated byte by byte,
+//! Fuzzing of the admin socket's request line: valid requests, mutated byte by byte,
 //! never make `parse_request` panic, and whatever it accepts is one of the known requests with
 //! exactly its fields, so it reads back the same once written again. Deterministic (fixed
 //! seeds); `RADIXD_FUZZ_CASES` raises the number of cases.

@@ -1,4 +1,4 @@
-//! radixd's own budget (plan §4.4): under 4 000 admin-socket requests and 1 000 metrics scrapes
+//! radixd's own budget: under 4 000 admin-socket requests and 1 000 metrics scrapes
 //! its resident memory stays below a ceiling and stops growing once warm; a request is answered
 //! within a fraction of the supervisor's tick, and an idle radixd does not spin.
 #![allow(

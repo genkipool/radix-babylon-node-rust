@@ -1,4 +1,4 @@
-//! How to start the Java node from the configuration (plan §3.2).
+//! How to start the Java node from the configuration.
 
 use radixd_i18n::{Arg, Catalog};
 

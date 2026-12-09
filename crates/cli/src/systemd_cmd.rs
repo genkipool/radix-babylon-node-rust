@@ -1,4 +1,4 @@
-//! `systemd unit [file]`: the hardened unit that runs `radixd` (plan §3.1). Printed, so the
+//! `systemd unit [file]`: the hardened unit that runs `radixd`. Printed, so the
 //! operator installs it with their own privileges (`… | sudo tee /etc/systemd/system/radixd.service`).
 
 use std::fmt::Write as _;

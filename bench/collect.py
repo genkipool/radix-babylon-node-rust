@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measurement harness, collector (plan §6): one sample of a running node per call, as a JSON line.
+"""Measurement harness, collector: one sample of a running node per call, as a JSON line.
 
 Read-only: it reads /proc and the node's Prometheus endpoint over ssh and writes nothing remote.
 The same collector runs against the Java node now and against radixd later, so the comparison is

@@ -1,4 +1,4 @@
-//! `init --network=… --dist=…|--version=…`: a new node from nothing (plan §3.1, F1 exit), or a
+//! `init --network=… --dist=…|--version=…`: a new node from nothing, or a
 //! second node of the other type sharing the first one's ledger (`init_shared`). Run as root: it makes the node's user and directory, writes
 //! its files without ever replacing one, keeps the keystore password as an encrypted systemd
 //! credential (the node makes its key on the first start) and installs the hardened unit.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measurement harness, summary (plan §6): reads collect.py's JSON lines and prints the baseline.
+"""Measurement harness, summary: reads collect.py's JSON lines and prints the baseline.
 
 Rates come from differences between consecutive samples of the same process (a restart, seen as a
 new pid or a counter going down, starts a new segment instead of producing a negative rate).
