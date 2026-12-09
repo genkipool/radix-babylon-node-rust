@@ -26,8 +26,8 @@ pub use nf_changes::{
 pub use nf_schema::{
     BLUEPRINT_DEFINITIONS_PARTITION, DataWrite, NotAnEntry, SCHEMAS_PARTITION,
     blueprint_definition_key, blueprint_type, blueprint_type_writes, blueprint_types, data_type,
-    entry_payload, entry_value, id_type, nf_data_type_writes, nf_data_writes, nf_id_type_writes,
-    schema_entry, schema_key, schema_writes,
+    entry_payload, entry_value, id_type, kv_types, nf_data_type_writes, nf_data_writes,
+    nf_id_type_writes, schema_entry, schema_key, schema_writes,
 };
 
 /// The event a fungible vault emits when it pays a fee at finalization (radix-engine

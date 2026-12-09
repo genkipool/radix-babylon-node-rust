@@ -11,7 +11,7 @@
 
 use radix_common::prelude::*;
 use radix_engine_interface::blueprints::package::{BlueprintDefinition, BlueprintVersionKey};
-use radix_engine_interface::types::ObjectInfo;
+use radix_engine_interface::types::{KeyValueStoreInfo, ObjectInfo};
 use radixd_ledger_types::{LedgerTransactionReceipt, SubstateChangeAction};
 
 use crate::ChangeError;
@@ -24,13 +24,9 @@ pub const BLUEPRINT_DEFINITIONS_PARTITION: u8 = 65;
 
 /// radix-engine's `TypeInfoSubstate`, mirrored so it decodes the same; only `Object` is read.
 #[derive(Debug, Clone, PartialEq, Eq, ScryptoSbor)]
-#[expect(
-    clippy::large_enum_variant,
-    reason = "decoded once per lookup and dropped; mirrors the engine's layout"
-)]
 enum TypeInfoSubstate {
     Object(ObjectInfo),
-    KeyValueStore(ScryptoValue),
+    KeyValueStore(KeyValueStoreInfo),
     GlobalAddressReservation(ScryptoValue),
     GlobalAddressPhantom(ScryptoValue),
 }
@@ -43,6 +39,19 @@ pub fn data_type(type_info: &[u8]) -> Option<GenericSubstitution> {
         TypeInfoSubstate::Object(info) => {
             info.blueprint_info.generic_substitutions.into_iter().next()
         }
+        _ => None,
+    }
+}
+
+/// A key-value store's key and value types, from its `TypeInfo`: `None` when the substate is
+/// not a key-value store's.
+#[must_use]
+pub fn kv_types(type_info: &[u8]) -> Option<(GenericSubstitution, GenericSubstitution)> {
+    match scrypto_decode::<TypeInfoSubstate>(type_info).ok()? {
+        TypeInfoSubstate::KeyValueStore(info) => Some((
+            info.generic_substitutions.key_generic_substitution,
+            info.generic_substitutions.value_generic_substitution,
+        )),
         _ => None,
     }
 }

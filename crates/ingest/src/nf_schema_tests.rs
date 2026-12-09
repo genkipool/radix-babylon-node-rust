@@ -8,7 +8,7 @@ use radixd_ledger_types::{LedgerTransactionReceipt, SubstateChangeAction};
 
 use super::{
     NotAnEntry, TypeInfoSubstate, blueprint_type, blueprint_type_writes, blueprint_types,
-    data_type, entry_payload, entry_value, id_type, nf_data_type_writes, nf_data_writes,
+    data_type, entry_payload, entry_value, id_type, kv_types, nf_data_type_writes, nf_data_writes,
     nf_id_type_writes, schema_entry, schema_writes,
 };
 use crate::tests::{node, receipt};
@@ -64,17 +64,57 @@ fn the_data_type_is_the_first_generic_substitution_of_an_object() {
     });
     assert_eq!(
         data_type(&object(vec![local.clone(), remote.clone()])),
-        Some(local)
+        Some(local.clone())
     );
-    assert_eq!(data_type(&object(vec![remote.clone()])), Some(remote));
+    assert_eq!(
+        data_type(&object(vec![remote.clone()])),
+        Some(remote.clone())
+    );
     assert_eq!(data_type(&object(vec![])), None);
     // Not an object's TypeInfo, or not one at all.
-    let store = scrypto_encode(&TypeInfoSubstate::KeyValueStore(ScryptoValue::Bool {
-        value: true,
-    }))
-    .unwrap();
+    let store = kv_store_info(&local, &remote);
     assert_eq!(data_type(&store), None);
     assert_eq!(data_type(&[0x5c, 0x21, 0x00]), None);
+}
+
+/// A key-value store's `TypeInfo` (`KeyValueStore(KeyValueStoreInfo { { key, value, allow
+/// ownership } })`), from plain SBOR values.
+fn kv_store_info(key: &GenericSubstitution, value: &GenericSubstitution) -> Vec<u8> {
+    let as_value = |s: &GenericSubstitution| {
+        scrypto_decode::<ScryptoValue>(&scrypto_encode(s).unwrap()).unwrap()
+    };
+    scrypto_encode(&ScryptoValue::Enum {
+        discriminator: 1,
+        fields: vec![ScryptoValue::Tuple {
+            fields: vec![ScryptoValue::Tuple {
+                fields: vec![
+                    as_value(key),
+                    as_value(value),
+                    ScryptoValue::Bool { value: false },
+                ],
+            }],
+        }],
+    })
+    .unwrap()
+}
+
+#[test]
+fn a_key_value_store_s_type_info_gives_its_key_and_value_types() {
+    let local = GenericSubstitution::Local(ScopedTypeId(
+        SchemaHash(Hash([1; 32])),
+        LocalTypeId::SchemaLocalIndex(0),
+    ));
+    let remote = GenericSubstitution::Local(ScopedTypeId(
+        SchemaHash(Hash([2; 32])),
+        LocalTypeId::SchemaLocalIndex(3),
+    ));
+    assert_eq!(
+        kv_types(&kv_store_info(&local, &remote)),
+        Some((local.clone(), remote.clone()))
+    );
+    // An object's TypeInfo, or not a TypeInfo: nothing.
+    assert_eq!(kv_types(&object(vec![local])), None);
+    assert_eq!(kv_types(&[0x5c, 0x21, 0x00]), None);
 }
 
 #[derive(ScryptoSbor)]
