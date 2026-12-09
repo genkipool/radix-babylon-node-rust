@@ -184,9 +184,7 @@ fn command(
         ),
         // Only commands that read the configuration look at the environment, so a bad variable
         // never stops `version` or `help`.
-        ["systemd", "unit", rest @ ..] if rest.len() <= 3 => {
-            systemd_unit_args(name, rest, vars, catalog, files)
-        }
+        ["systemd", "unit", rest @ ..] => systemd_unit_args(name, rest, vars, catalog, files),
         ["init", rest @ ..] => init_cmd::init(name, rest, catalog, files),
         ["node", rest @ ..] => node_cmd::node_command(name, rest, vars, catalog, files),
         ["systemd", action @ ("start" | "stop" | "restart")] => {
