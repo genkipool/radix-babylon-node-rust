@@ -749,3 +749,32 @@ fn a_pruned_creating_receipt_leaves_the_place_unknown_and_counted() {
         ]
     );
 }
+
+#[test]
+fn reading_receipts_back_stops_at_the_first_missing_version() {
+    let dir = tempfile::tempdir().unwrap();
+    let (primary, _) = write_node(&dir.path().join("node"), Some(3));
+    // Version 2's receipt is gone, as on a node that lost it: 1 is never reached.
+    primary
+        .delete_cf(primary.cf_handle(RECEIPTS).unwrap(), 2u64.to_be_bytes())
+        .unwrap();
+    primary
+        .flush_cf(primary.cf_handle(RECEIPTS).unwrap())
+        .unwrap();
+    let view = NodeDb::open_secondary(&dir.path().join("node"), &dir.path().join("sec")).unwrap();
+    let mut seen = Vec::new();
+    view.receipts_back(5, |version, _| {
+        seen.push(version);
+        Ok(false)
+    })
+    .unwrap();
+    assert_eq!(seen, [4, 3]);
+    // Stopping when asked.
+    let mut seen = Vec::new();
+    view.receipts_back(5, |version, _| {
+        seen.push(version);
+        Ok(true)
+    })
+    .unwrap();
+    assert_eq!(seen, [4]);
+}

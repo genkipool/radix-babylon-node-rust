@@ -573,12 +573,12 @@ fn scan_for_changes(
         return Ok((found, 0));
     };
     let mut read = 0;
-    let mut version = top;
-    while !pending.is_empty() && read < budget && version > 1 {
-        version -= 1;
-        let Some(receipt) = decoded_receipt(node, version)? else {
-            break;
-        };
+    if budget == 0 {
+        return Ok((found, 0));
+    }
+    node.receipts_back(top, |version, bytes| {
+        let receipt = radixd_ledger_types::decode_receipt(bytes)
+            .map_err(|e| SeedFailure::Rule(SeedError::Receipt(format!("{version}: {e:?}"))))?;
         read += 1;
         for vault in receipt
             .state_changes
@@ -594,7 +594,8 @@ fn scan_for_changes(
                 found.push((*vault, (version, attos)));
             }
         }
-    }
+        Ok(pending.is_empty() || read >= budget)
+    })?;
     Ok((found, read))
 }
 

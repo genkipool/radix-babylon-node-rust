@@ -129,6 +129,44 @@ impl NodeDb {
             .get_cf(self.family(RAW_TRANSACTIONS)?, version.to_be_bytes())?)
     }
 
+    /// Calls `f` on the stored receipts below `below`, newest first and one after another, until
+    /// `f` returns `Ok(true)` or a version is missing (pruned): one reverse scan, not a lookup
+    /// per version, and without filling the block cache.
+    ///
+    /// # Errors
+    /// RocksDB's, a key that is not a version, or the first error `f` returns.
+    pub fn receipts_back(
+        &self,
+        below: u64,
+        mut f: impl FnMut(u64, &[u8]) -> Result<bool, SeedFailure>,
+    ) -> Result<(), SeedFailure> {
+        if below == 0 {
+            return Ok(());
+        }
+        let mut read = ReadOptions::default();
+        read.fill_cache(false);
+        read.set_readahead_size(4 << 20);
+        let from = (below - 1).to_be_bytes();
+        let iter = self.db.iterator_cf_opt(
+            self.family(RECEIPTS)?,
+            read,
+            IteratorMode::From(&from, rocksdb::Direction::Reverse),
+        );
+        let mut expected = below - 1;
+        for item in iter {
+            let (key, value) = item?;
+            let bytes: [u8; 8] = key
+                .as_ref()
+                .try_into()
+                .map_err(|_| SeedFailure::NodeLayout("a receipt key is not 8 bytes".into()))?;
+            if u64::from_be_bytes(bytes) != expected || f(expected, &value)? || expected == 0 {
+                break;
+            }
+            expected -= 1;
+        }
+        Ok(())
+    }
+
     /// Calls `f` on every row of a family, in key order, without filling the block cache.
     ///
     /// # Errors
