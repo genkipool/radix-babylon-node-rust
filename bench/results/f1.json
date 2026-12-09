@@ -19,12 +19,12 @@
     {"what": "admin socket: worst status with 32 slow clients", "before": 7.77, "after": 0.001},
     {"what": "admin socket: SIGTERM to exit with 32 slow clients", "before": 6.29, "after": 0.11},
     {"what": "radixd RSS under 4000 requests and 1000 scrapes, kB", "warm": 12532, "end": 12540, "ceiling": 32768},
+    {"what": "Java node RSS, GiB: mainnet, 16 GB heap (A) against the lab with the full R2 profile, 6 h", "node": "A/lab", "before": 9.51, "after_plateau": 2.61, "after_peak": 2.61, "after_last_25_min_pct_per_h": 0.1, "budget": 4.0},
     {"what": "systemd-analyze security exposure of the generated unit", "before": 7.5, "after": 1.6},
     {"what": "fork database opened by the stock build after an unflushed write", "before": "write lost", "after": "write kept"},
     {"what": "mutants missed (scripts/qa/mutants.sh)", "before": 12, "after": 0}
   ],
   "open": [
-    "R2 RSS: partial profile done (lab plateau 2.84 GiB, peak 2.86, 6 h); full profile sampling until 2026-12-09 03:19 UTC",
     "7-day endurance of node B with MemoryMax=8G (until 2026-12-15)",
     "7-day endurance with MemoryMax=4.5G on the same Stokenet VM, 2026-12-15 to 2026-12-22 (the VM must not restart during the 8G run)",
     "aarch64: built, not run on hardware"
