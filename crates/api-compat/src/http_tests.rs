@@ -1173,3 +1173,119 @@ fn the_ids_route_refuses_as_the_gateway_refuses() {
         assert_eq!(status, 400);
     });
 }
+
+#[test]
+fn data_answers_with_the_id_type_and_refuses_as_the_gateway_refuses() {
+    use radix_common::address::AddressBech32Encoder;
+    use radix_common::prelude::*;
+    use radixd_index_store::{MINT_PLACE_UNKNOWN, nf_data_key, nf_data_value, nf_mint_value};
+    #[derive(ScryptoSbor)]
+    struct Badge {
+        level: u8,
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _) = index(dir.path());
+    let nft = node(EntityType::GlobalNonFungibleResourceManager, 5);
+    let (type_id, schema) = generate_full_schema_from_single_type::<Badge, ScryptoCustomSchema>();
+    let hash = SchemaHash(Hash([7; 32]));
+    let mut rows = Batch::new(51, 51);
+    rows.put(
+        Table::NfIdType,
+        nft.as_bytes().to_vec(),
+        scrypto_encode(&NonFungibleIdType::Integer).unwrap(),
+    );
+    rows.put(
+        Table::NfDataType,
+        nft.as_bytes().to_vec(),
+        scrypto_encode(&GenericSubstitution::Local(ScopedTypeId(hash, type_id))).unwrap(),
+    );
+    rows.put(
+        Table::Schema,
+        [nft.as_bytes(), &hash.0.0[..]].concat(),
+        scrypto_encode(&schema).unwrap(),
+    );
+    for (n, version, place) in [(1, 20, 0), (7, 48, MINT_PLACE_UNKNOWN)] {
+        let id = scrypto_encode(&NonFungibleLocalId::integer(n)).unwrap();
+        rows.put(
+            Table::NfMint,
+            [nft.as_bytes(), &id[..]].concat(),
+            nf_mint_value(version, place),
+        );
+        rows.put(
+            Table::NfData,
+            nf_data_key(nft.as_bytes(), &id, version),
+            nf_data_value(Some(&scrypto_encode(&Badge { level: 3 }).unwrap())),
+        );
+    }
+    store.commit(&rows).unwrap();
+    let enc = AddressBech32Encoder::new(&NetworkDefinition::stokenet());
+    let address = |n: &NodeId| enc.encode(n.as_bytes()).unwrap();
+    let resource = address(&nft);
+    let fungible = address(&node(EntityType::GlobalFungibleResourceManager, 2));
+    let unknown = address(&node(EntityType::GlobalNonFungibleResourceManager, 9));
+    let route = "/state/non-fungible/data";
+    with_server(store, move |base| {
+        let (status, body) = post_to(
+            base,
+            route,
+            &json!({"resource_address": resource, "non_fungible_ids": ["#1#", "#7#"]}),
+        );
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body["non_fungible_id_type"], "Integer");
+        assert_eq!(body["resource_address"], resource.as_str());
+        let items = body["non_fungible_ids"].as_array().unwrap();
+        assert_eq!(items[0]["non_fungible_id"], "#7#");
+        assert_eq!(items[1]["non_fungible_id"], "#1#");
+        assert_eq!(items[1]["is_burned"], false);
+        assert_eq!(items[1]["last_updated_at_state_version"], 20);
+        assert_eq!(items[1]["data"]["programmatic_json"]["type_name"], "Badge");
+        // #7's mint is unverified: at 47 its state is not known.
+        let (status, body) = post_to(
+            base,
+            route,
+            &json!({"resource_address": resource, "non_fungible_ids": ["#7#"],
+                    "at_ledger_state": {"state_version": 47}}),
+        );
+        assert_eq!(status, 400, "{body}");
+        assert_eq!(
+            body["details"]["validation_errors"][0]["path"],
+            "AtLedgerState"
+        );
+        // #1 alone is known at 47.
+        let (status, body) = post_to(
+            base,
+            route,
+            &json!({"resource_address": resource, "non_fungible_ids": ["#1#"],
+                    "at_ledger_state": {"state_version": 47}}),
+        );
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body["ledger_state"]["state_version"], 47);
+        // A fungible resource; a resource the index does not hold; no ids.
+        let (status, body) = post_to(
+            base,
+            route,
+            &json!({"resource_address": fungible, "non_fungible_ids": ["#1#"]}),
+        );
+        assert_eq!(
+            (status, &body["details"]["type"]),
+            (400, &json!("InvalidEntityError"))
+        );
+        let (status, body) = post_to(
+            base,
+            route,
+            &json!({"resource_address": unknown, "non_fungible_ids": ["#1#"]}),
+        );
+        assert_eq!(status, 404, "{body}");
+        assert_eq!(body["message"], "Entity not found");
+        assert_eq!(
+            body["details"],
+            json!({"type": "EntityNotFoundError", "address": unknown})
+        );
+        let (status, _) = post_to(
+            base,
+            route,
+            &json!({"resource_address": resource, "non_fungible_ids": []}),
+        );
+        assert_eq!(status, 400);
+    });
+}

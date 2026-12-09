@@ -145,6 +145,32 @@ pub struct NonFungibleVaultItem {
     pub last_updated_at_state_version: u64,
 }
 
+/// `ScryptoSborValue`: a payload's hex and its programmatic JSON.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ScryptoSborValue {
+    pub raw_hex: String,
+    pub programmatic_json: serde_json::Value,
+}
+
+/// `StateNonFungibleDetailsResponseItem`: one id's data, or that it was burned.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct NonFungibleDataItem {
+    pub is_burned: bool,
+    pub non_fungible_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub data: Option<ScryptoSborValue>,
+    pub last_updated_at_state_version: u64,
+}
+
+/// `StateNonFungibleDataResponse`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct NonFungibleDataResponse {
+    pub ledger_state: LedgerState,
+    pub resource_address: String,
+    pub non_fungible_id_type: &'static str,
+    pub non_fungible_ids: Vec<NonFungibleDataItem>,
+}
+
 /// `StateNonFungibleLocationResponseItem`: where one id is, or that it was burned.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct NonFungibleLocationItem {

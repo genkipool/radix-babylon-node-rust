@@ -32,8 +32,10 @@ use crate::ledger::{human_duration, ledger_state, ledger_state_at, tip_round_ms}
 use crate::location::{holder, locate};
 use crate::minted::minted_page;
 use crate::model::{
-    LedgerState, NonFungibleIdsCollection, NonFungibleIdsResponse, NonFungibleLocationPage,
+    LedgerState, NonFungibleDataResponse, NonFungibleIdsCollection, NonFungibleIdsResponse,
+    NonFungibleLocationPage,
 };
+use crate::nf_data::{DataError, id_type, id_type_name, read_data};
 use crate::non_fungibles::{
     NonFungiblesRequest, ids_page, non_fungibles_page, resource_vaults_page,
 };
@@ -221,6 +223,75 @@ async fn non_fungible_location(State(api): State<Arc<ApiState>>, body: Bytes) ->
     .await
 }
 
+/// Each asked id's data at a version. Data writes are kept with their versions, so a version is
+/// read as it was unless an asked id's state then is only known from later (seeded ids).
+async fn non_fungible_data(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
+    let value = match parse_body::<shapes::StateNonFungibleLookupRequest>(&body) {
+        Ok(value) => value,
+        Err(refusal) => return refusal,
+    };
+    let (resource, resource_address) = match parse_address(&value, RESOURCE_ADDRESS, &api.network) {
+        Ok(parsed) => parsed,
+        Err(refusal) => return refusal,
+    };
+    if resource.entity_type() != Some(EntityType::GlobalNonFungibleResourceManager) {
+        return invalid_entity(&resource_address);
+    }
+    let ids = match parse_ids(&value) {
+        Ok(ids) => ids,
+        Err(refusal) => return refusal,
+    };
+    let at_version = match parse_at_version(&value) {
+        Ok(at) => at,
+        Err(refusal) => return refusal,
+    };
+    blocking(move || {
+        let network = &api.network.logical_name;
+        let current = match ledger_state(&api.store, network) {
+            Ok(Some(state)) => state,
+            Ok(None) => return not_synced(),
+            Err(_) => return internal("the ledger state does not read"),
+        };
+        let state = match at_version {
+            None => {
+                if let Err(refusal) = check_lag(&api, "Read") {
+                    return refusal;
+                }
+                current.clone()
+            }
+            Some(at) if at == current.state_version => current.clone(),
+            Some(at) => match ledger_state_at(&api.store, network, at) {
+                Ok(Some(then)) => then,
+                Ok(None) => return invalid(one("AtLedgerState", not_readable(at, &current))),
+                Err(_) => return internal("the ledger state does not read"),
+            },
+        };
+        let kind = match id_type(&api.store, &resource) {
+            Ok(kind) => kind,
+            Err(_) => return entity_not_found(&resource_address),
+        };
+        let enc = AddressBech32Encoder::new(&api.network);
+        let items = match read_data(&api.store, &enc, &resource, &ids, state.state_version) {
+            Ok(items) => items,
+            Err(DataError::Unknowable) => {
+                return invalid(one(
+                    "AtLedgerState",
+                    not_readable(state.state_version, &current),
+                ));
+            }
+            Err(_) => return internal("the index does not read"),
+        };
+        let answer = NonFungibleDataResponse {
+            ledger_state: state,
+            resource_address,
+            non_fungible_id_type: id_type_name(kind),
+            non_fungible_ids: items,
+        };
+        (StatusCode::OK, axum::Json(answer)).into_response()
+    })
+    .await
+}
+
 /// A resource's ids in mint order. Mints only add rows, so every version the index has a
 /// ledger state for is read as it was.
 async fn minted_ids(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
@@ -321,6 +392,7 @@ pub fn router(state: Arc<ApiState>) -> Router {
         .route("/state/entity/page/fungibles", post(fungibles))
         .route("/transaction/construction", post(construction))
         .route("/state/non-fungible/location", post(non_fungible_location))
+        .route("/state/non-fungible/data", post(non_fungible_data))
         .route("/state/non-fungible/ids", post(minted_ids))
         .route("/state/entity/page/fungible-vaults", post(fungible_vaults))
         .route("/state/entity/page/non-fungibles", post(non_fungibles))
@@ -417,6 +489,30 @@ fn not_synced() -> Response {
 }
 
 fn invalid_entity(address: &str) -> Response {
+    entity_refusal(
+        StatusCode::BAD_REQUEST,
+        "Invalid entity",
+        "InvalidEntityError",
+        address,
+    )
+}
+
+/// The Gateway's refusal of an address it holds no entity for.
+fn entity_not_found(address: &str) -> Response {
+    entity_refusal(
+        StatusCode::NOT_FOUND,
+        "Entity not found",
+        "EntityNotFoundError",
+        address,
+    )
+}
+
+fn entity_refusal(
+    status: StatusCode,
+    message: &'static str,
+    kind: &'static str,
+    address: &str,
+) -> Response {
     #[derive(Serialize)]
     struct Details<'a> {
         #[serde(rename = "type")]
@@ -431,15 +527,12 @@ fn invalid_entity(address: &str) -> Response {
         trace_id: String,
     }
     let body = Body {
-        message: "Invalid entity",
-        code: 400,
-        details: Details {
-            kind: "InvalidEntityError",
-            address,
-        },
+        message,
+        code: status.as_u16(),
+        details: Details { kind, address },
         trace_id: trace_id(),
     };
-    (StatusCode::BAD_REQUEST, axum::Json(body)).into_response()
+    (status, axum::Json(body)).into_response()
 }
 
 /// The body as JSON once it has the route's shape `T` (see [`shapes`]).

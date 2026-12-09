@@ -28,7 +28,7 @@ impl From<StoreError> for LocationError {
 
 /// The id's SBOR key when `text` is an id in its canonical form (the Gateway matches the text
 /// against the ids it stored, so another spelling of the same id finds nothing).
-fn id_key(text: &str) -> Option<Vec<u8>> {
+pub(crate) fn id_key(text: &str) -> Option<Vec<u8>> {
     let id = NonFungibleLocalId::from_str(text).ok()?;
     (id.to_string() == text)
         .then(|| scrypto_encode(&id).ok())
