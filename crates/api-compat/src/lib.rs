@@ -12,6 +12,7 @@ pub mod ledger;
 pub mod location;
 pub mod model;
 pub mod non_fungibles;
+pub mod shapes;
 pub mod status;
 #[cfg(test)]
 mod test_support;

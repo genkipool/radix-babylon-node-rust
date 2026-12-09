@@ -720,3 +720,334 @@ fn a_bad_at_ledger_state_is_refused_never_read_as_the_top() {
         assert_eq!(body["ledger_state"]["state_version"], 50);
     });
 }
+
+fn post_raw(base: &str, route: &str, body: &str) -> (u16, Value) {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .build()
+        .into();
+    let mut response = agent
+        .post(&format!("{base}{route}"))
+        .header("Content-Type", "application/json")
+        .send(body)
+        .unwrap();
+    let status = response.status().as_u16();
+    let text = response.body_mut().read_to_string().unwrap();
+    (status, serde_json::from_str(&text).unwrap())
+}
+
+/// The first refusal's path and its messages.
+fn refusal(body: &Value) -> (String, Vec<String>) {
+    let first = &body["details"]["validation_errors"][0];
+    (
+        first["path"].as_str().unwrap_or_default().to_owned(),
+        first["errors"]
+            .as_array()
+            .map(|e| {
+                e.iter()
+                    .filter_map(|m| m.as_str().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default(),
+    )
+}
+
+/// Runs `client` against a server over the [`index`] fixture, with its account's address and
+/// a request maker for the fungibles page.
+fn with_account(client: impl FnOnce(&str, &str) + Send + 'static) {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, address) = index(dir.path());
+    with_server(store, move |base| client(base, &address));
+}
+
+const FUNGIBLES: &str = "/state/entity/page/fungibles";
+
+fn with_field(address: &str, field: &str, v: Value) -> Value {
+    let mut body = json!({ "address": address });
+    body[field] = v;
+    body
+}
+
+#[test]
+fn odd_limits_and_levels_are_read_or_refused_as_the_gateway_reads_them() {
+    with_account(move |base, address| {
+        let with = |field: &str, v: Value| with_field(address, field, v);
+        let ask = |body: &Value| post_to(base, FUNGIBLES, body);
+        // limit_per_page: checked though not read on this page.
+        for (v, path) in [
+            (json!(0), "LimitPerPage"),
+            (json!(-1), "LimitPerPage"),
+            (json!(1.5), "limit_per_page"),
+            (json!(1.0), "limit_per_page"),
+            (json!("10"), "limit_per_page"),
+            (json!(true), "limit_per_page"),
+            (json!(2_147_483_648u64), "limit_per_page"),
+        ] {
+            let (status, body) = ask(&with("limit_per_page", v.clone()));
+            assert_eq!((status, refusal(&body).0.as_str()), (400, path), "{v}");
+        }
+        for v in [json!(1), json!(1000), json!(2_147_483_647), Value::Null] {
+            let (status, body) = ask(&with("limit_per_page", v.clone()));
+            assert_eq!(status, 200, "{v}: {body}");
+            assert_eq!(body["total_count"], 1);
+        }
+        // aggregation_level: names in any case and spacing, or the numbers 1 and 2.
+        for (v, level) in [
+            (json!(" vault "), "Vault"),
+            (json!("VAULT"), "Vault"),
+            (json!(2), "Vault"),
+            (json!("2"), "Vault"),
+            (json!("gLoBaL"), "Global"),
+            (json!(1), "Global"),
+            (json!("1"), "Global"),
+        ] {
+            let (status, body) = ask(&with("aggregation_level", v.clone()));
+            assert_eq!(status, 200, "{v}: {body}");
+            assert_eq!(body["items"][0]["aggregation_level"], level, "{v}");
+        }
+        for (v, path, message) in [
+            (
+                json!(0),
+                "AggregationLevel",
+                "'Aggregation Level' has a range of values which does not include '0'.",
+            ),
+            (
+                json!("3"),
+                "AggregationLevel",
+                "'Aggregation Level' has a range of values which does not include '3'.",
+            ),
+            (
+                json!(true),
+                "aggregation_level",
+                "unexpected true for an aggregation level",
+            ),
+            (
+                json!(1.5),
+                "aggregation_level",
+                "value 1.5 is not an integer",
+            ),
+            (
+                json!(""),
+                "aggregation_level",
+                "requested value '' was not found",
+            ),
+        ] {
+            let (status, body) = ask(&with("aggregation_level", v.clone()));
+            let (got_path, got) = refusal(&body);
+            assert_eq!((status, got_path.as_str()), (400, path), "{v}");
+            assert!(got[0].starts_with(message), "{v}: {got:?}");
+        }
+    });
+}
+
+#[test]
+fn odd_cursors_and_addresses_are_read_or_refused_as_the_gateway_reads_them() {
+    let mainnet = radix_common::address::AddressBech32Encoder::new(&NetworkDefinition::mainnet())
+        .encode(node(EntityType::GlobalAccount, 1).as_bytes())
+        .unwrap();
+    with_account(move |base, address| {
+        let with = |field: &str, v: Value| with_field(address, field, v);
+        let ask = |body: &Value| post_to(base, FUNGIBLES, body);
+        // An empty cursor is no cursor; a cursor that is not text is refused.
+        let (status, body) = ask(&with("cursor", json!("")));
+        assert_eq!(status, 200, "{body}");
+        let (status, body) = ask(&with("cursor", json!(5)));
+        assert_eq!(status, 400);
+        assert_eq!(refusal(&body).0, "cursor");
+        // Addresses: null or blank is empty, another network's says so, not text is refused.
+        let refused = |v: Value| {
+            let (status, body) = ask(&json!({ "address": v }));
+            assert_eq!(status, 400);
+            refusal(&body)
+        };
+        assert_eq!(
+            refused(Value::Null),
+            (
+                "Address".into(),
+                vec!["'Address' must not be empty.".into()]
+            )
+        );
+        assert_eq!(
+            refused(json!("  ")),
+            (
+                "Address".into(),
+                vec![
+                    "'Address' must not be empty.".into(),
+                    "'Address' must be a valid Bech32M-encoded RadixAddress.".into()
+                ]
+            )
+        );
+        assert_eq!(
+            refused(json!(mainnet)),
+            (
+                "Address".into(),
+                vec![
+                    "'Address' doesn't belong to this network. Expected network Hrp suffix: \
+                     tdx_2_"
+                        .into()
+                ]
+            )
+        );
+        assert_eq!(
+            refused(json!("account_tdx_2_1xyz")),
+            (
+                "Address".into(),
+                vec!["'Address' must be a valid Bech32M-encoded RadixAddress.".into()]
+            )
+        );
+        assert_eq!(
+            refused(json!(7)),
+            (
+                "address".into(),
+                vec!["invalid type: integer `7`, expected a string at line 1 column 12".into()]
+            )
+        );
+        // non_fungible_include_nfids is a boolean.
+        for v in [json!("yes"), Value::Null] {
+            let (status, body) = post_to(
+                base,
+                "/state/entity/page/non-fungibles",
+                &json!({"address": address, "opt_ins": {"non_fungible_include_nfids": v}}),
+            );
+            assert_eq!(status, 400, "{v}");
+            assert_eq!(refusal(&body).0, "opt_ins.non_fungible_include_nfids");
+        }
+    });
+}
+
+#[test]
+fn odd_bodies_are_refused_as_the_gateway_refuses_them() {
+    with_account(move |base, address| {
+        // Bodies: empty, not an object, a field given twice, required fields missing (each,
+        // with where the body ends).
+        let raw = |body: &str| {
+            let (status, answer) = post_raw(base, FUNGIBLES, body);
+            assert_eq!(status, 400, "{body}");
+            refusal(&answer)
+        };
+        assert_eq!(
+            raw(" "),
+            (
+                String::new(),
+                vec!["A non-empty request body is required.".into()]
+            )
+        );
+        assert_eq!(
+            raw("null"),
+            (
+                String::new(),
+                vec![
+                    "invalid type: null, expected struct StateEntityFungiblesPageRequest at \
+                     line 1 column 4"
+                        .into()
+                ]
+            )
+        );
+        assert_eq!(
+            raw("{"),
+            (
+                String::new(),
+                vec!["EOF while parsing an object at line 1 column 1".into()]
+            )
+        );
+        let twice = format!(r#"{{"address": "{address}", "address": "x"}}"#);
+        let (path, messages) = raw(&twice);
+        assert_eq!(path, "");
+        assert!(
+            messages[0].starts_with("duplicate field `address`"),
+            "{messages:?}"
+        );
+        let (path, messages) = raw(
+            r#"{"address": "x", "opt_ins": {"explicit_metadata": [], "explicit_metadata": []}}"#,
+        );
+        assert_eq!(path, "opt_ins");
+        assert!(messages[0].starts_with("duplicate field `explicit_metadata`"));
+        assert_eq!(
+            raw("{ }"),
+            (
+                "address".into(),
+                vec![
+                    "Required property 'address' not found in JSON. Path '', line 1, position 3."
+                        .into()
+                ]
+            )
+        );
+        assert_eq!(
+            raw("{\n \"cursor\": null\n}").1,
+            vec![
+                "Required property 'address' not found in JSON. Path '', line 3, position 1."
+                    .to_owned()
+            ]
+        );
+        let (status, body) = post_raw(base, "/state/entity/page/non-fungible-vault/ids", "{}");
+        assert_eq!(status, 400);
+        let paths: Vec<&str> = body["details"]["validation_errors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|e| e["path"].as_str())
+            .collect();
+        assert_eq!(paths, ["address", "vault_address", "resource_address"]);
+    });
+}
+
+#[test]
+fn a_vault_s_ids_are_read_whoever_holds_it_and_odd_id_lists_are_refused() {
+    use radix_common::address::AddressBech32Encoder;
+    let dir = tempfile::tempdir().unwrap();
+    let store = locations_index(dir.path());
+    let enc = AddressBech32Encoder::new(&NetworkDefinition::stokenet());
+    let address = |n: NodeId| enc.encode(n.as_bytes()).unwrap();
+    let stranger = address(node(EntityType::GlobalAccount, 9));
+    let other_resource = address(node(EntityType::GlobalNonFungibleResourceManager, 8));
+    let resource = address(node(EntityType::GlobalNonFungibleResourceManager, 5));
+    let vault = address(node(EntityType::InternalNonFungibleVault, 6));
+    let unknown_vault = address(node(EntityType::InternalNonFungibleVault, 66));
+    with_server(store, move |base| {
+        let route = "/state/entity/page/non-fungible-vault/ids";
+        // Asked as another account's and another resource's: the vault's ids all the same,
+        // the asked addresses echoed.
+        let (status, body) = post_to(
+            base,
+            route,
+            &json!({"address": stranger, "resource_address": other_resource,
+                    "vault_address": vault}),
+        );
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body["total_count"], 2);
+        assert_eq!(body["items"], json!(["#6#", "#1#"]));
+        assert_eq!(body["address"], stranger.as_str());
+        assert_eq!(body["resource_address"], other_resource.as_str());
+        // A vault the index does not know: an empty page.
+        let (status, body) = post_to(
+            base,
+            route,
+            &json!({"address": stranger, "resource_address": resource,
+                    "vault_address": unknown_vault}),
+        );
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body["total_count"], 0);
+
+        let location = "/state/non-fungible/location";
+        let (status, body) = post_to(
+            base,
+            location,
+            &json!({"resource_address": resource, "non_fungible_ids": null}),
+        );
+        assert_eq!(status, 400);
+        assert_eq!(
+            refusal(&body),
+            (
+                "NonFungibleIds".into(),
+                vec!["'Non Fungible Ids' must not be empty.".into()]
+            )
+        );
+        let (status, body) = post_to(
+            base,
+            location,
+            &json!({"resource_address": resource, "non_fungible_ids": ["#1#", 1]}),
+        );
+        assert_eq!(status, 400);
+        assert_eq!(refusal(&body).0, "non_fungible_ids[1]");
+    });
+}

@@ -61,6 +61,17 @@ fn ancestors(store: &Store, vault: &NodeId) -> Result<(NodeId, NodeId), Location
     Err(LocationError::Malformed)
 }
 
+/// The global entity holding `vault`, if the index knows its parent.
+///
+/// # Errors
+/// [`LocationError`].
+pub fn holder(store: &Store, vault: &NodeId) -> Result<Option<NodeId>, LocationError> {
+    if parent(store, vault)?.is_none() {
+        return Ok(None);
+    }
+    Ok(Some(ancestors(store, vault)?.1))
+}
+
 /// The asked ids the index knows, in the order asked, each with the version its location was
 /// last written at (an earlier read is the same while that is at or before it).
 ///

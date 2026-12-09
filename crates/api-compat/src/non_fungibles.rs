@@ -104,8 +104,9 @@ pub fn resource_vaults_page(
 
 /// `POST /state/entity/page/non-fungible-vault/ids`: `limit` of a vault's ids from `cursor`.
 ///
-/// The vault is looked for among the entity's vaults of the resource; one that is not there
-/// gets an empty page (the Gateway reads any vault's ids, whoever holds it).
+/// The vault is looked for among `rows`, those of the entity holding it; `owner` and `resource`
+/// are only echoed (the Gateway reads any vault's ids, whoever holds it and whatever resource is
+/// asked). A vault not among them (unknown, or a fungible one) gets an empty page.
 ///
 /// # Errors
 /// [`FungiblesError::BadCursor`] for a cursor that is not one of this page's, or as
@@ -122,9 +123,7 @@ pub fn ids_page(
         None => None,
         Some(cursor) => Some(id_cursor_key(vault, cursor).ok_or(FungiblesError::BadCursor)?),
     };
-    let held = rows
-        .iter()
-        .find(|r| r.vault == *vault && r.resource == *resource);
+    let held = rows.iter().find(|r| r.vault == *vault);
     let (total_count, items, next_cursor) = match held {
         Some(row) => {
             let (ids, next) = held_ids(store, vault, from, limit)?;

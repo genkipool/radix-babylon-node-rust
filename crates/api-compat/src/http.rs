@@ -29,11 +29,12 @@ use crate::fungibles::{
     vault_rows, vault_rows_at, vaults_page_from_rows,
 };
 use crate::ledger::{human_duration, ledger_state, ledger_state_at, tip_round_ms};
-use crate::location::locate;
+use crate::location::{holder, locate};
 use crate::model::{LedgerState, NonFungibleLocationPage};
 use crate::non_fungibles::{
     NonFungiblesRequest, ids_page, non_fungibles_page, resource_vaults_page,
 };
+use crate::shapes;
 use crate::status::{gateway_status, network_configuration};
 
 /// What the routes read.
@@ -117,6 +118,12 @@ fn parse_ids(value: &Value) -> Result<Vec<String>, Response> {
             "Required property 'non_fungible_ids' not found in JSON.",
         )));
     };
+    if ids.is_null() {
+        return Err(invalid(one(
+            "NonFungibleIds",
+            "'Non Fungible Ids' must not be empty.",
+        )));
+    }
     let Some(ids) = ids.as_array() else {
         return Err(invalid(one(
             "non_fungible_ids",
@@ -148,15 +155,11 @@ fn parse_ids(value: &Value) -> Result<Vec<String>, Response> {
 }
 
 async fn non_fungible_location(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
-    let value = match parse_body(&body) {
+    let value = match parse_body::<shapes::StateNonFungibleLookupRequest>(&body) {
         Ok(value) => value,
         Err(refusal) => return refusal,
     };
-    let (resource, resource_address) = match parse_address(
-        &value,
-        ("resource_address", "ResourceAddress"),
-        &api.network,
-    ) {
+    let (resource, resource_address) = match parse_address(&value, RESOURCE_ADDRESS, &api.network) {
         Ok(parsed) => parsed,
         Err(refusal) => return refusal,
     };
@@ -367,14 +370,33 @@ fn invalid_entity(address: &str) -> Response {
     (StatusCode::BAD_REQUEST, axum::Json(body)).into_response()
 }
 
-fn parse_body(body: &[u8]) -> Result<Value, Response> {
-    serde_json::from_slice(body).map_err(|e| invalid(one("", format!("The body is not JSON: {e}"))))
+/// The body as JSON once it has the route's shape `T` (see [`shapes`]).
+fn parse_body<T: shapes::Shape>(body: &[u8]) -> Result<Value, Response> {
+    shapes::read::<T>(body).map_err(|refusals| {
+        invalid(
+            refusals
+                .into_iter()
+                .map(|(path, message)| ValidationError {
+                    path,
+                    errors: vec![message],
+                })
+                .collect(),
+        )
+    })
 }
 
-/// A required address field (`field` in the JSON, `path` in the Gateway's messages).
+/// An address field: its name in the JSON, its path in the Gateway's messages and its name in
+/// words ("Resource Address").
+type AddressField = (&'static str, &'static str, &'static str);
+const ADDRESS: AddressField = ("address", "Address", "Address");
+const RESOURCE_ADDRESS: AddressField = ("resource_address", "ResourceAddress", "Resource Address");
+const VAULT_ADDRESS: AddressField = ("vault_address", "VaultAddress", "Vault Address");
+
+/// A required address field, refused as the Gateway's validators refuse it: null or blank is
+/// "empty" (blank is also not an address), an address of another network says so.
 fn parse_address(
     value: &Value,
-    (field, path): (&str, &str),
+    (field, path, words): AddressField,
     network: &NetworkDefinition,
 ) -> Result<(NodeId, String), Response> {
     let Some(address) = value.get(field) else {
@@ -383,16 +405,47 @@ fn parse_address(
             format!("Required property '{field}' not found in JSON."),
         )));
     };
+    let empty = format!("'{words}' must not be empty.");
+    let not_bech32 = format!("'{path}' must be a valid Bech32M-encoded RadixAddress.");
+    let address = match address {
+        Value::String(text) if text.trim().is_empty() => {
+            return Err(invalid(vec![ValidationError {
+                path: path.into(),
+                errors: vec![empty, not_bech32],
+            }]));
+        }
+        Value::String(text) => text,
+        // The shape check lets only strings and null through.
+        _ => return Err(invalid(one(path, empty))),
+    };
+    let Ok((_, bytes)) = AddressBech32Decoder::new(network).validate_and_decode(address) else {
+        let elsewhere = [
+            NetworkDefinition::mainnet(),
+            NetworkDefinition::stokenet(),
+            NetworkDefinition::simulator(),
+        ]
+        .iter()
+        .any(|n| {
+            AddressBech32Decoder::new(n)
+                .validate_and_decode(address)
+                .is_ok()
+        });
+        let message = if elsewhere {
+            format!(
+                "'{path}' doesn't belong to this network. Expected network Hrp suffix: {}",
+                network.hrp_suffix
+            )
+        } else {
+            not_bech32
+        };
+        return Err(invalid(one(path, message)));
+    };
     let bad = || {
         invalid(one(
             path,
             format!("'{path}' must be a valid Bech32M-encoded RadixAddress."),
         ))
     };
-    let address = address.as_str().ok_or_else(bad)?;
-    let (_, bytes) = AddressBech32Decoder::new(network)
-        .validate_and_decode(address)
-        .map_err(|_| bad())?;
     Ok((
         NodeId(bytes.try_into().map_err(|_| bad())?),
         address.to_owned(),
@@ -447,9 +500,15 @@ fn parse_at_version(value: &Value) -> Result<Option<u64>, Response> {
 }
 
 /// `cursor` and `at_ledger_state.state_version`; the Gateway wants the version with a cursor.
+///
+/// `limit_per_page` is checked here too: every page route refuses one at 0 or below, though
+/// only the ids page reads it (the others hold 100 items whatever it asks, as the Gateway's).
 fn parse_paging(value: &Value) -> Result<(Option<String>, Option<u64>), Response> {
+    parse_limit(value)?;
     let cursor = match value.get("cursor") {
+        // An empty cursor is no cursor, as at the Gateway.
         None | Some(Value::Null) => None,
+        Some(Value::String(c)) if c.is_empty() => None,
         Some(Value::String(c)) => Some(c.clone()),
         Some(_) => {
             return Err(invalid(one(
@@ -517,15 +576,35 @@ fn read_entity(
     Ok((state, rows))
 }
 
-/// `aggregation_level`: `Vault` or `Global` (the default).
+/// `aggregation_level`: `Global` (the default) or `Vault`, in any case and with spaces around,
+/// or the enum's numbers 1 and 2 (as a number or as text), as the Gateway reads it.
 fn parse_level(value: &Value) -> Result<bool, Response> {
-    match value.get("aggregation_level") {
-        None | Some(Value::Null) => Ok(false),
-        Some(Value::String(level)) if level == "Global" => Ok(false),
-        Some(Value::String(level)) if level == "Vault" => Ok(true),
-        Some(other) => Err(invalid(one(
+    let number = match value.get("aggregation_level") {
+        None | Some(Value::Null) => return Ok(false),
+        Some(Value::String(level)) => {
+            let level = level.trim();
+            if level.eq_ignore_ascii_case("global") {
+                return Ok(false);
+            }
+            if level.eq_ignore_ascii_case("vault") {
+                return Ok(true);
+            }
+            level.parse::<i64>().ok()
+        }
+        Some(Value::Number(n)) => n.as_i64(),
+        Some(_) => None,
+    };
+    match number {
+        Some(1) => Ok(false),
+        Some(2) => Ok(true),
+        Some(n) => Err(invalid(one(
+            "AggregationLevel",
+            format!("'Aggregation Level' has a range of values which does not include '{n}'."),
+        ))),
+        // The shape check lets nothing else through.
+        None => Err(invalid(one(
             "aggregation_level",
-            format!("requested value {other} was not found"),
+            "requested value was not found",
         ))),
     }
 }
@@ -559,11 +638,11 @@ async fn blocking(read: impl FnOnce() -> Response + Send + 'static) -> Response 
 }
 
 async fn fungibles(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
-    let value = match parse_body(&body) {
+    let value = match parse_body::<shapes::StateEntityFungiblesPageRequest>(&body) {
         Ok(value) => value,
         Err(refusal) => return refusal,
     };
-    let (owner, address) = match parse_address(&value, ("address", "Address"), &api.network) {
+    let (owner, address) = match parse_address(&value, ADDRESS, &api.network) {
         Ok(parsed) => parsed,
         Err(refusal) => return refusal,
     };
@@ -601,11 +680,11 @@ async fn fungibles(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
 }
 
 async fn non_fungibles(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
-    let value = match parse_body(&body) {
+    let value = match parse_body::<shapes::StateEntityNonFungiblesPageRequest>(&body) {
         Ok(value) => value,
         Err(refusal) => return refusal,
     };
-    let (owner, address) = match parse_address(&value, ("address", "Address"), &api.network) {
+    let (owner, address) = match parse_address(&value, ADDRESS, &api.network) {
         Ok(parsed) => parsed,
         Err(refusal) => return refusal,
     };
@@ -656,9 +735,8 @@ fn parse_owner_and_nf_resource(
     value: &Value,
     api: &ApiState,
 ) -> Result<(NodeId, NodeId), Response> {
-    let (owner, _) = parse_address(value, ("address", "Address"), &api.network)?;
-    let (resource, resource_address) =
-        parse_address(value, ("resource_address", "ResourceAddress"), &api.network)?;
+    let (owner, _) = parse_address(value, ADDRESS, &api.network)?;
+    let (resource, resource_address) = parse_address(value, RESOURCE_ADDRESS, &api.network)?;
     if resource.entity_type() != Some(EntityType::GlobalNonFungibleResourceManager) {
         return Err(invalid_entity(&resource_address));
     }
@@ -666,7 +744,7 @@ fn parse_owner_and_nf_resource(
 }
 
 async fn non_fungible_vaults(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
-    let value = match parse_body(&body) {
+    let value = match parse_body::<shapes::StateEntityNonFungibleResourceVaultsPageRequest>(&body) {
         Ok(value) => value,
         Err(refusal) => return refusal,
     };
@@ -725,7 +803,7 @@ fn parse_limit(value: &Value) -> Result<usize, Response> {
 }
 
 async fn non_fungible_ids(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
-    let value = match parse_body(&body) {
+    let value = match parse_body::<shapes::StateEntityNonFungibleIdsPageRequest>(&body) {
         Ok(value) => value,
         Err(refusal) => return refusal,
     };
@@ -733,11 +811,10 @@ async fn non_fungible_ids(State(api): State<Arc<ApiState>>, body: Bytes) -> Resp
         Ok(parsed) => parsed,
         Err(refusal) => return refusal,
     };
-    let (vault, vault_address) =
-        match parse_address(&value, ("vault_address", "VaultAddress"), &api.network) {
-            Ok(parsed) => parsed,
-            Err(refusal) => return refusal,
-        };
+    let (vault, vault_address) = match parse_address(&value, VAULT_ADDRESS, &api.network) {
+        Ok(parsed) => parsed,
+        Err(refusal) => return refusal,
+    };
     if !matches!(
         vault.entity_type(),
         Some(EntityType::InternalNonFungibleVault | EntityType::InternalFungibleVault)
@@ -753,9 +830,15 @@ async fn non_fungible_ids(State(api): State<Arc<ApiState>>, body: Bytes) -> Resp
         Err(refusal) => return refusal,
     };
     blocking(move || {
+        // The Gateway reads the vault's ids whoever holds it, whatever `address` and
+        // `resource_address` say (it echoes them): read the entity that holds it.
+        let holder = match holder(&api.store, &vault) {
+            Ok(holder) => holder.unwrap_or(owner),
+            Err(_) => return internal("the index does not read"),
+        };
         let (state, rows) = match read_entity(
             &api,
-            &owner,
+            &holder,
             at_version,
             EntityType::InternalNonFungibleVault,
         ) {
@@ -780,19 +863,15 @@ async fn non_fungible_ids(State(api): State<Arc<ApiState>>, body: Bytes) -> Resp
 }
 
 async fn fungible_vaults(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
-    let value = match parse_body(&body) {
+    let value = match parse_body::<shapes::StateEntityFungibleResourceVaultsPageRequest>(&body) {
         Ok(value) => value,
         Err(refusal) => return refusal,
     };
-    let (owner, _) = match parse_address(&value, ("address", "Address"), &api.network) {
+    let (owner, _) = match parse_address(&value, ADDRESS, &api.network) {
         Ok(parsed) => parsed,
         Err(refusal) => return refusal,
     };
-    let (resource, resource_address) = match parse_address(
-        &value,
-        ("resource_address", "ResourceAddress"),
-        &api.network,
-    ) {
+    let (resource, resource_address) = match parse_address(&value, RESOURCE_ADDRESS, &api.network) {
         Ok(parsed) => parsed,
         Err(refusal) => return refusal,
     };
