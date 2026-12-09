@@ -23,6 +23,20 @@ pub fn programmatic_json(
     type_id: LocalTypeId,
     encoder: &AddressBech32Encoder,
 ) -> Option<serde_json::Value> {
+    let mut json = programmatic_json_named(payload, schema, type_id, encoder)?;
+    unname_elements(&mut json);
+    Some(json)
+}
+
+/// As [`programmatic_json`], with each array's `element_name` kept, as the Gateway writes a
+/// component's state.
+#[must_use]
+pub fn programmatic_json_named(
+    payload: &[u8],
+    schema: &VersionedScryptoSchema,
+    type_id: LocalTypeId,
+    encoder: &AddressBech32Encoder,
+) -> Option<serde_json::Value> {
     let schema = schema.v1();
     validate_payload_against_schema::<ScryptoCustomExtension, _>(
         payload,
@@ -33,16 +47,14 @@ pub fn programmatic_json(
     )
     .ok()?;
     let raw = ScryptoRawPayload::new_from_valid_slice_with_checks(payload)?;
-    let mut json = serde_json::to_value(raw.serializable(SerializationParameters::WithSchema {
+    serde_json::to_value(raw.serializable(SerializationParameters::WithSchema {
         mode: SerializationMode::Programmatic,
         custom_context: ScryptoValueDisplayContext::with_optional_bech32(Some(encoder)),
         schema,
         type_id,
         depth_limit: SCRYPTO_SBOR_V1_MAX_DEPTH,
     }))
-    .ok()?;
-    unname_elements(&mut json);
-    Some(json)
+    .ok()
 }
 
 /// `payload` (SBOR with its prefix) as programmatic JSON without a schema, as the toolkit

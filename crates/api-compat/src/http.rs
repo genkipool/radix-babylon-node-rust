@@ -753,6 +753,23 @@ fn rows_at(
     at: u64,
     current: &LedgerState,
 ) -> Result<Vec<VaultRow>, Response> {
+    // The Gateway leaves an entity's royalty vault out of its resources.
+    let royalty = crate::details_state::royalty_vault(&api.store, owner, current.state_version)
+        .map_err(|_| internal("the index does not read"))?;
+    let rows = rows_at_all(api, owner, kind, at, current)?;
+    Ok(rows
+        .into_iter()
+        .filter(|row| Some(row.vault) != royalty)
+        .collect())
+}
+
+fn rows_at_all(
+    api: &ApiState,
+    owner: &NodeId,
+    kind: EntityType,
+    at: u64,
+    current: &LedgerState,
+) -> Result<Vec<VaultRow>, Response> {
     let rows =
         vault_rows(&api.store, owner, kind).map_err(|_| internal("the index does not read"))?;
     if at == current.state_version {

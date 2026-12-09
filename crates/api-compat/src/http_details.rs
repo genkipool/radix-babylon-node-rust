@@ -28,6 +28,7 @@ use super::{
     parse_body, parse_level, rows_at,
 };
 use crate::details::{ancestors, explicit_metadata, pre_allocated_details};
+use crate::details_state::{DetailsOptIns, entity_details};
 use crate::fungibles::{FungiblesRequest, PAGE_SIZE, page_from_rows};
 use crate::ledger::ledger_state;
 use crate::metadata::{Lookup, lookup, metadata_page, pre_allocated_page};
@@ -56,6 +57,7 @@ struct Asked {
     /// The explicit metadata keys, each once in the order asked: (name, its SBOR). `None`
     /// when none is asked (the Gateway then leaves `explicit_metadata` out).
     explicit: Option<Keys>,
+    details: DetailsOptIns,
 }
 
 /// `addresses`: 1 to 20, each a valid address of this network.
@@ -329,6 +331,9 @@ fn item(
             pre_allocated_details(node, enc)
                 .ok_or_else(|| internal("the pre-allocated entity's details do not encode"))?,
         )
+    } else if node.is_global() {
+        entity_details(&api.store, enc, node, at, asked.details)
+            .map_err(|_| internal("the index does not read"))?
     } else {
         None
     };
@@ -374,6 +379,11 @@ pub(super) async fn details(State(api): State<Arc<ApiState>>, body: Bytes) -> Re
         include_ids: opt_in(&value, "non_fungible_include_nfids"),
         ancestors: opt_in(&value, "ancestor_identities"),
         explicit,
+        details: DetailsOptIns {
+            royalty_config: opt_in(&value, "component_royalty_config"),
+            royalty_vault_balance: opt_in(&value, "component_royalty_vault_balance"),
+            package_royalty_vault_balance: opt_in(&value, "package_royalty_vault_balance"),
+        },
     };
     blocking(move || {
         let state = match state_for(&api, at_version) {

@@ -31,10 +31,10 @@ pub use nf_changes::{
 };
 pub use nf_schema::{
     BLUEPRINT_DEFINITIONS_PARTITION, DataWrite, KV_ENTRIES_PARTITION, KvWrite, NotAnEntry,
-    SCHEMAS_PARTITION, blueprint_definition_key, blueprint_type, blueprint_type_writes,
-    blueprint_types, data_type, entry_parts, entry_payload, entry_value, id_type, kv_type_writes,
-    kv_types, kv_writes, nf_data_type_writes, nf_data_writes, nf_id_type_writes, schema_entry,
-    schema_key, schema_writes, storage_order_place,
+    SCHEMAS_PARTITION, blueprint_definition, blueprint_definition_key, blueprint_type,
+    blueprint_type_writes, blueprint_types, data_type, entry_parts, entry_payload, entry_value,
+    id_type, kv_type_writes, kv_types, kv_writes, nf_data_type_writes, nf_data_writes,
+    nf_id_type_writes, object_info, schema_entry, schema_key, schema_writes, storage_order_place,
 };
 pub use substates::{
     MAIN_FIELDS_PARTITION, OWNER_ROLE_PARTITION, PACKAGE_VM_TYPE_PARTITION, ROLE_RULES_PARTITION,

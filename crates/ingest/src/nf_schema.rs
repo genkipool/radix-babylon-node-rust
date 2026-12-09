@@ -31,6 +31,15 @@ enum TypeInfoSubstate {
     GlobalAddressPhantom(ScryptoValue),
 }
 
+/// An object's info, from its `TypeInfo`: `None` when the substate is not an object's.
+#[must_use]
+pub fn object_info(type_info: &[u8]) -> Option<ObjectInfo> {
+    match scrypto_decode::<TypeInfoSubstate>(type_info).ok()? {
+        TypeInfoSubstate::Object(info) => Some(info),
+        _ => None,
+    }
+}
+
 /// The data type of a non-fungible resource, from its `TypeInfo`: `None` when the substate is
 /// not an object's or names no generic substitution.
 #[must_use]
@@ -344,7 +353,9 @@ pub fn blueprint_types(entry: &[u8]) -> Vec<(String, ScopedTypeId)> {
         .unwrap_or_default()
 }
 
-fn blueprint_definition(entry: &[u8]) -> Option<BlueprintDefinition> {
+/// A blueprint definition entry's definition (`V1(BlueprintDefinition)`).
+#[must_use]
+pub fn blueprint_definition(entry: &[u8]) -> Option<BlueprintDefinition> {
     let ScryptoValue::Enum {
         discriminator: 0,
         fields,
