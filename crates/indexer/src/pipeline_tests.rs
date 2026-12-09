@@ -3,7 +3,9 @@
 use radixd_index_store::{Batch, Store, Table};
 use radixd_ledger_types::RoundInfo;
 
-use super::{round_at, round_row, rounds_known_from, rounds_to_prune};
+use radixd_index_store::vault_history_key;
+
+use super::{history_to_prune, round_at, round_row, rounds_known_from, rounds_to_prune};
 
 fn round(n: u64) -> RoundInfo {
     RoundInfo {
@@ -76,4 +78,66 @@ fn no_window_a_short_ledger_or_a_small_limit_prune_less() {
         rounds_to_prune(&store, Some(1), 50, 1).unwrap(),
         [10u64.to_be_bytes().to_vec()]
     );
+}
+
+/// Vault A: a seed row at 5, then writes at 20, 30 and 45. Vault B: written at 25 only.
+fn store_with_history(dir: &std::path::Path) -> Store {
+    let store = Store::open(dir, false).unwrap();
+    let (a, b) = ([1u8; 30], [2u8; 30]);
+    store
+        .seed(&[(Table::VaultHistory, vault_history_key(&a, 5), vec![5])])
+        .unwrap();
+    let mut batch = Batch::new(1, 45);
+    for (vault, v) in [(a, 20u64), (b, 25), (a, 30), (a, 45)] {
+        batch.put(
+            Table::VaultHistory,
+            vault_history_key(&vault, v),
+            vec![u8::try_from(v).unwrap()],
+        );
+        batch.put(
+            Table::HistoryByVersion,
+            [&v.to_be_bytes()[..], &vault[..]].concat(),
+            Vec::new(),
+        );
+    }
+    store.commit(&batch).unwrap();
+    store
+}
+
+#[test]
+fn history_out_of_the_window_goes_but_each_vault_keeps_its_balance_at_the_floor() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = store_with_history(dir.path());
+    let (a, b) = ([1u8; 30], [2u8; 30]);
+    // Cursor 50, window 18: the floor is 32. A's balance there is the row at 30: the seed's
+    // row and the one at 20 go. B's only row, at 25, stays.
+    let deletes = history_to_prune(&store, Some(18), 50, 100).unwrap();
+    let mut batch = Batch::new(46, 50);
+    for (table, key) in deletes {
+        batch.delete(table, key);
+    }
+    store.commit(&batch).unwrap();
+    let keys = |vault: &[u8; 30]| -> Vec<Vec<u8>> {
+        store
+            .scan_prefix(Table::VaultHistory, vault)
+            .unwrap()
+            .into_iter()
+            .map(|(k, _)| k)
+            .collect()
+    };
+    assert_eq!(
+        keys(&a),
+        [vault_history_key(&a, 30), vault_history_key(&a, 45)]
+    );
+    assert_eq!(keys(&b), [vault_history_key(&b, 25)]);
+    // The entries before the floor are gone; 45's stays for later.
+    let entries: Vec<u64> = store
+        .scan_prefix(Table::HistoryByVersion, b"")
+        .unwrap()
+        .into_iter()
+        .map(|(k, _)| u64::from_be_bytes(k[..8].try_into().unwrap()))
+        .collect();
+    assert_eq!(entries, [45]);
+    // Without a window nothing goes.
+    assert!(history_to_prune(&store, None, 50, 100).unwrap().is_empty());
 }

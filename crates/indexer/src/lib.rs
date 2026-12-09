@@ -118,12 +118,22 @@ fn index_one(
                     vault_history_key(vault.as_bytes(), version),
                     attos(amount).to_vec(),
                 );
+                batch.put(
+                    Table::HistoryByVersion,
+                    [&version.to_be_bytes()[..], vault.as_bytes()].concat(),
+                    Vec::new(),
+                );
             }
             None => {
                 batch.delete(Table::VaultBalance, vault.as_bytes().to_vec());
                 batch.put(
                     Table::VaultHistory,
                     vault_history_key(vault.as_bytes(), version),
+                    Vec::new(),
+                );
+                batch.put(
+                    Table::HistoryByVersion,
+                    [&version.to_be_bytes()[..], vault.as_bytes()].concat(),
                     Vec::new(),
                 );
             }

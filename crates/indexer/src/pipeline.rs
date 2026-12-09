@@ -5,7 +5,7 @@
 use std::rc::Rc;
 
 use radix_common::prelude::*;
-use radixd_index_store::{Applied, Batch, Store, StoreError, Table};
+use radixd_index_store::{Applied, Batch, Store, StoreError, Table, vault_history_key};
 use radixd_ingest::Ancestry;
 use radixd_ledger_source::Transaction;
 use radixd_ledger_types::{
@@ -55,6 +55,61 @@ fn rounds_to_prune(
         .map_err(PipelineError::Store)
 }
 
+/// The `vault_history` rows a window of `window` versions behind `cursor` no longer needs,
+/// with the `history_by_version` entries that led to them (at most `limit` entries, oldest
+/// first): for each vault written before `cursor - window`, every row before its last one at or
+/// before that floor, which still gives its balance at every version from there on (a seed's
+/// rows included). None without a window.
+///
+/// # Errors
+/// The store's.
+fn history_to_prune(
+    store: &Store,
+    window: Option<u64>,
+    cursor: u64,
+    limit: usize,
+) -> Result<Vec<(Table, Vec<u8>)>, PipelineError> {
+    let Some(floor) = window.and_then(|w| cursor.checked_sub(w)) else {
+        return Ok(Vec::new());
+    };
+    let store_err = PipelineError::Store;
+    let mut out = Vec::new();
+    let mut done = std::collections::HashSet::new();
+    for entry in store
+        .keys_before(Table::HistoryByVersion, &floor.to_be_bytes(), limit)
+        .map_err(store_err)?
+    {
+        let vault = entry
+            .get(8..)
+            .filter(|v| v.len() == 30)
+            .ok_or(PipelineError::BadHistoryEntry)?
+            .to_vec();
+        out.push((Table::HistoryByVersion, entry));
+        if !done.insert(vault.clone()) {
+            continue;
+        }
+        let Some((kept, _)) = store
+            .last_at_or_before(Table::VaultHistory, &vault_history_key(&vault, floor))
+            .map_err(store_err)?
+            .filter(|(k, _)| k.starts_with(&vault))
+        else {
+            continue;
+        };
+        for key in store
+            .keys_between(
+                Table::VaultHistory,
+                &vault_history_key(&vault, 0),
+                &kept,
+                usize::MAX,
+            )
+            .map_err(store_err)?
+        {
+            out.push((Table::VaultHistory, key));
+        }
+    }
+    Ok(out)
+}
+
 /// The first version whose round the index knows (its first round update), `None` before any.
 ///
 /// # Errors
@@ -95,6 +150,8 @@ pub enum PipelineError {
     Store(StoreError),
     /// The checkpoint row is not a version and three roots.
     BadCheckpoint,
+    /// A `history_by_version` key that is not a version and a vault.
+    BadHistoryEntry,
 }
 
 /// What one page did.
@@ -220,6 +277,11 @@ impl Pipeline {
     fn prune_rounds(&self, batch: &mut Batch, cursor: u64) -> Result<(), PipelineError> {
         for key in rounds_to_prune(&self.store, self.round_window, cursor, ROUND_PRUNE_PER_PAGE)? {
             batch.delete(Table::Round, key);
+        }
+        for (table, key) in
+            history_to_prune(&self.store, self.round_window, cursor, ROUND_PRUNE_PER_PAGE)?
+        {
+            batch.delete(table, key);
         }
         Ok(())
     }

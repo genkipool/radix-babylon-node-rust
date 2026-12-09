@@ -41,10 +41,14 @@ pub enum Table {
     /// balances over time, for reads at an earlier version. A seed writes each vault's balance
     /// at its last write. See [`vault_history_key`].
     VaultHistory,
+    /// state version (8, big-endian) ‖ vault (30) → nothing: the `vault_history` rows the
+    /// indexer wrote, by version, so the ones that fall out of the kept window are found
+    /// without reading every vault. A seed's rows are not listed.
+    HistoryByVersion,
 }
 
 impl Table {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::EntityTx,
         Self::TxFee,
         Self::VaultBalance,
@@ -56,6 +60,7 @@ impl Table {
         Self::NfEntry,
         Self::NfOrder,
         Self::VaultHistory,
+        Self::HistoryByVersion,
     ];
 
     /// The column family's name.
@@ -73,6 +78,7 @@ impl Table {
             Self::NfEntry => "nf_entry",
             Self::NfOrder => "nf_order",
             Self::VaultHistory => "vault_history",
+            Self::HistoryByVersion => "history_by_version",
         }
     }
 }

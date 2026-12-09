@@ -237,9 +237,25 @@ impl Store {
         before: &[u8],
         limit: usize,
     ) -> Result<Vec<Vec<u8>>, StoreError> {
-        let iter = self
-            .db
-            .iterator_cf(self.family(table.cf_name()), rocksdb::IteratorMode::Start);
+        self.keys_between(table, &[], before, limit)
+    }
+
+    /// A table's keys from `from` (inclusive) to `before` (exclusive), in key order, at most
+    /// `limit` of them.
+    ///
+    /// # Errors
+    /// RocksDB's.
+    pub fn keys_between(
+        &self,
+        table: Table,
+        from: &[u8],
+        before: &[u8],
+        limit: usize,
+    ) -> Result<Vec<Vec<u8>>, StoreError> {
+        let iter = self.db.iterator_cf(
+            self.family(table.cf_name()),
+            rocksdb::IteratorMode::From(from, rocksdb::Direction::Forward),
+        );
         let mut out = Vec::new();
         for item in iter {
             if out.len() >= limit {
