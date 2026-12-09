@@ -240,6 +240,40 @@ pub struct StateNonFungibleIdsRequest {
     resource_address: Option<String>,
 }
 
+/// `/state/key-value-store/keys`.
+#[derive(Debug, Deserialize)]
+#[expect(dead_code, reason = "read only for its shape")]
+pub struct StateKeyValueStoreKeysRequest {
+    at_ledger_state: Option<LedgerStateSelector>,
+    cursor: Option<String>,
+    limit_per_page: Option<i32>,
+    key_value_store_address: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[expect(dead_code, reason = "read only for its shape")]
+struct StateKeyValueStoreDataRequestKeyItem {
+    key_hex: Option<String>,
+    key_json: Option<Value>,
+}
+
+/// `/state/key-value-store/data`.
+#[derive(Debug, Deserialize)]
+#[expect(dead_code, reason = "read only for its shape")]
+pub struct StateKeyValueStoreDataRequest {
+    at_ledger_state: Option<LedgerStateSelector>,
+    key_value_store_address: Option<String>,
+    keys: Option<Vec<Option<StateKeyValueStoreDataRequestKeyItem>>>,
+}
+
+impl Shape for StateKeyValueStoreKeysRequest {
+    const REQUIRED: &'static [&'static str] = &["key_value_store_address"];
+}
+
+impl Shape for StateKeyValueStoreDataRequest {
+    const REQUIRED: &'static [&'static str] = &["key_value_store_address", "keys"];
+}
+
 impl Shape for StateNonFungibleIdsRequest {
     const REQUIRED: &'static [&'static str] = &["resource_address"];
 }

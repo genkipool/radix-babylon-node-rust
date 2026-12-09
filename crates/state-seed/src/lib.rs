@@ -14,7 +14,6 @@ use std::time::{Duration, Instant};
 
 use radix_common::prelude::{EntityType, NodeId, ScopedTypeId, scrypto_encode};
 
-use radixd_index_store::kv_entry_value;
 use radixd_index_store::{
     MINT_PLACE_UNKNOWN, Store, StoreError, Table, blueprint_type_key, decode_entity_vault,
     decode_nf_location, decode_nf_mint, decode_vault_balance, entity_vault_value, nf_data_key,
@@ -22,12 +21,12 @@ use radixd_index_store::{
     nf_order_key, nf_order_value, vault_balance_value, vault_history_key,
 };
 use radixd_indexer::seed_end;
-use radixd_ingest::{
-    KV_ENTRIES_PARTITION, burned_ids, minted_ids, vault_creation_order, vault_id_changes,
-};
+use radixd_ingest::{burned_ids, minted_ids, vault_creation_order, vault_id_changes};
 use radixd_ledger_types::{LedgerHashes, RoundInfo, round_update};
 
 use crate::node_db::NodeDb;
+
+mod kv_seed;
 use crate::rules::{
     DataEntry, ID_INDEX_PARTITION, KvEntry, NF_DATA_PARTITION, SeedError, SeedRow, VaultFact,
     ancestry_rows, balance_changed_in, balance_leaf, creation_leaf, epoch_start_roots, node_key,
@@ -209,6 +208,16 @@ pub struct SeedReport {
     pub kv_entries: u64,
     pub kv_counts: u64,
     pub kv_types: u64,
+    /// Entry versions (the leaf's last write) checked against the receipts: the receipt at the
+    /// leaf's version writes the entry; moved back to the last receipt that did (read back);
+    /// or left as is. Keys whose first sighting a receipt's creating write gave (with their
+    /// place), and those left at their last write, place unknown.
+    pub kv_versions_confirmed: u64,
+    pub kv_versions_corrected: u64,
+    pub kv_versions_unverifiable: u64,
+    pub kv_first_seen_known: u64,
+    pub kv_first_seen_unknown: u64,
+    pub kv_scan_versions: u64,
     /// State-tree leaf lookups (balance versions, creation versions, ids), the tree nodes they
     /// read, and their time (inside the passes' times above).
     pub leaf_lookups: u64,
@@ -306,7 +315,7 @@ pub fn seed_with(
                 return data_rows(node, tip, data, &mut out, &mut report);
             }
             Some(VaultFact::Kv(entry)) => {
-                return kv_rows(node, tip, entry, &mut kv_count, &mut out, &mut report);
+                return kv_seed::kv_rows(node, tip, entry, &mut kv_count, &mut out, &mut report);
             }
             Some(
                 fact @ (VaultFact::Schema { .. }
@@ -340,7 +349,7 @@ pub fn seed_with(
     if let Some(last) = ids.take() {
         write_vault_ids(node, tip, last, &mut out, &mut report)?;
     }
-    count_row(tip, kv_count, &mut out, &mut report)?;
+    kv_seed::count_row(tip, kv_count, &mut out, &mut report)?;
     out.flush()?;
     report.substates_time = started.elapsed();
 
@@ -413,6 +422,7 @@ fn check_and_derive(
     verify_balance_versions(node, store, rewrite_scan, report)?;
     verify_location_versions(node, store, rewrite_scan, report)?;
     verify_mint_versions(node, store, rewrite_scan, report)?;
+    kv_seed::verify_kv_versions(node, store, rewrite_scan, report)?;
     write_mint_order(store)?;
     write_history_base(store)?;
     report.verify_time = started.elapsed();
@@ -483,69 +493,6 @@ fn type_rows(
         _ => return Ok(()),
     };
     out.push(row)?;
-    Ok(())
-}
-
-/// A key-value store's entry as it stands, at its leaf's version (its last write; earlier
-/// values are not in the node's state), and its key's first sighting there (the first write
-/// is not known: an entry rewritten since was first seen earlier); and the store's count.
-fn kv_rows(
-    node: &NodeDb,
-    tip: u64,
-    KvEntry {
-        store,
-        key,
-        sort,
-        value,
-        locked,
-    }: KvEntry,
-    kv_count: &mut Option<(NodeId, u64)>,
-    out: &mut Chunked<'_>,
-    report: &mut SeedReport,
-) -> Result<(), SeedFailure> {
-    // A store's entries come together: its count is done when another store's begin.
-    if kv_count.is_some_and(|(counted, _)| counted != store) {
-        count_row(tip, kv_count.take(), out, report)?;
-    }
-    kv_count.get_or_insert((store, 0)).1 += u64::from(value.is_some());
-    report.kv_entries += 1;
-    let leaf = node.upsert_version(tip, (node_key(&store), KV_ENTRIES_PARTITION, sort))?;
-    let store_key = [store.as_bytes(), &key[..]].concat();
-    out.push((
-        Table::KvEntry,
-        [&store_key[..], &leaf.to_be_bytes()].concat(),
-        kv_entry_value(value.as_deref(), locked),
-    ))?;
-    out.push((
-        Table::KvKey,
-        store_key,
-        nf_mint_value(leaf, MINT_PLACE_UNKNOWN),
-    ))?;
-    out.push((
-        Table::KvKeyOrder,
-        nf_mint_order_key(store.as_bytes(), leaf, MINT_PLACE_UNKNOWN, &key),
-        Vec::new(),
-    ))?;
-    Ok(())
-}
-
-/// A key-value store's count of entries holding a value, at the tip (none for a store with
-/// none: a count is 0 until its first row).
-fn count_row(
-    tip: u64,
-    count: Option<(NodeId, u64)>,
-    out: &mut Chunked<'_>,
-    report: &mut SeedReport,
-) -> Result<(), SeedFailure> {
-    let Some((store, count)) = count.filter(|(_, c)| *c > 0) else {
-        return Ok(());
-    };
-    report.kv_counts += 1;
-    out.push((
-        Table::KvCount,
-        [store.as_bytes(), &tip.to_be_bytes()[..]].concat(),
-        count.to_be_bytes().to_vec(),
-    ))?;
     Ok(())
 }
 

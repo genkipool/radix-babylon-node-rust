@@ -1,0 +1,140 @@
+#![allow(clippy::unwrap_used, reason = "test")]
+
+use radix_common::prelude::*;
+use radixd_index_store::MINT_PLACE_UNKNOWN;
+use radixd_ledger_types::{
+    ByPartition, BySubstate, LedgerStateChanges, LedgerTransactionOutcome,
+    LedgerTransactionReceipt, SubstateChangeAction,
+};
+
+use super::{Dating, apply, order_place, receipt_writes};
+
+fn node(kind: EntityType, n: u8) -> NodeId {
+    let mut bytes = [n; NodeId::LENGTH];
+    bytes[0] = kind as u8;
+    NodeId(bytes)
+}
+
+/// An entry holding `u8` `v`.
+fn entry(v: u8) -> Vec<u8> {
+    let unit = |d| ScryptoValue::Enum {
+        discriminator: d,
+        fields: vec![],
+    };
+    scrypto_encode(&ScryptoValue::Enum {
+        discriminator: 0,
+        fields: vec![ScryptoValue::Tuple {
+            fields: vec![
+                ScryptoValue::Enum {
+                    discriminator: 1,
+                    fields: vec![ScryptoValue::U8 { value: v }],
+                },
+                unit(0),
+            ],
+        }],
+    })
+    .unwrap()
+}
+
+fn receipt(changes: Vec<(NodeId, u8, SubstateChangeAction)>) -> LedgerTransactionReceipt {
+    let mut r = LedgerTransactionReceipt {
+        outcome: LedgerTransactionOutcome::Failure,
+        state_changes: LedgerStateChanges {
+            partition_level_changes: ByPartition {
+                by_node_id: index_map_new(),
+            },
+            substate_level_changes: BySubstate {
+                by_node_id: index_map_new(),
+            },
+        },
+        application_events: vec![],
+    };
+    for (kv, key, change) in changes {
+        r.state_changes
+            .substate_level_changes
+            .by_node_id
+            .entry(kv)
+            .or_insert_with(index_map_new)
+            .entry(PartitionNumber(64))
+            .or_insert_with(index_map_new)
+            .insert(SubstateKey::Map(scrypto_encode(&key).unwrap()), change);
+    }
+    r
+}
+
+fn item(kv: &NodeId, key: u8) -> Vec<u8> {
+    [kv.as_bytes(), &scrypto_encode(&key).unwrap()[..]].concat()
+}
+
+#[test]
+fn a_receipt_s_writes_give_each_creation_its_place() {
+    use SubstateChangeAction::{Create, Update};
+    let a = node(EntityType::InternalKeyValueStore, 3);
+    let b = node(EntityType::InternalKeyValueStore, 4);
+    let r = receipt(vec![
+        (a, 1, Create { new: entry(1) }),
+        (
+            a,
+            2,
+            Update {
+                new: entry(2),
+                previous: entry(1),
+            },
+        ),
+        (a, 3, Create { new: entry(3) }),
+        (b, 1, Create { new: entry(4) }),
+    ]);
+    let writes = receipt_writes(&r, 7).unwrap();
+    assert_eq!(writes.len(), 4);
+    assert_eq!(writes[&item(&a, 1)], Some(0));
+    assert_eq!(writes[&item(&a, 2)], None);
+    assert_eq!(writes[&item(&a, 3)], Some(1));
+    assert_eq!(writes[&item(&b, 1)], Some(2));
+    // Not an entry: the seed stops.
+    let bad = receipt(vec![(a, 1, Create { new: vec![1] })]);
+    assert!(receipt_writes(&bad, 7).is_err());
+}
+
+#[test]
+fn the_first_write_found_back_is_the_last_and_a_creation_the_first_sighting() {
+    let fresh = |leaf| Dating {
+        leaf,
+        last: None,
+        first: None,
+    };
+    let mut d = fresh(50);
+    // A write after the leaf is not this entry's state.
+    apply(&mut d, 60, Some(0));
+    assert_eq!((d.last, d.first), (None, None));
+    apply(&mut d, 40, None);
+    assert_eq!((d.last, d.first), (Some(40), None));
+    // An earlier write does not move the last one; a creation gives the first sighting.
+    apply(&mut d, 30, Some(2));
+    assert_eq!((d.last, d.first), (Some(40), Some((30, 2))));
+    apply(&mut d, 20, Some(5));
+    assert_eq!(d.first, Some((30, 2)));
+    // At the leaf itself.
+    let mut d = fresh(50);
+    apply(&mut d, 50, Some(1));
+    assert_eq!((d.last, d.first), (Some(50), Some((50, 1))));
+}
+
+#[test]
+fn unknown_places_follow_the_key_s_hash() {
+    assert_eq!(order_place(3, b"x"), 3);
+    let k = scrypto_encode(&1u8).unwrap();
+    let h = radix_common::crypto::hash(&k);
+    assert_eq!(
+        order_place(MINT_PLACE_UNKNOWN, &k),
+        u32::from_be_bytes(h.0[..4].try_into().unwrap())
+    );
+    // Stokenet's keys 0..4 first seen together, in the Gateway's order (newest id first).
+    let mut keys: Vec<u8> = (0..5).collect();
+    keys.sort_by_key(|n| {
+        std::cmp::Reverse(order_place(
+            MINT_PLACE_UNKNOWN,
+            &scrypto_encode(&u64::from(*n)).unwrap(),
+        ))
+    });
+    assert_eq!(keys, [2, 3, 0, 4, 1]);
+}

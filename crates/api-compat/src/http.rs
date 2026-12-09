@@ -40,6 +40,9 @@ use crate::non_fungibles::{
     NonFungiblesRequest, ids_page, non_fungibles_page, resource_vaults_page,
 };
 use crate::shapes;
+
+#[path = "http_kv.rs"]
+mod kv;
 use crate::status::{gateway_status, network_configuration};
 
 /// What the routes read.
@@ -394,6 +397,8 @@ pub fn router(state: Arc<ApiState>) -> Router {
         .route("/state/non-fungible/location", post(non_fungible_location))
         .route("/state/non-fungible/data", post(non_fungible_data))
         .route("/state/non-fungible/ids", post(minted_ids))
+        .route("/state/key-value-store/keys", post(kv::kv_keys))
+        .route("/state/key-value-store/data", post(kv::kv_data))
         .route("/state/entity/page/fungible-vaults", post(fungible_vaults))
         .route("/state/entity/page/non-fungibles", post(non_fungibles))
         .route(

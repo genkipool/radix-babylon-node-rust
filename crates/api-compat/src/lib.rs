@@ -8,6 +8,7 @@
 pub mod fungibles;
 pub mod guard;
 pub mod http;
+pub mod kv;
 pub mod ledger;
 pub mod location;
 pub mod minted;

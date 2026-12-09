@@ -71,27 +71,40 @@ pub fn data_schema(
     let row = store
         .lookup(Table::NfDataType, resource.as_bytes())?
         .ok_or(DataError::Malformed)?;
-    let (owner, ScopedTypeId(hash, type_id)) =
-        match scrypto_decode::<GenericSubstitution>(&row).map_err(|_| DataError::Malformed)? {
-            GenericSubstitution::Local(scoped) => (*resource, scoped),
-            GenericSubstitution::Remote(remote) => {
-                let package = remote.package_address.into_node_id();
-                let key = blueprint_type_key(
-                    package.as_bytes(),
-                    &remote.blueprint_name,
-                    &remote.type_name,
-                );
-                let row = store
-                    .lookup(Table::BlueprintType, &key)?
-                    .ok_or(DataError::Malformed)?;
-                let (hash, type_id) = row.split_at_checked(32).ok_or(DataError::Malformed)?;
-                let hash = SchemaHash(radix_common::crypto::Hash(
-                    hash.try_into().map_err(|_| DataError::Malformed)?,
-                ));
-                let type_id = scrypto_decode(type_id).map_err(|_| DataError::Malformed)?;
-                (package, ScopedTypeId(hash, type_id))
-            }
-        };
+    let substitution = scrypto_decode(&row).map_err(|_| DataError::Malformed)?;
+    substitution_schema(store, resource, &substitution)
+}
+
+/// The schema and type a generic substitution names: `owner`'s own (`Local`) or a package
+/// blueprint's (`Remote`).
+///
+/// # Errors
+/// [`DataError`].
+pub fn substitution_schema(
+    store: &Store,
+    owner: &NodeId,
+    substitution: &GenericSubstitution,
+) -> Result<(VersionedScryptoSchema, LocalTypeId), DataError> {
+    let (owner, ScopedTypeId(hash, type_id)) = match substitution.clone() {
+        GenericSubstitution::Local(scoped) => (*owner, scoped),
+        GenericSubstitution::Remote(remote) => {
+            let package = remote.package_address.into_node_id();
+            let key = blueprint_type_key(
+                package.as_bytes(),
+                &remote.blueprint_name,
+                &remote.type_name,
+            );
+            let row = store
+                .lookup(Table::BlueprintType, &key)?
+                .ok_or(DataError::Malformed)?;
+            let (hash, type_id) = row.split_at_checked(32).ok_or(DataError::Malformed)?;
+            let hash = SchemaHash(radix_common::crypto::Hash(
+                hash.try_into().map_err(|_| DataError::Malformed)?,
+            ));
+            let type_id = scrypto_decode(type_id).map_err(|_| DataError::Malformed)?;
+            (package, ScopedTypeId(hash, type_id))
+        }
+    };
     let schema = store
         .lookup(Table::Schema, &[owner.as_bytes(), &hash.0.0[..]].concat())?
         .ok_or(DataError::Malformed)?;

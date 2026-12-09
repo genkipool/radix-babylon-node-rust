@@ -209,3 +209,38 @@ pub struct NonFungibleIdsCollection {
     pub next_cursor: Option<String>,
     pub items: Vec<String>,
 }
+
+/// `StateKeyValueStoreKeysResponseItem`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct KeyValueStoreKeyItem {
+    pub key: ScryptoSborValue,
+    pub last_updated_at_state_version: u64,
+}
+
+/// `StateKeyValueStoreKeysResponse`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct KeyValueStoreKeysResponse {
+    pub ledger_state: LedgerState,
+    pub key_value_store_address: String,
+    pub total_count: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+    pub items: Vec<KeyValueStoreKeyItem>,
+}
+
+/// `StateKeyValueStoreDataResponseItem`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct KeyValueStoreDataItem {
+    pub key: ScryptoSborValue,
+    pub value: ScryptoSborValue,
+    pub last_updated_at_state_version: u64,
+    pub is_locked: bool,
+}
+
+/// `StateKeyValueStoreDataResponse`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct KeyValueStoreDataResponse {
+    pub ledger_state: LedgerState,
+    pub key_value_store_address: String,
+    pub entries: Vec<KeyValueStoreDataItem>,
+}
