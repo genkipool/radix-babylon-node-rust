@@ -40,6 +40,8 @@ type VaultIds = (NodeId, Option<NodeId>, Vec<(Vec<u8>, Vec<u8>)>);
 
 /// Rows written per atomic seed write.
 const CHUNK: usize = 50_000;
+/// Bytes of keys and values held before they are written: ids' data can be kilobytes each.
+const CHUNK_BYTES: usize = 32 << 20;
 
 /// Rows a whole-table pass holds at once (vault balances, locations, creation places): the
 /// pass's memory stays bounded however many rows mainnet has.
@@ -204,15 +206,26 @@ pub struct SeedReport {
     pub leaf_time: Duration,
 }
 
+/// Rows written `CHUNK` at a time, or sooner once they hold `CHUNK_BYTES`.
 struct Chunked<'a> {
     store: &'a Store,
     rows: Vec<SeedRow>,
+    bytes: usize,
 }
 
-impl Chunked<'_> {
+impl<'a> Chunked<'a> {
+    fn new(store: &'a Store) -> Self {
+        Chunked {
+            store,
+            rows: Vec::with_capacity(CHUNK),
+            bytes: 0,
+        }
+    }
+
     fn push(&mut self, row: SeedRow) -> Result<(), StoreError> {
+        self.bytes += row.1.len() + row.2.len();
         self.rows.push(row);
-        if self.rows.len() >= CHUNK {
+        if self.rows.len() >= CHUNK || self.bytes >= CHUNK_BYTES {
             self.flush()?;
         }
         Ok(())
@@ -222,6 +235,7 @@ impl Chunked<'_> {
         if !self.rows.is_empty() {
             self.store.seed(&self.rows)?;
             self.rows.clear();
+            self.bytes = 0;
         }
         Ok(())
     }
@@ -261,10 +275,7 @@ pub fn seed_with(
     };
 
     let started = Instant::now();
-    let mut out = Chunked {
-        store,
-        rows: Vec::with_capacity(CHUNK),
-    };
+    let mut out = Chunked::new(store);
     // A vault's ids come in one run (a node's substates are together), gathered then written.
     let mut ids: Option<VaultIds> = None;
     let mut last_resource: Option<(NodeId, NodeId)> = None;
@@ -707,10 +718,7 @@ fn verify_balance_versions(
     report: &mut SeedReport,
 ) -> Result<(), SeedFailure> {
     let mut unindexed = HashMap::new();
-    let mut out = Chunked {
-        store,
-        rows: Vec::with_capacity(CHUNK),
-    };
+    let mut out = Chunked::new(store);
     for piece in pieces(store, Table::VaultBalance) {
         let piece = piece?;
         let mut by_version: BTreeMap<u64, Vec<(NodeId, [u8; 24])>> = BTreeMap::new();
@@ -795,10 +803,7 @@ fn verify_location_versions(
     report: &mut SeedReport,
 ) -> Result<(), SeedFailure> {
     let mut pending: HashMap<Vec<u8>, (u64, Location)> = HashMap::new();
-    let mut out = Chunked {
-        store,
-        rows: Vec::with_capacity(CHUNK),
-    };
+    let mut out = Chunked::new(store);
     for piece in pieces(store, Table::NfLocation) {
         let piece = piece?;
         let mut by_version: BTreeMap<u64, Vec<(Vec<u8>, Location)>> = BTreeMap::new();
@@ -882,10 +887,7 @@ fn verify_mint_versions(
     report: &mut SeedReport,
 ) -> Result<(), SeedFailure> {
     let mut pending: HashMap<Vec<u8>, u64> = HashMap::new();
-    let mut out = Chunked {
-        store,
-        rows: Vec::with_capacity(CHUNK),
-    };
+    let mut out = Chunked::new(store);
     for piece in pieces(store, Table::NfMint) {
         let mut by_version: BTreeMap<u64, Vec<Vec<u8>>> = BTreeMap::new();
         for (key, value) in piece? {
@@ -938,10 +940,7 @@ fn verify_mint_versions(
 /// Each resource's ids in mint order, with its running count of minted ids, from the checked
 /// `nf_mint` rows (a resource's rows are together, keyed by it).
 fn write_mint_order(store: &Store) -> Result<(), SeedFailure> {
-    let mut out = Chunked {
-        store,
-        rows: Vec::with_capacity(CHUNK),
-    };
+    let mut out = Chunked::new(store);
     let mut current: Option<[u8; 30]> = None;
     let mut mints: Vec<(u64, u32, Vec<u8>)> = Vec::new();
     for piece in pieces(store, Table::NfMint) {
@@ -991,10 +990,7 @@ type VersionedBalance = (u64, [u8; 24]);
 /// Each vault's balance as the first row of its history, at its (checked) last write: reads at
 /// an earlier version can then go back as far as that.
 fn write_history_base(store: &Store) -> Result<(), SeedFailure> {
-    let mut out = Chunked {
-        store,
-        rows: Vec::with_capacity(CHUNK),
-    };
+    let mut out = Chunked::new(store);
     for piece in pieces(store, Table::VaultBalance) {
         for (vault, value) in piece? {
             let (attos, version) = decode_vault_balance(&value)
@@ -1057,10 +1053,7 @@ fn fill_creation_order(
     store: &Store,
     report: &mut SeedReport,
 ) -> Result<(), SeedFailure> {
-    let mut out = Chunked {
-        store,
-        rows: Vec::with_capacity(CHUNK),
-    };
+    let mut out = Chunked::new(store);
     for piece in pieces(store, Table::EntityVault) {
         let piece = piece?;
         let mut by_version: BTreeMap<u64, Vec<(Vec<u8>, NodeId)>> = BTreeMap::new();
