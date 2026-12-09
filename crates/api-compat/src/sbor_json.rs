@@ -45,6 +45,23 @@ pub fn programmatic_json(
     Some(json)
 }
 
+/// `payload` (SBOR with its prefix) as programmatic JSON without a schema, as the toolkit
+/// writes a value it is given no schema for (no type or field names); `None` when it is not
+/// valid Scrypto SBOR.
+#[must_use]
+pub fn programmatic_json_schemaless(
+    payload: &[u8],
+    encoder: &AddressBech32Encoder,
+) -> Option<serde_json::Value> {
+    let raw = ScryptoRawPayload::new_from_valid_slice_with_checks(payload)?;
+    serde_json::to_value(raw.serializable(SerializationParameters::Schemaless {
+        mode: SerializationMode::Programmatic,
+        custom_context: ScryptoValueDisplayContext::with_optional_bech32(Some(encoder)),
+        depth_limit: SCRYPTO_SBOR_V1_MAX_DEPTH,
+    }))
+    .ok()
+}
+
 /// Takes `element_name` out of every array in `json`.
 fn unname_elements(json: &mut serde_json::Value) {
     match json {

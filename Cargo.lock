@@ -1469,6 +1469,7 @@ dependencies = [
  "axum",
  "hex",
  "radix-common",
+ "radix-engine-interface",
  "radixd-index-store",
  "radixd-indexer",
  "radixd-ingest",
