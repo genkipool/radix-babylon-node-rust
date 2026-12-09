@@ -5,6 +5,7 @@
 //! [`model`] holds the answers' shapes; each route has a module that builds its answer from
 //! the index without I/O beyond reading it, so the HTTP layer only parses and serialises.
 
+pub mod details;
 pub mod fungibles;
 pub mod guard;
 pub mod http;

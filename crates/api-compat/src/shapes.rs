@@ -315,3 +315,37 @@ impl Shape for StateEntityNonFungibleIdsPageRequest {
 impl Shape for StateNonFungibleLookupRequest {
     const REQUIRED: &'static [&'static str] = &["non_fungible_ids", "resource_address"];
 }
+
+#[derive(Debug, Deserialize)]
+#[expect(dead_code, reason = "read only for its shape")]
+struct StateEntityDetailsOptIns {
+    #[serde(default)]
+    ancestor_identities: bool,
+    #[serde(default)]
+    component_royalty_config: bool,
+    #[serde(default)]
+    component_royalty_vault_balance: bool,
+    #[serde(default)]
+    package_royalty_vault_balance: bool,
+    #[serde(default)]
+    non_fungible_include_nfids: bool,
+    #[serde(default)]
+    dapp_two_way_links: bool,
+    #[serde(default)]
+    native_resource_details: bool,
+    explicit_metadata: Option<Vec<Option<String>>>,
+}
+
+/// `/state/entity/details`.
+#[derive(Debug, Deserialize)]
+#[expect(dead_code, reason = "read only for its shape")]
+pub struct StateEntityDetailsRequest {
+    at_ledger_state: Option<LedgerStateSelector>,
+    opt_ins: Option<StateEntityDetailsOptIns>,
+    addresses: Option<Vec<Option<String>>>,
+    aggregation_level: Option<Level>,
+}
+
+impl Shape for StateEntityDetailsRequest {
+    const REQUIRED: &'static [&'static str] = &["addresses"];
+}

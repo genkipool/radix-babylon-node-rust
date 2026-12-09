@@ -41,6 +41,8 @@ use crate::non_fungibles::{
 };
 use crate::shapes;
 
+#[path = "http_details.rs"]
+mod details;
 #[path = "http_kv.rs"]
 mod kv;
 #[path = "http_metadata.rs"]
@@ -402,6 +404,7 @@ pub fn router(state: Arc<ApiState>) -> Router {
         .route("/state/key-value-store/keys", post(kv::kv_keys))
         .route("/state/key-value-store/data", post(kv::kv_data))
         .route("/state/entity/page/metadata", post(metadata::metadata))
+        .route("/state/entity/details", post(details::details))
         .route("/state/entity/page/fungible-vaults", post(fungible_vaults))
         .route("/state/entity/page/non-fungibles", post(non_fungibles))
         .route(
@@ -591,6 +594,17 @@ fn parse_address(
         // The shape check lets only strings and null through.
         _ => return Err(invalid(one(path, empty))),
     };
+    Ok((decode_address(address, path, network)?, address.to_owned()))
+}
+
+/// An address's node, refused as the Gateway's `RadixAddressValidator` refuses it (`path` both
+/// where and what in its messages).
+fn decode_address(
+    address: &str,
+    path: &str,
+    network: &NetworkDefinition,
+) -> Result<NodeId, Response> {
+    let not_bech32 = format!("'{path}' must be a valid Bech32M-encoded RadixAddress.");
     let Ok((_, bytes)) = AddressBech32Decoder::new(network).validate_and_decode(address) else {
         let elsewhere = [
             NetworkDefinition::mainnet(),
@@ -619,10 +633,7 @@ fn parse_address(
             format!("'{path}' must be a valid Bech32M-encoded RadixAddress."),
         ))
     };
-    Ok((
-        NodeId(bytes.try_into().map_err(|_| bad())?),
-        address.to_owned(),
-    ))
+    Ok(NodeId(bytes.try_into().map_err(|_| bad())?))
 }
 
 /// `at_ledger_state`: absent or null for the top, else a `state_version` above 0 (the
@@ -717,36 +728,52 @@ fn read_entity(
     if at_version.is_none() {
         check_lag(api, "Read")?;
     }
-    let rows =
-        vault_rows(&api.store, owner, kind).map_err(|_| internal("the index does not read"))?;
     let state = match at_version {
-        None => current,
-        Some(at) if at == current.state_version => current,
+        None => current.clone(),
+        Some(at) if at == current.state_version => current.clone(),
         Some(at) => {
             let then = ledger_state_at(&api.store, network, at)
                 .map_err(|_| internal("the ledger state does not read"))?;
-            let refused = || invalid(one("AtLedgerState", not_readable(at, &current)));
-            let Some(then) = then.filter(|_| at < current.state_version) else {
-                return Err(refused());
-            };
-            let unchanged = unchanged_since(&api.store, owner, &rows, at)
-                .map_err(|_| internal("the index does not read"))?;
-            if unchanged {
-                return Ok((then, rows));
+            match then.filter(|_| at < current.state_version) {
+                Some(then) => then,
+                None => return Err(invalid(one("AtLedgerState", not_readable(at, &current)))),
             }
-            // Non-fungible pages would need each vault's ids then, which the index does not
-            // keep: only fungible vaults are read from their history.
-            if kind != EntityType::InternalFungibleVault {
-                return Err(refused());
-            }
-            return match vault_rows_at(&api.store, owner, kind, at) {
-                Ok(Some(rows_then)) => Ok((then, rows_then)),
-                Ok(None) => Err(refused()),
-                Err(_) => Err(internal("the index does not read")),
-            };
         }
     };
+    let rows = rows_at(api, owner, kind, state.state_version, &current)?;
     Ok((state, rows))
+}
+
+/// The entity's vaults of `kind` at version `at` (`current` the index's top): the current rows
+/// while the entity is as it was then; else, for fungible vaults, their history; else refused.
+fn rows_at(
+    api: &ApiState,
+    owner: &NodeId,
+    kind: EntityType,
+    at: u64,
+    current: &LedgerState,
+) -> Result<Vec<VaultRow>, Response> {
+    let rows =
+        vault_rows(&api.store, owner, kind).map_err(|_| internal("the index does not read"))?;
+    if at == current.state_version {
+        return Ok(rows);
+    }
+    let refused = || invalid(one("AtLedgerState", not_readable(at, current)));
+    let unchanged = unchanged_since(&api.store, owner, &rows, at)
+        .map_err(|_| internal("the index does not read"))?;
+    if unchanged {
+        return Ok(rows);
+    }
+    // Non-fungible pages would need each vault's ids then, which the index does not keep: only
+    // fungible vaults are read from their history.
+    if kind != EntityType::InternalFungibleVault {
+        return Err(refused());
+    }
+    match vault_rows_at(&api.store, owner, kind, at) {
+        Ok(Some(rows_then)) => Ok(rows_then),
+        Ok(None) => Err(refused()),
+        Err(_) => Err(internal("the index does not read")),
+    }
 }
 
 /// `aggregation_level`: `Global` (the default) or `Vault`, in any case and with spaces around,

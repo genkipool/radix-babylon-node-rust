@@ -398,3 +398,55 @@ pub struct EntityMetadataPageResponse {
     pub items: Vec<EntityMetadataItem>,
     pub address: String,
 }
+
+/// `EntityMetadataCollection`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct EntityMetadataCollection {
+    pub total_count: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+    pub items: Vec<EntityMetadataItem>,
+}
+
+/// `FungibleResourcesCollection` and `NonFungibleResourcesCollection`: the items are the
+/// pages' items, each with the resource's `explicit_metadata` when asked for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ResourcesCollection {
+    pub total_count: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+    pub items: Vec<serde_json::Value>,
+}
+
+/// `StateEntityDetailsResponseItemAncestorIdentities`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AncestorIdentities {
+    pub parent_address: String,
+    pub owner_address: String,
+    pub global_address: String,
+}
+
+/// `StateEntityDetailsResponseItem`. `details` is one of the `StateEntityDetailsResponse*Details`
+/// shapes, told by its `type`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct StateEntityDetailsItem {
+    pub address: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fungible_resources: Option<ResourcesCollection>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub non_fungible_resources: Option<ResourcesCollection>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ancestor_identities: Option<AncestorIdentities>,
+    pub metadata: EntityMetadataCollection,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub explicit_metadata: Option<EntityMetadataCollection>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub details: Option<serde_json::Value>,
+}
+
+/// `StateEntityDetailsResponse`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct StateEntityDetailsResponse {
+    pub ledger_state: LedgerState,
+    pub items: Vec<StateEntityDetailsItem>,
+}
