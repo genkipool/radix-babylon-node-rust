@@ -1,4 +1,4 @@
-# Threat model (kept per delivery; plan §4.6)
+# Threat model
 
 ## F1 — surface today
 
@@ -23,7 +23,7 @@ MCP server. Each input below says who can reach it and what stops misuse.
 
 Not exposed in F1: no listener on a public interface by default, no remote MCP, no iroh. Dangerous
 actions (shortening history, keys, binaries, public HTTP) are offered only to root on the local
-CLI until wallet approval exists (plan §3.7, F5).
+CLI until wallet approval exists (planned for F5).
 
 ## Fuzzing: how it is done in F1
 
@@ -41,7 +41,7 @@ deterministic mutation reaches less of the input space.
 
 ## Rules that hold from now on
 
-- Secrets never in `radixd.toml`, logs, metrics or `status` (plan §3.1).
+- Secrets never in `radixd.toml`, logs, metrics or `status`.
 - `unsafe` forbidden workspace-wide; any exception budgeted with a `SAFETY:` note.
-- Every reader of attacker-controlled bytes gets a fuzz target before it ships (plan §4.3).
+- Every reader of attacker-controlled bytes gets a fuzz target before it ships.
 - Every action that changes the node is decided by the service and audited before it runs.
