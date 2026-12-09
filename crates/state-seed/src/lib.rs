@@ -40,6 +40,46 @@ type VaultIds = (NodeId, Option<NodeId>, Vec<(Vec<u8>, Vec<u8>)>);
 /// Rows written per atomic seed write.
 const CHUNK: usize = 50_000;
 
+/// Rows a whole-table pass holds at once (vault balances, locations, creation places): the
+/// pass's memory stays bounded however many rows mainnet has.
+const PIECE: usize = 1_000_000;
+
+/// A table's rows in key order, `PIECE` at a time.
+struct Pieces<'a> {
+    store: &'a Store,
+    table: Table,
+    from: Option<Vec<u8>>,
+    size: usize,
+}
+
+impl Iterator for Pieces<'_> {
+    type Item = Result<Vec<radixd_index_store::Row>, SeedFailure>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let from = self.from.take()?;
+        match self.store.rows_from(self.table, &from, self.size) {
+            Err(e) => Some(Err(e.into())),
+            Ok(rows) if rows.is_empty() => None,
+            Ok(rows) => {
+                if rows.len() == self.size {
+                    // The smallest key after the piece's last.
+                    self.from = rows.last().map(|(k, _)| [&k[..], &[0]].concat());
+                }
+                Some(Ok(rows))
+            }
+        }
+    }
+}
+
+fn pieces(store: &Store, table: Table) -> Pieces<'_> {
+    Pieces {
+        store,
+        table,
+        from: Some(Vec::new()),
+        size: PIECE,
+    }
+}
+
 /// Why a seed stopped. Running it again redoes it from the start (its writes are absolute).
 #[derive(Debug)]
 pub enum SeedFailure {
@@ -566,41 +606,43 @@ fn verify_balance_versions(
     report: &mut SeedReport,
 ) -> Result<(), SeedFailure> {
     let mut unindexed = HashMap::new();
-    let mut by_version: BTreeMap<u64, Vec<(NodeId, [u8; 24])>> = BTreeMap::new();
-    for (vault, value) in store.scan_prefix(Table::VaultBalance, b"")? {
-        let vault =
-            NodeId(vault.as_slice().try_into().map_err(|_| {
-                SeedFailure::NodeLayout("a vault_balance key is not a node id".into())
-            })?);
-        let (attos, version) = decode_vault_balance(&value)
-            .ok_or_else(|| SeedFailure::NodeLayout("a malformed vault_balance value".into()))?;
-        by_version.entry(version).or_default().push((vault, attos));
-    }
     let mut out = Chunked {
         store,
         rows: Vec::with_capacity(CHUNK),
     };
-    for (version, vaults) in by_version {
-        let Some(receipt) = decoded_receipt(node, version)? else {
-            report.balance_versions_unverifiable += vaults.len() as u64;
-            continue;
-        };
-        for (vault, attos) in vaults {
-            if balance_changed_in(&receipt, &vault) {
-                report.balance_versions_confirmed += 1;
+    for piece in pieces(store, Table::VaultBalance) {
+        let piece = piece?;
+        let mut by_version: BTreeMap<u64, Vec<(NodeId, [u8; 24])>> = BTreeMap::new();
+        for (vault, value) in piece {
+            let vault = NodeId(vault.as_slice().try_into().map_err(|_| {
+                SeedFailure::NodeLayout("a vault_balance key is not a node id".into())
+            })?);
+            let (attos, version) = decode_vault_balance(&value)
+                .ok_or_else(|| SeedFailure::NodeLayout("a malformed vault_balance value".into()))?;
+            by_version.entry(version).or_default().push((vault, attos));
+        }
+        for (version, vaults) in by_version {
+            let Some(receipt) = decoded_receipt(node, version)? else {
+                report.balance_versions_unverifiable += vaults.len() as u64;
                 continue;
-            }
-            match last_real_change(node, store, &vault, version)? {
-                Some(real) => {
-                    report.balance_versions_corrected += 1;
-                    out.push((
-                        Table::VaultBalance,
-                        vault.as_bytes().to_vec(),
-                        vault_balance_value(attos, real),
-                    ))?;
+            };
+            for (vault, attos) in vaults {
+                if balance_changed_in(&receipt, &vault) {
+                    report.balance_versions_confirmed += 1;
+                    continue;
                 }
-                None => {
-                    unindexed.insert(vault, (version, attos));
+                match last_real_change(node, store, &vault, version)? {
+                    Some(real) => {
+                        report.balance_versions_corrected += 1;
+                        out.push((
+                            Table::VaultBalance,
+                            vault.as_bytes().to_vec(),
+                            vault_balance_value(attos, real),
+                        ))?;
+                    }
+                    None => {
+                        unindexed.insert(vault, (version, attos));
+                    }
                 }
             }
         }
@@ -651,38 +693,41 @@ fn verify_location_versions(
     rewrite_scan: u64,
     report: &mut SeedReport,
 ) -> Result<(), SeedFailure> {
-    let mut by_version: BTreeMap<u64, Vec<(Vec<u8>, Location)>> = BTreeMap::new();
-    for (key, value) in store.scan_prefix(Table::NfLocation, b"")? {
-        let (version, vault) = decode_nf_location(&value)
-            .ok_or_else(|| SeedFailure::NodeLayout("a malformed nf_location value".into()))?;
-        let (resource, id) = key.split_at_checked(NodeId::LENGTH).ok_or_else(|| {
-            SeedFailure::NodeLayout("an nf_location key shorter than a node id".into())
-        })?;
-        let event = match vault {
-            Some(vault) => [b"D", &vault[..], id].concat(),
-            None => [b"B", resource, id].concat(),
-        };
-        by_version
-            .entry(version)
-            .or_default()
-            .push((event, (key.clone(), vault)));
-    }
     let mut pending: HashMap<Vec<u8>, (u64, Location)> = HashMap::new();
     let mut out = Chunked {
         store,
         rows: Vec::with_capacity(CHUNK),
     };
-    for (version, rows) in by_version {
-        let Some(receipt) = decoded_receipt(node, version)? else {
-            report.location_versions_unverifiable += rows.len() as u64;
-            continue;
-        };
-        let events = location_events(&receipt, version)?;
-        for (event, location) in rows {
-            if events.contains(&event) {
-                report.location_versions_confirmed += 1;
-            } else {
-                pending.insert(event, (version, location));
+    for piece in pieces(store, Table::NfLocation) {
+        let piece = piece?;
+        let mut by_version: BTreeMap<u64, Vec<(Vec<u8>, Location)>> = BTreeMap::new();
+        for (key, value) in piece {
+            let (version, vault) = decode_nf_location(&value)
+                .ok_or_else(|| SeedFailure::NodeLayout("a malformed nf_location value".into()))?;
+            let (resource, id) = key.split_at_checked(NodeId::LENGTH).ok_or_else(|| {
+                SeedFailure::NodeLayout("an nf_location key shorter than a node id".into())
+            })?;
+            let event = match vault {
+                Some(vault) => [b"D", &vault[..], id].concat(),
+                None => [b"B", resource, id].concat(),
+            };
+            by_version
+                .entry(version)
+                .or_default()
+                .push((event, (key.clone(), vault)));
+        }
+        for (version, rows) in by_version {
+            let Some(receipt) = decoded_receipt(node, version)? else {
+                report.location_versions_unverifiable += rows.len() as u64;
+                continue;
+            };
+            let events = location_events(&receipt, version)?;
+            for (event, location) in rows {
+                if events.contains(&event) {
+                    report.location_versions_confirmed += 1;
+                } else {
+                    pending.insert(event, (version, location));
+                }
             }
         }
     }
@@ -723,14 +768,16 @@ fn write_history_base(store: &Store) -> Result<(), SeedFailure> {
         store,
         rows: Vec::with_capacity(CHUNK),
     };
-    for (vault, value) in store.scan_prefix(Table::VaultBalance, b"")? {
-        let (attos, version) = decode_vault_balance(&value)
-            .ok_or_else(|| SeedFailure::NodeLayout("a malformed vault_balance value".into()))?;
-        out.push((
-            Table::VaultHistory,
-            vault_history_key(&vault, version),
-            attos.to_vec(),
-        ))?;
+    for piece in pieces(store, Table::VaultBalance) {
+        for (vault, value) in piece? {
+            let (attos, version) = decode_vault_balance(&value)
+                .ok_or_else(|| SeedFailure::NodeLayout("a malformed vault_balance value".into()))?;
+            out.push((
+                Table::VaultHistory,
+                vault_history_key(&vault, version),
+                attos.to_vec(),
+            ))?;
+        }
     }
     out.flush()?;
     Ok(())
@@ -783,41 +830,80 @@ fn fill_creation_order(
     store: &Store,
     report: &mut SeedReport,
 ) -> Result<(), SeedFailure> {
-    let mut by_version: BTreeMap<u64, Vec<(Vec<u8>, NodeId)>> = BTreeMap::new();
-    for (key, value) in store.scan_prefix(Table::EntityVault, b"")? {
-        let (created, _) = decode_entity_vault(&value)
-            .ok_or_else(|| SeedFailure::NodeLayout("a malformed entity_vault value".into()))?;
-        let vault = key
-            .get(2 * NodeId::LENGTH..)
-            .and_then(|b| b.try_into().ok())
-            .map(NodeId)
-            .ok_or_else(|| {
-                SeedFailure::NodeLayout("an entity_vault key is not 3 node ids".into())
-            })?;
-        by_version.entry(created).or_default().push((key, vault));
-    }
     let mut out = Chunked {
         store,
         rows: Vec::with_capacity(CHUNK),
     };
-    for (version, rows) in by_version {
-        let Some(receipt) = decoded_receipt(node, version)? else {
-            report.creation_order_unknown += rows.len() as u64;
-            continue;
-        };
-        let order = vault_creation_order(&receipt)
-            .map_err(|e| SeedFailure::Rule(SeedError::Receipt(format!("{version}: {e:?}"))))?;
-        for (key, vault) in rows {
-            // The state tree says the vault was created here, so the receipt must create it.
-            let place = order.get(&vault).copied().ok_or_else(|| {
-                SeedFailure::Rule(SeedError::Receipt(format!(
-                    "{version} does not create {vault:?}, though the state tree says so"
-                )))
-            })?;
-            report.creation_order_known += 1;
-            out.push((Table::EntityVault, key, entity_vault_value(version, place)))?;
+    for piece in pieces(store, Table::EntityVault) {
+        let piece = piece?;
+        let mut by_version: BTreeMap<u64, Vec<(Vec<u8>, NodeId)>> = BTreeMap::new();
+        for (key, value) in piece {
+            let (created, _) = decode_entity_vault(&value)
+                .ok_or_else(|| SeedFailure::NodeLayout("a malformed entity_vault value".into()))?;
+            let vault = key
+                .get(2 * NodeId::LENGTH..)
+                .and_then(|b| b.try_into().ok())
+                .map(NodeId)
+                .ok_or_else(|| {
+                    SeedFailure::NodeLayout("an entity_vault key is not 3 node ids".into())
+                })?;
+            by_version.entry(created).or_default().push((key, vault));
+        }
+        for (version, rows) in by_version {
+            let Some(receipt) = decoded_receipt(node, version)? else {
+                report.creation_order_unknown += rows.len() as u64;
+                continue;
+            };
+            let order = vault_creation_order(&receipt)
+                .map_err(|e| SeedFailure::Rule(SeedError::Receipt(format!("{version}: {e:?}"))))?;
+            for (key, vault) in rows {
+                // The state tree says the vault was created here, so the receipt must create it.
+                let place = order.get(&vault).copied().ok_or_else(|| {
+                    SeedFailure::Rule(SeedError::Receipt(format!(
+                        "{version} does not create {vault:?}, though the state tree says so"
+                    )))
+                })?;
+                report.creation_order_known += 1;
+                out.push((Table::EntityVault, key, entity_vault_value(version, place)))?;
+            }
         }
     }
     out.flush()?;
     Ok(())
+}
+
+#[cfg(test)]
+mod piece_tests {
+    #![allow(clippy::unwrap_used, reason = "test")]
+
+    use radixd_index_store::{Batch, Store, Table};
+
+    #[test]
+    fn a_table_read_in_pieces_gives_every_row_once_in_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path(), false).unwrap();
+        // Keys where one is a prefix of the next: the piece boundary must not skip `ab`.
+        let keys: Vec<Vec<u8>> = vec![
+            b"a".to_vec(),
+            b"ab".to_vec(),
+            b"b".to_vec(),
+            b"b\0".to_vec(),
+            b"c".to_vec(),
+        ];
+        let mut batch = Batch::new(1, 1);
+        for k in &keys {
+            batch.put(Table::Parent, k.clone(), vec![1]);
+        }
+        store.commit(&batch).unwrap();
+        for size in [1, 2, 3, 5, 6] {
+            let pieces = super::Pieces {
+                store: &store,
+                table: Table::Parent,
+                from: Some(Vec::new()),
+                size,
+            };
+            let read: Vec<Vec<u8>> = pieces.flat_map(|p| p.unwrap()).map(|(k, _)| k).collect();
+            assert_eq!(read, keys, "pieces of {size}");
+        }
+    }
 }

@@ -179,6 +179,32 @@ impl Store {
         Ok(out)
     }
 
+    /// A table's rows from `from` (inclusive) in key order, at most `limit` of them: a whole
+    /// table read in bounded pieces.
+    ///
+    /// # Errors
+    /// RocksDB's.
+    pub fn rows_from(
+        &self,
+        table: Table,
+        from: &[u8],
+        limit: usize,
+    ) -> Result<Vec<Row>, StoreError> {
+        let iter = self.db.iterator_cf(
+            self.family(table.cf_name()),
+            rocksdb::IteratorMode::From(from, rocksdb::Direction::Forward),
+        );
+        let mut out = Vec::new();
+        for item in iter {
+            if out.len() >= limit {
+                break;
+            }
+            let (key, value) = item?;
+            out.push((key.to_vec(), value.to_vec()));
+        }
+        Ok(out)
+    }
+
     /// Rows starting with `prefix`, greatest key first, from `from` down (inclusive; `None`
     /// starts at the prefix's greatest key), at most `limit` of them.
     ///
