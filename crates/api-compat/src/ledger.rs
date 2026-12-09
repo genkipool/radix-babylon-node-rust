@@ -52,7 +52,9 @@ pub fn ledger_state_at(
     }))
 }
 
-/// Unix milliseconds as the Gateway writes them: `YYYY-MM-DDTHH:MM:SS.mmmZ`, UTC.
+/// Unix milliseconds as the Gateway writes them: .NET's `yyyy-MM-ddTHH:mm:ss.FFFFFFFK` in UTC,
+/// which drops the fraction's trailing zeros and, when nothing is left, its point
+/// (`…:24.67Z`, `…:24Z`), as the recorded answers show.
 #[must_use]
 pub fn iso_millis(ms: i64) -> String {
     let secs = ms.div_euclid(1000);
@@ -60,8 +62,13 @@ pub fn iso_millis(ms: i64) -> String {
     let days = secs.div_euclid(86_400);
     let of_day = secs.rem_euclid(86_400);
     let (year, month, day) = civil_from_days(days);
+    let fraction = if millis == 0 {
+        String::new()
+    } else {
+        format!(".{millis:03}").trim_end_matches('0').to_owned()
+    };
     format!(
-        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{millis:03}Z",
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}{fraction}Z",
         of_day / 3600,
         of_day % 3600 / 60,
         of_day % 60
@@ -85,16 +92,68 @@ fn civil_from_days(days: i64) -> (i64, i64, i64) {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used, clippy::print_stdout, reason = "tests")]
+
     use super::iso_millis;
+
+    /// (year, month, day) to days since 1970-01-01 (H. Hinnant's `days_from_civil`).
+    fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+        let y = if m <= 2 { y - 1 } else { y };
+        let era = y.div_euclid(400);
+        let yoe = y - era * 400;
+        let mp = if m > 2 { m - 3 } else { m + 9 };
+        let doy = (153 * mp + 2) / 5 + d - 1;
+        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+        era * 146_097 + doe - 719_468
+    }
+
+    /// `YYYY-MM-DDTHH:MM:SS[.f…]Z` back to Unix milliseconds.
+    fn parse(text: &str) -> i64 {
+        let n = |range: std::ops::Range<usize>| text[range].parse::<i64>().unwrap();
+        let days = days_from_civil(n(0..4), n(5..7), n(8..10));
+        let secs = days * 86_400 + n(11..13) * 3600 + n(14..16) * 60 + n(17..19);
+        let fraction = text[19..text.len() - 1].trim_start_matches('.');
+        let millis = if fraction.is_empty() {
+            0
+        } else {
+            format!("{fraction:0<3}")[..3].parse::<i64>().unwrap()
+        };
+        secs * 1000 + millis
+    }
+
+    /// Every timestamp in the recorded answers (`RADIXD_RECORDINGS`) comes out the same.
+    #[test]
+    fn recorded_timestamps_come_out_the_same() {
+        let Some(root) = std::env::var_os("RADIXD_RECORDINGS") else {
+            return;
+        };
+        let out = std::process::Command::new("sh")
+            .arg("-c")
+            .arg("zcat \"$0\"/*/*/*.jsonl.gz | grep -oE '\"proposer_round_timestamp\": ?\"[^\"]+\"' | cut -d'\"' -f4")
+            .arg(&root)
+            .output()
+            .unwrap();
+        let text = String::from_utf8(out.stdout).unwrap();
+        let mut checked = 0;
+        for stamp in text.lines() {
+            assert_eq!(iso_millis(parse(stamp)), stamp);
+            checked += 1;
+        }
+        assert!(checked > 0, "no timestamp found");
+        println!("recorded timestamps equal: {checked}");
+    }
 
     #[test]
     fn timestamps_come_out_as_the_gateway_writes_them() {
         for (ms, text) in [
-            (0, "1970-01-01T00:00:00.000Z"),
-            (1_765_234_567_890, "2025-12-08T22:56:07.890Z"),
+            (0, "1970-01-01T00:00:00Z"),
+            (1_765_234_567_890, "2025-12-08T22:56:07.89Z"),
+            (1_765_234_567_891, "2025-12-08T22:56:07.891Z"),
+            (1_765_234_567_600, "2025-12-08T22:56:07.6Z"),
             (1_798_761_599_999, "2026-12-31T23:59:59.999Z"),
-            (951_782_400_000, "2000-02-29T00:00:00.000Z"),
+            (951_782_400_000, "2000-02-29T00:00:00Z"),
             (4_102_444_800_123, "2100-01-01T00:00:00.123Z"),
+            (1_796_772_330_379, "2026-12-08T23:25:30.379Z"),
         ] {
             assert_eq!(iso_millis(ms), text);
         }

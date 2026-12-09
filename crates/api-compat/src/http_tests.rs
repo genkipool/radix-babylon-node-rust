@@ -121,7 +121,7 @@ fn an_account_page_is_served_with_the_ledger_state_of_the_index() {
             json!({
                 "network": "stokenet",
                 "state_version": 50,
-                "proposer_round_timestamp": "2025-12-08T22:56:07.890Z",
+                "proposer_round_timestamp": "2025-12-08T22:56:07.89Z",
                 "epoch": 9,
                 "round": 4
             })
