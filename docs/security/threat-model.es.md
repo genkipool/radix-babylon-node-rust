@@ -1,0 +1,51 @@
+# Modelo de amenazas
+
+[English](threat-model.md) · [Seguridad](../../SECURITY.es.md)
+
+## F1 — superficie actual
+
+`radixd` supervisa el nodo Java oficial y le añade una CLI de operación, un socket de
+administración y un servidor MCP. Cada entrada siguiente indica quién puede alcanzarla y qué
+impide su abuso.
+
+| Entrada | Quién la controla | Tratamiento | Pruebas |
+|---|---|---|---|
+| `radixd.toml` | el operador (o quien pueda escribir en el directorio de configuración) | analizado con `toml`, claves y valores desconocidos rechazados, versión de esquema comprobada; los valores nunca llegan a una shell ni ejecutan nada | fuzz (`config/src/fuzz_tests.rs`) |
+| entorno `RADIXD_<SECCIÓN>__<CLAVE>` | el operador, systemd, contenedores | solo se aceptan claves conocidas; los errores nombran la variable, nunca su valor | unitarias |
+| línea de comandos | el usuario local | conjunto fijo de órdenes; órdenes desconocidas salen con código 2; las acciones que abren APIs a la red o sustituyen datos piden `--yes` | unitarias, integración |
+| socket de administración `radix/admin/1` | procesos locales que puedan abrir el socket | creado con permisos `0600` (solo el usuario del nodo y root); el uid/pid del llamante vienen del kernel (`SO_PEERCRED`), nunca de la petición; cada cliente tiene una línea de como máximo 4 KiB y 200 ms en total para enviarla; el socket nunca espera por un cliente (conexiones no bloqueantes, cada pasada lee solo lo que ha llegado, siempre se responde una línea completa y se mantienen como máximo 64 conexiones sin terminar descartando la más antigua primero), de modo que clientes lentos, por muchos que sean, no retrasan la supervisión: con 32 clientes goteando `status` responde en 1 ms y SIGTERM detiene `radixd` en 0,11 s (`tests/memory_budget.rs`, `bench/probes/admin_slow_clients.py`); forma exacta comprobada; los ajustes son peligrosos salvo los de la lista permitida, y los peligrosos requieren root; cada acción se añade a un registro de auditoría `0600` **antes** de ejecutarse y se rechaza si esa escritura falla; el registro rota a los 8 MiB conservando un archivo anterior, para que una inundación de peticiones rechazadas no llene el disco | fuzz (`admin-core/src/fuzz_tests.rs`), unitarias, integración (`tests/actions.rs`) |
+| MCP por stdio | el agente de IA lanzado por el operador | líneas limitadas a 64 KiB y argumentos a 1 KiB; las herramientas de lectura devuelven solo conteos y resúmenes (sin direcciones de pares); las herramientas de acción solo *piden* al socket de administración (`config_set` solo se ofrece donde `radixd` puede escribir `radixd.toml`), de modo que el servicio aplica los mismos niveles y auditoría que para la CLI | fuzz (`mcp/src/fuzz_tests.rs`), inspector oficial de MCP |
+| escucha de métricas (TCP) | procesos locales (loopback) | solo loopback: cualquier otra dirección de escucha se rechaza al validar la configuración; cabecera de petición acotada, tiempos límite por cliente; sirve solo contadores, nunca configuración ni secretos | unitarias |
+| descargas HTTPS (`init`, `update`, `snapshot fetch`) | el servidor de *releases* o quien publique un snapshot | `curl` limitado a `--proto =https` (y `file:` para snapshots locales), TLS ≥ 1.2; las versiones del nodo se comprueban contra sumas sha256 compiladas en `radix-cli`; el JSON de *releases* y los manifiestos de snapshot se tratan como texto no confiable | fuzz (`cli/src/parser_fuzz_tests.rs`) |
+| archivo de snapshot | quien lo haya publicado | sha256 verificado antes de usarlo; listado antes de descomprimir y rechazado si alguna entrada sale de `state_manager/` (rutas absolutas, `..`); descomprimido con `--no-same-owner`; nunca incluye pares, `safety_store`, claves ni ajustes; la base anterior se conserva y se restaura si el nodo no vuelve sano | fuzz, unitarias, prueba en VM |
+| contraseña del keystore | el operador en cada arranque | leída mediante `systemd-ask-password` o un fichero de credencial; nunca en `radixd.toml`, logs, métricas ni `status`; nunca como argumento. Por defecto llega al nodo oficial de la única forma que este lee, en su entorno (`RADIX_NODE_KEYSTORE_PASSWORD`), legible por el usuario del nodo y root en `/proc/<pid>/environ`; con `[java] keystore_password_file = true` y el nodo del fork se pasa como ruta al fichero de credencial (`RADIX_NODE_KEYSTORE_PASSWORD_FILE`), de modo que no aparece en ningún entorno. El servicio desactiva los volcados de núcleo (`LimitCORE=0`) para que un fallo no la escriba en disco | unitarias, integración |
+| el propio servicio (`radixd systemd unit`, `init`) | un nodo o proceso `radixd` comprometido | corre con el usuario del nodo (`init` crea uno propio; `import`, el modo de ledger compartido y un `--user` existente reutilizan uno, por lo que `RemoveIPC=true`, que borra todos los objetos IPC System V y POSIX del usuario en cada parada, solo se activa cuando el usuario es exclusivo del nodo: creado por `init`, o `systemd unit --exclusive-user`), sin capacidades (`CapabilityBoundingSet=` vacío), `NoNewPrivileges`, `ProtectSystem=strict` con `ReadWritePaths` solo al ledger, la carpeta de trabajo del nodo, el archivo de datos de clases, el registro de auditoría y la carpeta de `radixd.toml`, `/tmp` y dispositivos privados, kernel, reloj, nombre de máquina, logs y `/proc` de otros ocultos, solo llamadas al sistema nativas de `@system-service`, familias de direcciones limitadas a unix, IPv4, IPv6 y netlink, `MemoryMax=90%`, sin volcados de núcleo; `systemd-analyze security` puntúa 1,6 (antes 7,5), con o sin `RemoveIPC`. `MemoryDenyWriteExecute` y `ProcSubset=pid` se omiten porque la JVM los necesita | unitarias (`systemd_cmd_tests.rs`, `RemoveIPC` en `init_cmd_tests.rs` e `init_shared_tests.rs`), probado en nodo de laboratorio |
+| `.config` y fichero de entorno del nodo | el operador | leídos solo para rutas y puertos; `import` lee la unidad creada por `babylon-nodecli` sin ejecutarla | unitarias |
+| ruta de *stream* de la Core API (N10a, fork) | clientes de la Core API (loopback por defecto) | tamaño de página 1–1000 y tope de bytes; historial podado responde 410 con la primera versión almacenada | diferencial en vivo frente al *stream* oficial, fuzzing de peticiones |
+| base de datos del ledger (fork) | el nodo | el *write-ahead log* se mantiene donde la compilación oficial lo reproduce, de modo que cualquiera de las dos compilaciones puede abrir la base de la otra sin perder escrituras; `radixd` también devuelve a su sitio antes de cada arranque y snapshot los logs que una compilación anterior del fork dejó en `state_manager/wal` | pruebas de interoperabilidad de RocksDB (fork), integración (`tests/wal_layout.rs`) |
+
+No expuesto en F1: sin escucha en interfaces públicas por defecto, sin MCP remoto, sin iroh. Las
+acciones peligrosas (acortar historial, claves, binarios, HTTP público) solo se ofrecen a root en
+la CLI local hasta que exista aprobación con wallet (prevista para F5).
+
+## Fuzzing: cómo se hace en F1
+
+Los analizadores controlados por un atacante se someten a pruebas deterministas de mutación que
+corren en cada pasada de QA con la toolchain estable fijada: entradas válidas mutadas byte a byte
+(estructura JSON insertada, pasos de ruta, números extremos, no ASCII), 20 000 casos por analizador
+por defecto y más con `RADIXD_FUZZ_CASES`, comprobando que nada entra en pánico y que todo lo
+aceptado cumple sus invariantes. Cubierto: `radixd.toml` y sus sobrescrituras, el manejador
+JSON-RPC de MCP, la línea de petición del socket de administración, el manifiesto y listado de
+archivos de snapshot, la punta de la Core API y el JSON de *releases*.
+
+`cargo-fuzz` guiado por cobertura (libFuzzer) necesita una toolchain nightly y no es hermético, por
+lo que no es puerta bloqueante en F1. Se añade como tarea programada junto a las pruebas de
+mutación con el primer analizador de bytes binarios más grandes: la decodificación SBOR del *stream*
+N10a en F2 (`ingest`), donde la mutación determinista cubre menos del espacio de entrada.
+
+## Reglas vigentes desde ahora
+
+- Nunca secretos en `radixd.toml`, logs, métricas ni `status`.
+- `unsafe` prohibido en todo el workspace; cualquier excepción lleva presupuesto y nota `SAFETY:`.
+- Todo lector de bytes controlados por un atacante tiene objetivo de fuzzing antes de publicarse.
+- Toda acción que cambia el nodo la decide el servicio y queda auditada antes de ejecutarse.
