@@ -836,21 +836,33 @@ fn parse_level(value: &Value) -> Result<bool, Response> {
     }
 }
 
-/// `opt_ins.explicit_metadata` asks for metadata the index does not keep yet: refused rather
-/// than answered without it.
-fn refuse_metadata(value: &Value) -> Result<(), Response> {
-    let asked = value
-        .get("opt_ins")
-        .and_then(|o| o.get("explicit_metadata"))
-        .and_then(Value::as_array)
-        .is_some_and(|keys| !keys.is_empty());
-    if asked {
-        return Err(invalid(one(
-            "OptIns.ExplicitMetadata",
-            "explicit_metadata is not available on this node yet",
-        )));
+/// A page answered with each item's resource's `explicit_metadata` when keys are asked, as the
+/// Gateway's `EntityStateQuerier` adds them (`MetadataMultiLookupQuery` at the page's version).
+fn page_with_metadata<P: Serialize>(
+    api: &ApiState,
+    enc: &AddressBech32Encoder,
+    page: P,
+    keys: Option<&details::Keys>,
+    at: u64,
+) -> Response {
+    let Some(keys) = keys else {
+        return (StatusCode::OK, axum::Json(page)).into_response();
+    };
+    let Ok(mut body) = serde_json::to_value(page) else {
+        return internal("an answer does not write");
+    };
+    let items = match body.get_mut("items").map(Value::take) {
+        Some(Value::Array(items)) => items,
+        _ => return internal("a page without items"),
+    };
+    let dec = AddressBech32Decoder::new(&api.network);
+    match details::with_resource_metadata(api, (enc, &dec), items, Some(keys), at) {
+        Ok(items) => {
+            body["items"] = Value::Array(items);
+            (StatusCode::OK, axum::Json(body)).into_response()
+        }
+        Err(refusal) => refusal,
     }
-    Ok(())
 }
 
 fn bad_cursor() -> Response {
@@ -877,9 +889,10 @@ async fn fungibles(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
         Ok(level) => level,
         Err(refusal) => return refusal,
     };
-    if let Err(refusal) = refuse_metadata(&value) {
-        return refusal;
-    }
+    let explicit = match details::parse_explicit(&value) {
+        Ok(keys) => keys,
+        Err(refusal) => return refusal,
+    };
     let (cursor, at_version) = match parse_paging(&value) {
         Ok(paging) => paging,
         Err(refusal) => return refusal,
@@ -897,8 +910,9 @@ async fn fungibles(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
             cursor: cursor.as_deref(),
         };
         let enc = AddressBech32Encoder::new(&api.network);
+        let at = state.state_version;
         match page_from_rows(rows, &enc, state, &request) {
-            Ok(page) => (StatusCode::OK, axum::Json(page)).into_response(),
+            Ok(page) => page_with_metadata(&api, &enc, page, explicit.as_ref(), at),
             Err(FungiblesError::BadCursor) => bad_cursor(),
             Err(_) => internal("the index does not read"),
         }
@@ -919,9 +933,10 @@ async fn non_fungibles(State(api): State<Arc<ApiState>>, body: Bytes) -> Respons
         Ok(level) => level,
         Err(refusal) => return refusal,
     };
-    if let Err(refusal) = refuse_metadata(&value) {
-        return refusal;
-    }
+    let explicit = match details::parse_explicit(&value) {
+        Ok(keys) => keys,
+        Err(refusal) => return refusal,
+    };
     let include_ids = value
         .get("opt_ins")
         .and_then(|o| o.get("non_fungible_include_nfids"))
@@ -948,8 +963,9 @@ async fn non_fungibles(State(api): State<Arc<ApiState>>, body: Bytes) -> Respons
             cursor: cursor.as_deref(),
         };
         let enc = AddressBech32Encoder::new(&api.network);
+        let at = state.state_version;
         match non_fungibles_page(&api.store, rows, &enc, state, &request) {
-            Ok(page) => (StatusCode::OK, axum::Json(page)).into_response(),
+            Ok(page) => page_with_metadata(&api, &enc, page, explicit.as_ref(), at),
             Err(FungiblesError::BadCursor) => bad_cursor(),
             Err(_) => internal("the index does not read"),
         }

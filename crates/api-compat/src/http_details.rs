@@ -46,7 +46,7 @@ const MAX_EXPLICIT_KEYS: usize = 20;
 const MAX_KEY_LENGTH: usize = 100;
 
 /// Explicit metadata keys: (name, its SBOR), each once in the order asked.
-type Keys = Vec<(String, Vec<u8>)>;
+pub(super) type Keys = Vec<(String, Vec<u8>)>;
 
 /// What the request asks for besides the addresses.
 #[derive(Debug, Clone)]
@@ -103,7 +103,7 @@ fn opt_in(value: &Value, name: &str) -> bool {
 }
 
 /// `opt_ins.explicit_metadata`: at most 20 keys, none blank nor over 100 characters.
-fn parse_explicit(value: &Value) -> Result<Option<Keys>, Response> {
+pub(super) fn parse_explicit(value: &Value) -> Result<Option<Keys>, Response> {
     let Some(keys) = value
         .get("opt_ins")
         .and_then(|o| o.get("explicit_metadata"))
@@ -184,14 +184,14 @@ fn entities(
 }
 
 /// The explicit metadata of the resource each item names (its `resource_address`).
-fn with_resource_metadata(
+pub(super) fn with_resource_metadata(
     api: &ApiState,
     (enc, dec): (&AddressBech32Encoder, &AddressBech32Decoder),
     items: Vec<Value>,
-    asked: &Asked,
+    keys: Option<&Keys>,
     at: u64,
 ) -> Result<Vec<Value>, Response> {
-    let Some(keys) = &asked.explicit else {
+    let Some(keys) = keys else {
         return Ok(items);
     };
     items
@@ -215,7 +215,7 @@ fn with_resource_metadata(
         .collect()
 }
 
-fn to_values<T: serde::Serialize>(items: Vec<T>) -> Result<Vec<Value>, Response> {
+pub(super) fn to_values<T: serde::Serialize>(items: Vec<T>) -> Result<Vec<Value>, Response> {
     items
         .into_iter()
         .map(|i| serde_json::to_value(i).map_err(|_| internal("an answer does not write")))
@@ -243,7 +243,13 @@ fn resources(
     let fungibles = ResourcesCollection {
         total_count: page.total_count,
         next_cursor: page.next_cursor,
-        items: with_resource_metadata(api, (enc, dec), to_values(page.items)?, asked, at)?,
+        items: with_resource_metadata(
+            api,
+            (enc, dec),
+            to_values(page.items)?,
+            asked.explicit.as_ref(),
+            at,
+        )?,
     };
     let rows = rows_at(api, node, EntityType::InternalNonFungibleVault, at, current)?;
     let request = NonFungiblesRequest {
@@ -257,7 +263,13 @@ fn resources(
     let non_fungibles = ResourcesCollection {
         total_count: page.total_count,
         next_cursor: page.next_cursor,
-        items: with_resource_metadata(api, (enc, dec), to_values(page.items)?, asked, at)?,
+        items: with_resource_metadata(
+            api,
+            (enc, dec),
+            to_values(page.items)?,
+            asked.explicit.as_ref(),
+            at,
+        )?,
     };
     Ok((fungibles, non_fungibles))
 }
