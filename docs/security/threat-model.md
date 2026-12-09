@@ -1,5 +1,7 @@
 # Threat model
 
+[Español](threat-model.es.md) · [Security](../../SECURITY.md)
+
 ## F1 — surface today
 
 `radixd` supervises the official Java node and gives it an operator CLI, an admin socket and an

@@ -13,4 +13,4 @@ binary, its admin socket, its MCP server, the systemd units it writes and the re
 scripts. Out of scope: the official Radix Java node and its libraries, which `radixd` runs as they
 are published.
 
-The threat model is in [`SEGURIDAD/threat-model.md`](SEGURIDAD/threat-model.md).
+The threat model is in [`docs/security/threat-model.md`](docs/security/threat-model.md).

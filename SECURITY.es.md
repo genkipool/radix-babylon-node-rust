@@ -13,4 +13,4 @@ el binario `radixd`, su socket de administración, su servidor MCP, las unidades
 y los scripts de compilación de lanzamientos. Fuera del alcance: el nodo oficial de Radix en Java
 y sus librerías, que `radixd` ejecuta tal como se publican.
 
-El modelo de amenazas está en [`SEGURIDAD/threat-model.md`](SEGURIDAD/threat-model.md).
+El modelo de amenazas está en [`docs/security/threat-model.es.md`](docs/security/threat-model.es.md).
