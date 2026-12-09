@@ -12,6 +12,7 @@ mod entity_changes;
 mod metadata;
 mod nf_changes;
 mod nf_schema;
+mod substates;
 
 pub use ancestry::{Ancestry, AncestryError, AncestryLookup, Learned, Parent, vault_resource};
 pub use balances::{
@@ -34,6 +35,11 @@ pub use nf_schema::{
     blueprint_types, data_type, entry_parts, entry_payload, entry_value, id_type, kv_type_writes,
     kv_types, kv_writes, nf_data_type_writes, nf_data_writes, nf_id_type_writes, schema_entry,
     schema_key, schema_writes, storage_order_place,
+};
+pub use substates::{
+    MAIN_FIELDS_PARTITION, OWNER_ROLE_PARTITION, PACKAGE_VM_TYPE_PARTITION, ROLE_RULES_PARTITION,
+    ROYALTY_CONFIG_PARTITION, ROYALTY_FIELDS_PARTITION, SubstateWrite, TYPE_INFO_PARTITION, kept,
+    substate_key_bytes, substate_writes,
 };
 
 /// The event a fungible vault emits when it pays a fee at finalization (radix-engine

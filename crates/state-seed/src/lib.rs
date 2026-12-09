@@ -18,7 +18,7 @@ use radixd_index_store::{
     MINT_PLACE_UNKNOWN, Store, StoreError, Table, blueprint_type_key, decode_entity_vault,
     decode_nf_location, decode_nf_mint, decode_vault_balance, entity_vault_value, nf_data_key,
     nf_data_value, nf_entry_value, nf_location_value, nf_mint_order_key, nf_mint_value,
-    nf_order_key, nf_order_value, vault_balance_value, vault_history_key,
+    nf_order_key, nf_order_value, substate_key, vault_balance_value, vault_history_key,
 };
 use radixd_indexer::seed_end;
 use radixd_ingest::{
@@ -31,8 +31,8 @@ use crate::node_db::NodeDb;
 mod kv_seed;
 use crate::rules::{
     DataEntry, ID_INDEX_PARTITION, KvEntry, NF_DATA_PARTITION, SeedError, SeedRow, VaultFact,
-    ancestry_rows, balance_changed_in, balance_leaf, creation_leaf, epoch_start_roots,
-    global_entity, node_key, vault_fact,
+    ancestry_rows, balance_changed_in, balance_leaf, creation_leaf, details_substate,
+    epoch_start_roots, global_entity, node_key, vault_fact,
 };
 pub use kv_seed::Dated;
 
@@ -226,6 +226,8 @@ pub struct SeedReport {
     pub metadata: Dated,
     /// Global entities, each dated by its `TypeInfo`'s leaf (its creation).
     pub global_entities: u64,
+    /// Substates entity details read (`substate`), each dated by its leaf.
+    pub details_substates: u64,
     /// State-tree leaf lookups (balance versions, creation versions, ids), the tree nodes they
     /// read, and their time (inside the passes' times above).
     pub leaf_lookups: u64,
@@ -309,7 +311,7 @@ pub fn seed_with(
     let mut counting = kv_seed::Counting::default();
     node.for_each(node_db::SUBSTATES, |key, value| {
         report.substates_read += 1;
-        global_row(node, tip, key, &mut out, &mut report)?;
+        entity_rows(node, tip, (key, value), &mut out, &mut report)?;
         let row = match vault_fact(key, value)? {
             None => return Ok(()),
             Some(VaultFact::Id { vault, id, sort }) => {
@@ -435,6 +437,38 @@ fn global_row(
             Table::GlobalEntity,
             entity.as_bytes().to_vec(),
             created.to_be_bytes().to_vec(),
+        ))?;
+    }
+    Ok(())
+}
+
+/// The rows of a global entity's substates: its creation, and the substates details read.
+fn entity_rows(
+    node: &NodeDb,
+    tip: u64,
+    substate: (&[u8], &[u8]),
+    out: &mut Chunked<'_>,
+    report: &mut SeedReport,
+) -> Result<(), SeedFailure> {
+    global_row(node, tip, substate.0, out, report)?;
+    details_row(node, tip, substate, out, report)
+}
+
+/// A substate entity details read, when `key` is one: as stored, at its leaf's version.
+fn details_row(
+    node: &NodeDb,
+    tip: u64,
+    (key, value): (&[u8], &[u8]),
+    out: &mut Chunked<'_>,
+    report: &mut SeedReport,
+) -> Result<(), SeedFailure> {
+    if let Some((entity, partition, kept, sort)) = details_substate(key)? {
+        report.details_substates += 1;
+        let written = node.upsert_version(tip, (node_key(&entity), partition, sort))?;
+        out.push((
+            Table::Substate,
+            substate_key(entity.as_bytes(), partition, &kept, written),
+            value.to_vec(),
         ))?;
     }
     Ok(())

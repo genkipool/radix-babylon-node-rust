@@ -266,6 +266,7 @@ fn index_one(
     index_data(batch, version, receipt)?;
     index_kv(batch, version, receipt, entries)?;
     metadata::index_metadata(batch, version, receipt, entries)?;
+    metadata::index_substates(batch, version, receipt);
     let mut touched: IndexSet<NodeId> = index_set_new();
     for c in entity_changes(receipt, ancestry).map_err(|e| IndexError::Changes(version, e))? {
         touched.insert(c.entity);

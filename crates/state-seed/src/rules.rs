@@ -199,6 +199,47 @@ pub fn global_entity(key: &[u8]) -> Result<Option<NodeId>, SeedError> {
     Ok((sort == FIELD_ZERO).then_some(node))
 }
 
+/// A substate entity details read: its node, partition, key as the index keeps it, and sort
+/// key as the node stores it (where its leaf is read).
+pub type DetailsSubstate = (NodeId, u8, Vec<u8>, Vec<u8>);
+
+/// The substate entity details read (see `radixd_ingest::kept`) this key is, if any.
+///
+/// # Errors
+/// A malformed key.
+pub fn details_substate(key: &[u8]) -> Result<Option<DetailsSubstate>, SeedError> {
+    let kind = key
+        .get(1 + HASHED_PREFIX)
+        .and_then(|b| EntityType::from_repr(*b));
+    let partition_byte = key.get(1 + HASHED_PREFIX + NodeId::LENGTH).copied();
+    let (Some(kind), Some(partition)) = (kind, partition_byte) else {
+        return Ok(None);
+    };
+    let package_collection = kind == EntityType::GlobalPackage && partition > 64;
+    if !kind.is_global() || !(matches!(partition, 0 | 3..=6 | 64) || package_collection) {
+        return Ok(None);
+    }
+    let (node, partition, sort) = substate_key(key)?;
+    // Maps: method royalties, role rules, and a package's collections; the rest are fields.
+    let is_map = matches!(partition, 4 | 6) || partition > 64;
+    let substate = if is_map {
+        SubstateKey::Map(map_key(node, sort)?.to_vec())
+    } else {
+        match sort {
+            [n] => SubstateKey::Field(*n),
+            // A collection where fields would be (an account locker's partition 64).
+            _ => return Ok(None),
+        }
+    };
+    if !radixd_ingest::kept(&node, partition, &substate) {
+        return Ok(None);
+    }
+    let Some(kept_key) = radixd_ingest::substate_key_bytes(&substate) else {
+        return Ok(None);
+    };
+    Ok(Some((node, partition, kept_key, sort.to_vec())))
+}
+
 /// The vault fact one substate gives, if any.
 ///
 /// # Errors

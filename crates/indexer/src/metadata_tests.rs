@@ -297,3 +297,82 @@ fn a_global_entity_is_kept_with_the_version_that_created_it() {
         Some(20u64.to_be_bytes().to_vec())
     );
 }
+
+/// A receipt writing `changes` to any substate (entity, partition, key, change).
+fn substate_receipt(
+    changes: Vec<(NodeId, u8, SubstateKey, SubstateChangeAction)>,
+) -> LedgerTransactionReceipt {
+    let mut r = receipt(vec![]);
+    for (entity, partition, key, change) in changes {
+        r.state_changes
+            .substate_level_changes
+            .by_node_id
+            .entry(entity)
+            .or_insert_with(index_map_new)
+            .entry(PartitionNumber(partition))
+            .or_insert_with(index_map_new)
+            .insert(key, change);
+    }
+    r
+}
+
+#[test]
+fn details_substates_are_kept_with_each_write_s_version() {
+    let sv = |n: u8| scrypto_encode(&n).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path(), false).unwrap();
+    let component = node(EntityType::GlobalGenericComponent, 1);
+    // Not kept: an internal entity.
+    let internal = node(EntityType::InternalGenericComponent, 2);
+    let rule_key = scrypto_encode("k").unwrap();
+    commit(
+        &store,
+        &[
+            (
+                10,
+                substate_receipt(vec![
+                    (component, 64, SubstateKey::Field(0), Create { new: sv(1) }),
+                    (internal, 64, SubstateKey::Field(0), Create { new: sv(1) }),
+                    (
+                        component,
+                        6,
+                        SubstateKey::Map(rule_key.clone()),
+                        Create { new: sv(5) },
+                    ),
+                ]),
+            ),
+            (
+                11,
+                substate_receipt(vec![
+                    (
+                        component,
+                        64,
+                        SubstateKey::Field(0),
+                        Update {
+                            new: sv(2),
+                            previous: sv(1),
+                        },
+                    ),
+                    (
+                        component,
+                        6,
+                        SubstateKey::Map(rule_key.clone()),
+                        Delete { previous: sv(5) },
+                    ),
+                ]),
+            ),
+        ],
+    );
+    let rows = store.scan_prefix(Table::Substate, &[]).unwrap();
+    let at =
+        |p: u8, k: &[u8], v: u64| radixd_index_store::substate_key(component.as_bytes(), p, k, v);
+    assert_eq!(
+        rows,
+        [
+            (at(6, &rule_key, 10), sv(5)),
+            (at(6, &rule_key, 11), vec![]),
+            (at(64, &[0], 10), sv(1)),
+            (at(64, &[0], 11), sv(2)),
+        ]
+    );
+}

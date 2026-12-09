@@ -104,10 +104,15 @@ pub enum Table {
     /// entities exist at a version (the Gateway's entity lookup). A seed dates an entity by
     /// its `TypeInfo`'s leaf, written when it was created.
     GlobalEntity,
+    /// global entity (30) ‖ partition (1) ‖ substate key (a field's index, or a map key's
+    /// SBOR) ‖ state version (8, big-endian) → the substate as stored after that transaction,
+    /// or nothing when it was deleted: the substates entity details read (see
+    /// `radixd_ingest::kept`). A seed writes each at its leaf's version. See [`substate_key`].
+    Substate,
 }
 
 impl Table {
-    pub const ALL: [Self; 30] = [
+    pub const ALL: [Self; 31] = [
         Self::EntityTx,
         Self::TxFee,
         Self::VaultBalance,
@@ -138,6 +143,7 @@ impl Table {
         Self::MetadataKeyOrder,
         Self::MetadataCount,
         Self::GlobalEntity,
+        Self::Substate,
     ];
 
     /// The column family's name.
@@ -174,6 +180,7 @@ impl Table {
             Self::MetadataKeyOrder => "metadata_key_order",
             Self::MetadataCount => "metadata_count",
             Self::GlobalEntity => "global_entity",
+            Self::Substate => "substate",
         }
     }
 }
@@ -457,4 +464,10 @@ pub fn nf_order_value(held: bool, id_key: &[u8]) -> Vec<u8> {
 pub fn decode_nf_order_value(value: &[u8]) -> Option<(bool, &[u8])> {
     let (held, id) = value.split_first()?;
     Some((*held != 0, id))
+}
+
+/// A [`Table::Substate`] key: `node ‖ partition ‖ key ‖ version`.
+#[must_use]
+pub fn substate_key(node: &[u8], partition: u8, key: &[u8], version: u64) -> Vec<u8> {
+    [node, &[partition], key, &version.to_be_bytes()].concat()
 }

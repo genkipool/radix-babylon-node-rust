@@ -1676,3 +1676,62 @@ fn metadata_whose_receipts_are_gone_is_seeded_at_its_leaf() {
         Some((2, radixd_index_store::MINT_PLACE_UNKNOWN))
     );
 }
+
+#[test]
+fn details_substates_are_seeded_as_stored_at_their_leaf() {
+    let component = node(EntityType::GlobalGenericComponent, 11);
+    let consensus = node(EntityType::GlobalConsensusManager, 12);
+    let rule = scrypto_encode("minter").unwrap();
+    let v = |n: u8| scrypto_encode(&n).unwrap();
+    let extra = vec![
+        (db_key(&component, 64, &[0]), v(1)),
+        (db_key(&component, 5, &[0]), v(2)),
+        (
+            db_key(&component, 6, &[&hash(&rule).0[..20], &rule[..]].concat()),
+            v(3),
+        ),
+        // Not kept: a component's collection, a locker's collection at 64, the consensus
+        // manager's fields.
+        (db_key(&component, 65, &[0]), v(4)),
+        (
+            db_key(
+                &node(EntityType::GlobalAccountLocker, 13),
+                64,
+                &[&hash(&rule).0[..20], &rule[..]].concat(),
+            ),
+            v(6),
+        ),
+        (db_key(&consensus, 64, &[0]), v(5)),
+    ];
+    let dir = tempfile::tempdir().unwrap();
+    let _node = write_node_full(
+        &dir.path().join("node"),
+        Some(3),
+        false,
+        &extra,
+        &History::default(),
+    );
+    let view = NodeDb::open_secondary(&dir.path().join("node"), &dir.path().join("sec")).unwrap();
+    let store = Store::open(&dir.path().join("index"), true).unwrap();
+    let report =
+        radixd_state_seed::seed_with(&view, &store, 100, radixd_state_seed::DEFAULT_REWRITE_SCAN)
+            .unwrap();
+    let at = |p: u8, k: &[u8]| radixd_index_store::substate_key(component.as_bytes(), p, k, 2);
+    assert_eq!(
+        store
+            .scan_prefix(Table::Substate, component.as_bytes())
+            .unwrap(),
+        [
+            (at(5, &[0]), v(2)),
+            (at(6, &rule), v(3)),
+            (at(64, &[0]), v(1))
+        ]
+    );
+    assert!(
+        store
+            .scan_prefix(Table::Substate, consensus.as_bytes())
+            .unwrap()
+            .is_empty()
+    );
+    assert!(report.details_substates >= 3);
+}

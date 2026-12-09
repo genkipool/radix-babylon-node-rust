@@ -4,11 +4,25 @@
 //! holding a value when it changes.
 
 use radix_common::prelude::NodeId;
-use radixd_index_store::{Batch, Table, kv_entry_value, nf_mint_order_key, nf_mint_value};
-use radixd_ingest::{global_entities_created, metadata_writes};
+use radixd_index_store::{
+    Batch, Table, kv_entry_value, nf_mint_order_key, nf_mint_value, substate_key,
+};
+use radixd_ingest::{global_entities_created, metadata_writes, substate_writes};
 use radixd_ledger_types::LedgerTransactionReceipt;
 
 use super::{IndexError, NfEntries};
+
+/// One transaction's writes to the substates entity details read, each kept with its version
+/// (a deletion as an empty value).
+pub(super) fn index_substates(batch: &mut Batch, version: u64, receipt: &LedgerTransactionReceipt) {
+    for write in substate_writes(receipt) {
+        batch.put(
+            Table::Substate,
+            substate_key(write.node.as_bytes(), write.partition, &write.key, version),
+            write.value.unwrap_or_default(),
+        );
+    }
+}
 
 /// One transaction's metadata writes, and the global entities it created.
 pub(super) fn index_metadata(
