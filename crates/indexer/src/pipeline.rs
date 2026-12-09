@@ -29,6 +29,32 @@ pub fn round_at(store: &Store, version: u64) -> Result<Option<RoundInfo>, Pipeli
         .transpose()
 }
 
+/// The round rows, at most `limit`, that a window of `window` versions behind `cursor` no
+/// longer needs: all those before the last one at or before `cursor - window`, which still
+/// gives the round of every version from there on. None without a window.
+///
+/// # Errors
+/// The store's.
+fn rounds_to_prune(
+    store: &Store,
+    window: Option<u64>,
+    cursor: u64,
+    limit: usize,
+) -> Result<Vec<Vec<u8>>, PipelineError> {
+    let Some(floor) = window.and_then(|w| cursor.checked_sub(w)) else {
+        return Ok(Vec::new());
+    };
+    let Some((keep, _)) = store
+        .last_at_or_before(Table::Round, &floor.to_be_bytes())
+        .map_err(PipelineError::Store)?
+    else {
+        return Ok(Vec::new());
+    };
+    store
+        .keys_before(Table::Round, &keep, limit)
+        .map_err(PipelineError::Store)
+}
+
 /// The first version whose round the index knows (its first round update), `None` before any.
 ///
 /// # Errors
@@ -86,7 +112,15 @@ pub struct Pipeline {
     store: Rc<Store>,
     verifier: StreamVerifier,
     ancestry: Ancestry,
+    round_window: Option<u64>,
 }
+
+/// Versions behind the cursor whose round the index keeps by default (a few days of Stokenet,
+/// where every version can be a round update): older `at_ledger_state` reads are refused.
+pub const DEFAULT_ROUND_WINDOW: u64 = 1_000_000;
+
+/// Round rows deleted at most per page, so a first prune of a long table spreads over pages.
+const ROUND_PRUNE_PER_PAGE: usize = 10_000;
 
 fn encode_checkpoint(version: u64, roots: &LedgerHashes) -> Vec<u8> {
     [
@@ -171,7 +205,23 @@ impl Pipeline {
             store,
             verifier,
             ancestry,
+            round_window: Some(DEFAULT_ROUND_WINDOW),
         })
+    }
+
+    /// Keeps the rounds of the last `window` versions behind the cursor (`None`: all of them).
+    #[must_use]
+    pub const fn with_round_window(mut self, window: Option<u64>) -> Self {
+        self.round_window = window;
+        self
+    }
+
+    /// Deletes into `batch` the round rows no longer needed once the cursor is at `cursor`.
+    fn prune_rounds(&self, batch: &mut Batch, cursor: u64) -> Result<(), PipelineError> {
+        for key in rounds_to_prune(&self.store, self.round_window, cursor, ROUND_PRUNE_PER_PAGE)? {
+            batch.delete(Table::Round, key);
+        }
+        Ok(())
     }
 
     /// The first version the next page must start at.
@@ -232,6 +282,9 @@ impl Pipeline {
         for (key, value) in rounds {
             batch.put(Table::Round, key, value);
         }
+        if let Some(&(last, _)) = fresh.last() {
+            self.prune_rounds(&mut batch, last)?;
+        }
         match self.store.commit(&batch) {
             Ok(Applied::Written | Applied::AlreadyApplied) => self.ancestry.committed(),
             Err(e) => {
@@ -269,3 +322,7 @@ mod tests {
         assert_eq!(decode_checkpoint(&[row.clone(), vec![0]].concat()), None);
     }
 }
+
+#[cfg(test)]
+#[path = "pipeline_tests.rs"]
+mod round_window_tests;

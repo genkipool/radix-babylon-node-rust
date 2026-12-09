@@ -227,6 +227,33 @@ impl Store {
             .map(|(k, v)| (k.to_vec(), v.to_vec())))
     }
 
+    /// A table's first keys, in key order, all below `before`, at most `limit` of them.
+    ///
+    /// # Errors
+    /// RocksDB's.
+    pub fn keys_before(
+        &self,
+        table: Table,
+        before: &[u8],
+        limit: usize,
+    ) -> Result<Vec<Vec<u8>>, StoreError> {
+        let iter = self
+            .db
+            .iterator_cf(self.family(table.cf_name()), rocksdb::IteratorMode::Start);
+        let mut out = Vec::new();
+        for item in iter {
+            if out.len() >= limit {
+                break;
+            }
+            let (key, _) = item?;
+            if &*key >= before {
+                break;
+            }
+            out.push(key.to_vec());
+        }
+        Ok(out)
+    }
+
     /// The row with the smallest key at or after `key`, if any.
     ///
     /// # Errors

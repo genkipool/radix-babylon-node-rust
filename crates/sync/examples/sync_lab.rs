@@ -1,4 +1,5 @@
-//! Measures a sync: `sync_lab <core api url> <network> <index dir> <until version>`; prints
+//! Measures a sync: `sync_lab <core api url> <network> <index dir> <until version>
+//! [round window | all]`; prints
 //! progress every 50 pages and, at the end, speed, the network's share and peak RSS.
 
 use std::rc::Rc;
@@ -17,8 +18,26 @@ fn peak_rss_mib() -> u64 {
 
 fn main() -> Result<(), String> {
     let args: Vec<String> = std::env::args().collect();
-    let [_, core_api, network, dir, until] = args.as_slice() else {
-        return Err("usage: sync_lab <core api url> <network> <index dir> <until version>".into());
+    let (core_api, network, dir, until, window) = match args.as_slice() {
+        [_, c, n, d, u] => (c, n, d, u, Some(radixd_indexer::DEFAULT_ROUND_WINDOW)),
+        [_, c, n, d, u, w] if w == "all" => (c, n, d, u, None),
+        [_, c, n, d, u, w] => (
+            c,
+            n,
+            d,
+            u,
+            Some(
+                w.parse()
+                    .map_err(|_| "the round window must be versions or all")?,
+            ),
+        ),
+        _ => {
+            return Err(
+                "usage: sync_lab <core api url> <network> <index dir> <until version> \
+                 [round window | all]"
+                    .into(),
+            );
+        }
     };
     let until: u64 = until.parse().map_err(|_| "until must be a version")?;
     let store = Rc::new(
@@ -26,8 +45,9 @@ fn main() -> Result<(), String> {
             .map_err(|e| format!("{e:?}"))?,
     );
     let store_for_sizes = store.clone();
-    let mut pipeline =
-        radixd_indexer::Pipeline::resume(store, 1 << 20).map_err(|e| format!("{e:?}"))?;
+    let mut pipeline = radixd_indexer::Pipeline::resume(store, 1 << 20)
+        .map_err(|e| format!("{e:?}"))?
+        .with_round_window(window);
     let source = radixd_sync::Source {
         core_api: core_api.clone(),
         network: network.clone(),

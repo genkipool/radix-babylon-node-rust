@@ -4,7 +4,8 @@
 mod pipeline;
 
 pub use pipeline::{
-    Fed, Pipeline, PipelineError, ledger_round, round_at, rounds_known_from, seed_end,
+    DEFAULT_ROUND_WINDOW, Fed, Pipeline, PipelineError, ledger_round, round_at, rounds_known_from,
+    seed_end,
 };
 
 use radix_common::prelude::*;
