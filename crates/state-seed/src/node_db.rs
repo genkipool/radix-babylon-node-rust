@@ -267,6 +267,34 @@ impl NodeDb {
         found
     }
 
+    /// A substate's current value: `node`'s `partition` at `sort` (a field's index, or a map
+    /// key behind its hash prefix, as the node stores it).
+    ///
+    /// # Errors
+    /// RocksDB's, or a missing family.
+    pub fn substate(
+        &self,
+        node: &radix_common::types::NodeId,
+        partition: u8,
+        sort: &[u8],
+    ) -> Result<Option<Vec<u8>>, SeedFailure> {
+        let node_key = crate::rules::node_key(node);
+        let length = u8::try_from(node_key.len())
+            .map_err(|_| SeedFailure::NodeLayout("a node key longer than 255".into()))?;
+        let key = [&[length][..], &node_key, &[partition], sort].concat();
+        let family = self
+            .db
+            .cf_handle(SUBSTATES)
+            .ok_or_else(|| SeedFailure::NodeLayout(format!("no {SUBSTATES} family")))?;
+        Ok(self.db.get_cf(family, key)?)
+    }
+
+    /// A map key as the node stores it: behind the first 20 bytes of its hash.
+    #[must_use]
+    pub fn map_sort_key(key: &[u8]) -> Vec<u8> {
+        [&radix_common::crypto::hash(key).0[..20], key].concat()
+    }
+
     /// Leaf lookups made so far, the tree nodes they read, and their total time.
     #[must_use]
     pub fn leaf_stats(&self) -> (u64, u64, std::time::Duration) {

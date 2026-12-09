@@ -10,6 +10,7 @@ mod ancestry;
 mod balances;
 mod entity_changes;
 mod nf_changes;
+mod nf_schema;
 
 pub use ancestry::{Ancestry, AncestryError, AncestryLookup, Learned, Parent, vault_resource};
 pub use balances::{
@@ -21,6 +22,10 @@ pub use entity_changes::{ChangeError, EntityChanges, FeeKind, entity_changes};
 pub use nf_changes::{
     NonFungibleChange, VaultIdChange, burned_ids, is_burned_entry, minted_ids,
     non_fungible_changes, vault_id_changes,
+};
+pub use nf_schema::{
+    BLUEPRINT_DEFINITIONS_PARTITION, SCHEMAS_PARTITION, blueprint_definition_key, blueprint_type,
+    data_type, schema_entry, schema_key,
 };
 
 /// The event a fungible vault emits when it pays a fee at finalization (radix-engine

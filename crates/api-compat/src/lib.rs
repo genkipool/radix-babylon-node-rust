@@ -13,6 +13,7 @@ pub mod location;
 pub mod minted;
 pub mod model;
 pub mod non_fungibles;
+pub mod sbor_json;
 pub mod shapes;
 pub mod status;
 #[cfg(test)]
