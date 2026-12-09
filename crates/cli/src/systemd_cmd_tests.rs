@@ -252,4 +252,6 @@ fn ipc_is_cleared_on_stop_only_for_a_user_of_its_own() {
         &host,
     );
     assert_eq!(twice.code, exit::USAGE);
+    // The usage line of `systemd unit` itself, not the unknown-command answer.
+    assert!(twice.stderr.contains("systemd unit"), "{}", twice.stderr);
 }
