@@ -280,3 +280,53 @@ fn the_leaves_read_are_field_zero_of_type_info_and_of_the_balance() {
         [&[50u8][..], &key, &[partition], &sort].concat()
     );
 }
+
+#[test]
+fn a_non_fungible_resource_s_data_entry_is_an_id_minted_and_maybe_burned() {
+    let badge = node(EntityType::GlobalNonFungibleResourceManager, 2);
+    let id = scrypto_encode(&NonFungibleLocalId::integer(6)).unwrap();
+    let sort = [&hash(&id).0[..20], &id[..]].concat();
+    let unit = |d| ScryptoValue::Enum {
+        discriminator: d,
+        fields: vec![],
+    };
+    let tombstone = scrypto_encode(&ScryptoValue::Enum {
+        discriminator: 0,
+        fields: vec![ScryptoValue::Tuple {
+            fields: vec![unit(0), unit(1)],
+        }],
+    })
+    .unwrap();
+    let live = scrypto_encode(&ScryptoValue::Enum {
+        discriminator: 0,
+        fields: vec![ScryptoValue::Tuple {
+            fields: vec![
+                ScryptoValue::Enum {
+                    discriminator: 1,
+                    fields: vec![ScryptoValue::U8 { value: 1 }],
+                },
+                unit(0),
+            ],
+        }],
+    })
+    .unwrap();
+    for (value, burned) in [(live, false), (tombstone, true)] {
+        assert_eq!(
+            vault_fact(&db_key(&badge, 65, &sort), &value),
+            Ok(Some(VaultFact::Data {
+                resource: badge,
+                id: id.clone(),
+                sort: sort.clone(),
+                burned,
+            }))
+        );
+    }
+    // Another partition of the resource gives nothing; a bad key is refused.
+    assert_eq!(vault_fact(&db_key(&badge, 64, &sort), &[0x5c]), Ok(None));
+    let mut wrong = sort;
+    wrong[0] ^= 1;
+    assert_eq!(
+        vault_fact(&db_key(&badge, 65, &wrong), &[0x5c, 0x21, 0x00]),
+        Err(SeedError::BadIdKey(badge))
+    );
+}

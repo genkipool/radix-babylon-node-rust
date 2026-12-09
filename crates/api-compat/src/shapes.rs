@@ -230,6 +230,20 @@ pub struct StateNonFungibleLookupRequest {
     non_fungible_ids: Option<Vec<String>>,
 }
 
+/// `/state/non-fungible/ids`.
+#[derive(Debug, Deserialize)]
+#[expect(dead_code, reason = "read only for its shape")]
+pub struct StateNonFungibleIdsRequest {
+    at_ledger_state: Option<LedgerStateSelector>,
+    cursor: Option<String>,
+    limit_per_page: Option<i32>,
+    resource_address: Option<String>,
+}
+
+impl Shape for StateNonFungibleIdsRequest {
+    const REQUIRED: &'static [&'static str] = &["resource_address"];
+}
+
 impl Shape for StateEntityFungiblesPageRequest {
     const REQUIRED: &'static [&'static str] = &["address"];
 }

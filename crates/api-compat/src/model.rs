@@ -166,3 +166,20 @@ pub struct NonFungibleLocationPage {
     pub resource_address: String,
     pub non_fungible_ids: Vec<NonFungibleLocationItem>,
 }
+
+/// `StateNonFungibleIdsResponse`: a resource's ids in mint order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct NonFungibleIdsResponse {
+    pub ledger_state: LedgerState,
+    pub resource_address: String,
+    pub non_fungible_ids: NonFungibleIdsCollection,
+}
+
+/// `NonFungibleIdsCollection`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct NonFungibleIdsCollection {
+    pub total_count: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+    pub items: Vec<String>,
+}

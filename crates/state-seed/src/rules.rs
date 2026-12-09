@@ -82,11 +82,13 @@ pub enum VaultFact {
         id: Vec<u8>,
         sort: Vec<u8>,
     },
-    /// A burned id's tombstone in its resource's data: `id` its SBOR, `sort` the key as stored.
-    Burned {
+    /// An id's entry in its resource's data, there since its mint (a burn leaves a tombstone,
+    /// `burned`): `id` its SBOR, `sort` the key as stored.
+    Data {
         resource: NodeId,
         id: Vec<u8>,
         sort: Vec<u8>,
+        burned: bool,
     },
 }
 
@@ -112,7 +114,7 @@ pub fn vault_fact(key: &[u8], value: &[u8]) -> Result<Option<VaultFact>, SeedErr
     }
     let (node, partition, sort) = substate_key(key)?;
     if kind == Some(EntityType::GlobalNonFungibleResourceManager) {
-        if partition != NF_DATA_PARTITION || !is_burned_entry(value) {
+        if partition != NF_DATA_PARTITION {
             return Ok(None);
         }
         let (prefix, id) = sort
@@ -121,10 +123,11 @@ pub fn vault_fact(key: &[u8], value: &[u8]) -> Result<Option<VaultFact>, SeedErr
         if hash(id).0.get(..HASHED_PREFIX) != Some(prefix) {
             return Err(SeedError::BadIdKey(node));
         }
-        return Ok(Some(VaultFact::Burned {
+        return Ok(Some(VaultFact::Data {
             resource: node,
             id: id.to_vec(),
             sort: sort.to_vec(),
+            burned: is_burned_entry(value),
         }));
     }
     if partition == ID_INDEX_PARTITION && kind == Some(EntityType::InternalNonFungibleVault) {

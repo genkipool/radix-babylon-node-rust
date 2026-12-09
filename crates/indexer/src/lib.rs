@@ -11,12 +11,12 @@ pub use pipeline::{
 use radix_common::prelude::*;
 use radixd_index_store::{
     Batch, CREATION_ORDER_UNKNOWN, Store, StoreError, Table, decode_nf_entry, entity_vault_value,
-    nf_entry_value, nf_location_value, nf_order_key, nf_order_value, vault_balance_value,
-    vault_history_key,
+    nf_entry_value, nf_location_value, nf_mint_order_key, nf_mint_value, nf_order_key,
+    nf_order_value, vault_balance_value, vault_history_key,
 };
 use radixd_ingest::{
     Ancestry, AncestryError, ChangeError, FeeError, burned_ids, entity_changes, fee_paid,
-    fungible_vault_changes, non_fungible_changes, non_fungible_vault_changes, tip_paid,
+    fungible_vault_changes, minted_ids, non_fungible_changes, non_fungible_vault_changes, tip_paid,
     vault_creation_order, vault_id_changes,
 };
 use radixd_ledger_types::LedgerTransactionReceipt;
@@ -42,9 +42,36 @@ pub enum IndexError {
 struct NfEntries<'a> {
     store: Option<&'a Store>,
     written: HashMap<Vec<u8>, (u64, u32, bool)>,
+    /// Each resource's count of minted ids after this stretch's mints so far.
+    minted: HashMap<NodeId, u64>,
 }
 
 impl NfEntries<'_> {
+    /// How many ids `resource` had minted before the next mint: this stretch's count, or the
+    /// count on its last `nf_mint_order` row.
+    fn minted(&self, resource: &NodeId, version: u64) -> Result<u64, IndexError> {
+        if let Some(count) = self.minted.get(resource) {
+            return Ok(*count);
+        }
+        let Some(store) = self.store else {
+            return Ok(0);
+        };
+        let bad = |e: StoreError| IndexError::Store(version, format!("{e:?}"));
+        // Past every key of the resource: its versions are all below u64::MAX.
+        let after = [resource.as_bytes(), &[0xff; 8][..]].concat();
+        match store
+            .last_at_or_before(Table::NfMintOrder, &after)
+            .map_err(bad)?
+        {
+            Some((key, value)) if key.starts_with(resource.as_bytes()) => value
+                .as_slice()
+                .try_into()
+                .map(u64::from_be_bytes)
+                .map_err(|_| IndexError::Store(version, "malformed nf_mint_order row".into())),
+            _ => Ok(0),
+        }
+    }
+
     fn get(&self, key: &[u8], version: u64) -> Result<Option<(u64, u32, bool)>, IndexError> {
         if let Some(entry) = self.written.get(key) {
             return Ok(Some(*entry));
@@ -163,6 +190,7 @@ fn index_one(
     }
     index_vault_ids(batch, version, receipt, entries)?;
     index_locations(batch, version, receipt, ancestry)?;
+    index_mints(batch, version, receipt, entries)?;
     let mut touched: IndexSet<NodeId> = index_set_new();
     for c in entity_changes(receipt, ancestry).map_err(|e| IndexError::Changes(version, e))? {
         touched.insert(c.entity);
@@ -246,6 +274,32 @@ fn index_locations(
     Ok(())
 }
 
+/// The ids minted, each with its place among this transaction's mints (the receipt's order)
+/// and its resource's count of minted ids with it.
+fn index_mints(
+    batch: &mut Batch,
+    version: u64,
+    receipt: &LedgerTransactionReceipt,
+    entries: &mut NfEntries<'_>,
+) -> Result<(), IndexError> {
+    let minted = minted_ids(receipt).map_err(|e| IndexError::Changes(version, e))?;
+    for (place, (resource, key)) in (0u32..).zip(minted) {
+        let count = entries.minted(&resource, version)? + 1;
+        entries.minted.insert(resource, count);
+        batch.put(
+            Table::NfMint,
+            [resource.as_bytes(), &key[..]].concat(),
+            nf_mint_value(version, place),
+        );
+        batch.put(
+            Table::NfMintOrder,
+            nf_mint_order_key(resource.as_bytes(), version, place, &key),
+            count.to_be_bytes().to_vec(),
+        );
+    }
+    Ok(())
+}
+
 /// One batch for consecutive transactions `(state version, receipt)`. `store` is the index the
 /// batch goes to, for the ids its vaults saw before (`None`: an empty index).
 ///
@@ -264,6 +318,7 @@ pub fn stretch_batch(
     let mut entries = NfEntries {
         store,
         written: HashMap::new(),
+        minted: HashMap::new(),
     };
     for (expected, (version, receipt)) in (*first..).zip(receipts) {
         if *version != expected {
@@ -600,6 +655,99 @@ mod tests {
         };
         assert_eq!(location(1), (21, Some(v2.0)));
         assert_eq!(location(2), (22, None));
+    }
+
+    /// A receipt minting `ns` of `resource`, in that order (created data entries).
+    fn mint(resource: NodeId, ns: &[u64]) -> LedgerTransactionReceipt {
+        let mut r = empty_receipt();
+        let mut keys = index_map_new();
+        for n in ns {
+            keys.insert(
+                SubstateKey::Map(scrypto_encode(&NonFungibleLocalId::integer(*n)).unwrap()),
+                radixd_ledger_types::SubstateChangeAction::Create {
+                    new: vec![0x5c, 0x21, 0x00],
+                },
+            );
+        }
+        let mut parts = index_map_new();
+        parts.insert(PartitionNumber(65), keys);
+        r.state_changes
+            .substate_level_changes
+            .by_node_id
+            .insert(resource, parts);
+        r
+    }
+
+    #[test]
+    fn mints_are_kept_in_order_with_each_resource_s_running_count() {
+        #![allow(clippy::unwrap_used, reason = "test")]
+        use radixd_index_store::{decode_nf_mint, decode_nf_mint_order_key};
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path(), false).unwrap();
+        let (a, b, c) = (
+            node(EntityType::GlobalNonFungibleResourceManager, 2),
+            node(EntityType::GlobalNonFungibleResourceManager, 5),
+            node(EntityType::GlobalNonFungibleResourceManager, 9),
+        );
+        let mut ancestry = Ancestry::default();
+        // Two stretches, so the second counts on from the store.
+        let mut both = mint(a, &[7]);
+        both.state_changes.substate_level_changes.by_node_id.extend(
+            mint(b, &[1])
+                .state_changes
+                .substate_level_changes
+                .by_node_id,
+        );
+        for stretch in [
+            vec![(10, mint(a, &[3, 1])), (11, both)],
+            vec![
+                (12, mint(a, &[2])),
+                (13, mint(b, &[4, 9])),
+                (14, mint(c, &[1])),
+            ],
+        ] {
+            store
+                .commit(&stretch_batch(&stretch, &mut ancestry, Some(&store)).unwrap())
+                .unwrap();
+        }
+        let order = |resource: NodeId| -> Vec<(u64, u32, u64, u64)> {
+            store
+                .scan_prefix(Table::NfMintOrder, resource.as_bytes())
+                .unwrap()
+                .into_iter()
+                .map(|(key, value)| {
+                    let (_, version, place, id) = decode_nf_mint_order_key(&key).unwrap();
+                    let NonFungibleLocalId::Integer(n) = scrypto_decode(id).unwrap() else {
+                        unreachable!()
+                    };
+                    (
+                        version,
+                        place,
+                        n.value(),
+                        u64::from_be_bytes(value.try_into().unwrap()),
+                    )
+                })
+                .collect()
+        };
+        // (version, place in the receipt's mints, id, minted so far).
+        assert_eq!(
+            order(a),
+            [(10, 0, 3, 1), (10, 1, 1, 2), (11, 0, 7, 3), (12, 0, 2, 4)]
+        );
+        assert_eq!(order(b), [(11, 1, 1, 1), (13, 0, 4, 2), (13, 1, 9, 3)]);
+        // A resource's first mint counts from nothing, whatever resource precedes it.
+        assert_eq!(order(c), [(14, 0, 1, 1)]);
+        let minted_at = |resource: NodeId, n: u64| {
+            let key = [
+                resource.as_bytes(),
+                &scrypto_encode(&NonFungibleLocalId::integer(n)).unwrap()[..],
+            ]
+            .concat();
+            decode_nf_mint(&store.lookup(Table::NfMint, &key).unwrap().unwrap()).unwrap()
+        };
+        assert_eq!(minted_at(a, 1), (10, 1));
+        assert_eq!(minted_at(b, 1), (11, 1));
+        assert_eq!(minted_at(b, 9), (13, 1));
     }
 
     /// A fungible vault's balance field holding `amount`, as the engine encodes it:

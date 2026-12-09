@@ -30,7 +30,10 @@ use crate::fungibles::{
 };
 use crate::ledger::{human_duration, ledger_state, ledger_state_at, tip_round_ms};
 use crate::location::{holder, locate};
-use crate::model::{LedgerState, NonFungibleLocationPage};
+use crate::minted::minted_page;
+use crate::model::{
+    LedgerState, NonFungibleIdsCollection, NonFungibleIdsResponse, NonFungibleLocationPage,
+};
 use crate::non_fungibles::{
     NonFungiblesRequest, ids_page, non_fungibles_page, resource_vaults_page,
 };
@@ -218,6 +221,74 @@ async fn non_fungible_location(State(api): State<Arc<ApiState>>, body: Bytes) ->
     .await
 }
 
+/// A resource's ids in mint order. Mints only add rows, so every version the index has a
+/// ledger state for is read as it was.
+async fn minted_ids(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
+    let value = match parse_body::<shapes::StateNonFungibleIdsRequest>(&body) {
+        Ok(value) => value,
+        Err(refusal) => return refusal,
+    };
+    let (resource, resource_address) = match parse_address(&value, RESOURCE_ADDRESS, &api.network) {
+        Ok(parsed) => parsed,
+        Err(refusal) => return refusal,
+    };
+    if resource.entity_type() != Some(EntityType::GlobalNonFungibleResourceManager) {
+        return invalid_entity(&resource_address);
+    }
+    let limit = match parse_limit(&value) {
+        Ok(limit) => limit,
+        Err(refusal) => return refusal,
+    };
+    let (cursor, at_version) = match parse_paging(&value) {
+        Ok(paging) => paging,
+        Err(refusal) => return refusal,
+    };
+    blocking(move || {
+        let network = &api.network.logical_name;
+        let current = match ledger_state(&api.store, network) {
+            Ok(Some(state)) => state,
+            Ok(None) => return not_synced(),
+            Err(_) => return internal("the ledger state does not read"),
+        };
+        let state = match at_version {
+            None => {
+                if let Err(refusal) = check_lag(&api, "Read") {
+                    return refusal;
+                }
+                current
+            }
+            Some(at) if at == current.state_version => current,
+            Some(at) => match ledger_state_at(&api.store, network, at) {
+                Ok(Some(then)) => then,
+                Ok(_) => return invalid(one("AtLedgerState", not_readable(at, &current))),
+                Err(_) => return internal("the ledger state does not read"),
+            },
+        };
+        match minted_page(
+            &api.store,
+            &resource,
+            state.state_version,
+            (cursor.as_deref(), limit),
+        ) {
+            Ok((total_count, items, next_cursor)) => {
+                let page = NonFungibleIdsResponse {
+                    ledger_state: state,
+                    resource_address,
+                    non_fungible_ids: NonFungibleIdsCollection {
+                        total_count,
+                        next_cursor,
+                        items,
+                    },
+                };
+                (StatusCode::OK, axum::Json(page)).into_response()
+            }
+            Err(FungiblesError::BadCursor) => bad_cursor(),
+            Err(_) => internal("the index does not read"),
+        }
+    })
+    .await
+}
+
 async fn construction(State(api): State<Arc<ApiState>>) -> Response {
     blocking(move || {
         if let Err(refusal) = check_lag(&api, "Construction") {
@@ -250,6 +321,7 @@ pub fn router(state: Arc<ApiState>) -> Router {
         .route("/state/entity/page/fungibles", post(fungibles))
         .route("/transaction/construction", post(construction))
         .route("/state/non-fungible/location", post(non_fungible_location))
+        .route("/state/non-fungible/ids", post(minted_ids))
         .route("/state/entity/page/fungible-vaults", post(fungible_vaults))
         .route("/state/entity/page/non-fungibles", post(non_fungibles))
         .route(

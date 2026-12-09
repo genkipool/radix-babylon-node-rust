@@ -15,12 +15,13 @@ use std::time::{Duration, Instant};
 use radix_common::prelude::{EntityType, NodeId};
 
 use radixd_index_store::{
-    Store, StoreError, Table, decode_entity_vault, decode_nf_location, decode_vault_balance,
-    entity_vault_value, nf_entry_value, nf_location_value, nf_order_key, nf_order_value,
-    vault_balance_value, vault_history_key,
+    MINT_PLACE_UNKNOWN, Store, StoreError, Table, decode_entity_vault, decode_nf_location,
+    decode_nf_mint, decode_vault_balance, entity_vault_value, nf_entry_value, nf_location_value,
+    nf_mint_order_key, nf_mint_value, nf_order_key, nf_order_value, vault_balance_value,
+    vault_history_key,
 };
 use radixd_indexer::seed_end;
-use radixd_ingest::{burned_ids, vault_creation_order, vault_id_changes};
+use radixd_ingest::{burned_ids, minted_ids, vault_creation_order, vault_id_changes};
 use radixd_ledger_types::{LedgerHashes, RoundInfo, round_update};
 
 use crate::node_db::NodeDb;
@@ -182,6 +183,15 @@ pub struct SeedReport {
     pub location_versions_corrected: u64,
     pub location_versions_unverifiable: u64,
     pub location_scan_versions: u64,
+    /// Ids in the resources' data (each minted once; burned ones keep their tombstone), and
+    /// their mint versions checked as the locations are: the receipt at the leaf's version
+    /// creates the entry (its place among that receipt's mints read there); moved back to the
+    /// receipt that did; or left at the leaf's, place unknown.
+    pub nf_minted: u64,
+    pub mint_versions_confirmed: u64,
+    pub mint_versions_corrected: u64,
+    pub mint_versions_unverifiable: u64,
+    pub mint_scan_versions: u64,
     /// State-tree leaf lookups (balance versions, creation versions, ids), the tree nodes they
     /// read, and their time (inside the passes' times above).
     pub leaf_lookups: u64,
@@ -263,10 +273,21 @@ pub fn seed_with(
                 }
                 return Ok(());
             }
-            Some(VaultFact::Burned { resource, id, sort }) => {
-                report.nf_burned += 1;
-                burned_row(node, tip, &resource, &id, sort)?
-            }
+            Some(VaultFact::Data {
+                resource,
+                id,
+                sort,
+                burned,
+            }) => match data_rows(
+                node,
+                tip,
+                (resource, id, sort, burned),
+                &mut out,
+                &mut report,
+            )? {
+                Some(row) => row,
+                None => return Ok(()),
+            },
             Some(VaultFact::Balance { vault, attos }) => {
                 report.vault_balances += 1;
                 let updated = node.upsert_version(tip, balance_leaf(&vault))?;
@@ -337,15 +358,7 @@ pub fn seed_with(
         });
     }
 
-    let started = Instant::now();
-    verify_balance_versions(node, store, rewrite_scan, &mut report)?;
-    verify_location_versions(node, store, rewrite_scan, &mut report)?;
-    write_history_base(store)?;
-    report.verify_time = started.elapsed();
-
-    let started = Instant::now();
-    fill_creation_order(node, store, &mut report)?;
-    report.creation_order_time = started.elapsed();
+    check_and_derive(node, store, rewrite_scan, &mut report)?;
 
     let (round_version, round) = last_round(node, tip, epoch_search)?;
     report.round = Some(round);
@@ -358,6 +371,57 @@ pub fn seed_with(
     store.commit(&end)?;
     (report.leaf_lookups, report.tree_reads, report.leaf_time) = node.leaf_stats();
     Ok(report)
+}
+
+/// The passes over the written tables: versions checked against the receipts, then the rows
+/// derived from them (mint order, history base, vault creation order).
+fn check_and_derive(
+    node: &NodeDb,
+    store: &Store,
+    rewrite_scan: u64,
+    report: &mut SeedReport,
+) -> Result<(), SeedFailure> {
+    let started = Instant::now();
+    verify_balance_versions(node, store, rewrite_scan, report)?;
+    verify_location_versions(node, store, rewrite_scan, report)?;
+    verify_mint_versions(node, store, rewrite_scan, report)?;
+    write_mint_order(store)?;
+    write_history_base(store)?;
+    report.verify_time = started.elapsed();
+
+    let started = Instant::now();
+    fill_creation_order(node, store, report)?;
+    report.creation_order_time = started.elapsed();
+    Ok(())
+}
+
+/// An id's entry in its resource's data: its `nf_mint` row, at the leaf's version (the mint's,
+/// unless the entry was written since: a data update, a burn; checked against the receipts
+/// later), pushed here; and for a burned id its `nf_location` row, given back.
+fn data_rows(
+    node: &NodeDb,
+    tip: u64,
+    (resource, id, sort, burned): (NodeId, Vec<u8>, Vec<u8>, bool),
+    out: &mut Chunked<'_>,
+    report: &mut SeedReport,
+) -> Result<Option<SeedRow>, SeedFailure> {
+    let leaf = node.upsert_version(tip, (node_key(&resource), NF_DATA_PARTITION, sort))?;
+    let key = [resource.as_bytes(), &id[..]].concat();
+    report.nf_minted += 1;
+    out.push((
+        Table::NfMint,
+        key.clone(),
+        nf_mint_value(leaf, MINT_PLACE_UNKNOWN),
+    ))?;
+    if !burned {
+        return Ok(None);
+    }
+    report.nf_burned += 1;
+    Ok(Some((
+        Table::NfLocation,
+        key,
+        nf_location_value(leaf, None),
+    )))
 }
 
 /// Writes one vault's ids, each first seen at its leaf's version; ids sharing a version are
@@ -380,22 +444,6 @@ fn gather_id(
             ids.replace((vault, resource, vec![id]))
         }
     }
-}
-
-/// A burned id's `nf_location` row, its burn version read from its tombstone's leaf.
-fn burned_row(
-    node: &NodeDb,
-    tip: u64,
-    resource: &NodeId,
-    id: &[u8],
-    sort: Vec<u8>,
-) -> Result<SeedRow, SeedFailure> {
-    let burned = node.upsert_version(tip, (node_key(resource), NF_DATA_PARTITION, sort))?;
-    Ok((
-        Table::NfLocation,
-        [resource.as_bytes(), id].concat(),
-        nf_location_value(burned, None),
-    ))
 }
 
 fn write_vault_ids(
@@ -757,6 +805,132 @@ fn verify_location_versions(
     Ok(())
 }
 
+/// What a receipt mints: each id's `nf_mint` key (resource ‖ id) and its place among the
+/// receipt's mints.
+fn mint_events(
+    receipt: &radixd_ledger_types::LedgerTransactionReceipt,
+    version: u64,
+) -> Result<HashMap<Vec<u8>, u32>, SeedFailure> {
+    let minted = minted_ids(receipt)
+        .map_err(|e| SeedFailure::Rule(SeedError::Receipt(format!("{version}: {e:?}"))))?;
+    Ok((0u32..)
+        .zip(minted)
+        .map(|(place, (resource, id))| ([resource.as_bytes(), &id[..]].concat(), place))
+        .collect())
+}
+
+/// Checks every seeded mint version (its leaf's) against the receipt at that version, taking
+/// the id's place among that receipt's mints; the ones whose leaf was written since are read
+/// back to the receipt that minted them.
+fn verify_mint_versions(
+    node: &NodeDb,
+    store: &Store,
+    rewrite_scan: u64,
+    report: &mut SeedReport,
+) -> Result<(), SeedFailure> {
+    let mut pending: HashMap<Vec<u8>, u64> = HashMap::new();
+    let mut out = Chunked {
+        store,
+        rows: Vec::with_capacity(CHUNK),
+    };
+    for piece in pieces(store, Table::NfMint) {
+        let mut by_version: BTreeMap<u64, Vec<Vec<u8>>> = BTreeMap::new();
+        for (key, value) in piece? {
+            let (version, _) = decode_nf_mint(&value)
+                .ok_or_else(|| SeedFailure::NodeLayout("a malformed nf_mint value".into()))?;
+            by_version.entry(version).or_default().push(key);
+        }
+        for (version, keys) in by_version {
+            let Some(receipt) = decoded_receipt(node, version)? else {
+                report.mint_versions_unverifiable += keys.len() as u64;
+                continue;
+            };
+            let events = mint_events(&receipt, version)?;
+            for key in keys {
+                match events.get(&key) {
+                    Some(place) => {
+                        report.mint_versions_confirmed += 1;
+                        out.push((Table::NfMint, key, nf_mint_value(version, *place)))?;
+                    }
+                    None => {
+                        pending.insert(key, version);
+                    }
+                }
+            }
+        }
+    }
+    let top = pending.values().max().copied();
+    let mut read = 0u64;
+    if let Some(top) = top.filter(|_| rewrite_scan > 0) {
+        node.receipts_back(top, |version, bytes| {
+            let receipt = radixd_ledger_types::decode_receipt(bytes)
+                .map_err(|e| SeedFailure::Rule(SeedError::Receipt(format!("{version}: {e:?}"))))?;
+            read += 1;
+            for (key, place) in mint_events(&receipt, version)? {
+                if pending.get(&key).is_some_and(|leaf| *leaf > version) {
+                    pending.remove(&key);
+                    report.mint_versions_corrected += 1;
+                    out.push((Table::NfMint, key, nf_mint_value(version, place)))?;
+                }
+            }
+            Ok(pending.is_empty() || read >= rewrite_scan)
+        })?;
+    }
+    report.mint_scan_versions = read;
+    report.mint_versions_unverifiable += pending.len() as u64;
+    out.flush()?;
+    Ok(())
+}
+
+/// Each resource's ids in mint order, with its running count of minted ids, from the checked
+/// `nf_mint` rows (a resource's rows are together, keyed by it).
+fn write_mint_order(store: &Store) -> Result<(), SeedFailure> {
+    let mut out = Chunked {
+        store,
+        rows: Vec::with_capacity(CHUNK),
+    };
+    let mut current: Option<[u8; 30]> = None;
+    let mut mints: Vec<(u64, u32, Vec<u8>)> = Vec::new();
+    for piece in pieces(store, Table::NfMint) {
+        for (key, value) in piece? {
+            let (version, place) = decode_nf_mint(&value)
+                .ok_or_else(|| SeedFailure::NodeLayout("a malformed nf_mint value".into()))?;
+            let (resource, id) = key
+                .split_first_chunk::<30>()
+                .ok_or_else(|| SeedFailure::NodeLayout("an nf_mint key too short".into()))?;
+            if current.as_ref() != Some(resource)
+                && let Some(done) = current.replace(*resource)
+            {
+                push_mint_order(&done, &mut mints, &mut out)?;
+            }
+            mints.push((version, place, id.to_vec()));
+        }
+    }
+    if let Some(done) = current {
+        push_mint_order(&done, &mut mints, &mut out)?;
+    }
+    out.flush()?;
+    Ok(())
+}
+
+/// One resource's mints, sorted into mint order, as `nf_mint_order` rows with the count of ids
+/// minted so far.
+fn push_mint_order(
+    resource: &[u8; 30],
+    mints: &mut Vec<(u64, u32, Vec<u8>)>,
+    out: &mut Chunked<'_>,
+) -> Result<(), SeedFailure> {
+    mints.sort();
+    for (count, (version, place, id)) in (1u64..).zip(mints.drain(..)) {
+        out.push((
+            Table::NfMintOrder,
+            nf_mint_order_key(resource, version, place, &id),
+            count.to_be_bytes().to_vec(),
+        ))?;
+    }
+    Ok(())
+}
+
 /// A vault's balance in attos with a version: its rewrite while pending, its real last change
 /// once found.
 type VersionedBalance = (u64, [u8; 24]);
@@ -877,6 +1051,51 @@ mod piece_tests {
     #![allow(clippy::unwrap_used, reason = "test")]
 
     use radixd_index_store::{Batch, Store, Table};
+
+    #[test]
+    fn each_resource_s_mints_are_counted_from_one_in_mint_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path(), false).unwrap();
+        let (a, b) = ([1u8; 30], [2u8; 30]);
+        // nf_mint rows: resource ‖ id → (version, place); keyed by id, not by mint order.
+        let rows = [
+            (a, b"x", 5, 0),
+            (a, b"y", 3, 1),
+            (b, b"x", 4, 0),
+            (b, b"z", 4, 1),
+        ];
+        store
+            .seed(
+                &rows
+                    .iter()
+                    .map(|(r, id, v, p)| {
+                        (
+                            Table::NfMint,
+                            [&r[..], &id[..]].concat(),
+                            radixd_index_store::nf_mint_value(*v, *p),
+                        )
+                    })
+                    .collect::<Vec<_>>(),
+            )
+            .unwrap();
+        super::write_mint_order(&store).unwrap();
+        let order: Vec<(Vec<u8>, u64)> = store
+            .scan_prefix(Table::NfMintOrder, &[])
+            .unwrap()
+            .into_iter()
+            .map(|(k, v)| (k, u64::from_be_bytes(v.try_into().unwrap())))
+            .collect();
+        let key = radixd_index_store::nf_mint_order_key;
+        assert_eq!(
+            order,
+            [
+                (key(&a, 3, 1, b"y"), 1),
+                (key(&a, 5, 0, b"x"), 2),
+                (key(&b, 4, 0, b"x"), 1),
+                (key(&b, 4, 1, b"z"), 2),
+            ]
+        );
+    }
 
     #[test]
     fn a_table_read_in_pieces_gives_every_row_once_in_order() {

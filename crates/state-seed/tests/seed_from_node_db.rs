@@ -122,6 +122,7 @@ fn receipt_changing(
     vaults: &[NodeId],
     touched: &[NodeId],
     burned: Option<NodeId>,
+    minted: Option<(NodeId, &[u64])>,
 ) -> Vec<u8> {
     let events = if epoch_change {
         vec![ApplicationEvent {
@@ -197,6 +198,19 @@ fn receipt_changing(
         let mut partitions = index_map_new();
         partitions.insert(PartitionNumber(65), data);
         by_node_id.insert(resource, partitions);
+    }
+    if let Some((resource, ids)) = minted {
+        let data = by_node_id
+            .entry(resource)
+            .or_insert_with(index_map_new)
+            .entry(PartitionNumber(65))
+            .or_insert_with(index_map_new);
+        for n in ids {
+            data.insert(
+                SubstateKey::Map(id_key(*n)),
+                SubstateChangeAction::Create { new: unit() },
+            );
+        }
     }
     let receipt = LedgerTransactionReceiptV1 {
         outcome: LedgerTransactionOutcome::Success,
@@ -380,6 +394,8 @@ struct History {
     pruned_below: u64,
     /// Receipts that burn the badge's id #9 (its tombstone is in the substates when any).
     burned_at: Vec<u64>,
+    /// Receipts that mint badge ids, in that order (their data entries created).
+    minted_at: Vec<(u64, Vec<u64>)>,
 }
 
 fn write_node_full(
@@ -451,6 +467,11 @@ fn write_node_full(
                 changed,
                 touched,
                 history.burned_at.contains(&v).then_some(badge),
+                history
+                    .minted_at
+                    .iter()
+                    .find(|(at, _)| *at == v)
+                    .map(|(_, ids)| (badge, &ids[..])),
             ),
         )
         .unwrap();
@@ -732,6 +753,7 @@ fn a_leaf_version_the_receipt_confirms_is_kept() {
         account_changes: Some(vec![2, 4]),
         pruned_below: 0,
         burned_at: Vec::new(),
+        minted_at: Vec::new(),
     });
     assert_eq!(version, 4);
     // The non-fungible vault's count, written when its receipt created it, is confirmed too.
@@ -747,6 +769,7 @@ fn a_rewrite_without_change_moves_back_to_the_last_real_change() {
         account_changes: Some(vec![1, 2, 3]),
         pruned_below: 0,
         burned_at: Vec::new(),
+        minted_at: Vec::new(),
     });
     assert_eq!(version, 2);
     assert_eq!(
@@ -767,6 +790,7 @@ fn without_an_account_change_index_the_receipts_are_read_back_to_the_last_real_c
         account_changes: None,
         pruned_below: 0,
         burned_at: Vec::new(),
+        minted_at: Vec::new(),
     };
     let (version, report) = seeded_balance_version(&history);
     assert_eq!(version, 2);
@@ -793,6 +817,7 @@ fn the_scan_stops_at_a_pruned_receipt_and_leaves_the_leaf_version() {
         account_changes: None,
         pruned_below: 3,
         burned_at: Vec::new(),
+        minted_at: Vec::new(),
     });
     assert_eq!(version, 4);
     // The non-fungible vault, created at the pruned 2, cannot be checked either.
@@ -900,6 +925,7 @@ fn a_burn_is_located_at_its_receipt_or_read_back_to_it() {
         account_changes: None,
         pruned_below,
         burned_at,
+        minted_at: Vec::new(),
     };
     // The leaf (2) is the burn.
     let (location, report) = seeded_burn(&history(vec![2], 0));
@@ -919,5 +945,82 @@ fn a_burn_is_located_at_its_receipt_or_read_back_to_it() {
             report.location_versions_unverifiable
         ),
         (0, 1)
+    );
+}
+
+/// The badge's ids in mint order after a seed: (version, place, id #, minted so far).
+fn seeded_mints(history: &History) -> (Vec<(u64, u32, u64, u64)>, radixd_state_seed::SeedReport) {
+    let dir = tempfile::tempdir().unwrap();
+    let (_primary, _) = write_node_full(&dir.path().join("node"), Some(3), false, &[], history);
+    let view = NodeDb::open_secondary(&dir.path().join("node"), &dir.path().join("sec")).unwrap();
+    let store = Store::open(&dir.path().join("index"), true).unwrap();
+    let report =
+        radixd_state_seed::seed_with(&view, &store, 100, radixd_state_seed::DEFAULT_REWRITE_SCAN)
+            .unwrap();
+    let badge = node(EntityType::GlobalNonFungibleResourceManager, 2);
+    let order: Vec<(u64, u32, u64, u64)> = store
+        .scan_prefix(Table::NfMintOrder, badge.as_bytes())
+        .unwrap()
+        .into_iter()
+        .map(|(key, count)| {
+            let (_, version, place, id) =
+                radixd_index_store::decode_nf_mint_order_key(&key).unwrap();
+            let n = [1, 9].into_iter().find(|n| id_key(*n) == id).unwrap();
+            (
+                version,
+                place,
+                n,
+                u64::from_be_bytes(count.try_into().unwrap()),
+            )
+        })
+        .collect();
+    // Every minted id has its nf_mint row, agreeing with its place in the order.
+    for (version, place, n, _) in &order {
+        let key = [badge.as_bytes(), &id_key(*n)[..]].concat();
+        assert_eq!(
+            store.lookup(Table::NfMint, &key),
+            Ok(Some(radixd_index_store::nf_mint_value(*version, *place)))
+        );
+    }
+    (order, report)
+}
+
+#[test]
+fn a_mint_is_dated_by_its_receipt_or_read_back_to_it_and_counted_in_order() {
+    let unknown = radixd_index_store::MINT_PLACE_UNKNOWN;
+    let history = |minted_at, burned_at, pruned_below| History {
+        pruned_below,
+        burned_at,
+        minted_at,
+        ..History::default()
+    };
+    // #1's leaf (2) is its mint, second of that receipt's.
+    let (order, report) = seeded_mints(&history(vec![(2, vec![3, 1])], vec![], 0));
+    assert_eq!(order, [(2, 1, 1, 1)]);
+    assert_eq!((report.nf_minted, report.mint_versions_confirmed), (1, 1));
+    // The leaf is a later write: the mint at 1 is found reading back.
+    let (order, report) = seeded_mints(&history(vec![(1, vec![1])], vec![], 0));
+    assert_eq!(order, [(1, 0, 1, 1)]);
+    assert_eq!(report.mint_versions_corrected, 1);
+    // Receipt 1 is pruned: the leaf's version stays, its place unknown, counted.
+    let (order, report) = seeded_mints(&history(vec![(1, vec![1])], vec![], 2));
+    assert_eq!(order, [(2, unknown, 1, 1)]);
+    assert_eq!(
+        (
+            report.mint_versions_corrected,
+            report.mint_versions_unverifiable
+        ),
+        (0, 1)
+    );
+    // A burned id stays minted: #9 (its leaf the burn at 2) and #1, both minted at 1.
+    let (order, report) = seeded_mints(&history(vec![(1, vec![9, 1])], vec![2], 0));
+    assert_eq!(order, [(1, 0, 9, 1), (1, 1, 1, 2)]);
+    assert_eq!(
+        (
+            report.nf_minted,
+            report.nf_burned,
+            report.mint_versions_corrected
+        ),
+        (2, 1, 2)
     );
 }

@@ -197,6 +197,37 @@ pub fn burned_ids(
     Ok(out)
 }
 
+/// The ids one transaction minted: (resource, the id's SBOR key), in the receipt's order. A
+/// mint creates the id's data entry in the resource's data partition, and nothing else does
+/// (a burned id keeps its locked entry, so it is never minted again); an id minted and burned
+/// at once counts, as the Gateway keeps its definition.
+///
+/// # Errors
+/// A data entry whose key is not a map key.
+pub fn minted_ids(
+    receipt: &LedgerTransactionReceipt,
+) -> Result<Vec<(NodeId, Vec<u8>)>, ChangeError> {
+    let mut out = Vec::new();
+    for (resource, partitions) in &receipt.state_changes.substate_level_changes.by_node_id {
+        if resource.entity_type() != Some(EntityType::GlobalNonFungibleResourceManager) {
+            continue;
+        }
+        let Some(entries) = partitions.get(&DATA_PARTITION) else {
+            continue;
+        };
+        for (key, change) in entries {
+            if !matches!(change, SubstateChangeAction::Create { .. }) {
+                continue;
+            }
+            let SubstateKey::Map(bytes) = key else {
+                return Err(ChangeError::UndecodableId(*resource));
+            };
+            out.push((*resource, bytes.clone()));
+        }
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 #[path = "nf_changes_tests.rs"]
 mod tests;

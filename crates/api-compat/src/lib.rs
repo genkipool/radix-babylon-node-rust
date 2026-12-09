@@ -10,6 +10,7 @@ pub mod guard;
 pub mod http;
 pub mod ledger;
 pub mod location;
+pub mod minted;
 pub mod model;
 pub mod non_fungibles;
 pub mod shapes;

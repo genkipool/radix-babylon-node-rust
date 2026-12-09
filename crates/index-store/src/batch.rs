@@ -49,10 +49,19 @@ pub enum Table {
     /// → where the id is: the state version it last entered a vault (8, big-endian) ‖ that
     /// vault (30), or the version it was burned at alone. See [`nf_location_value`].
     NfLocation,
+    /// non-fungible resource (30) ‖ id (its SBOR) → the state version it was minted at (8,
+    /// big-endian) ‖ its place among the ids that transaction minted, in the receipt's order
+    /// (4). See [`nf_mint_value`].
+    NfMint,
+    /// non-fungible resource (30) ‖ mint version (8) ‖ place (4) ‖ id → how many ids the
+    /// resource had minted with this one (8, big-endian): its ids in the Gateway's order
+    /// (oldest first), and its total minted at any version (the last row at or before it).
+    /// See [`nf_mint_order_key`].
+    NfMintOrder,
 }
 
 impl Table {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 15] = [
         Self::EntityTx,
         Self::TxFee,
         Self::VaultBalance,
@@ -66,6 +75,8 @@ impl Table {
         Self::VaultHistory,
         Self::HistoryByVersion,
         Self::NfLocation,
+        Self::NfMint,
+        Self::NfMintOrder,
     ];
 
     /// The column family's name.
@@ -85,6 +96,8 @@ impl Table {
             Self::VaultHistory => "vault_history",
             Self::HistoryByVersion => "history_by_version",
             Self::NfLocation => "nf_location",
+            Self::NfMint => "nf_mint",
+            Self::NfMintOrder => "nf_mint_order",
         }
     }
 }
@@ -216,6 +229,43 @@ pub fn decode_nf_location(value: &[u8]) -> Option<(u64, Option<[u8; 30]>)> {
     };
     Some((u64::from_be_bytes(*version), vault))
 }
+
+/// An `nf_mint` value: minted at `version`, `place` among that transaction's mints.
+#[must_use]
+pub fn nf_mint_value(version: u64, place: u32) -> Vec<u8> {
+    [&version.to_be_bytes()[..], &place.to_be_bytes()].concat()
+}
+
+/// An `nf_mint` value back into (version, place); `None` when malformed.
+#[must_use]
+pub fn decode_nf_mint(value: &[u8]) -> Option<(u64, u32)> {
+    let (version, place) = value.split_first_chunk::<8>()?;
+    let place: [u8; 4] = place.try_into().ok()?;
+    Some((u64::from_be_bytes(*version), u32::from_be_bytes(place)))
+}
+
+/// An `nf_mint_order` key: the resource ‖ the mint version ‖ the place ‖ the id.
+#[must_use]
+pub fn nf_mint_order_key(resource: &[u8], version: u64, place: u32, id: &[u8]) -> Vec<u8> {
+    [resource, &version.to_be_bytes(), &place.to_be_bytes(), id].concat()
+}
+
+/// An `nf_mint_order` key back into (resource, version, place, id); `None` when malformed.
+#[must_use]
+pub fn decode_nf_mint_order_key(key: &[u8]) -> Option<([u8; 30], u64, u32, &[u8])> {
+    let (resource, rest) = key.split_first_chunk::<30>()?;
+    let (version, rest) = rest.split_first_chunk::<8>()?;
+    let (place, id) = rest.split_first_chunk::<4>()?;
+    Some((
+        *resource,
+        u64::from_be_bytes(*version),
+        u32::from_be_bytes(*place),
+        id,
+    ))
+}
+
+/// A mint whose receipt is not there to tell its place among that transaction's mints.
+pub const MINT_PLACE_UNKNOWN: u32 = u32::MAX;
 
 /// A vault created in a transaction whose receipt is not there to tell its place.
 pub const CREATION_ORDER_UNKNOWN: u32 = u32::MAX;

@@ -265,3 +265,86 @@ fn a_burn_is_an_emptied_and_locked_data_entry_of_a_non_fungible_resource() {
         Ok(vec![(resource, key(1)), (resource, key(2))])
     );
 }
+
+#[test]
+fn a_mint_is_a_created_data_entry_of_a_non_fungible_resource_in_the_receipt_s_order() {
+    use radixd_ledger_types::SubstateChangeAction::Update;
+    let first = node(EntityType::GlobalNonFungibleResourceManager, 70);
+    let second = node(EntityType::GlobalNonFungibleResourceManager, 72);
+    let fungible = node(EntityType::GlobalFungibleResourceManager, 71);
+    let key = |n: u64| scrypto_encode(&NonFungibleLocalId::integer(n)).unwrap();
+    let mut r = receipt(vec![]);
+    let mut data = index_map_new();
+    // Minted, out of id order (the receipt's order is kept), and minted and burned at once.
+    data.insert(
+        SubstateKey::Map(key(5)),
+        Create {
+            new: entry(Some(5), false),
+        },
+    );
+    data.insert(
+        SubstateKey::Map(key(2)),
+        Create {
+            new: entry(Some(2), false),
+        },
+    );
+    data.insert(
+        SubstateKey::Map(key(9)),
+        Create {
+            new: entry(None, true),
+        },
+    );
+    // Not mints: data updated, burned, an entry deleted.
+    data.insert(
+        SubstateKey::Map(key(3)),
+        Update {
+            new: entry(Some(4), false),
+            previous: entry(Some(3), false),
+        },
+    );
+    data.insert(
+        SubstateKey::Map(key(4)),
+        Update {
+            new: entry(None, true),
+            previous: entry(Some(4), false),
+        },
+    );
+    data.insert(
+        SubstateKey::Map(key(6)),
+        Delete {
+            previous: entry(Some(6), false),
+        },
+    );
+    let created = |n: u64| {
+        let mut m = index_map_new();
+        m.insert(
+            SubstateKey::Map(key(n)),
+            Create {
+                new: entry(Some(1), false),
+            },
+        );
+        m
+    };
+    for (n, partition, entries) in [
+        (first, 65, data),
+        (first, 64, created(8)),
+        (fungible, 65, created(10)),
+        (second, 65, created(1)),
+    ] {
+        r.state_changes
+            .substate_level_changes
+            .by_node_id
+            .entry(n)
+            .or_insert_with(index_map_new)
+            .insert(PartitionNumber(partition), entries);
+    }
+    assert_eq!(
+        super::minted_ids(&r),
+        Ok(vec![
+            (first, key(5)),
+            (first, key(2)),
+            (first, key(9)),
+            (second, key(1))
+        ])
+    );
+}
