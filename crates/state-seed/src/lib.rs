@@ -295,7 +295,8 @@ pub fn seed_with(
             Some(
                 fact @ (VaultFact::Schema { .. }
                 | VaultFact::BlueprintTypes { .. }
-                | VaultFact::DataType { .. }),
+                | VaultFact::DataType { .. }
+                | VaultFact::IdType { .. }),
             ) => return type_rows(fact, &mut out, &mut report),
             Some(VaultFact::Balance { vault, attos }) => {
                 report.vault_balances += 1;
@@ -448,6 +449,11 @@ fn type_rows(
                 scrypto_encode(&data_type).unwrap_or_default(),
             )
         }
+        VaultFact::IdType { resource, id_type } => (
+            Table::NfIdType,
+            resource.as_bytes().to_vec(),
+            scrypto_encode(&id_type).unwrap_or_default(),
+        ),
         _ => return Ok(()),
     };
     out.push(row)?;

@@ -18,8 +18,8 @@ use radixd_index_store::{
 use radixd_ingest::{
     Ancestry, AncestryError, ChangeError, FeeError, blueprint_type_writes, burned_ids,
     entity_changes, fee_paid, fungible_vault_changes, minted_ids, nf_data_type_writes,
-    nf_data_writes, non_fungible_changes, non_fungible_vault_changes, schema_writes, tip_paid,
-    vault_creation_order, vault_id_changes,
+    nf_data_writes, nf_id_type_writes, non_fungible_changes, non_fungible_vault_changes,
+    schema_writes, tip_paid, vault_creation_order, vault_id_changes,
 };
 use radixd_ledger_types::LedgerTransactionReceipt;
 
@@ -331,6 +331,13 @@ fn index_data(
             Table::BlueprintType,
             blueprint_type_key(package.as_bytes(), &blueprint, &name),
             [&hash.0.0[..], &scrypto_encode(&type_id).unwrap_or_default()].concat(),
+        );
+    }
+    for (resource, id_type) in nf_id_type_writes(receipt) {
+        batch.put(
+            Table::NfIdType,
+            resource.as_bytes().to_vec(),
+            scrypto_encode(&id_type).unwrap_or_default(),
         );
     }
     for (resource, data_type) in nf_data_type_writes(receipt) {
@@ -762,6 +769,29 @@ mod tests {
             .get_mut(&nft)
             .unwrap()
             .insert(PartitionNumber(0), type_info);
+        let mut id_type = index_map_new();
+        id_type.insert(
+            SubstateKey::Field(0),
+            Create {
+                new: scrypto_encode(&ScryptoValue::Enum {
+                    discriminator: 0,
+                    fields: vec![ScryptoValue::Tuple {
+                        fields: vec![
+                            v1(vec![0x5c, 0x22, 0x02, 0x00]),
+                            as_value(vec![0x5c, 0x22, 0x00, 0x00]),
+                        ],
+                    }],
+                })
+                .unwrap(),
+            },
+        );
+        receipt
+            .state_changes
+            .substate_level_changes
+            .by_node_id
+            .get_mut(&nft)
+            .unwrap()
+            .insert(PartitionNumber(64), id_type);
     }
 
     /// A blueprint definition naming `ticket`, and a resource's object info whose data type is
@@ -1015,6 +1045,10 @@ mod tests {
         assert_eq!(
             store.lookup(Table::NfDataType, nft.as_bytes()).unwrap(),
             Some(scrypto_encode(&data_type).unwrap())
+        );
+        assert_eq!(
+            store.lookup(Table::NfIdType, nft.as_bytes()).unwrap(),
+            Some(scrypto_encode(&NonFungibleIdType::Bytes).unwrap())
         );
     }
 

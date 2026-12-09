@@ -70,10 +70,12 @@ pub enum Table {
     BlueprintType,
     /// non-fungible resource (30) → its data type (`GenericSubstitution` SBOR).
     NfDataType,
+    /// non-fungible resource (30) → its id type (`NonFungibleIdType` SBOR).
+    NfIdType,
 }
 
 impl Table {
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 20] = [
         Self::EntityTx,
         Self::TxFee,
         Self::VaultBalance,
@@ -93,6 +95,7 @@ impl Table {
         Self::Schema,
         Self::BlueprintType,
         Self::NfDataType,
+        Self::NfIdType,
     ];
 
     /// The column family's name.
@@ -118,6 +121,7 @@ impl Table {
             Self::Schema => "schema",
             Self::BlueprintType => "blueprint_type",
             Self::NfDataType => "nf_data_type",
+            Self::NfIdType => "nf_id_type",
         }
     }
 }

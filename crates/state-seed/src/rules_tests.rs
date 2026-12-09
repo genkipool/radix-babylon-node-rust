@@ -478,3 +478,36 @@ fn schemas_blueprint_types_and_data_types_are_read_from_any_node_that_stores_the
     // Another field of partition 0 gives nothing.
     assert_eq!(vault_fact(&db_key(&badge, 0, &[1]), &type_info), Ok(None));
 }
+
+#[test]
+fn a_non_fungible_resource_s_main_field_zero_is_its_id_type() {
+    let badge = node(EntityType::GlobalNonFungibleResourceManager, 2);
+    let unit = |d| ScryptoValue::Enum {
+        discriminator: d,
+        fields: vec![],
+    };
+    let id_type_field = scrypto_encode(&ScryptoValue::Enum {
+        discriminator: 0,
+        fields: vec![ScryptoValue::Tuple {
+            fields: vec![
+                ScryptoValue::Enum {
+                    discriminator: 0,
+                    fields: vec![unit(3)],
+                },
+                unit(1),
+            ],
+        }],
+    })
+    .unwrap();
+    assert_eq!(
+        vault_fact(&db_key(&badge, 64, &[0]), &id_type_field),
+        Ok(Some(VaultFact::IdType {
+            resource: badge,
+            id_type: NonFungibleIdType::RUID,
+        }))
+    );
+    assert_eq!(
+        vault_fact(&db_key(&badge, 64, &[1]), &id_type_field),
+        Ok(None)
+    );
+}

@@ -14,7 +14,7 @@ use radix_common::prelude::*;
 use radixd_api_compat::sbor_json::programmatic_json;
 use radixd_ingest::{
     BLUEPRINT_DEFINITIONS_PARTITION, SCHEMAS_PARTITION, blueprint_definition_key, blueprint_type,
-    data_type, schema_entry, schema_key,
+    data_type, id_type, schema_entry, schema_key,
 };
 use radixd_state_seed::node_db::NodeDb;
 
@@ -71,6 +71,7 @@ fn main() -> Result<(), String> {
     let view = NodeDb::open_secondary(Path::new(db), Path::new(sec)).map_err(|e| e.to_string())?;
     let file = std::fs::File::open(recordings).map_err(|e| e.to_string())?;
     let (mut same, mut different, mut unresolved) = (0u32, 0u32, 0u32);
+    let (mut same_kind, mut different_kind) = (0u32, 0u32);
     for line in std::io::BufReader::new(file).lines() {
         let record: serde_json::Value =
             serde_json::from_str(&line.map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
@@ -82,6 +83,26 @@ fn main() -> Result<(), String> {
             .validate_and_decode(address)
             .map_err(|e| format!("{e:?}"))?;
         let resource = NodeId(bytes.try_into().map_err(|_| "not a node id")?);
+        let kind = view
+            .substate(&resource, 64, &[0])
+            .ok()
+            .flatten()
+            .and_then(|field| id_type(&field))
+            .map(|t| match t {
+                NonFungibleIdType::String => "String",
+                NonFungibleIdType::Integer => "Integer",
+                NonFungibleIdType::Bytes => "Bytes",
+                NonFungibleIdType::RUID => "Ruid",
+            });
+        if kind == answer["non_fungible_id_type"].as_str() {
+            same_kind += 1;
+        } else {
+            println!(
+                "{address}: id type ours {kind:?} gateway {}",
+                answer["non_fungible_id_type"]
+            );
+            different_kind += 1;
+        }
         let (schema, type_id) = match resolve(&view, &resource) {
             Ok(found) => found,
             Err(why) => {
@@ -118,5 +139,6 @@ fn main() -> Result<(), String> {
         }
     }
     println!("same {same} different {different} unresolved resources {unresolved}");
+    println!("id type: same {same_kind} different {different_kind}");
     Ok(())
 }

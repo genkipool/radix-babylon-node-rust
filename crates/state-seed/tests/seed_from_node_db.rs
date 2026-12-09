@@ -1068,18 +1068,21 @@ fn kv_entry(value: ScryptoValue) -> Vec<u8> {
     .unwrap()
 }
 
-#[test]
-fn schemas_blueprint_types_and_data_types_are_seeded() {
+/// Substates naming a schema and a blueprint type of `package`, and `badge`'s id type and data
+/// type (the `ticket` type, local to the schema hashed `[3; 32]`).
+fn type_substates(
+    package: NodeId,
+    badge: NodeId,
+    ticket: ScopedTypeId,
+    data_type: &GenericSubstitution,
+) -> Vec<(Vec<u8>, Vec<u8>)> {
     use radix_engine_interface::blueprints::package::{
         BlueprintDefinition, BlueprintInterface, BlueprintType, BlueprintVersionKey,
         IndexedStateSchema,
     };
     use radix_engine_interface::types::{BlueprintInfo, ObjectInfo, ObjectType, OuterObjectInfo};
     let map_sort = |key: &[u8]| [&hash(key).0[..20], key].concat();
-    let package = node(EntityType::GlobalPackage, 4);
-    let badge = node(EntityType::GlobalNonFungibleResourceManager, 2);
     let schema_hash = SchemaHash(Hash([3; 32]));
-    let ticket = ScopedTypeId(schema_hash, LocalTypeId::SchemaLocalIndex(2));
     let value_of = |bytes: Vec<u8>| scrypto_decode::<ScryptoValue>(&bytes).unwrap();
     let definition = BlueprintDefinition {
         interface: BlueprintInterface {
@@ -1099,7 +1102,6 @@ fn schemas_blueprint_types_and_data_types_are_seeded() {
         function_exports: index_map_new(),
         hook_exports: index_map_new(),
     };
-    let data_type = GenericSubstitution::Local(ticket);
     let info = ObjectInfo {
         blueprint_info: BlueprintInfo {
             blueprint_id: BlueprintId::new(&RESOURCE_PACKAGE, "NonFungibleResourceManager"),
@@ -1113,7 +1115,7 @@ fn schemas_blueprint_types_and_data_types_are_seeded() {
             modules: index_map_new(),
         },
     };
-    let extra = [
+    vec![
         (
             db_key(
                 &package,
@@ -1134,6 +1136,28 @@ fn schemas_blueprint_types_and_data_types_are_seeded() {
             }),
         ),
         (
+            db_key(&badge, 64, &[0]),
+            scrypto_encode(&ScryptoValue::Enum {
+                discriminator: 0,
+                fields: vec![ScryptoValue::Tuple {
+                    fields: vec![
+                        ScryptoValue::Enum {
+                            discriminator: 0,
+                            fields: vec![ScryptoValue::Enum {
+                                discriminator: 1,
+                                fields: vec![],
+                            }],
+                        },
+                        ScryptoValue::Enum {
+                            discriminator: 1,
+                            fields: vec![],
+                        },
+                    ],
+                }],
+            })
+            .unwrap(),
+        ),
+        (
             db_key(&badge, 0, &[0]),
             scrypto_encode(&ScryptoValue::Enum {
                 discriminator: 0,
@@ -1141,7 +1165,16 @@ fn schemas_blueprint_types_and_data_types_are_seeded() {
             })
             .unwrap(),
         ),
-    ];
+    ]
+}
+
+#[test]
+fn schemas_blueprint_types_and_data_types_are_seeded() {
+    let package = node(EntityType::GlobalPackage, 4);
+    let badge = node(EntityType::GlobalNonFungibleResourceManager, 2);
+    let ticket = ScopedTypeId(SchemaHash(Hash([3; 32])), LocalTypeId::SchemaLocalIndex(2));
+    let data_type = GenericSubstitution::Local(ticket);
+    let extra = type_substates(package, badge, ticket, &data_type);
     let dir = tempfile::tempdir().unwrap();
     let _node = write_node_full(
         &dir.path().join("node"),
@@ -1175,5 +1208,9 @@ fn schemas_blueprint_types_and_data_types_are_seeded() {
     assert_eq!(
         store.lookup(Table::NfDataType, badge.as_bytes()),
         Ok(Some(scrypto_encode(&data_type).unwrap()))
+    );
+    assert_eq!(
+        store.lookup(Table::NfIdType, badge.as_bytes()),
+        Ok(Some(scrypto_encode(&NonFungibleIdType::Integer).unwrap()))
     );
 }

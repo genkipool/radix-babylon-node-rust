@@ -7,8 +7,8 @@ use radix_common::crypto::hash;
 use radix_common::prelude::*;
 use radixd_index_store::{CREATION_ORDER_UNKNOWN, Table, entity_vault_value};
 use radixd_ingest::{
-    blueprint_types, data_type, entry_payload, entry_value, fungible_vault_amount, is_burned_entry,
-    vault_resource,
+    blueprint_types, data_type, entry_payload, entry_value, fungible_vault_amount, id_type,
+    is_burned_entry, vault_resource,
 };
 use radixd_ledger_types::{LedgerHashes, decode_identifiers, decode_receipt, is_epoch_change};
 use sbor::define_single_versioned;
@@ -111,6 +111,11 @@ pub enum VaultFact {
         blueprint: String,
         types: Vec<(String, ScopedTypeId)>,
     },
+    /// A non-fungible resource's id type, from its main field 0.
+    IdType {
+        resource: NodeId,
+        id_type: NonFungibleIdType,
+    },
     /// A non-fungible resource's data type, from its `TypeInfo`.
     DataType {
         resource: NodeId,
@@ -153,6 +158,12 @@ pub fn vault_fact(key: &[u8], value: &[u8]) -> Result<Option<VaultFact>, SeedErr
             return Ok(data_type(value).map(|data_type| VaultFact::DataType {
                 resource: node,
                 data_type,
+            }));
+        }
+        if partition == MAIN_PARTITION && sort == FIELD_ZERO {
+            return Ok(id_type(value).map(|id_type| VaultFact::IdType {
+                resource: node,
+                id_type,
             }));
         }
         if partition != NF_DATA_PARTITION {

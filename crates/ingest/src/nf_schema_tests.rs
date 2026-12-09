@@ -8,8 +8,8 @@ use radixd_ledger_types::{LedgerTransactionReceipt, SubstateChangeAction};
 
 use super::{
     NotAnEntry, TypeInfoSubstate, blueprint_type, blueprint_type_writes, blueprint_types,
-    data_type, entry_payload, entry_value, nf_data_type_writes, nf_data_writes, schema_entry,
-    schema_writes,
+    data_type, entry_payload, entry_value, id_type, nf_data_type_writes, nf_data_writes,
+    nf_id_type_writes, schema_entry, schema_writes,
 };
 use crate::tests::{node, receipt};
 
@@ -340,4 +340,94 @@ fn a_blueprint_definition_names_its_types() {
             (package, "Shop".to_string(), "Ticket".to_string(), b)
         ]
     );
+}
+
+/// A resource manager's id type field holding `discriminator` (`V1 { V1(kind), lock }`).
+fn id_type_field(discriminator: u8) -> Vec<u8> {
+    let unit = |d| ScryptoValue::Enum {
+        discriminator: d,
+        fields: vec![],
+    };
+    scrypto_encode(&ScryptoValue::Enum {
+        discriminator: 0,
+        fields: vec![ScryptoValue::Tuple {
+            fields: vec![
+                ScryptoValue::Enum {
+                    discriminator: 0,
+                    fields: vec![unit(discriminator)],
+                },
+                unit(1),
+            ],
+        }],
+    })
+    .unwrap()
+}
+
+#[test]
+fn a_resource_s_id_type_is_its_main_field_zero() {
+    use SubstateChangeAction::Create;
+    for (d, kind) in [
+        (0, NonFungibleIdType::String),
+        (1, NonFungibleIdType::Integer),
+        (2, NonFungibleIdType::Bytes),
+        (3, NonFungibleIdType::RUID),
+    ] {
+        assert_eq!(id_type(&id_type_field(d)), Some(kind));
+    }
+    assert_eq!(id_type(&id_type_field(4)), None);
+    assert_eq!(id_type(&entry(None)), None);
+    assert_eq!(id_type(&[1, 2]), None);
+    // An id type with fields is not one.
+    let with_fields = scrypto_encode(&ScryptoValue::Enum {
+        discriminator: 0,
+        fields: vec![ScryptoValue::Tuple {
+            fields: vec![ScryptoValue::Enum {
+                discriminator: 0,
+                fields: vec![ScryptoValue::Enum {
+                    discriminator: 1,
+                    fields: vec![ScryptoValue::U8 { value: 1 }],
+                }],
+            }],
+        }],
+    })
+    .unwrap();
+    assert_eq!(id_type(&with_fields), None);
+
+    let nft = node(EntityType::GlobalNonFungibleResourceManager, 2);
+    let fungible = node(EntityType::GlobalFungibleResourceManager, 3);
+    let r = writing(vec![
+        (
+            nft,
+            64,
+            SubstateKey::Field(1),
+            Create {
+                new: id_type_field(1),
+            },
+        ),
+        (
+            nft,
+            64,
+            SubstateKey::Field(0),
+            Create {
+                new: id_type_field(3),
+            },
+        ),
+        (
+            nft,
+            0,
+            SubstateKey::Field(0),
+            Create {
+                new: id_type_field(2),
+            },
+        ),
+        (
+            fungible,
+            64,
+            SubstateKey::Field(0),
+            Create {
+                new: id_type_field(1),
+            },
+        ),
+    ]);
+    assert_eq!(nf_id_type_writes(&r), vec![(nft, NonFungibleIdType::RUID)]);
 }

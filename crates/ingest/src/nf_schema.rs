@@ -247,6 +247,60 @@ fn blueprint_definition(entry: &[u8]) -> Option<BlueprintDefinition> {
     scrypto_decode(&scrypto_encode(fields.first()?).ok()?).ok()
 }
 
+/// A non-fungible resource's id type, from its main field 0
+/// (`FieldSubstate::V1 { payload: V1(NonFungibleIdType), lock }`).
+#[must_use]
+pub fn id_type(field: &[u8]) -> Option<NonFungibleIdType> {
+    let first = |value: ScryptoValue| match value {
+        ScryptoValue::Enum {
+            discriminator: 0,
+            fields,
+        } => fields.into_iter().next(),
+        _ => None,
+    };
+    let ScryptoValue::Tuple { fields } = first(scrypto_decode(field).ok()?)? else {
+        return None;
+    };
+    let ScryptoValue::Enum {
+        discriminator,
+        fields,
+    } = first(fields.into_iter().next()?)?
+    else {
+        return None;
+    };
+    if !fields.is_empty() {
+        return None;
+    }
+    match discriminator {
+        0 => Some(NonFungibleIdType::String),
+        1 => Some(NonFungibleIdType::Integer),
+        2 => Some(NonFungibleIdType::Bytes),
+        3 => Some(NonFungibleIdType::RUID),
+        _ => None,
+    }
+}
+
+/// The id types of the non-fungible resources one transaction created.
+#[must_use]
+pub fn nf_id_type_writes(receipt: &LedgerTransactionReceipt) -> Vec<(NodeId, NonFungibleIdType)> {
+    let mut out = Vec::new();
+    for (resource, partitions) in &receipt.state_changes.substate_level_changes.by_node_id {
+        if resource.entity_type() != Some(EntityType::GlobalNonFungibleResourceManager) {
+            continue;
+        }
+        let Some(change) = partitions
+            .get(&PartitionNumber(64))
+            .and_then(|fields| fields.get(&SubstateKey::Field(0)))
+        else {
+            continue;
+        };
+        if let Some(found) = written(change).and_then(|new| id_type(new)) {
+            out.push((*resource, found));
+        }
+    }
+    out
+}
+
 /// The data types of the non-fungible resources one transaction created.
 #[must_use]
 pub fn nf_data_type_writes(
