@@ -128,6 +128,11 @@ pub struct SeedReport {
     pub nf_ids: u64,
     pub nf_id_ties_ordered: u64,
     pub nf_id_ties_unknown: u64,
+    /// State-tree leaf lookups (balance versions, creation versions, ids), the tree nodes they
+    /// read, and their time (inside the passes' times above).
+    pub leaf_lookups: u64,
+    pub tree_reads: u64,
+    pub leaf_time: Duration,
 }
 
 struct Chunked<'a> {
@@ -295,6 +300,7 @@ pub fn seed_with(
         },
     )?;
     store.commit(&end)?;
+    (report.leaf_lookups, report.tree_reads, report.leaf_time) = node.leaf_stats();
     Ok(report)
 }
 

@@ -39,7 +39,18 @@ pub type StoredTransaction = (Vec<u8>, Vec<u8>);
 pub struct NodeDb {
     db: DB,
     has_account_changes: bool,
+    /// State-tree leaf lookups made, tree nodes read for them, and the time they took.
+    leaf_lookups: std::cell::Cell<u64>,
+    tree_reads: std::cell::Cell<u64>,
+    leaf_time: std::cell::Cell<std::time::Duration>,
+    /// Tree nodes already read, by stored key. A stored key names one version of a node, so
+    /// its content never changes; lookups come in key order and share their upper levels.
+    /// Emptied when full.
+    tree_cache: RefCell<std::collections::HashMap<Vec<u8>, TreeNode>>,
 }
+
+/// Tree nodes kept in [`NodeDb`]'s cache at most.
+const TREE_CACHE: usize = 65_536;
 
 impl NodeDb {
     /// Opens the node's database at `primary` as a secondary whose own small files go to
@@ -76,6 +87,10 @@ impl NodeDb {
         Ok(Self {
             db,
             has_account_changes,
+            leaf_lookups: std::cell::Cell::new(0),
+            tree_reads: std::cell::Cell::new(0),
+            leaf_time: std::cell::Cell::new(std::time::Duration::ZERO),
+            tree_cache: RefCell::new(std::collections::HashMap::new()),
         })
     }
 
@@ -199,19 +214,30 @@ struct TreeView<'a> {
 
 impl ReadableTreeStore for TreeView<'_> {
     fn get_node(&self, key: &StoredTreeNodeKey) -> Option<TreeNode> {
+        let stored = encode_key(key);
+        if let Some(node) = self.db.tree_cache.borrow().get(&stored) {
+            return Some(node.clone());
+        }
         let read = || -> Result<Option<TreeNode>, String> {
             let family = self.db.family(TREE).map_err(|e| format!("{e:?}"))?;
+            self.db.tree_reads.set(self.db.tree_reads.get() + 1);
             let Some(bytes) = self
                 .db
                 .db
-                .get_cf(family, encode_key(key))
+                .get_cf(family, &stored)
                 .map_err(|e| e.into_string())?
             else {
                 return Ok(None);
             };
-            scrypto_decode::<VersionedTreeNode>(&bytes)
-                .map(|n| Some(n.fully_update_and_into_latest_version()))
-                .map_err(|e| format!("tree node {:?}: {e:?}", key.version()))
+            let node = scrypto_decode::<VersionedTreeNode>(&bytes)
+                .map(VersionedTreeNode::fully_update_and_into_latest_version)
+                .map_err(|e| format!("tree node {:?}: {e:?}", key.version()))?;
+            let mut cache = self.db.tree_cache.borrow_mut();
+            if cache.len() >= TREE_CACHE {
+                cache.clear();
+            }
+            cache.insert(stored.clone(), node.clone());
+            Ok(Some(node))
         };
         match read() {
             Ok(node) => node,
@@ -230,6 +256,28 @@ impl NodeDb {
     /// # Errors
     /// [`SeedError::Tree`] when the tree has no leaf for it or a node cannot be read.
     pub fn upsert_version(
+        &self,
+        tip: u64,
+        (node_key, partition, sort): (Vec<u8>, u8, Vec<u8>),
+    ) -> Result<u64, SeedError> {
+        let started = std::time::Instant::now();
+        let found = self.upsert_version_timed(tip, (node_key, partition, sort));
+        self.leaf_lookups.set(self.leaf_lookups.get() + 1);
+        self.leaf_time.set(self.leaf_time.get() + started.elapsed());
+        found
+    }
+
+    /// Leaf lookups made so far, the tree nodes they read, and their total time.
+    #[must_use]
+    pub fn leaf_stats(&self) -> (u64, u64, std::time::Duration) {
+        (
+            self.leaf_lookups.get(),
+            self.tree_reads.get(),
+            self.leaf_time.get(),
+        )
+    }
+
+    fn upsert_version_timed(
         &self,
         tip: u64,
         (node_key, partition, sort): (Vec<u8>, u8, Vec<u8>),
