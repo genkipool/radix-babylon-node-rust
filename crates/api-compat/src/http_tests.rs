@@ -107,6 +107,18 @@ fn index(dir: &std::path::Path) -> (Store, String) {
 
 /// Starts the router on a free port and runs `client` against its base URL.
 fn with_server(store: Store, client: impl FnOnce(&str) + Send + 'static) {
+    with_server_at(store, None, || 0, client);
+}
+
+/// The fixture's round: proposer timestamp 1 765 234 567 890 ms.
+const ROUND_MS: i64 = 1_765_234_567_890;
+
+fn with_server_at(
+    store: Store,
+    max_lag: Option<std::time::Duration>,
+    now_ms: fn() -> i64,
+    client: impl FnOnce(&str) + Send + 'static,
+) {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -117,6 +129,8 @@ fn with_server(store: Store, client: impl FnOnce(&str) + Send + 'static) {
         let app = router(Arc::new(ApiState {
             store: Arc::new(store),
             network: NetworkDefinition::stokenet(),
+            max_lag,
+            now_ms,
         }));
         let server = tokio::spawn(async move { axum::serve(listener, app).await });
         tokio::task::spawn_blocking(move || client(&base))
@@ -459,4 +473,59 @@ fn the_non_fungibles_route_answers_both_levels_and_refuses_metadata_it_lacks() {
             );
         }
     });
+}
+
+#[test]
+fn behind_the_clock_reads_at_the_top_and_construction_are_refused_as_not_synced() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, address) = index(dir.path());
+    // 1 minute and 31.5 seconds behind.
+    with_server_at(
+        store,
+        Some(super::MAX_LAG),
+        || ROUND_MS + 91_500,
+        move |base| {
+            let (status, body) = post(base, &json!({"address": address}));
+            assert_eq!(status, 500, "{body}");
+            assert_eq!(
+                body["details"],
+                json!({"type": "NotSyncedUpError", "request_type": "Read",
+                       "current_sync_delay_seconds": 91, "max_allowed_sync_delay_seconds": 30})
+            );
+            assert_eq!(
+                body["message"],
+                "The Gateway API cannot return current results as its database is not \
+                 sufficiently up to date with the Network's Ledger (it is currently 1 minute, \
+                 31 seconds behind)"
+            );
+            let (status, body) = post_to(base, "/transaction/construction", &json!({}));
+            assert_eq!(status, 500);
+            assert_eq!(body["details"]["request_type"], "Construction");
+            // A read at a version is not a read at the top: no lag check.
+            let (status, _) = post(
+                base,
+                &json!({"address": address, "at_ledger_state": {"state_version": 50}}),
+            );
+            assert_eq!(status, 200);
+        },
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let (store, address) = index(dir.path());
+    // Exactly 30 s behind still answers.
+    with_server_at(
+        store,
+        Some(super::MAX_LAG),
+        || ROUND_MS + 30_000,
+        move |base| {
+            let (status, _) = post(base, &json!({"address": address}));
+            assert_eq!(status, 200);
+            let (status, body) = post_to(base, "/transaction/construction", &json!({}));
+            assert_eq!(status, 200);
+            assert_eq!(
+                body,
+                json!({"ledger_state": {"network": "stokenet", "state_version": 50,
+                    "proposer_round_timestamp": "2025-12-08T22:56:07.89Z", "epoch": 9, "round": 4}})
+            );
+        },
+    );
 }

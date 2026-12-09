@@ -23,6 +23,8 @@ fn main() -> Result<(), String> {
     let state = Arc::new(ApiState {
         store: Arc::new(store),
         network,
+        max_lag: Some(radixd_api_compat::http::MAX_LAG),
+        now_ms: radixd_api_compat::http::system_now_ms,
     });
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)

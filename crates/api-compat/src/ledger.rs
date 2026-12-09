@@ -23,6 +23,53 @@ pub fn ledger_state(store: &Store, network: &str) -> Result<Option<LedgerState>,
     ledger_state_at(store, network, cursor)
 }
 
+/// The proposer timestamp (Unix ms) of the round the index's cursor stands in, if known.
+///
+/// # Errors
+/// [`LedgerStateError`].
+pub fn tip_round_ms(store: &Store) -> Result<Option<i64>, LedgerStateError> {
+    let Some(cursor) = store.cursor().map_err(LedgerStateError::Store)? else {
+        return Ok(None);
+    };
+    Ok(round_at(store, cursor)
+        .map_err(LedgerStateError::Round)?
+        .map(|r| r.proposer_timestamp_ms))
+}
+
+/// A positive duration as the Gateway writes it in messages (.NET
+/// `FormatPositiveDurationHumanReadable`): "1 day, 2 hours, 1 minute, 5 seconds", the zero
+/// parts left out; under a second, in milliseconds; "0 milliseconds" for none.
+#[must_use]
+pub fn human_duration(ms: i64) -> String {
+    let ms = ms.max(0);
+    let secs = ms / 1000;
+    let parts = [
+        (secs / 86_400, "day", "days"),
+        (secs % 86_400 / 3600, "hour", "hours"),
+        (secs % 3600 / 60, "minute", "minutes"),
+        (secs % 60, "second", "seconds"),
+    ];
+    let mut out: Vec<String> = parts
+        .iter()
+        .filter(|(n, _, _)| *n > 0)
+        .map(|&(n, one, many)| format!("{n} {}", if n == 1 { one } else { many }))
+        .collect();
+    if out.is_empty() && ms > 0 {
+        out.push(format!(
+            "{ms} {}",
+            if ms == 1 {
+                "millisecond"
+            } else {
+                "milliseconds"
+            }
+        ));
+    }
+    if out.is_empty() {
+        return "0 milliseconds".into();
+    }
+    out.join(", ")
+}
+
 /// The ledger state at `state_version`, when the index can tell it: at or before its cursor and
 /// at or after its first round update. `None` otherwise.
 ///
@@ -157,5 +204,19 @@ mod tests {
         ] {
             assert_eq!(iso_millis(ms), text);
         }
+    }
+
+    #[test]
+    fn durations_read_as_the_gateway_writes_them() {
+        assert_eq!(super::human_duration(0), "0 milliseconds");
+        assert_eq!(super::human_duration(1), "1 millisecond");
+        assert_eq!(super::human_duration(999), "999 milliseconds");
+        assert_eq!(super::human_duration(1_000), "1 second");
+        assert_eq!(super::human_duration(61_500), "1 minute, 1 second");
+        assert_eq!(super::human_duration(3_600_000), "1 hour");
+        assert_eq!(
+            super::human_duration(2 * 86_400_000 + 7_322_000),
+            "2 days, 2 hours, 2 minutes, 2 seconds"
+        );
     }
 }

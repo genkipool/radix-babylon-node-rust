@@ -28,7 +28,7 @@ use crate::fungibles::{
     FungiblesError, FungiblesRequest, PAGE_SIZE, VaultRow, page_from_rows, unchanged_since,
     vault_rows, vault_rows_at, vaults_page_from_rows,
 };
-use crate::ledger::{ledger_state, ledger_state_at};
+use crate::ledger::{human_duration, ledger_state, ledger_state_at, tip_round_ms};
 use crate::model::LedgerState;
 use crate::non_fungibles::{
     NonFungiblesRequest, ids_page, non_fungibles_page, resource_vaults_page,
@@ -40,12 +40,105 @@ use crate::status::{gateway_status, network_configuration};
 pub struct ApiState {
     pub store: Arc<Store>,
     pub network: NetworkDefinition,
+    /// How far behind the clock the index's round may be for answers at the top of the
+    /// ledger and for construction (the Gateway's 30 s); `None` answers however far behind.
+    pub max_lag: Option<std::time::Duration>,
+    /// The clock, Unix milliseconds.
+    pub now_ms: fn() -> i64,
+}
+
+/// The Gateway's `ReadRequestAcceptableDbLedgerLagSeconds` and
+/// `ConstructionRequestsAcceptableDbLedgerLagSeconds` defaults.
+pub const MAX_LAG: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// The system clock in Unix milliseconds.
+#[must_use]
+pub fn system_now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+}
+
+/// Refuses as the Gateway does when the index's round is more than `max_lag` behind the
+/// clock: `NotSyncedUpError`, status 500, for a `Read` or a `Construction` request.
+fn check_lag(api: &ApiState, request_type: &'static str) -> Result<(), Response> {
+    let Some(max) = api.max_lag else {
+        return Ok(());
+    };
+    let tip = match tip_round_ms(&api.store) {
+        Ok(Some(ms)) => ms,
+        Ok(None) => return Err(not_synced()),
+        Err(_) => return Err(internal("the ledger state does not read")),
+    };
+    let behind = (api.now_ms)().saturating_sub(tip);
+    let max_secs = max.as_secs();
+    if behind <= i64::try_from(max.as_millis()).unwrap_or(i64::MAX) {
+        return Ok(());
+    }
+    #[derive(Serialize)]
+    struct Details {
+        #[serde(rename = "type")]
+        kind: &'static str,
+        request_type: &'static str,
+        current_sync_delay_seconds: i64,
+        max_allowed_sync_delay_seconds: u64,
+    }
+    #[derive(Serialize)]
+    struct Body {
+        message: String,
+        code: u16,
+        details: Details,
+        trace_id: String,
+    }
+    let body = Body {
+        message: format!(
+            "The Gateway API cannot return current results as its database is not sufficiently \
+             up to date with the Network's Ledger (it is currently {} behind)",
+            human_duration(behind)
+        ),
+        code: 500,
+        details: Details {
+            kind: "NotSyncedUpError",
+            request_type,
+            current_sync_delay_seconds: behind / 1000,
+            max_allowed_sync_delay_seconds: max_secs,
+        },
+        trace_id: trace_id(),
+    };
+    Err((StatusCode::INTERNAL_SERVER_ERROR, axum::Json(body)).into_response())
+}
+
+async fn construction(State(api): State<Arc<ApiState>>) -> Response {
+    blocking(move || {
+        if let Err(refusal) = check_lag(&api, "Construction") {
+            return refusal;
+        }
+        match ledger_state(&api.store, &api.network.logical_name) {
+            Ok(Some(state)) => {
+                #[derive(Serialize)]
+                struct Body {
+                    ledger_state: LedgerState,
+                }
+                (
+                    StatusCode::OK,
+                    axum::Json(Body {
+                        ledger_state: state,
+                    }),
+                )
+                    .into_response()
+            }
+            Ok(None) => not_synced(),
+            Err(_) => internal("the ledger state does not read"),
+        }
+    })
+    .await
 }
 
 /// The routes this adapter serves.
 pub fn router(state: Arc<ApiState>) -> Router {
     Router::new()
         .route("/state/entity/page/fungibles", post(fungibles))
+        .route("/transaction/construction", post(construction))
         .route("/state/entity/page/fungible-vaults", post(fungible_vaults))
         .route("/state/entity/page/non-fungibles", post(non_fungibles))
         .route(
@@ -237,6 +330,9 @@ fn read_entity(
         Ok(None) => return Err(not_synced()),
         Err(_) => return Err(internal("the ledger state does not read")),
     };
+    if at_version.is_none() {
+        check_lag(api, "Read")?;
+    }
     let rows =
         vault_rows(&api.store, owner, kind).map_err(|_| internal("the index does not read"))?;
     let state = match at_version {
