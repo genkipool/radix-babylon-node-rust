@@ -16,17 +16,24 @@ use radix_common::prelude::{EntityType, NodeId};
 
 use radixd_index_store::{
     Store, StoreError, Table, decode_entity_vault, decode_vault_balance, entity_vault_value,
-    vault_balance_value,
+    nf_entry_value, nf_order_key, nf_order_value, vault_balance_value,
 };
 use radixd_indexer::seed_end;
-use radixd_ingest::vault_creation_order;
+use radixd_ingest::{vault_creation_order, vault_id_changes};
 use radixd_ledger_types::{LedgerHashes, RoundInfo, round_update};
 
 use crate::node_db::NodeDb;
 use crate::rules::{
-    SeedError, SeedRow, VaultFact, ancestry_rows, balance_changed_in, balance_leaf, creation_leaf,
-    epoch_start_roots, vault_fact,
+    ID_INDEX_PARTITION, SeedError, SeedRow, VaultFact, ancestry_rows, balance_changed_in,
+    balance_leaf, creation_leaf, epoch_start_roots, node_key, vault_fact,
 };
+
+/// Places given to ids that entered a vault in the same transaction when that receipt is
+/// pruned: after any known place, in id order (their order among themselves is unknown).
+const UNKNOWN_ID_PLACE: u32 = 0x8000_0000;
+
+/// A non-fungible vault and the ids it holds: each id's SBOR and its key as stored.
+type VaultIds = (NodeId, Vec<(Vec<u8>, Vec<u8>)>);
 
 /// Rows written per atomic seed write.
 const CHUNK: usize = 50_000;
@@ -110,6 +117,13 @@ pub struct SeedReport {
     pub creation_order_time: Duration,
     /// The round the seeded index stands in.
     pub round: Option<RoundInfo>,
+    /// Ids held in non-fungible vaults; of them, those that entered their vault in the same
+    /// transaction as another (their order read from that receipt), and those whose receipt is
+    /// pruned (their order among themselves unknown). An id's first-seen version is its leaf's:
+    /// an id that left the vault and came back counts from its return.
+    pub nf_ids: u64,
+    pub nf_id_ties_ordered: u64,
+    pub nf_id_ties_unknown: u64,
 }
 
 struct Chunked<'a> {
@@ -155,10 +169,24 @@ pub fn seed(node: &NodeDb, store: &Store, epoch_search: u64) -> Result<SeedRepor
         store,
         rows: Vec::with_capacity(CHUNK),
     };
+    // A vault's ids come in one run (a node's substates are together), gathered then written.
+    let mut ids: Option<VaultIds> = None;
     node.for_each(node_db::SUBSTATES, |key, value| {
         report.substates_read += 1;
         let row = match vault_fact(key, value)? {
             None => return Ok(()),
+            Some(VaultFact::Id { vault, id, sort }) => {
+                match &mut ids {
+                    Some((current, held)) if *current == vault => held.push((id, sort)),
+                    _ => {
+                        if let Some((done, held)) = ids.take() {
+                            write_vault_ids(node, tip, (done, held), &mut out, &mut report)?;
+                        }
+                        ids = Some((vault, vec![(id, sort)]));
+                    }
+                }
+                return Ok(());
+            }
             Some(VaultFact::Balance { vault, attos }) => {
                 report.vault_balances += 1;
                 let updated = node.upsert_version(tip, balance_leaf(&vault))?;
@@ -180,6 +208,9 @@ pub fn seed(node: &NodeDb, store: &Store, epoch_search: u64) -> Result<SeedRepor
         out.push(row)?;
         Ok(())
     })?;
+    if let Some(last) = ids.take() {
+        write_vault_ids(node, tip, last, &mut out, &mut report)?;
+    }
     out.flush()?;
     report.substates_time = started.elapsed();
 
@@ -243,6 +274,84 @@ pub fn seed(node: &NodeDb, store: &Store, epoch_search: u64) -> Result<SeedRepor
     )?;
     store.commit(&end)?;
     Ok(report)
+}
+
+/// Writes one vault's ids, each first seen at its leaf's version; ids sharing a version are
+/// ordered as that receipt lists them entering the vault.
+fn write_vault_ids(
+    node: &NodeDb,
+    tip: u64,
+    (vault, held): VaultIds,
+    out: &mut Chunked<'_>,
+    report: &mut SeedReport,
+) -> Result<(), SeedFailure> {
+    let key = node_key(&vault);
+    let mut by_version: BTreeMap<u64, Vec<Vec<u8>>> = BTreeMap::new();
+    for (id, sort) in held {
+        let version = node.upsert_version(tip, (key.clone(), ID_INDEX_PARTITION, sort))?;
+        by_version.entry(version).or_default().push(id);
+    }
+    for (version, mut group) in by_version {
+        let placed: Vec<(Vec<u8>, u32)> = if group.len() == 1 {
+            group.into_iter().map(|id| (id, 0)).collect()
+        } else {
+            match id_order(node, version, &vault)? {
+                Some(order) if group.iter().all(|id| order.contains_key(id)) => {
+                    report.nf_id_ties_ordered += group.len() as u64;
+                    group
+                        .into_iter()
+                        .map(|id| {
+                            let place = order.get(&id).copied().unwrap_or(UNKNOWN_ID_PLACE);
+                            (id, place)
+                        })
+                        .collect()
+                }
+                _ => {
+                    report.nf_id_ties_unknown += group.len() as u64;
+                    group.sort();
+                    (UNKNOWN_ID_PLACE..)
+                        .zip(group)
+                        .map(|(p, id)| (id, p))
+                        .collect()
+                }
+            }
+        };
+        for (id, place) in placed {
+            report.nf_ids += 1;
+            out.push((
+                Table::NfEntry,
+                [vault.as_bytes(), &id[..]].concat(),
+                nf_entry_value(version, place, true),
+            ))?;
+            out.push((
+                Table::NfOrder,
+                nf_order_key(vault.as_bytes(), version, place),
+                nf_order_value(true, &id),
+            ))?;
+        }
+    }
+    Ok(())
+}
+
+/// The ids entering `vault` at `version`, each with its place in the receipt's order; `None`
+/// when the receipt is pruned.
+fn id_order(
+    node: &NodeDb,
+    version: u64,
+    vault: &NodeId,
+) -> Result<Option<std::collections::HashMap<Vec<u8>, u32>>, SeedFailure> {
+    let Some(receipt) = decoded_receipt(node, version)? else {
+        return Ok(None);
+    };
+    let changes = vault_id_changes(&receipt)
+        .map_err(|e| SeedFailure::Rule(SeedError::Receipt(format!("{version}: {e:?}"))))?;
+    Ok(Some(
+        (0u32..)
+            .zip(changes.into_iter().filter(|c| c.deposited))
+            .filter(|(_, c)| c.vault == *vault)
+            .map(|(place, c)| (c.key, place))
+            .collect(),
+    ))
 }
 
 /// The last round update at or before `tip`, searching back at most `search` versions (an

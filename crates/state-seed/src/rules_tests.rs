@@ -138,9 +138,42 @@ fn other_nodes_partitions_and_fields_give_nothing() {
     let account = node(EntityType::GlobalAccount, 3);
     let junk = b"never decoded";
     assert_eq!(vault_fact(&db_key(&account, 64, &[0]), junk), Ok(None));
-    assert_eq!(vault_fact(&db_key(&nf, 64, &[0]), junk), Ok(None));
+    assert_eq!(vault_fact(&db_key(&nf, 64, &[1]), junk), Ok(None));
     assert_eq!(vault_fact(&db_key(&fungible, 64, &[1]), junk), Ok(None));
     assert_eq!(vault_fact(&db_key(&fungible, 65, &[0]), junk), Ok(None));
+    assert_eq!(vault_fact(&db_key(&nf, 66, &[0]), junk), Ok(None));
+}
+
+#[test]
+fn a_non_fungible_vault_gives_its_count_and_the_ids_it_holds() {
+    let nf = node(EntityType::InternalNonFungibleVault, 8);
+    assert_eq!(
+        vault_fact(&db_key(&nf, 64, &[0]), &balance(Decimal::from(3))),
+        Ok(Some(VaultFact::Balance {
+            vault: nf,
+            attos: Decimal::from(3).attos().to_le_bytes(),
+        }))
+    );
+    let id = scrypto_encode(&NonFungibleLocalId::integer(6)).unwrap();
+    let sort = [&hash(&id).0[..20], &id[..]].concat();
+    assert_eq!(
+        vault_fact(&db_key(&nf, 65, &sort), &[0x5c, 0x21, 0x00]),
+        Ok(Some(VaultFact::Id {
+            vault: nf,
+            id: id.clone(),
+            sort: sort.clone(),
+        }))
+    );
+    let mut wrong = sort;
+    wrong[0] ^= 1;
+    assert_eq!(
+        vault_fact(&db_key(&nf, 65, &wrong), &[0x5c, 0x21, 0x00]),
+        Err(SeedError::BadIdKey(nf))
+    );
+    assert_eq!(
+        vault_fact(&db_key(&nf, 65, &id[..3]), &[]),
+        Err(SeedError::BadIdKey(nf))
+    );
 }
 
 #[test]

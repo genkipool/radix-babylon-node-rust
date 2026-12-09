@@ -18,6 +18,8 @@ const HASHED_PREFIX: usize = 20;
 /// A vault's `TypeInfo` field and its balance field: field 0 of partitions 0 and 64.
 const TYPE_INFO_PARTITION: u8 = 0;
 const MAIN_PARTITION: u8 = 64;
+/// A non-fungible vault's index of the ids it holds.
+pub const ID_INDEX_PARTITION: u8 = 65;
 const FIELD_ZERO: &[u8] = &[0];
 
 /// Why a node row cannot be turned into seed rows.
@@ -27,8 +29,10 @@ pub enum SeedError {
     BadSubstateKey(Vec<u8>),
     /// A node key whose hash prefix does not match its node id.
     BadNodeKey(Vec<u8>),
-    /// A fungible vault balance that does not decode.
+    /// A vault balance (a fungible amount or a count of ids) that does not decode.
     Balance(NodeId),
+    /// A non-fungible vault's id key whose hash prefix does not match it.
+    BadIdKey(NodeId),
     /// A vault `TypeInfo` that does not decode, or names no resource of the vault's kind.
     TypeInfo(NodeId),
     /// An ancestry key or record that does not decode, or whose root is not global.
@@ -64,10 +68,18 @@ pub fn substate_key(key: &[u8]) -> Result<(NodeId, u8, &[u8]), SeedError> {
 /// What one substate says about a vault.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VaultFact {
-    /// A fungible vault's balance, in attos (little-endian).
+    /// A vault's balance in attos (little-endian): a fungible amount, or a non-fungible vault's
+    /// count of ids.
     Balance { vault: NodeId, attos: [u8; 24] },
     /// A vault's resource (fungible or not).
     Resource { vault: NodeId, resource: NodeId },
+    /// An id a non-fungible vault holds: `id` is its SBOR (the map key), `sort` the key as the
+    /// node stores it (the id behind its hash prefix), where its state-tree leaf is read.
+    Id {
+        vault: NodeId,
+        id: Vec<u8>,
+        sort: Vec<u8>,
+    },
 }
 
 /// The vault fact one substate gives, if any.
@@ -87,11 +99,25 @@ pub fn vault_fact(key: &[u8], value: &[u8]) -> Result<Option<VaultFact>, SeedErr
         return Ok(None);
     }
     let (node, partition, sort) = substate_key(key)?;
+    if partition == ID_INDEX_PARTITION && kind == Some(EntityType::InternalNonFungibleVault) {
+        let (prefix, id) = sort
+            .split_at_checked(HASHED_PREFIX)
+            .ok_or(SeedError::BadIdKey(node))?;
+        if hash(id).0.get(..HASHED_PREFIX) != Some(prefix) {
+            return Err(SeedError::BadIdKey(node));
+        }
+        return Ok(Some(VaultFact::Id {
+            vault: node,
+            id: id.to_vec(),
+            sort: sort.to_vec(),
+        }));
+    }
     if sort != FIELD_ZERO {
         return Ok(None);
     }
     match (partition, kind) {
-        (MAIN_PARTITION, Some(EntityType::InternalFungibleVault)) => {
+        // The two balance fields encode the same (both liquid resources are transparent).
+        (MAIN_PARTITION, _) => {
             let amount =
                 fungible_vault_amount(&node, value).map_err(|_| SeedError::Balance(node))?;
             Ok(Some(VaultFact::Balance {
@@ -116,13 +142,18 @@ pub fn vault_fact(key: &[u8], value: &[u8]) -> Result<Option<VaultFact>, SeedErr
 /// The `substates` key of field 0 of `partition` of `node` (the tree is keyed the same way).
 #[must_use]
 pub fn field_zero_key(node: &NodeId, partition: u8) -> (Vec<u8>, u8, Vec<u8>) {
+    (node_key(node), partition, FIELD_ZERO.to_vec())
+}
+
+/// A node's key as the node's database and state tree hold it: behind its hash prefix.
+#[must_use]
+pub fn node_key(node: &NodeId) -> Vec<u8> {
     let prefix = hash(node.as_bytes());
-    let node_key = [
+    [
         prefix.0.get(..HASHED_PREFIX).unwrap_or_default(),
         node.as_bytes(),
     ]
-    .concat();
-    (node_key, partition, FIELD_ZERO.to_vec())
+    .concat()
 }
 
 /// Where a vault's creation version is read: its `TypeInfo`, written once when it is created.
@@ -131,7 +162,7 @@ pub fn creation_leaf(vault: &NodeId) -> (Vec<u8>, u8, Vec<u8>) {
     field_zero_key(vault, TYPE_INFO_PARTITION)
 }
 
-/// Where a fungible vault's last balance change is read: its balance field.
+/// Where a vault's last balance change is read: its balance field.
 #[must_use]
 pub fn balance_leaf(vault: &NodeId) -> (Vec<u8>, u8, Vec<u8>) {
     field_zero_key(vault, MAIN_PARTITION)
@@ -153,10 +184,10 @@ define_single_versioned! {
     pub VersionedAncestryRecord(AncestryRecordVersions) => AncestryRecord = AncestryRecordV1
 }
 
-/// The rows one ancestry record gives: the node's parent and, for a fungible vault, the
+/// The rows one ancestry record gives: the node's parent and, for a vault, the
 /// owner–resource–vault row with the vault's creation version (its place in that transaction
-/// is left unknown here; the seed reads it from the receipt afterwards). `resource_of` gives a vault's
-/// resource as the substates gave it (a fungible vault without one no longer exists, and gives
+/// is left unknown here; the seed reads it from the receipt afterwards). `resource_of` gives a
+/// vault's resource as the substates gave it (a vault without one no longer exists, and gives
 /// no rows); `created_at` reads its creation version.
 ///
 /// # Errors
@@ -182,7 +213,10 @@ pub fn ancestry_rows(
         node.as_bytes().to_vec(),
         [parent.0.as_bytes(), &[parent.1.0]].concat(),
     )];
-    if node.entity_type() == Some(EntityType::InternalFungibleVault) {
+    if matches!(
+        node.entity_type(),
+        Some(EntityType::InternalFungibleVault | EntityType::InternalNonFungibleVault)
+    ) {
         // A record outlives its vault (records are never deleted): no resource, no vault.
         let Some(resource) = resource_of(&node) else {
             return Ok(Vec::new());
@@ -213,7 +247,7 @@ pub fn epoch_start_roots(
     Ok(Some(ids.resultant_ledger_hashes))
 }
 
-/// Whether a receipt changes a fungible vault's balance field (created or updated): what the
+/// Whether a receipt changes a vault's balance field (created or updated): what the
 /// Gateway counts as the vault's balance being updated. A rewrite with an unchanged value is
 /// not in the receipt, though the state tree's leaf counts it.
 #[must_use]

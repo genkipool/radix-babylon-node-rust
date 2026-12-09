@@ -29,7 +29,7 @@ use radix_transactions::model::{
 use radix_transactions::model::{LedgerTransaction, RoundUpdateTransactionV1, TransactionPayload};
 use radixd_index_store::{
     CREATION_ORDER_UNKNOWN, Store, StoreError, Table, decode_vault_balance, entity_vault_value,
-    vault_balance_value,
+    nf_order_key, nf_order_value, vault_balance_value,
 };
 use radixd_indexer::{Pipeline, ledger_round};
 use radixd_ledger_types::{
@@ -68,6 +68,17 @@ fn roots(n: u8) -> LedgerHashes {
 
 /// A receipt that, besides an optional epoch change, creates the fungible vaults `created` (in
 /// that order) and updates the balance of `vaults`.
+/// The ids the non-fungible vault holds, in the order its creating receipt lists them.
+const NF_IDS: [u64; 2] = [1, 6];
+
+fn id_key(n: u64) -> Vec<u8> {
+    scrypto_encode(&NonFungibleLocalId::integer(n)).unwrap()
+}
+
+fn unit() -> Vec<u8> {
+    vec![0x5c, 0x21, 0x00]
+}
+
 fn receipt_changing(epoch_change: bool, created: &[NodeId], vaults: &[NodeId]) -> Vec<u8> {
     let events = if epoch_change {
         vec![ApplicationEvent {
@@ -91,6 +102,17 @@ fn receipt_changing(epoch_change: bool, created: &[NodeId], vaults: &[NodeId]) -
         );
         let mut partitions = index_map_new();
         partitions.insert(PartitionNumber(64), fields);
+        // A non-fungible vault is created holding #1 and then #6.
+        if vault.entity_type() == Some(EntityType::InternalNonFungibleVault) {
+            let mut ids = index_map_new();
+            for n in NF_IDS {
+                ids.insert(
+                    SubstateKey::Map(id_key(n)),
+                    SubstateChangeAction::Create { new: unit() },
+                );
+            }
+            partitions.insert(PartitionNumber(65), ids);
+        }
         by_node_id.insert(*vault, partitions);
     }
     // A vault created here is changed by its creation already.
@@ -332,7 +354,11 @@ fn write_node_full(
         }
         db.put_cf(cf(RAW_TRANSACTIONS), v.to_be_bytes(), raw_transaction(v))
             .unwrap();
-        let created: &[NodeId] = if v == 2 { &[other_vault, w.vault] } else { &[] };
+        let created: &[NodeId] = if v == 2 {
+            &[other_vault, w.vault, w.nf_vault]
+        } else {
+            &[]
+        };
         let changed: &[NodeId] = if history.vault_changed_at.contains(&v) {
             &[w.vault]
         } else {
@@ -350,8 +376,14 @@ fn write_node_full(
         (db_key(&w.vault, 64, &[0]), balance_of(Decimal::ONE)),
         (db_key(&w.vault, 0, &[0]), type_info_naming(w.xrd)),
         (db_key(&w.nf_vault, 0, &[0]), type_info_naming(badge)),
+        (db_key(&w.nf_vault, 64, &[0]), balance_of(Decimal::from(2))),
         (db_key(&w.account, 0, &[0]), b"not read".to_vec()),
     ];
+    for n in NF_IDS {
+        let id = id_key(n);
+        let sort = [&hash(&id).0[..20], &id[..]].concat();
+        substates.push((db_key(&w.nf_vault, 65, &sort), unit()));
+    }
     substates.extend_from_slice(extra);
     write_tree(&db, &substates, &late);
     for (key, value) in substates.iter().skip(1).chain(std::iter::once(&late)) {
@@ -390,8 +422,8 @@ fn a_seed_reads_a_fixed_view_and_the_pipeline_resumes_at_the_epoch_start() {
     let report = seed(&view, &store, 100).unwrap();
     assert_eq!((report.tip, report.epoch_start), (5, 3));
     assert_eq!(report.epoch_start_roots, Some(roots(3)));
-    assert_eq!((report.vault_balances, report.vault_resources), (1, 2));
-    assert_eq!((report.parents, report.entity_vaults), (3, 1));
+    assert_eq!((report.vault_balances, report.vault_resources), (2, 2));
+    assert_eq!((report.parents, report.entity_vaults), (3, 2));
     let round = RoundInfo {
         epoch: 7,
         round: 31,
@@ -401,7 +433,39 @@ fn a_seed_reads_a_fixed_view_and_the_pipeline_resumes_at_the_epoch_start() {
     assert_eq!(ledger_round(&store).unwrap(), Some(round));
     assert_eq!(
         (report.creation_order_known, report.creation_order_unknown),
-        (1, 0)
+        (2, 0)
+    );
+    // Both ids entered at version 2, #1 before #6: newest first is #6, then #1.
+    assert_eq!(
+        (
+            report.nf_ids,
+            report.nf_id_ties_ordered,
+            report.nf_id_ties_unknown
+        ),
+        (2, 2, 0)
+    );
+    let held: Vec<(Vec<u8>, Vec<u8>)> = store
+        .scan_prefix_rev(Table::NfOrder, w.nf_vault.as_bytes(), None, 10)
+        .unwrap();
+    assert_eq!(
+        held,
+        vec![
+            (
+                nf_order_key(w.nf_vault.as_bytes(), 2, 1),
+                nf_order_value(true, &id_key(6))
+            ),
+            (
+                nf_order_key(w.nf_vault.as_bytes(), 2, 0),
+                nf_order_value(true, &id_key(1))
+            ),
+        ]
+    );
+    assert_eq!(
+        store.lookup(Table::VaultBalance, w.nf_vault.as_bytes()),
+        Ok(Some(vault_balance_value(
+            Decimal::from(2).attos().to_le_bytes(),
+            2
+        )))
     );
 
     assert_eq!(store.cursor(), Ok(Some(5)));
@@ -458,7 +522,7 @@ fn the_log_in_a_wal_subdirectory_is_read_so_unflushed_commits_are_seen() {
     // Identifiers, receipts and ancestry were never flushed: only the log holds them.
     assert_eq!(
         (report.tip, report.parents, report.entity_vaults),
-        (5, 3, 1)
+        (5, 3, 2)
     );
 }
 
@@ -487,8 +551,8 @@ fn a_view_mixing_moments_is_refused_and_a_gone_vault_is_skipped() {
     assert!(matches!(
         seed(&view, &store, 100),
         Err(SeedFailure::Inconsistent {
-            balances: 2,
-            owned: 1
+            balances: 3,
+            owned: 2
         })
     ));
     assert_eq!(store.cursor(), Ok(None));
@@ -537,7 +601,8 @@ fn a_leaf_version_the_receipt_confirms_is_kept() {
         pruned_below: 0,
     });
     assert_eq!(version, 4);
-    assert_eq!(report.balance_versions_confirmed, 1);
+    // The non-fungible vault's count, written when its receipt created it, is confirmed too.
+    assert_eq!(report.balance_versions_confirmed, 2);
 }
 
 #[test]
@@ -587,6 +652,28 @@ fn a_pruned_creating_receipt_leaves_the_place_unknown_and_counted() {
     );
     assert_eq!(
         (report.creation_order_known, report.creation_order_unknown),
-        (0, 1)
+        (0, 2)
+    );
+    // The two ids that entered together cannot be ordered: they get places after any known
+    // one, in id order, and are counted.
+    assert_eq!(
+        (
+            report.nf_ids,
+            report.nf_id_ties_ordered,
+            report.nf_id_ties_unknown
+        ),
+        (2, 0, 2)
+    );
+    assert_eq!(
+        store
+            .scan_prefix_rev(Table::NfOrder, w.nf_vault.as_bytes(), None, 10)
+            .unwrap()
+            .into_iter()
+            .map(|(key, _)| key)
+            .collect::<Vec<_>>(),
+        vec![
+            nf_order_key(w.nf_vault.as_bytes(), 2, 0x8000_0001),
+            nf_order_key(w.nf_vault.as_bytes(), 2, 0x8000_0000),
+        ]
     );
 }
