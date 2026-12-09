@@ -7,7 +7,7 @@
 )]
 
 use std::path::Path;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use radix_common::crypto::{Hash, hash};
 use radix_common::prelude::DatabaseUpdate;
@@ -530,7 +530,7 @@ fn a_seed_reads_a_fixed_view_and_the_pipeline_resumes_at_the_epoch_start() {
         )
         .unwrap();
 
-    let store = Rc::new(Store::open(&dir.path().join("index"), true).unwrap());
+    let store = Arc::new(Store::open(&dir.path().join("index"), true).unwrap());
     let report = seed(&view, &store, 100).unwrap();
     assert_eq!((report.tip, report.epoch_start), (5, 3));
     assert_eq!(report.epoch_start_roots, Some(roots(3)));

@@ -149,14 +149,14 @@ fn a_written_value_that_is_not_sbor_is_an_error() {
 
 #[derive(Debug, Default)]
 struct Tables(
-    std::cell::RefCell<HashMap<NodeId, Parent>>,
-    std::cell::Cell<usize>,
+    std::sync::Mutex<HashMap<NodeId, Parent>>,
+    std::sync::atomic::AtomicUsize,
 );
 
 impl crate::AncestryLookup for Tables {
     fn stored_parent(&self, node: &NodeId) -> Option<Parent> {
-        self.1.set(self.1.get() + 1);
-        self.0.borrow().get(node).copied()
+        self.1.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.0.lock().unwrap().get(node).copied()
     }
 
     fn stored_resource(&self, _: &NodeId) -> Option<NodeId> {
@@ -173,7 +173,7 @@ fn a_backed_ancestry_keeps_unwritten_links_and_a_bounded_cache() {
     let mut r = receipt(vec![]);
     let owned: Vec<Own> = stores.iter().map(|s| Own(*s)).collect();
     write(&mut r, account, 64, scrypto_encode(&owned).unwrap());
-    let tables = std::rc::Rc::new(Tables::default());
+    let tables = std::sync::Arc::new(Tables::default());
     let mut a = Ancestry::backed_by(tables.clone(), 3);
     let learned = a.learn_from(&r).unwrap();
     // Not yet written: all ten held, whatever the cap.
@@ -186,16 +186,17 @@ fn a_backed_ancestry_keeps_unwritten_links_and_a_bounded_cache() {
     a.learn_from(&r).unwrap();
     tables
         .0
-        .borrow_mut()
+        .lock()
+        .unwrap()
         .extend(learned.parents.iter().copied());
     a.committed();
     assert!(a.held().1 <= 3);
-    let reads = tables.1.get();
+    let reads = tables.1.load(std::sync::atomic::Ordering::Relaxed);
     for s in &stores {
         assert_eq!(a.global_root(s), Some(account));
     }
     assert!(
-        tables.1.get() > reads,
+        tables.1.load(std::sync::atomic::Ordering::Relaxed) > reads,
         "links that left memory are read back from the tables"
     );
 }

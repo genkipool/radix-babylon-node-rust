@@ -1606,10 +1606,14 @@ dependencies = [
 name = "radixd-sync"
 version = "0.0.1"
 dependencies = [
+ "axum",
+ "radix-common",
+ "radixd-api-compat",
  "radixd-index-store",
  "radixd-indexer",
  "radixd-ledger-source",
  "tempfile",
+ "tokio",
  "ureq",
 ]
 

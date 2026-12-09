@@ -6,7 +6,7 @@
 
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::net::TcpListener;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use radixd_index_store::Store;
 use radixd_indexer::Pipeline;
@@ -45,7 +45,7 @@ fn node(status: &'static str, body: &'static str) -> String {
 
 fn sync_against(url: String) -> (Result<radixd_sync::Progress, SyncError>, Option<u64>) {
     let dir = tempfile::tempdir().unwrap();
-    let store = Rc::new(Store::open(dir.path(), false).unwrap());
+    let store = Arc::new(Store::open(dir.path(), false).unwrap());
     let mut pipeline = Pipeline::resume(store.clone(), 16).unwrap();
     let source = Source {
         core_api: url,

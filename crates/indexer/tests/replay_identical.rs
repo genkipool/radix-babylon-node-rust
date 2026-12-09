@@ -133,7 +133,7 @@ fn a_small_cache_reading_the_tables_gives_the_same_tables() {
     let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let reference = Store::open(a.path(), false).unwrap();
     index(&reference, &receipts, 1000);
-    let store = std::rc::Rc::new(Store::open(b.path(), false).unwrap());
+    let store = std::sync::Arc::new(Store::open(b.path(), false).unwrap());
     // 4096 links of each kind against ~630 000 written: almost every old link is read back.
     let mut ancestry = store_backed_ancestry(store.clone(), 4096);
     let started = std::time::Instant::now();

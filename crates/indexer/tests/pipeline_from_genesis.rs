@@ -5,7 +5,7 @@
     reason = "test helpers outside #[test] functions: a failure is the test failing"
 )]
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use radixd_index_store::{Store, Table};
 use radixd_indexer::Pipeline;
@@ -59,7 +59,7 @@ fn verified_indexing_survives_a_restart() {
     let txs = transactions();
     let top = txs.last().unwrap().state_version;
     let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    let continuous = Rc::new(Store::open(a.path(), false).unwrap());
+    let continuous = Arc::new(Store::open(a.path(), false).unwrap());
     let started = std::time::Instant::now();
     let written = run(
         &mut Pipeline::resume(continuous.clone(), 4096).unwrap(),
@@ -74,7 +74,7 @@ fn verified_indexing_survives_a_restart() {
         .unwrap();
     let epoch_start = u64::from_be_bytes(checkpoint[..8].try_into().unwrap());
 
-    let store = Rc::new(Store::open(b.path(), false).unwrap());
+    let store = Arc::new(Store::open(b.path(), false).unwrap());
     let half = top / 2;
     run(
         &mut Pipeline::resume(store.clone(), 4096).unwrap(),
@@ -82,7 +82,7 @@ fn verified_indexing_survives_a_restart() {
         half,
     );
     drop(store);
-    let store = Rc::new(Store::open(b.path(), false).unwrap());
+    let store = Arc::new(Store::open(b.path(), false).unwrap());
     let mut reopened = Pipeline::resume(store.clone(), 4096).unwrap();
     let resumes_at = reopened.wanted_from();
     assert!(

@@ -2,7 +2,7 @@
 //! [round window | all]`; prints
 //! progress every 50 pages and, at the end, speed, the network's share and peak RSS.
 
-use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Instant;
 
 fn peak_rss_mib() -> u64 {
@@ -40,7 +40,7 @@ fn main() -> Result<(), String> {
         }
     };
     let until: u64 = until.parse().map_err(|_| "until must be a version")?;
-    let store = Rc::new(
+    let store = Arc::new(
         radixd_index_store::Store::open(std::path::Path::new(dir), false)
             .map_err(|e| format!("{e:?}"))?,
     );

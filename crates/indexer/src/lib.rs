@@ -291,7 +291,7 @@ fn parent_row(value: &[u8]) -> Option<radixd_ingest::Parent> {
 
 /// The ancestry links read back from the indexer's own `parent` and `vault_resource` tables.
 #[derive(Debug)]
-pub struct StoreLookup(pub std::rc::Rc<radixd_index_store::Store>);
+pub struct StoreLookup(pub std::sync::Arc<radixd_index_store::Store>);
 
 impl radixd_ingest::AncestryLookup for StoreLookup {
     fn stored_parent(&self, node: &NodeId) -> Option<radixd_ingest::Parent> {
@@ -313,10 +313,10 @@ impl radixd_ingest::AncestryLookup for StoreLookup {
 /// besides those learned since the last commit.
 #[must_use]
 pub fn store_backed_ancestry(
-    store: std::rc::Rc<radixd_index_store::Store>,
+    store: std::sync::Arc<radixd_index_store::Store>,
     cap: usize,
 ) -> Ancestry {
-    Ancestry::backed_by(std::rc::Rc::new(StoreLookup(store)), cap)
+    Ancestry::backed_by(std::sync::Arc::new(StoreLookup(store)), cap)
 }
 
 /// Indexes a stretch and commits it; the ancestry then lets go of what it learned, or forgets it

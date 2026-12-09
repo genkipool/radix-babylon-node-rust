@@ -7,7 +7,7 @@
     reason = "a test binary: a failure is the test failing"
 )]
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use radix_common::prelude::*;
 use radixd_index_store::Store;
@@ -83,7 +83,7 @@ fn stretch(first: u64, len: u64) -> Vec<(u64, LedgerTransactionReceipt)> {
 #[test]
 fn the_heap_stays_bounded_while_the_tables_grow() {
     let dir = tempfile::tempdir().unwrap();
-    let store = Rc::new(Store::open(dir.path(), false).unwrap());
+    let store = Arc::new(Store::open(dir.path(), false).unwrap());
     let mut ancestry = store_backed_ancestry(store.clone(), CACHE);
     let _profiler = dhat::Profiler::builder().testing().build();
     let mut next = 1;

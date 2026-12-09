@@ -7,7 +7,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use radix_common::prelude::*;
 use radix_engine_interface::types::TYPE_INFO_FIELD_PARTITION;
@@ -45,11 +45,11 @@ pub struct Learned {
 pub struct Ancestry {
     parents: Links<Parent>,
     resources: Links<NodeId>,
-    backing: Option<Rc<dyn AncestryLookup>>,
+    backing: Option<Arc<dyn AncestryLookup>>,
 }
 
 /// Where links not in memory are read from: the indexer's own tables.
-pub trait AncestryLookup: std::fmt::Debug {
+pub trait AncestryLookup: std::fmt::Debug + Send + Sync {
     fn stored_parent(&self, node: &NodeId) -> Option<Parent>;
     fn stored_resource(&self, vault: &NodeId) -> Option<NodeId>;
 }
@@ -227,7 +227,7 @@ impl Ancestry {
     /// `cap` older links of each kind in memory (links learned since the last commit are always
     /// kept, so nothing unwritten is ever lost).
     #[must_use]
-    pub fn backed_by(lookup: Rc<dyn AncestryLookup>, cap: usize) -> Self {
+    pub fn backed_by(lookup: Arc<dyn AncestryLookup>, cap: usize) -> Self {
         let mut a = Self::default();
         a.parents.cap = cap;
         a.resources.cap = cap;

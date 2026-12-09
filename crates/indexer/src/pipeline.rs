@@ -2,7 +2,7 @@
 //! one step per page. Restarts re-verify from the last epoch start written and skip what the
 //! tables already hold.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use radix_common::prelude::*;
 use radixd_index_store::{Applied, Batch, Store, StoreError, Table, vault_history_key};
@@ -166,7 +166,7 @@ pub struct Fed {
 /// The stream verifier, the ancestry and the store, moved together page by page.
 #[derive(Debug)]
 pub struct Pipeline {
-    store: Rc<Store>,
+    store: Arc<Store>,
     verifier: StreamVerifier,
     ancestry: Ancestry,
     round_window: Option<u64>,
@@ -245,7 +245,7 @@ impl Pipeline {
     ///
     /// # Errors
     /// The store's, or a malformed checkpoint.
-    pub fn resume(store: Rc<Store>, cache: usize) -> Result<Self, PipelineError> {
+    pub fn resume(store: Arc<Store>, cache: usize) -> Result<Self, PipelineError> {
         let verifier = match store
             .lookup(Table::Checkpoint, EPOCH_START)
             .map_err(PipelineError::Store)?
