@@ -99,7 +99,7 @@ fn a_node_that_stops_when_asked_ends_the_run_cleanly() {
     let dir = tempfile::tempdir().unwrap();
     fake_node(
         dir.path(),
-        "trap 'exit 0' TERM; while :; do sleep 0.1; done",
+        "trap 'exit 0' TERM; n=0; while kill -0 $PPID 2>/dev/null && [ $n -lt 6000 ]; do n=$((n+1)); sleep 0.1; done",
     );
     let child = radixd(dir.path(), 5);
     std::thread::sleep(Duration::from_millis(800));
@@ -117,7 +117,10 @@ fn a_node_that_stops_when_asked_ends_the_run_cleanly() {
 #[test]
 fn a_node_that_ignores_sigterm_is_killed_after_the_grace() {
     let dir = tempfile::tempdir().unwrap();
-    fake_node(dir.path(), "trap '' TERM; while :; do sleep 0.1; done");
+    fake_node(
+        dir.path(),
+        "trap '' TERM; n=0; while kill -0 $PPID 2>/dev/null && [ $n -lt 6000 ]; do n=$((n+1)); sleep 0.1; done",
+    );
     let child = radixd(dir.path(), 1);
     std::thread::sleep(Duration::from_millis(800));
     let asked = Instant::now();
@@ -189,7 +192,7 @@ fn status_asks_the_running_service_over_its_socket() {
     let dir = tempfile::tempdir().unwrap();
     fake_node(
         dir.path(),
-        "trap 'exit 0' TERM; while :; do sleep 0.1; done",
+        "trap 'exit 0' TERM; n=0; while kill -0 $PPID 2>/dev/null && [ $n -lt 6000 ]; do n=$((n+1)); sleep 0.1; done",
     );
     let child = radixd(dir.path(), 5);
     let socket = dir.path().join("admin.sock");
@@ -231,7 +234,7 @@ fn a_stale_socket_is_replaced_and_a_second_radixd_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     fake_node(
         dir.path(),
-        "trap 'exit 0' TERM; while :; do sleep 0.1; done",
+        "trap 'exit 0' TERM; n=0; while kill -0 $PPID 2>/dev/null && [ $n -lt 6000 ]; do n=$((n+1)); sleep 0.1; done",
     );
     // A socket file left by a crash: nobody listens on it.
     let socket = dir.path().join("admin.sock");
@@ -310,7 +313,7 @@ fn sighup_applies_hot_settings_lists_the_rest_and_keeps_a_broken_file_out() {
     let dir = tempfile::tempdir().unwrap();
     fake_node(
         dir.path(),
-        "trap 'exit 0' TERM; while :; do sleep 0.1; done",
+        "trap 'exit 0' TERM; n=0; while kill -0 $PPID 2>/dev/null && [ $n -lt 6000 ]; do n=$((n+1)); sleep 0.1; done",
     );
     let child = radixd(dir.path(), 5);
     let socket = dir.path().join("admin.sock");

@@ -18,7 +18,7 @@ fn node_that_counts(dir: &Path) {
     std::fs::create_dir_all(&bin).unwrap();
     let core = bin.join("core");
     let script = format!(
-        "#!/bin/sh\necho start >> {}\ntrap 'exit 0' TERM\nwhile :; do sleep 0.1; done\n",
+        "#!/bin/sh\necho start >> {}\ntrap 'exit 0' TERM\nn=0; while kill -0 $PPID 2>/dev/null && [ $n -lt 6000 ]; do n=$((n+1)); sleep 0.1; done\n",
         dir.join("starts").display()
     );
     std::fs::write(&core, script).unwrap();

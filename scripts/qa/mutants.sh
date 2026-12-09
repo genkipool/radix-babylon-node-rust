@@ -10,6 +10,15 @@ command -v cargo-mutants >/dev/null || { echo "needs cargo-mutants (cargo instal
 out=target/mutants
 mkdir -p "$out"
 status=0
+# A test that cargo-mutants times out is killed, but the radixd it started (a mutant may never stop)
+# and that radixd's fake Java node live on as orphans. Stop whatever still runs from the mutants'
+# scratch copies of the tree, and the fake nodes under the tests' temporary folders, on any exit.
+cleanup() {
+    pkill -f '^/tmp/cargo-mutants-radix-babylon-node-rust-[^ ]*/target/' 2>/dev/null
+    pkill -f '^/bin/sh /tmp/\.tmp[^/ ]*/bin/core -config=' 2>/dev/null
+    return 0
+}
+trap cleanup EXIT
 echo "== pure crates =="
 cargo mutants --no-shuffle -j "${MUTANTS_JOBS:-2}" -o "$out/pure" \
     -p radixd-supervisor -p radixd-admin-core -p radixd-mcp -p radixd-config
