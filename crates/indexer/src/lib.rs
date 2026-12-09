@@ -1,6 +1,7 @@
 //! The indexer's rules: a stretch of verified receipts becomes one [`Batch`] of absolute writes.
 //! The ancestry it learns is written too, so the tables alone are enough to carry on.
 
+mod metadata;
 mod pipeline;
 
 pub use pipeline::{
@@ -52,6 +53,10 @@ struct NfEntries<'a> {
     kv_keys: HashSet<Vec<u8>>,
     /// Each key-value store's count of entries holding a value, after this stretch so far.
     kv_counts: HashMap<NodeId, u64>,
+    /// Metadata keys (entity ‖ key) first seen in this stretch.
+    meta_keys: HashSet<Vec<u8>>,
+    /// Each entity's count of metadata entries holding a value, after this stretch so far.
+    meta_counts: HashMap<NodeId, u64>,
 }
 
 impl NfEntries<'_> {
@@ -83,38 +88,58 @@ impl NfEntries<'_> {
     /// Whether a key-value store key (store ‖ key) was seen before: in this stretch or in the
     /// index.
     fn kv_key_known(&self, key: &[u8], version: u64) -> Result<bool, IndexError> {
-        if self.kv_keys.contains(key) {
+        self.key_known(&self.kv_keys, Table::KvKey, key, version)
+    }
+
+    /// A key-value store's count of entries holding a value before the next write: this
+    /// stretch's, or its last `kv_count` row's.
+    fn kv_count(&self, kv: &NodeId, version: u64) -> Result<u64, IndexError> {
+        self.count(&self.kv_counts, Table::KvCount, kv, version)
+    }
+
+    /// Whether `key` was seen before: in this stretch (`seen`) or in `table`.
+    fn key_known(
+        &self,
+        seen: &HashSet<Vec<u8>>,
+        table: Table,
+        key: &[u8],
+        version: u64,
+    ) -> Result<bool, IndexError> {
+        if seen.contains(key) {
             return Ok(true);
         }
         let Some(store) = self.store else {
             return Ok(false);
         };
         Ok(store
-            .lookup(Table::KvKey, key)
+            .lookup(table, key)
             .map_err(|e| IndexError::Store(version, format!("{e:?}")))?
             .is_some())
     }
 
-    /// A key-value store's count of entries holding a value before the next write: this
-    /// stretch's, or its last `kv_count` row's.
-    fn kv_count(&self, kv: &NodeId, version: u64) -> Result<u64, IndexError> {
-        if let Some(count) = self.kv_counts.get(kv) {
+    /// A node's count before the next write: this stretch's (`counted`), or its last row's in
+    /// `table` (node ‖ version → count).
+    fn count(
+        &self,
+        counted: &HashMap<NodeId, u64>,
+        table: Table,
+        node: &NodeId,
+        version: u64,
+    ) -> Result<u64, IndexError> {
+        if let Some(count) = counted.get(node) {
             return Ok(*count);
         }
         let Some(store) = self.store else {
             return Ok(0);
         };
         let bad = |e: StoreError| IndexError::Store(version, format!("{e:?}"));
-        let after = [kv.as_bytes(), &[0xff; 8][..]].concat();
-        match store
-            .last_at_or_before(Table::KvCount, &after)
-            .map_err(bad)?
-        {
-            Some((key, value)) if key.starts_with(kv.as_bytes()) => value
+        let after = [node.as_bytes(), &[0xff; 8][..]].concat();
+        match store.last_at_or_before(table, &after).map_err(bad)? {
+            Some((key, value)) if key.starts_with(node.as_bytes()) => value
                 .as_slice()
                 .try_into()
                 .map(u64::from_be_bytes)
-                .map_err(|_| IndexError::Store(version, "malformed kv_count row".into())),
+                .map_err(|_| IndexError::Store(version, format!("malformed {table:?} row"))),
             _ => Ok(0),
         }
     }
@@ -240,6 +265,7 @@ fn index_one(
     index_mints(batch, version, receipt, entries)?;
     index_data(batch, version, receipt)?;
     index_kv(batch, version, receipt, entries)?;
+    metadata::index_metadata(batch, version, receipt, entries)?;
     let mut touched: IndexSet<NodeId> = index_set_new();
     for c in entity_changes(receipt, ancestry).map_err(|e| IndexError::Changes(version, e))? {
         touched.insert(c.entity);
@@ -480,6 +506,8 @@ pub fn stretch_batch(
         minted: HashMap::new(),
         kv_keys: HashSet::new(),
         kv_counts: HashMap::new(),
+        meta_keys: HashSet::new(),
+        meta_counts: HashMap::new(),
     };
     for (expected, (version, receipt)) in (*first..).zip(receipts) {
         if *version != expected {

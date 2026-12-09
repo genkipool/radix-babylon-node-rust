@@ -87,10 +87,23 @@ pub enum Table {
     /// key-value store (30) → its key and value types (`(GenericSubstitution,
     /// GenericSubstitution)` SBOR).
     KvType,
+    /// global entity (30) ‖ metadata key (the name's SBOR, prefix-free) ‖ state version (8,
+    /// big-endian) → the entry after that transaction: a [`kv_entry_value`] holding the
+    /// `MetadataValue` SBOR (without its version wrapper).
+    MetadataEntry,
+    /// global entity (30) ‖ metadata key → the version the key was first seen at (8) ‖ its
+    /// place among that transaction's new keys (4): the Gateway's entry definition.
+    MetadataKey,
+    /// global entity (30) ‖ first seen (8) ‖ place (4) ‖ metadata key → empty: the entity's
+    /// keys in the order they were first seen (the Gateway's definition order).
+    MetadataKeyOrder,
+    /// global entity (30) ‖ state version (8) → the entity's count of metadata entries holding
+    /// a value after that transaction (8, big-endian): the Gateway's totals excluding deleted.
+    MetadataCount,
 }
 
 impl Table {
-    pub const ALL: [Self; 25] = [
+    pub const ALL: [Self; 29] = [
         Self::EntityTx,
         Self::TxFee,
         Self::VaultBalance,
@@ -116,6 +129,10 @@ impl Table {
         Self::KvKeyOrder,
         Self::KvCount,
         Self::KvType,
+        Self::MetadataEntry,
+        Self::MetadataKey,
+        Self::MetadataKeyOrder,
+        Self::MetadataCount,
     ];
 
     /// The column family's name.
@@ -147,6 +164,10 @@ impl Table {
             Self::KvKeyOrder => "kv_key_order",
             Self::KvCount => "kv_count",
             Self::KvType => "kv_type",
+            Self::MetadataEntry => "metadata_entry",
+            Self::MetadataKey => "metadata_key",
+            Self::MetadataKeyOrder => "metadata_key_order",
+            Self::MetadataCount => "metadata_count",
         }
     }
 }

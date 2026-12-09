@@ -8,7 +8,7 @@ use radix_common::prelude::*;
 use radixd_index_store::{CREATION_ORDER_UNKNOWN, Table, entity_vault_value};
 use radixd_ingest::{
     blueprint_types, data_type, entry_parts, entry_payload, entry_value, fungible_vault_amount,
-    id_type, is_burned_entry, kv_types, vault_resource,
+    id_type, is_burned_entry, kv_types, metadata_entry, vault_resource,
 };
 use radixd_ledger_types::{LedgerHashes, decode_identifiers, decode_receipt, is_epoch_change};
 use sbor::define_single_versioned;
@@ -134,6 +134,9 @@ pub enum VaultFact {
     },
     /// A key-value store's entry.
     Kv(KvEntry),
+    /// A global entity's metadata entry: `store` the entity, `key` the name's SBOR, `value`
+    /// the `MetadataValue` SBOR without its version wrapper (`None` when removed).
+    Metadata(KvEntry),
     /// A key-value store's key and value types, from its `TypeInfo`.
     KvType {
         store: NodeId,
@@ -165,6 +168,20 @@ fn kv_fact(key: &[u8], value: &[u8]) -> Result<Option<VaultFact>, SeedError> {
     })))
 }
 
+/// A global entity's metadata entry.
+fn metadata_fact(key: &[u8], value: &[u8]) -> Result<Option<VaultFact>, SeedError> {
+    let (entity, _, sort) = substate_key(key)?;
+    let key = map_key(entity, sort)?;
+    let (value, locked) = metadata_entry(value).map_err(|_| SeedError::BadIdKey(entity))?;
+    Ok(Some(VaultFact::Metadata(KvEntry {
+        store: entity,
+        key: key.to_vec(),
+        sort: sort.to_vec(),
+        value,
+        locked,
+    })))
+}
+
 /// The vault fact one substate gives, if any.
 ///
 /// # Errors
@@ -186,6 +203,11 @@ pub fn vault_fact(key: &[u8], value: &[u8]) -> Result<Option<VaultFact>, SeedErr
     }
     if kind == Some(EntityType::InternalKeyValueStore) {
         return kv_fact(key, value);
+    }
+    if partition_byte == Some(radixd_ingest::METADATA_PARTITION)
+        && kind.is_some_and(|k| k.is_global())
+    {
+        return metadata_fact(key, value);
     }
     if !matches!(
         kind,

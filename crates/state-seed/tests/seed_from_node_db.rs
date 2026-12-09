@@ -225,6 +225,63 @@ fn receipt_changing(
     scrypto_encode(&VersionedLedgerTransactionReceipt::from(receipt)).unwrap()
 }
 
+/// A version and the metadata entries (entity, key's SBOR) its receipt creates.
+type MetadataCreated = (u64, Vec<(NodeId, Vec<u8>)>);
+
+/// A substate: its key and value as the node stores them.
+type Substate = (Vec<u8>, Vec<u8>);
+
+/// `receipt` with the metadata entries `created` lists for `version` created (holding a value,
+/// unlocked: what is created does not matter to the seed, only that it is).
+fn creating_metadata(receipt: Vec<u8>, created: &[MetadataCreated], version: u64) -> Vec<u8> {
+    let Some((_, entries)) = created.iter().find(|(at, _)| *at == version) else {
+        return receipt;
+    };
+    let mut r = radixd_ledger_types::decode_receipt(&receipt).unwrap();
+    for (entity, key) in entries {
+        r.state_changes
+            .substate_level_changes
+            .by_node_id
+            .entry(*entity)
+            .or_insert_with(index_map_new)
+            .entry(PartitionNumber(2))
+            .or_insert_with(index_map_new)
+            .insert(
+                SubstateKey::Map(key.clone()),
+                SubstateChangeAction::Create {
+                    new: metadata_entry_bytes(Some("x"), false),
+                },
+            );
+    }
+    scrypto_encode(&VersionedLedgerTransactionReceipt::from(r)).unwrap()
+}
+
+/// A metadata entry as the engine stores it: `KeyValueEntrySubstate::V1` holding
+/// `VersionedMetadataEntry::V1(MetadataValue::String(value))` (`None`: removed), and its lock.
+fn metadata_entry_bytes(value: Option<&str>, locked: bool) -> Vec<u8> {
+    let unit = |d| ScryptoValue::Enum {
+        discriminator: d,
+        fields: vec![],
+    };
+    let option = value.map_or(unit(0), |v| ScryptoValue::Enum {
+        discriminator: 1,
+        fields: vec![ScryptoValue::Enum {
+            discriminator: 0,
+            fields: vec![ScryptoValue::Enum {
+                discriminator: 0,
+                fields: vec![ScryptoValue::String { value: v.into() }],
+            }],
+        }],
+    });
+    scrypto_encode(&ScryptoValue::Enum {
+        discriminator: 0,
+        fields: vec![ScryptoValue::Tuple {
+            fields: vec![option, unit(u8::from(locked))],
+        }],
+    })
+    .unwrap()
+}
+
 /// Versions 3 and 4 are round updates (epoch 7, rounds 30 and 31); the rest are not.
 fn raw_transaction(version: u64) -> Vec<u8> {
     match version {
@@ -396,6 +453,8 @@ struct History {
     burned_at: Vec<u64>,
     /// Receipts that mint badge ids, in that order (their data entries created).
     minted_at: Vec<(u64, Vec<u64>)>,
+    /// Receipts that create metadata entries (entity, key's SBOR), in that order.
+    metadata_created_at: Vec<MetadataCreated>,
 }
 
 fn write_node_full(
@@ -458,21 +517,22 @@ fn write_node_full(
         } else {
             &[]
         };
+        let receipt = receipt_changing(
+            Some(v) == epoch_end,
+            created,
+            changed,
+            touched,
+            history.burned_at.contains(&v).then_some(badge),
+            history
+                .minted_at
+                .iter()
+                .find(|(at, _)| *at == v)
+                .map(|(_, ids)| (badge, &ids[..])),
+        );
         db.put_cf(
             cf(RECEIPTS),
             v.to_be_bytes(),
-            receipt_changing(
-                Some(v) == epoch_end,
-                created,
-                changed,
-                touched,
-                history.burned_at.contains(&v).then_some(badge),
-                history
-                    .minted_at
-                    .iter()
-                    .find(|(at, _)| *at == v)
-                    .map(|(_, ids)| (badge, &ids[..])),
-            ),
+            creating_metadata(receipt, &history.metadata_created_at, v),
         )
         .unwrap();
     }
@@ -754,6 +814,7 @@ fn a_leaf_version_the_receipt_confirms_is_kept() {
         pruned_below: 0,
         burned_at: Vec::new(),
         minted_at: Vec::new(),
+        metadata_created_at: Vec::new(),
     });
     assert_eq!(version, 4);
     // The non-fungible vault's count, written when its receipt created it, is confirmed too.
@@ -770,6 +831,7 @@ fn a_rewrite_without_change_moves_back_to_the_last_real_change() {
         pruned_below: 0,
         burned_at: Vec::new(),
         minted_at: Vec::new(),
+        metadata_created_at: Vec::new(),
     });
     assert_eq!(version, 2);
     assert_eq!(
@@ -791,6 +853,7 @@ fn without_an_account_change_index_the_receipts_are_read_back_to_the_last_real_c
         pruned_below: 0,
         burned_at: Vec::new(),
         minted_at: Vec::new(),
+        metadata_created_at: Vec::new(),
     };
     let (version, report) = seeded_balance_version(&history);
     assert_eq!(version, 2);
@@ -818,6 +881,7 @@ fn the_scan_stops_at_a_pruned_receipt_and_leaves_the_leaf_version() {
         pruned_below: 3,
         burned_at: Vec::new(),
         minted_at: Vec::new(),
+        metadata_created_at: Vec::new(),
     });
     assert_eq!(version, 4);
     // The non-fungible vault, created at the pruned 2, cannot be checked either.
@@ -926,6 +990,7 @@ fn a_burn_is_located_at_its_receipt_or_read_back_to_it() {
         pruned_below,
         burned_at,
         minted_at: Vec::new(),
+        metadata_created_at: Vec::new(),
     };
     // The leaf (2) is the burn.
     let (location, report) = seeded_burn(&history(vec![2], 0));
@@ -1021,6 +1086,7 @@ fn a_mint_is_dated_by_its_receipt_or_read_back_to_it_and_counted_in_order() {
         pruned_below,
         burned_at,
         minted_at,
+        metadata_created_at: Vec::new(),
         ..History::default()
     };
     // #1's leaf (2) is its mint, second of that receipt's.
@@ -1403,5 +1469,199 @@ fn key_value_entries_counts_and_types_are_seeded() {
     assert_eq!(
         store.lookup(Table::KvType, kv.as_bytes()),
         Ok(Some(scrypto_encode(&(sub(1), sub(2))).unwrap()))
+    );
+}
+
+/// The metadata substates the metadata tests seed: the account's "name" (a value) and "gone"
+/// (removed, locked), the resource's "symbol", a component's removed "old"; and a vault's
+/// partition 2 entry, which is no metadata (internal nodes have no metadata module).
+fn metadata_substates() -> (Vec<Substate>, [NodeId; 3]) {
+    let account = node(EntityType::GlobalAccount, 3);
+    let xrd = node(EntityType::GlobalFungibleResourceManager, 1);
+    let component = node(EntityType::GlobalGenericComponent, 11);
+    let vault = node(EntityType::InternalFungibleVault, 7);
+    let sort = |name: &str| {
+        let key = scrypto_encode(name).unwrap();
+        [&hash(&key).0[..20], &key[..]].concat()
+    };
+    let substates = vec![
+        (
+            db_key(&account, 2, &sort("name")),
+            metadata_entry_bytes(Some("Ann"), false),
+        ),
+        (
+            db_key(&account, 2, &sort("gone")),
+            metadata_entry_bytes(None, true),
+        ),
+        (
+            db_key(&xrd, 2, &sort("symbol")),
+            metadata_entry_bytes(Some("XRD"), true),
+        ),
+        (
+            db_key(&component, 2, &sort("old")),
+            metadata_entry_bytes(None, false),
+        ),
+        (
+            db_key(&vault, 2, &sort("x")),
+            metadata_entry_bytes(Some("no"), false),
+        ),
+    ];
+    (substates, [account, xrd, component])
+}
+
+/// A seeded `metadata_entry` row: key, version, value, locked.
+fn metadata_rows(store: &Store, entity: &NodeId) -> Vec<KvRow> {
+    store
+        .scan_prefix(Table::MetadataEntry, entity.as_bytes())
+        .unwrap()
+        .into_iter()
+        .map(|(k, v)| {
+            let (value, locked) = radixd_index_store::decode_kv_entry(&v).unwrap();
+            let (key, version) = k[30..].split_at(k.len() - 38);
+            (
+                key.to_vec(),
+                u64::from_be_bytes(version.try_into().unwrap()),
+                value.map(<[u8]>::to_vec),
+                locked,
+            )
+        })
+        .collect()
+}
+
+fn seed_metadata(history: &History) -> (Store, radixd_state_seed::SeedReport, tempfile::TempDir) {
+    let (extra, _) = metadata_substates();
+    let dir = tempfile::tempdir().unwrap();
+    let _node = write_node_full(&dir.path().join("node"), Some(3), false, &extra, history);
+    let view = NodeDb::open_secondary(&dir.path().join("node"), &dir.path().join("sec")).unwrap();
+    let store = Store::open(&dir.path().join("index"), true).unwrap();
+    let report =
+        radixd_state_seed::seed_with(&view, &store, 100, radixd_state_seed::DEFAULT_REWRITE_SCAN)
+            .unwrap();
+    (store, report, dir)
+}
+
+#[test]
+fn metadata_entries_and_counts_are_seeded_and_dated_by_their_receipts() {
+    let (_, [account, xrd, component]) = metadata_substates();
+    let key = |name: &str| scrypto_encode(name).unwrap();
+    // The receipt at 2 (the leaves' version) creates the account's two entries, "gone" first.
+    let history = History {
+        metadata_created_at: vec![(2, vec![(account, key("gone")), (account, key("name"))])],
+        ..History::default()
+    };
+    let (store, report, _dir) = seed_metadata(&history);
+    let m = &report.metadata;
+    assert_eq!((m.entries, m.counts), (4, 2));
+    // The account's two are confirmed with their places; the others have no receipt writing
+    // them: read back in vain, left at their leaf, place unknown.
+    assert_eq!(
+        (
+            m.versions_confirmed,
+            m.versions_corrected,
+            m.versions_unverifiable
+        ),
+        (2, 0, 2)
+    );
+    assert_eq!((m.first_seen_known, m.first_seen_unknown), (2, 2));
+    let value = |text: &str| {
+        Some(
+            scrypto_encode(
+                &radix_engine_interface::object_modules::metadata::MetadataValue::String(
+                    text.into(),
+                ),
+            )
+            .unwrap(),
+        )
+    };
+    let mut account_rows = vec![
+        (key("gone"), 2, None, true),
+        (key("name"), 2, value("Ann"), false),
+    ];
+    account_rows.sort();
+    assert_eq!(metadata_rows(&store, &account), account_rows);
+    assert_eq!(
+        metadata_rows(&store, &xrd),
+        [(key("symbol"), 2, value("XRD"), true)]
+    );
+    let first = |entity: &NodeId, name: &str| {
+        store
+            .lookup(
+                Table::MetadataKey,
+                &[entity.as_bytes(), &key(name)[..]].concat(),
+            )
+            .unwrap()
+            .and_then(|v| radixd_index_store::decode_nf_mint(&v))
+    };
+    let unknown = radixd_index_store::MINT_PLACE_UNKNOWN;
+    assert_eq!(first(&account, "gone"), Some((2, 0)));
+    assert_eq!(first(&account, "name"), Some((2, 1)));
+    assert_eq!(first(&xrd, "symbol"), Some((2, unknown)));
+    assert_eq!(first(&component, "old"), Some((2, unknown)));
+    // Known places order the account's keys: "name" (place 1) after "gone" (place 0).
+    let order: Vec<Vec<u8>> = store
+        .scan_prefix(Table::MetadataKeyOrder, account.as_bytes())
+        .unwrap()
+        .into_iter()
+        .map(|(k, _)| k)
+        .collect();
+    assert_eq!(
+        order,
+        [
+            radixd_index_store::nf_mint_order_key(account.as_bytes(), 2, 0, &key("gone")),
+            radixd_index_store::nf_mint_order_key(account.as_bytes(), 2, 1, &key("name")),
+        ]
+    );
+    // Counts at the tip: one value each for the account and the resource; none for the
+    // component; nothing for the vault.
+    let count = |of: &NodeId| {
+        store
+            .scan_prefix(Table::MetadataCount, of.as_bytes())
+            .unwrap()
+    };
+    let tip = report.tip.to_be_bytes();
+    assert_eq!(
+        count(&account),
+        [(
+            [account.as_bytes(), &tip[..]].concat(),
+            1u64.to_be_bytes().to_vec()
+        )]
+    );
+    assert_eq!(count(&xrd).len(), 1);
+    assert_eq!(count(&component), []);
+    let vault = node(EntityType::InternalFungibleVault, 7);
+    assert_eq!(metadata_rows(&store, &vault), []);
+    assert_eq!(report.metadata.scan_versions, report.kv_scan_versions);
+}
+
+#[test]
+fn metadata_whose_receipts_are_gone_is_seeded_at_its_leaf() {
+    let (_, [account, _, _]) = metadata_substates();
+    let key = |name: &str| scrypto_encode(name).unwrap();
+    // The creating receipt at 2 is pruned: nothing can date the entries.
+    let history = History {
+        metadata_created_at: vec![(2, vec![(account, key("gone")), (account, key("name"))])],
+        pruned_below: 3,
+        ..History::default()
+    };
+    let (store, report, _dir) = seed_metadata(&history);
+    let m = &report.metadata;
+    assert_eq!(m.entries, 4);
+    assert_eq!(
+        (
+            m.versions_confirmed,
+            m.versions_unverifiable,
+            m.first_seen_unknown
+        ),
+        (0, 4, 4)
+    );
+    assert_eq!(
+        store
+            .lookup(
+                Table::MetadataKey,
+                &[account.as_bytes(), &key("name")[..]].concat()
+            )
+            .unwrap()
+            .and_then(|v| radixd_index_store::decode_nf_mint(&v)),
+        Some((2, radixd_index_store::MINT_PLACE_UNKNOWN))
     );
 }

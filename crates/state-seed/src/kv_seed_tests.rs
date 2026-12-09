@@ -9,7 +9,7 @@ use radixd_ledger_types::{
 
 use radixd_ingest::storage_order_place;
 
-use super::{Dating, apply, receipt_writes};
+use super::{Dating, KV, METADATA, apply, receipt_writes};
 
 fn node(kind: EntityType, n: u8) -> NodeId {
     let mut bytes = [n; NodeId::LENGTH];
@@ -86,7 +86,7 @@ fn a_receipt_s_writes_give_each_creation_its_place() {
         (a, 3, Create { new: entry(3) }),
         (b, 1, Create { new: entry(4) }),
     ]);
-    let writes = receipt_writes(&r, 7).unwrap();
+    let writes = receipt_writes(&KV, &r, 7).unwrap();
     assert_eq!(writes.len(), 4);
     assert_eq!(writes[&item(&a, 1)], Some(0));
     assert_eq!(writes[&item(&a, 2)], None);
@@ -94,7 +94,7 @@ fn a_receipt_s_writes_give_each_creation_its_place() {
     assert_eq!(writes[&item(&b, 1)], Some(2));
     // Not an entry: the seed stops.
     let bad = receipt(vec![(a, 1, Create { new: vec![1] })]);
-    assert!(receipt_writes(&bad, 7).is_err());
+    assert!(receipt_writes(&KV, &bad, 7).is_err());
 }
 
 #[test]
@@ -140,4 +140,62 @@ fn unknown_places_follow_the_key_s_hash() {
         ))
     });
     assert_eq!(keys, [2, 3, 0, 4, 1]);
+}
+
+#[test]
+fn metadata_writes_are_read_from_the_metadata_partition_of_global_entities() {
+    use SubstateChangeAction::{Create, Update};
+    let account = node(EntityType::GlobalAccount, 3);
+    // A metadata entry: `VersionedMetadataEntry::V1(MetadataValue::U8(v))`.
+    let meta = |v: u8| {
+        let unit = |d| ScryptoValue::Enum {
+            discriminator: d,
+            fields: vec![],
+        };
+        let value = ScryptoValue::Enum {
+            discriminator: 0,
+            fields: vec![ScryptoValue::Enum {
+                discriminator: 2,
+                fields: vec![ScryptoValue::U8 { value: v }],
+            }],
+        };
+        scrypto_encode(&ScryptoValue::Enum {
+            discriminator: 0,
+            fields: vec![ScryptoValue::Tuple {
+                fields: vec![
+                    ScryptoValue::Enum {
+                        discriminator: 1,
+                        fields: vec![value],
+                    },
+                    unit(0),
+                ],
+            }],
+        })
+        .unwrap()
+    };
+    let mut r = receipt(vec![]);
+    let entries = r
+        .state_changes
+        .substate_level_changes
+        .by_node_id
+        .entry(account)
+        .or_insert_with(index_map_new)
+        .entry(PartitionNumber(2))
+        .or_insert_with(index_map_new);
+    let name = |s: &str| scrypto_encode(s).unwrap();
+    entries.insert(
+        SubstateKey::Map(name("a")),
+        Update {
+            new: meta(1),
+            previous: meta(0),
+        },
+    );
+    entries.insert(SubstateKey::Map(name("b")), Create { new: meta(2) });
+    let writes = receipt_writes(&METADATA, &r, 7).unwrap();
+    let item = |s: &str| [account.as_bytes(), &name(s)[..]].concat();
+    assert_eq!(writes.len(), 2);
+    assert_eq!(writes[&item("a")], None);
+    assert_eq!(writes[&item("b")], Some(0));
+    // The key-value collection does not read them.
+    assert!(receipt_writes(&KV, &r, 7).unwrap().is_empty());
 }

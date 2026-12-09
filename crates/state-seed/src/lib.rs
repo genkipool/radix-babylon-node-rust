@@ -34,6 +34,7 @@ use crate::rules::{
     ancestry_rows, balance_changed_in, balance_leaf, creation_leaf, epoch_start_roots, node_key,
     vault_fact,
 };
+pub use kv_seed::Dated;
 
 /// Places given to ids that entered a vault in the same transaction when that receipt is
 /// pruned: after any known place, in id order (their order among themselves is unknown).
@@ -220,6 +221,9 @@ pub struct SeedReport {
     pub kv_first_seen_known: u64,
     pub kv_first_seen_unknown: u64,
     pub kv_scan_versions: u64,
+    /// Global entities' metadata entries, read and dated as the key-value stores' entries are
+    /// (the receipts read back are the same pass: `scan_versions` equals `kv_scan_versions`).
+    pub metadata: Dated,
     /// State-tree leaf lookups (balance versions, creation versions, ids), the tree nodes they
     /// read, and their time (inside the passes' times above).
     pub leaf_lookups: u64,
@@ -300,9 +304,7 @@ pub fn seed_with(
     // A vault's ids come in one run (a node's substates are together), gathered then written.
     let mut ids: Option<VaultIds> = None;
     let mut last_resource: Option<(NodeId, NodeId)> = None;
-    // The key-value store whose entries are being read, and its count of entries holding a
-    // value so far.
-    let mut kv_count: Option<(NodeId, u64)> = None;
+    let mut counting = kv_seed::Counting::default();
     node.for_each(node_db::SUBSTATES, |key, value| {
         report.substates_read += 1;
         let row = match vault_fact(key, value)? {
@@ -317,7 +319,10 @@ pub fn seed_with(
                 return data_rows(node, tip, data, &mut out, &mut report);
             }
             Some(VaultFact::Kv(entry)) => {
-                return kv_seed::kv_rows(node, tip, entry, &mut kv_count, &mut out, &mut report);
+                return counting.kv((node, tip), entry, &mut out, &mut report);
+            }
+            Some(VaultFact::Metadata(entry)) => {
+                return counting.metadata((node, tip), entry, &mut out, &mut report);
             }
             Some(
                 fact @ (VaultFact::Schema { .. }
@@ -351,7 +356,7 @@ pub fn seed_with(
     if let Some(last) = ids.take() {
         write_vault_ids(node, tip, last, &mut out, &mut report)?;
     }
-    kv_seed::count_row(tip, kv_count, &mut out, &mut report)?;
+    counting.finish(tip, &mut out, &mut report)?;
     out.flush()?;
     report.substates_time = started.elapsed();
 
@@ -424,7 +429,7 @@ fn check_and_derive(
     verify_balance_versions(node, store, rewrite_scan, report)?;
     verify_location_versions(node, store, rewrite_scan, report)?;
     verify_mint_versions(node, store, rewrite_scan, report)?;
-    kv_seed::verify_kv_versions(node, store, rewrite_scan, report)?;
+    kv_seed::verify_versions(node, store, rewrite_scan, report)?;
     write_mint_order(store)?;
     write_history_base(store)?;
     report.verify_time = started.elapsed();

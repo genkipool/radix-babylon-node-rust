@@ -9,6 +9,7 @@ use radixd_ledger_types::LedgerTransactionReceipt;
 mod ancestry;
 mod balances;
 mod entity_changes;
+mod metadata;
 mod nf_changes;
 mod nf_schema;
 
@@ -19,6 +20,10 @@ pub use balances::{
     vault_creation_order,
 };
 pub use entity_changes::{ChangeError, EntityChanges, FeeKind, entity_changes};
+pub use metadata::{
+    METADATA_PARTITION, MetadataWrite, metadata_entry, metadata_key_name, metadata_writes,
+    unversioned,
+};
 pub use nf_changes::{
     NonFungibleChange, VaultIdChange, burned_ids, is_burned_entry, minted_ids,
     non_fungible_changes, vault_id_changes,

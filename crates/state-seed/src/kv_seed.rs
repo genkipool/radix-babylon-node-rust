@@ -1,5 +1,6 @@
-//! Key-value stores in the seed: each entry read from the node's state, then dated by the
-//! receipts.
+//! Key-value stores and metadata in the seed: each entry read from the node's state, then
+//! dated by the receipts. Both are map collections written the same way (see [`Collection`]):
+//! key-value stores' entries (`kv_*` tables) and entities' metadata (`metadata_*` tables).
 //!
 //! The state gives an entry's value and its leaf's version, its last write as the state tree
 //! saw it; the tree also rewrites leaves whose value does not change, which the Gateway does not
@@ -16,7 +17,11 @@ use radix_common::prelude::NodeId;
 use radixd_index_store::{
     MINT_PLACE_UNKNOWN, Table, kv_entry_value, nf_mint_order_key, nf_mint_value,
 };
-use radixd_ingest::{KV_ENTRIES_PARTITION, kv_writes, storage_order_place};
+use radixd_ingest::{
+    ChangeError, KV_ENTRIES_PARTITION, METADATA_PARTITION, kv_writes, metadata_writes,
+    storage_order_place,
+};
+use radixd_ledger_types::LedgerTransactionReceipt;
 
 use super::{
     Chunked, KvEntry, SeedError, SeedFailure, SeedReport, decoded_receipt, node_key, pieces,
@@ -30,11 +35,82 @@ type Row = (Vec<u8>, Vec<u8>);
 /// Length of a provisional `kv_key` value's head: version (8) and place (4).
 const HEAD: usize = 12;
 
-/// A key-value store's entry as it stands, at its leaf's version, provisionally in `kv_key`
-/// (see the module's notes); and the store's count of entries holding a value.
-pub(super) fn kv_rows(
+/// A map collection the seed reads and dates: its partition, its tables and how a receipt
+/// writes to it.
+#[derive(Debug)]
+pub(super) struct Collection {
+    pub(super) partition: u8,
+    /// node ‖ key → first sighting (provisionally: leaf version, unknown place, and entry).
+    pub(super) key: Table,
+    pub(super) order: Table,
+    pub(super) entry: Table,
+    pub(super) count: Table,
+    /// One receipt's writes, in its order: node ‖ key, and whether the write created it.
+    pub(super) writes: fn(&LedgerTransactionReceipt) -> Writes,
+}
+
+/// A receipt's writes to a collection: node ‖ key, and whether the write created it.
+type Writes = Result<Vec<(Vec<u8>, bool)>, ChangeError>;
+
+fn kv_receipt_writes(r: &LedgerTransactionReceipt) -> Writes {
+    Ok(kv_writes(r)?
+        .into_iter()
+        .map(|w| ([w.store.as_bytes(), &w.key[..]].concat(), w.created))
+        .collect())
+}
+
+fn metadata_receipt_writes(r: &LedgerTransactionReceipt) -> Writes {
+    Ok(metadata_writes(r)?
+        .into_iter()
+        .map(|w| ([w.entity.as_bytes(), &w.key[..]].concat(), w.created))
+        .collect())
+}
+
+/// Key-value stores' entries.
+pub(super) const KV: Collection = Collection {
+    partition: KV_ENTRIES_PARTITION,
+    key: Table::KvKey,
+    order: Table::KvKeyOrder,
+    entry: Table::KvEntry,
+    count: Table::KvCount,
+    writes: kv_receipt_writes,
+};
+
+/// Global entities' metadata entries.
+pub(super) const METADATA: Collection = Collection {
+    partition: METADATA_PARTITION,
+    key: Table::MetadataKey,
+    order: Table::MetadataKeyOrder,
+    entry: Table::MetadataEntry,
+    count: Table::MetadataCount,
+    writes: metadata_receipt_writes,
+};
+
+/// What the seed did with one collection.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Dated {
+    /// Entries read (each at its leaf's version), and nodes holding at least one value (a
+    /// count row at the tip).
+    pub entries: u64,
+    pub counts: u64,
+    /// Entry versions (the leaf's last write) checked against the receipts: the receipt at the
+    /// leaf's version writes the entry; moved back to the last receipt that did (read back);
+    /// or left as is. Keys whose first sighting a receipt's creating write gave (with their
+    /// place), and those left at their last write, place unknown; and the receipts read back.
+    pub versions_confirmed: u64,
+    pub versions_corrected: u64,
+    pub versions_unverifiable: u64,
+    pub first_seen_known: u64,
+    pub first_seen_unknown: u64,
+    pub scan_versions: u64,
+}
+
+/// An entry as it stands, at its leaf's version, provisionally in the collection's key table
+/// (see the module's notes); and its node's count of entries holding a value.
+pub(super) fn entry_rows(
     node: &NodeDb,
     tip: u64,
+    of: &Collection,
     KvEntry {
         store,
         key,
@@ -42,19 +118,19 @@ pub(super) fn kv_rows(
         value,
         locked,
     }: KvEntry,
-    kv_count: &mut Option<(NodeId, u64)>,
+    counting: &mut Option<(NodeId, u64)>,
     out: &mut Chunked<'_>,
-    report: &mut SeedReport,
+    tally: &mut Dated,
 ) -> Result<(), SeedFailure> {
-    // A store's entries come together: its count is done when another store's begin.
-    if kv_count.is_some_and(|(counted, _)| counted != store) {
-        count_row(tip, kv_count.take(), out, report)?;
+    // A node's entries come together: its count is done when another node's begin.
+    if counting.is_some_and(|(counted, _)| counted != store) {
+        count_row(tip, of, counting.take(), out, tally)?;
     }
-    kv_count.get_or_insert((store, 0)).1 += u64::from(value.is_some());
-    report.kv_entries += 1;
-    let leaf = node.upsert_version(tip, (node_key(&store), KV_ENTRIES_PARTITION, sort))?;
+    counting.get_or_insert((store, 0)).1 += u64::from(value.is_some());
+    tally.entries += 1;
+    let leaf = node.upsert_version(tip, (node_key(&store), of.partition, sort))?;
     out.push((
-        Table::KvKey,
+        of.key,
         [store.as_bytes(), &key[..]].concat(),
         [
             nf_mint_value(leaf, MINT_PLACE_UNKNOWN),
@@ -65,24 +141,82 @@ pub(super) fn kv_rows(
     Ok(())
 }
 
-/// A key-value store's count of entries holding a value, at the tip (none for a store with
-/// none: a count is 0 until its first row).
+/// A node's count of entries holding a value, at the tip (none for a node with none: a count
+/// is 0 until its first row).
 pub(super) fn count_row(
     tip: u64,
+    of: &Collection,
     count: Option<(NodeId, u64)>,
     out: &mut Chunked<'_>,
-    report: &mut SeedReport,
+    tally: &mut Dated,
 ) -> Result<(), SeedFailure> {
     let Some((store, count)) = count.filter(|(_, c)| *c > 0) else {
         return Ok(());
     };
-    report.kv_counts += 1;
+    tally.counts += 1;
     out.push((
-        Table::KvCount,
+        of.count,
         [store.as_bytes(), &tip.to_be_bytes()[..]].concat(),
         count.to_be_bytes().to_vec(),
     ))?;
     Ok(())
+}
+
+/// The node whose entries are being read in each collection, and its count of entries
+/// holding a value so far (a node's entries come together in the node's substates).
+#[derive(Debug, Default)]
+pub(super) struct Counting {
+    kv: Option<(NodeId, u64)>,
+    metadata: Option<(NodeId, u64)>,
+}
+
+impl Counting {
+    /// A key-value store's entry ([`entry_rows`] of [`KV`]), counted in the report's `kv_*`.
+    pub(super) fn kv(
+        &mut self,
+        (node, tip): (&NodeDb, u64),
+        entry: KvEntry,
+        out: &mut Chunked<'_>,
+        report: &mut SeedReport,
+    ) -> Result<(), SeedFailure> {
+        let mut tally = Dated::default();
+        entry_rows(node, tip, &KV, entry, &mut self.kv, out, &mut tally)?;
+        report.kv_entries += tally.entries;
+        report.kv_counts += tally.counts;
+        Ok(())
+    }
+
+    /// A metadata entry ([`entry_rows`] of [`METADATA`]).
+    pub(super) fn metadata(
+        &mut self,
+        (node, tip): (&NodeDb, u64),
+        entry: KvEntry,
+        out: &mut Chunked<'_>,
+        report: &mut SeedReport,
+    ) -> Result<(), SeedFailure> {
+        entry_rows(
+            node,
+            tip,
+            &METADATA,
+            entry,
+            &mut self.metadata,
+            out,
+            &mut report.metadata,
+        )
+    }
+
+    /// The last nodes' counts, once every substate is read.
+    pub(super) fn finish(
+        self,
+        tip: u64,
+        out: &mut Chunked<'_>,
+        report: &mut SeedReport,
+    ) -> Result<(), SeedFailure> {
+        let mut tally = Dated::default();
+        count_row(tip, &KV, self.kv, out, &mut tally)?;
+        report.kv_counts += tally.counts;
+        count_row(tip, &METADATA, self.metadata, out, &mut report.metadata)
+    }
 }
 
 /// What is known of an entry while it is checked: its leaf's version, its last real write, and
@@ -94,22 +228,23 @@ struct Dating {
     first: Option<(u64, u32)>,
 }
 
-/// One receipt's key-value writes, store ‖ key → the write's place among the receipt's
-/// creating writes (`None`: not a creation).
+/// One receipt's writes to `of`, node ‖ key → the write's place among the receipt's creating
+/// writes (`None`: not a creation).
 fn receipt_writes(
-    receipt: &radixd_ledger_types::LedgerTransactionReceipt,
+    of: &Collection,
+    receipt: &LedgerTransactionReceipt,
     version: u64,
 ) -> Result<HashMap<Vec<u8>, Option<u32>>, SeedFailure> {
-    let writes = kv_writes(receipt)
+    let writes = (of.writes)(receipt)
         .map_err(|e| SeedFailure::Rule(SeedError::Receipt(format!("{version}: {e:?}"))))?;
     let mut place = 0u32;
     let mut out = HashMap::with_capacity(writes.len());
-    for write in writes {
-        let created = write.created.then(|| {
+    for (key, created) in writes {
+        let created = created.then(|| {
             place += 1;
             place - 1
         });
-        out.insert([write.store.as_bytes(), &write.key[..]].concat(), created);
+        out.insert(key, created);
     }
     Ok(out)
 }
@@ -130,29 +265,81 @@ fn apply(dating: &mut Dating, version: u64, created: Option<u32>) {
     }
 }
 
-/// Checks every seeded entry against the receipts (see the module's notes) and writes its rows.
-pub(super) fn verify_kv_versions(
+/// One collection's entries still being dated, and what the seed did with it.
+struct Dating1<'c> {
+    of: &'c Collection,
+    pending: HashMap<Vec<u8>, Dating>,
+    tally: Dated,
+}
+
+/// Checks every seeded entry of key-value stores and metadata against the receipts (see the
+/// module's notes) and writes its rows. The receipts read back are read once for both.
+pub(super) fn verify_versions(
     node: &NodeDb,
     store: &Store,
     rewrite_scan: u64,
     report: &mut SeedReport,
 ) -> Result<(), SeedFailure> {
     let mut out = Chunked::new(store);
-    let mut pending: HashMap<Vec<u8>, Dating> = HashMap::new();
-    for piece in pieces(store, Table::KvKey) {
+    let mut all = [
+        settle_at_leaves(node, store, &KV, &mut out)?,
+        settle_at_leaves(node, store, &METADATA, &mut out)?,
+    ];
+    let read = scan_back(node, rewrite_scan, &mut all)?;
+    for one in &mut all {
+        one.tally.scan_versions = read;
+        for (key, dating) in std::mem::take(&mut one.pending) {
+            let value = store.lookup(one.of.key, &key)?.ok_or_else(|| {
+                SeedFailure::NodeLayout(format!("a {:?} row went missing", one.of.key))
+            })?;
+            write_entry(one.of, &key, &value, dating, &mut out, &mut one.tally)?;
+        }
+    }
+    out.flush()?;
+    let [kv, metadata] = all;
+    report.kv_versions_confirmed += kv.tally.versions_confirmed;
+    report.kv_versions_corrected += kv.tally.versions_corrected;
+    report.kv_versions_unverifiable += kv.tally.versions_unverifiable;
+    report.kv_first_seen_known += kv.tally.first_seen_known;
+    report.kv_first_seen_unknown += kv.tally.first_seen_unknown;
+    report.kv_scan_versions = read;
+    let entries = (report.metadata.entries, report.metadata.counts);
+    report.metadata = Dated {
+        entries: entries.0,
+        counts: entries.1,
+        ..metadata.tally
+    };
+    Ok(())
+}
+
+/// Each seeded entry of `of` checked against the receipt at its leaf's version: settled there
+/// (its rows written), left to the scan back, or, when that receipt is gone, written as is (the
+/// node prunes receipts from the oldest up: none older is left either).
+fn settle_at_leaves<'c>(
+    node: &NodeDb,
+    store: &Store,
+    of: &'c Collection,
+    out: &mut Chunked<'_>,
+) -> Result<Dating1<'c>, SeedFailure> {
+    let mut one = Dating1 {
+        of,
+        pending: HashMap::new(),
+        tally: Dated::default(),
+    };
+    for piece in pieces(store, of.key) {
         let mut by_leaf: BTreeMap<u64, Vec<Row>> = BTreeMap::new();
         for (key, value) in piece? {
             let leaf = value
                 .get(..8)
                 .and_then(|v| <[u8; 8]>::try_from(v).ok())
                 .map(u64::from_be_bytes)
-                .ok_or_else(|| SeedFailure::NodeLayout("a malformed kv_key value".into()))?;
+                .ok_or_else(|| SeedFailure::NodeLayout(format!("a malformed {of:?} value")))?;
             by_leaf.entry(leaf).or_default().push((key, value));
         }
         for (leaf, entries) in by_leaf {
             let writes = match decoded_receipt(node, leaf)? {
-                Some(receipt) => receipt_writes(&receipt, leaf)?,
-                None => HashMap::new(),
+                Some(receipt) => Some(receipt_writes(of, &receipt, leaf)?),
+                None => None,
             };
             for (key, value) in entries {
                 let mut dating = Dating {
@@ -160,27 +347,48 @@ pub(super) fn verify_kv_versions(
                     last: None,
                     first: None,
                 };
-                if let Some(created) = writes.get(&key) {
+                if let Some(created) = writes.as_ref().and_then(|w| w.get(&key)) {
                     apply(&mut dating, leaf, *created);
                 }
-                if dating.last.is_some() && dating.first.is_some() {
-                    write_entry(&key, &value, dating, &mut out, report)?;
+                let settled = dating.last.is_some() && dating.first.is_some();
+                if settled || writes.is_none() {
+                    write_entry(of, &key, &value, dating, out, &mut one.tally)?;
                 } else {
-                    pending.insert(key, dating);
+                    one.pending.insert(key, dating);
                 }
             }
         }
     }
-    let top = pending.values().map(|d| d.leaf).max();
+    Ok(one)
+}
+
+/// Reads receipts back from the newest pending leaf, within `rewrite_scan`, applying each to
+/// every collection's pending entries; stops once all have their first sighting. Gives the
+/// receipts read.
+fn scan_back(
+    node: &NodeDb,
+    rewrite_scan: u64,
+    all: &mut [Dating1<'_>],
+) -> Result<u64, SeedFailure> {
+    let top = all
+        .iter()
+        .flat_map(|one| one.pending.values().map(|d| d.leaf))
+        .max();
     let mut read = 0u64;
-    if let Some(top) = top.filter(|_| rewrite_scan > 0) {
-        let mut open = pending.len();
-        node.receipts_back(top, |version, bytes| {
-            let receipt = radixd_ledger_types::decode_receipt(bytes)
-                .map_err(|e| SeedFailure::Rule(SeedError::Receipt(format!("{version}: {e:?}"))))?;
-            read += 1;
-            for (key, created) in receipt_writes(&receipt, version)? {
-                if let Some(dating) = pending.get_mut(&key) {
+    let Some(top) = top.filter(|_| rewrite_scan > 0) else {
+        return Ok(read);
+    };
+    let mut open: usize = all.iter().map(|one| one.pending.len()).sum();
+    node.receipts_back(top, |version, bytes| {
+        let receipt = radixd_ledger_types::decode_receipt(bytes)
+            .map_err(|e| SeedFailure::Rule(SeedError::Receipt(format!("{version}: {e:?}"))))?;
+        read += 1;
+        for one in all.iter_mut() {
+            if one.pending.is_empty() {
+                continue;
+            }
+            for (key, created) in receipt_writes(one.of, &receipt, version)? {
+                if let Some(dating) = one.pending.get_mut(&key) {
                     let was_open = dating.first.is_none();
                     apply(dating, version, created);
                     if was_open && dating.first.is_some() {
@@ -188,65 +396,58 @@ pub(super) fn verify_kv_versions(
                     }
                 }
             }
-            Ok(open == 0 || read >= rewrite_scan)
-        })?;
-    }
-    report.kv_scan_versions = read;
-    for (key, dating) in pending {
-        let value = store
-            .lookup(Table::KvKey, &key)?
-            .ok_or_else(|| SeedFailure::NodeLayout("a kv_key row went missing".into()))?;
-        write_entry(&key, &value, dating, &mut out, report)?;
-    }
-    out.flush()?;
-    Ok(())
+        }
+        Ok(open == 0 || read >= rewrite_scan)
+    })?;
+    Ok(read)
 }
 
-/// An entry's final rows: its first sighting in `kv_key` and `kv_key_order` (its last known
-/// write, place unknown, when no creation was found) and its value in `kv_entry` at its last
-/// write (the leaf's when none was found).
+/// An entry's final rows: its first sighting in the key and order tables (its last known
+/// write, place unknown, when no creation was found) and its value in the entry table at its
+/// last write (the leaf's when none was found).
 fn write_entry(
+    of: &Collection,
     key: &[u8],
     provisional: &[u8],
     dating: Dating,
     out: &mut Chunked<'_>,
-    report: &mut SeedReport,
+    tally: &mut Dated,
 ) -> Result<(), SeedFailure> {
     let entry = provisional
         .get(HEAD..)
-        .ok_or_else(|| SeedFailure::NodeLayout("a malformed kv_key value".into()))?;
+        .ok_or_else(|| SeedFailure::NodeLayout(format!("a malformed {:?} value", of.key)))?;
     let last = match dating.last {
         Some(last) if last == dating.leaf => {
-            report.kv_versions_confirmed += 1;
+            tally.versions_confirmed += 1;
             last
         }
         Some(last) => {
-            report.kv_versions_corrected += 1;
+            tally.versions_corrected += 1;
             last
         }
         None => {
-            report.kv_versions_unverifiable += 1;
+            tally.versions_unverifiable += 1;
             dating.leaf
         }
     };
     let (first, place) = match dating.first {
         Some(first) => {
-            report.kv_first_seen_known += 1;
+            tally.first_seen_known += 1;
             first
         }
         None => {
-            report.kv_first_seen_unknown += 1;
+            tally.first_seen_unknown += 1;
             (last, MINT_PLACE_UNKNOWN)
         }
     };
-    let (store, item) = key
-        .split_at_checked(30)
-        .ok_or_else(|| SeedFailure::NodeLayout("a kv_key key is not a store and a key".into()))?;
-    out.push((Table::KvKey, key.to_vec(), nf_mint_value(first, place)))?;
+    let (node, item) = key.split_at_checked(30).ok_or_else(|| {
+        SeedFailure::NodeLayout(format!("a {:?} key is not a node and a key", of.key))
+    })?;
+    out.push((of.key, key.to_vec(), nf_mint_value(first, place)))?;
     out.push((
-        Table::KvKeyOrder,
+        of.order,
         nf_mint_order_key(
-            store,
+            node,
             first,
             storage_order_place(place, MINT_PLACE_UNKNOWN, item),
             item,
@@ -254,7 +455,7 @@ fn write_entry(
         Vec::new(),
     ))?;
     out.push((
-        Table::KvEntry,
+        of.entry,
         [key, &last.to_be_bytes()[..]].concat(),
         entry.to_vec(),
     ))?;
