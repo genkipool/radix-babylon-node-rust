@@ -36,10 +36,15 @@ pub enum Table {
     /// non-fungible vault (30) ‖ first-seen version (8) ‖ place (4) → held (1) ‖ id: a vault's
     /// ids in the Gateway's order (newest first, read backwards). See [`nf_order_key`].
     NfOrder,
+    /// vault (30) ‖ state version (8, big-endian) → its balance after that transaction (attos,
+    /// 24 bytes little-endian), or nothing when the transaction deleted it: each vault's
+    /// balances over time, for reads at an earlier version. A seed writes each vault's balance
+    /// at its last write. See [`vault_history_key`].
+    VaultHistory,
 }
 
 impl Table {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::EntityTx,
         Self::TxFee,
         Self::VaultBalance,
@@ -50,6 +55,7 @@ impl Table {
         Self::Round,
         Self::NfEntry,
         Self::NfOrder,
+        Self::VaultHistory,
     ];
 
     /// The column family's name.
@@ -66,6 +72,7 @@ impl Table {
             Self::Round => "round",
             Self::NfEntry => "nf_entry",
             Self::NfOrder => "nf_order",
+            Self::VaultHistory => "vault_history",
         }
     }
 }
@@ -78,6 +85,9 @@ pub struct Batch {
     last: u64,
     puts: Vec<(Table, Vec<u8>, Vec<u8>)>,
     deletes: Vec<(Table, Vec<u8>)>,
+    /// Every write in the order it was made: a put (`true`) or a delete, by its index in
+    /// `puts` or `deletes`. The last write of a key wins, whichever kind it is.
+    order: Vec<(bool, usize)>,
 }
 
 impl Batch {
@@ -94,17 +104,34 @@ impl Batch {
             last,
             puts: Vec::new(),
             deletes: Vec::new(),
+            order: Vec::new(),
         }
     }
 
-    /// Sets a key (the last write of a key in the batch wins, as in RocksDB).
+    /// Sets a key (the last write of a key in the batch wins, a put or a delete).
     pub fn put(&mut self, table: Table, key: Vec<u8>, value: Vec<u8>) {
+        self.order.push((true, self.puts.len()));
         self.puts.push((table, key, value));
     }
 
-    /// Removes a key.
+    /// Removes a key (the last write of a key in the batch wins, a put or a delete).
     pub fn delete(&mut self, table: Table, key: Vec<u8>) {
+        self.order.push((false, self.deletes.len()));
         self.deletes.push((table, key));
+    }
+
+    /// Every write in the order it was made: `(table, key, Some(value))` for a put, `None` for
+    /// a delete.
+    pub fn in_order(&self) -> impl Iterator<Item = (Table, &[u8], Option<&[u8]>)> {
+        self.order.iter().filter_map(|&(put, i)| {
+            if put {
+                self.puts
+                    .get(i)
+                    .map(|(t, k, v)| (*t, k.as_slice(), Some(v.as_slice())))
+            } else {
+                self.deletes.get(i).map(|(t, k)| (*t, k.as_slice(), None))
+            }
+        })
     }
 
     #[must_use]
@@ -151,6 +178,12 @@ pub fn decode_vault_balance(value: &[u8]) -> Option<([u8; 24], u64)> {
     let (attos, version) = value.split_first_chunk::<24>()?;
     let version: [u8; 8] = version.try_into().ok()?;
     Some((*attos, u64::from_be_bytes(version)))
+}
+
+/// A `vault_history` key: the vault ‖ the version its balance was written at.
+#[must_use]
+pub fn vault_history_key(vault: &[u8], version: u64) -> Vec<u8> {
+    [vault, &version.to_be_bytes()].concat()
 }
 
 /// A vault created in a transaction whose receipt is not there to tell its place.

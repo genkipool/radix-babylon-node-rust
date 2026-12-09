@@ -29,7 +29,7 @@ use radix_transactions::model::{
 use radix_transactions::model::{LedgerTransaction, RoundUpdateTransactionV1, TransactionPayload};
 use radixd_index_store::{
     CREATION_ORDER_UNKNOWN, Store, StoreError, Table, decode_vault_balance, entity_vault_value,
-    nf_order_key, nf_order_value, vault_balance_value,
+    nf_order_key, nf_order_value, vault_balance_value, vault_history_key,
 };
 use radixd_indexer::{Pipeline, ledger_round};
 use radixd_ledger_types::{
@@ -503,6 +503,14 @@ fn a_seed_reads_a_fixed_view_and_the_pipeline_resumes_at_the_epoch_start() {
         Ok(Some(vault_balance_value(w.amount.attos().to_le_bytes(), 2)))
     );
     assert_eq!(report.balance_versions_found_by_scan, 1);
+    // The vault's history starts with that balance at that version.
+    assert_eq!(
+        store.scan_prefix(Table::VaultHistory, w.vault.as_bytes()),
+        Ok(vec![(
+            vault_history_key(w.vault.as_bytes(), 2),
+            w.amount.attos().to_le_bytes().to_vec()
+        )])
+    );
     let owner_row = [w.account.as_bytes(), w.xrd.as_bytes(), w.vault.as_bytes()].concat();
     assert_eq!(
         store.lookup(Table::EntityVault, &owner_row),

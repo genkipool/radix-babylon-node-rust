@@ -90,6 +90,19 @@ fn deletes_and_last_put_wins_within_a_batch() {
 }
 
 #[test]
+fn a_delete_after_a_put_of_the_same_key_wins_and_so_does_a_put_after_a_delete() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Store::open(dir.path(), false).unwrap();
+    s.commit(&batch(1, 1, &[("a", "1")])).unwrap();
+    let mut b = batch(2, 2, &[("a", "2"), ("b", "1")]);
+    b.delete(Table::TxFee, b"a".to_vec());
+    b.delete(Table::TxFee, b"b".to_vec());
+    b.put(Table::TxFee, b"b".to_vec(), b"3".to_vec());
+    s.commit(&b).unwrap();
+    assert_eq!(all(&s), vec![(b"b".to_vec(), b"3".to_vec())]);
+}
+
+#[test]
 fn a_prefix_scan_stops_at_the_prefix() {
     let dir = tempfile::tempdir().unwrap();
     let s = Store::open(dir.path(), false).unwrap();

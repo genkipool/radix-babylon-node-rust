@@ -16,7 +16,7 @@ use radix_common::prelude::{EntityType, NodeId};
 
 use radixd_index_store::{
     Store, StoreError, Table, decode_entity_vault, decode_vault_balance, entity_vault_value,
-    nf_entry_value, nf_order_key, nf_order_value, vault_balance_value,
+    nf_entry_value, nf_order_key, nf_order_value, vault_balance_value, vault_history_key,
 };
 use radixd_indexer::seed_end;
 use radixd_ingest::{vault_creation_order, vault_id_changes};
@@ -285,6 +285,7 @@ pub fn seed_with(
 
     let started = Instant::now();
     verify_balance_versions(node, store, rewrite_scan, &mut report)?;
+    write_history_base(store)?;
     report.verify_time = started.elapsed();
 
     let started = Instant::now();
@@ -564,6 +565,26 @@ fn verify_balance_versions(
 /// A vault's balance in attos with a version: its rewrite while pending, its real last change
 /// once found.
 type VersionedBalance = (u64, [u8; 24]);
+
+/// Each vault's balance as the first row of its history, at its (checked) last write: reads at
+/// an earlier version can then go back as far as that.
+fn write_history_base(store: &Store) -> Result<(), SeedFailure> {
+    let mut out = Chunked {
+        store,
+        rows: Vec::with_capacity(CHUNK),
+    };
+    for (vault, value) in store.scan_prefix(Table::VaultBalance, b"")? {
+        let (attos, version) = decode_vault_balance(&value)
+            .ok_or_else(|| SeedFailure::NodeLayout("a malformed vault_balance value".into()))?;
+        out.push((
+            Table::VaultHistory,
+            vault_history_key(&vault, version),
+            attos.to_vec(),
+        ))?;
+    }
+    out.flush()?;
+    Ok(())
+}
 
 /// Reads receipts back from the newest rewrite, at most `budget` of them and never past a
 /// pruned one, for each vault's last real balance change below its rewrite. Found vaults

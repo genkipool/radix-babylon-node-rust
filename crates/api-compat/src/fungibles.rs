@@ -28,7 +28,9 @@ use std::collections::BTreeMap;
 use radix_common::address::AddressBech32Encoder;
 use radix_common::math::{CheckedAdd, Decimal, I192};
 use radix_common::types::{EntityType, NodeId};
-use radixd_index_store::{Store, StoreError, Table, decode_entity_vault, decode_vault_balance};
+use radixd_index_store::{
+    Store, StoreError, Table, decode_entity_vault, decode_vault_balance, vault_history_key,
+};
 
 use crate::model::{
     FungibleItem, FungibleVaultsPage, FungiblesPage, LedgerState, VaultItem, VaultsPage,
@@ -137,6 +139,59 @@ pub fn vault_rows(
         });
     }
     Ok(rows)
+}
+
+/// The entity's vaults of one kind as they stood at `version`, from their balance history:
+/// vaults created after it left out, each with its last balance written at or before it.
+/// `None` when a vault that existed then has no history that far back (a seed starts each
+/// vault's history at its last write).
+///
+/// # Errors
+/// [`FungiblesError::Store`] or [`FungiblesError::BadRow`].
+pub fn vault_rows_at(
+    store: &Store,
+    owner: &NodeId,
+    kind: EntityType,
+    version: u64,
+) -> Result<Option<Vec<VaultRow>>, FungiblesError> {
+    let mut rows = Vec::new();
+    for (key, value) in store.scan_prefix(Table::EntityVault, owner.as_bytes())? {
+        let bad = || FungiblesError::BadRow(hex::encode(&key));
+        let resource = node_at(&key, 1).ok_or_else(bad)?;
+        let vault = node_at(&key, 2).ok_or_else(bad)?;
+        if vault.entity_type() != Some(kind) {
+            continue;
+        }
+        let created = decode_entity_vault(&value).ok_or_else(bad)?;
+        if created.0 > version {
+            continue;
+        }
+        let at = vault_history_key(vault.as_bytes(), version);
+        let Some((written, balance)) = store
+            .last_at_or_before(Table::VaultHistory, &at)?
+            .filter(|(k, _)| k.starts_with(vault.as_bytes()))
+        else {
+            return Ok(None);
+        };
+        // Deleted by then.
+        if balance.is_empty() {
+            continue;
+        }
+        let attos: [u8; 24] = balance.as_slice().try_into().map_err(|_| bad())?;
+        let last_updated = written
+            .get(NodeId::LENGTH..)
+            .and_then(|v| v.try_into().ok())
+            .map(u64::from_be_bytes)
+            .ok_or_else(bad)?;
+        rows.push(VaultRow {
+            resource,
+            vault,
+            created,
+            amount: Decimal::from_attos(I192::from_le_bytes(&attos)),
+            last_updated,
+        });
+    }
+    Ok(Some(rows))
 }
 
 fn node_at(key: &[u8], index: usize) -> Option<NodeId> {

@@ -11,7 +11,7 @@ pub use pipeline::{
 use radix_common::prelude::*;
 use radixd_index_store::{
     Batch, CREATION_ORDER_UNKNOWN, Store, StoreError, Table, decode_nf_entry, entity_vault_value,
-    nf_entry_value, nf_order_key, nf_order_value, vault_balance_value,
+    nf_entry_value, nf_order_key, nf_order_value, vault_balance_value, vault_history_key,
 };
 use radixd_ingest::{
     Ancestry, AncestryError, ChangeError, FeeError, entity_changes, fee_paid,
@@ -107,12 +107,26 @@ fn index_one(
         .map_err(|e| IndexError::Changes(version, ChangeError::Balance(e)))?;
     for (vault, change) in vaults {
         match change.new {
-            Some(amount) => batch.put(
-                Table::VaultBalance,
-                vault.as_bytes().to_vec(),
-                vault_balance_value(attos(amount), version),
-            ),
-            None => batch.delete(Table::VaultBalance, vault.as_bytes().to_vec()),
+            Some(amount) => {
+                batch.put(
+                    Table::VaultBalance,
+                    vault.as_bytes().to_vec(),
+                    vault_balance_value(attos(amount), version),
+                );
+                batch.put(
+                    Table::VaultHistory,
+                    vault_history_key(vault.as_bytes(), version),
+                    attos(amount).to_vec(),
+                );
+            }
+            None => {
+                batch.delete(Table::VaultBalance, vault.as_bytes().to_vec());
+                batch.put(
+                    Table::VaultHistory,
+                    vault_history_key(vault.as_bytes(), version),
+                    Vec::new(),
+                );
+            }
         }
         if change.previous.is_none() {
             let owner = ancestry.global_root(&vault).ok_or(IndexError::Changes(
@@ -439,6 +453,100 @@ mod tests {
         assert!(fresh.puts().iter().any(|(t, k, _)| *t == Table::NfOrder
             && k[30..38] == 12u64.to_be_bytes()
             && k[38..42] == 1u32.to_be_bytes()));
+    }
+
+    /// A fungible vault's balance field holding `amount`, as the engine encodes it:
+    /// `V1({ payload: V1(amount), lock_status: Unlocked })`.
+    fn balance_field(amount: Decimal) -> Vec<u8> {
+        let variant = |fields| ScryptoValue::Enum {
+            discriminator: 0,
+            fields,
+        };
+        let value = variant(vec![ScryptoValue::Tuple {
+            fields: vec![
+                variant(vec![ScryptoValue::Custom {
+                    value: ScryptoCustomValue::Decimal(amount),
+                }]),
+                variant(vec![]),
+            ],
+        }]);
+        scrypto_encode(&value).unwrap()
+    }
+
+    fn balance(
+        vault: NodeId,
+        change: radixd_ledger_types::SubstateChangeAction,
+    ) -> LedgerTransactionReceipt {
+        let mut r = empty_receipt();
+        let mut fields = index_map_new();
+        fields.insert(SubstateKey::Field(0), change);
+        let mut parts = index_map_new();
+        parts.insert(PartitionNumber(64), fields);
+        r.state_changes
+            .substate_level_changes
+            .by_node_id
+            .insert(vault, parts);
+        r
+    }
+
+    #[test]
+    fn every_balance_write_and_a_deletion_go_into_the_vault_s_history() {
+        #![allow(clippy::unwrap_used, reason = "test")]
+        use radixd_ledger_types::SubstateChangeAction::{Create, Delete, Update};
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path(), false).unwrap();
+        let owner = node(EntityType::GlobalAccount, 1);
+        let resource = node(EntityType::GlobalFungibleResourceManager, 2);
+        let vault = node(EntityType::InternalFungibleVault, 3);
+        let mut a = Ancestry::default();
+        a.seed_vault(
+            vault,
+            radixd_ingest::Parent {
+                node: owner,
+                partition: PartitionNumber(64),
+            },
+            resource,
+        );
+        let five = balance_field(Decimal::from(5));
+        let seven = balance_field(Decimal::from(7));
+        let stretch = [
+            (10, balance(vault, Create { new: five.clone() })),
+            (
+                11,
+                balance(
+                    vault,
+                    Update {
+                        new: seven.clone(),
+                        previous: five,
+                    },
+                ),
+            ),
+            (12, balance(vault, Delete { previous: seven })),
+        ];
+        store
+            .commit(&stretch_batch(&stretch, &mut a, Some(&store)).unwrap())
+            .unwrap();
+        let history = store
+            .scan_prefix(Table::VaultHistory, vault.as_bytes())
+            .unwrap();
+        assert_eq!(
+            history,
+            vec![
+                (
+                    vault_history_key(vault.as_bytes(), 10),
+                    attos(Decimal::from(5)).to_vec()
+                ),
+                (
+                    vault_history_key(vault.as_bytes(), 11),
+                    attos(Decimal::from(7)).to_vec()
+                ),
+                (vault_history_key(vault.as_bytes(), 12), Vec::new()),
+            ]
+        );
+        assert_eq!(
+            store.lookup(Table::VaultBalance, vault.as_bytes()),
+            Ok(None)
+        );
     }
 
     #[test]

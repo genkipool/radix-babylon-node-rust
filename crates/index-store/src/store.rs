@@ -117,11 +117,11 @@ impl Store {
             }
         }
         let mut write = WriteBatch::default();
-        for (table, key) in batch.deletes() {
-            write.delete_cf(self.family(table.cf_name()), key);
-        }
-        for (table, key, value) in batch.puts() {
-            write.put_cf(self.family(table.cf_name()), key, value);
+        for (table, key, value) in batch.in_order() {
+            match value {
+                Some(value) => write.put_cf(self.family(table.cf_name()), key, value),
+                None => write.delete_cf(self.family(table.cf_name()), key),
+            }
         }
         write.put_cf(self.family(META), CURSOR_KEY, batch.last().to_be_bytes());
         let mut options = WriteOptions::default();

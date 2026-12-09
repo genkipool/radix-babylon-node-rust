@@ -12,6 +12,7 @@ use radix_common::network::NetworkDefinition;
 use radix_common::types::{EntityType, NodeId};
 use radixd_index_store::{
     Batch, Store, Table, entity_vault_value, nf_order_key, nf_order_value, vault_balance_value,
+    vault_history_key,
 };
 use radixd_indexer::seed_end;
 use radixd_ledger_types::{LedgerHashes, RoundInfo};
@@ -243,7 +244,7 @@ fn an_earlier_version_is_served_while_the_entity_is_as_it_was_then() {
 }
 
 #[test]
-fn an_earlier_version_is_refused_once_the_entity_changed_after_it() {
+fn an_earlier_version_of_a_changed_entity_reads_from_history_or_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let (store, address) = index(dir.path());
     // The second account (balances changed at 45) asked about 47 is fine; the first one,
@@ -260,10 +261,30 @@ fn an_earlier_version_is_refused_once_the_entity_changed_after_it() {
         30u64.to_be_bytes().to_vec(),
         early.to_bytes().to_vec(),
     );
+    // The second account's vault: created at 35 holding 3, deleted at 51 (its row stays, its
+    // balance goes, its history ends with nothing).
     let other = node(EntityType::GlobalAccount, 9);
+    let resource = node(EntityType::GlobalFungibleResourceManager, 2);
+    let gone = node(EntityType::InternalFungibleVault, 10);
     rows.put(
         Table::EntityTx,
         [other.as_bytes(), &51u64.to_be_bytes()[..]].concat(),
+        Vec::new(),
+    );
+    rows.put(
+        Table::EntityVault,
+        [other.as_bytes(), resource.as_bytes(), gone.as_bytes()].concat(),
+        entity_vault_value(35, 0),
+    );
+    let three = radix_common::math::Decimal::from(3).attos().to_le_bytes();
+    rows.put(
+        Table::VaultHistory,
+        vault_history_key(gone.as_bytes(), 35),
+        three.to_vec(),
+    );
+    rows.put(
+        Table::VaultHistory,
+        vault_history_key(gone.as_bytes(), 51),
         Vec::new(),
     );
     store.commit(&rows).unwrap();
@@ -272,7 +293,7 @@ fn an_earlier_version_is_refused_once_the_entity_changed_after_it() {
             .encode(other.as_bytes())
             .unwrap();
     with_server(store, move |base| {
-        // Written at 40: readable at 40, not at 39.
+        // Written at 40 with no history before: readable at 40, not at 39.
         let (status, _) = post(
             base,
             &json!({"address": address, "at_ledger_state": {"state_version": 40}}),
@@ -287,12 +308,23 @@ fn an_earlier_version_is_refused_once_the_entity_changed_after_it() {
             body["details"]["validation_errors"][0]["path"],
             "AtLedgerState"
         );
-        // Balances changed at 51 (no vault row of its own: a deleted vault): not readable at 50.
-        let (status, _) = post(
+        // Changed at 51, when its vault went: at 50 the history still holds it.
+        let (status, body) = post(
             base,
             &json!({"address": other_address, "at_ledger_state": {"state_version": 50}}),
         );
-        assert_eq!(status, 400);
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body["total_count"], 1);
+        assert_eq!(body["items"][0]["amount"], "3");
+        assert_eq!(body["items"][0]["last_updated_at_state_version"], 35);
+        assert_eq!(body["ledger_state"]["state_version"], 50);
+        // Before the vault was created, the account held nothing.
+        let (status, body) = post(
+            base,
+            &json!({"address": other_address, "at_ledger_state": {"state_version": 31}}),
+        );
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body["total_count"], 0);
         let (status, body) = post(
             base,
             &json!({"address": other_address, "at_ledger_state": {"state_version": 51}}),

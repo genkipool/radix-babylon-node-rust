@@ -26,7 +26,7 @@ use serde_json::Value;
 
 use crate::fungibles::{
     FungiblesError, FungiblesRequest, PAGE_SIZE, VaultRow, page_from_rows, unchanged_since,
-    vault_rows, vaults_page_from_rows,
+    vault_rows, vault_rows_at, vaults_page_from_rows,
 };
 use crate::ledger::{ledger_state, ledger_state_at};
 use crate::model::LedgerState;
@@ -245,12 +245,25 @@ fn read_entity(
         Some(at) => {
             let then = ledger_state_at(&api.store, network, at)
                 .map_err(|_| internal("the ledger state does not read"))?;
+            let refused = || invalid(one("AtLedgerState", not_readable(at, &current)));
+            let Some(then) = then.filter(|_| at < current.state_version) else {
+                return Err(refused());
+            };
             let unchanged = unchanged_since(&api.store, owner, &rows, at)
                 .map_err(|_| internal("the index does not read"))?;
-            match then {
-                Some(then) if unchanged => then,
-                _ => return Err(invalid(one("AtLedgerState", not_readable(at, &current)))),
+            if unchanged {
+                return Ok((then, rows));
             }
+            // Non-fungible pages would need each vault's ids then, which the index does not
+            // keep: only fungible vaults are read from their history.
+            if kind != EntityType::InternalFungibleVault {
+                return Err(refused());
+            }
+            return match vault_rows_at(&api.store, owner, kind, at) {
+                Ok(Some(rows_then)) => Ok((then, rows_then)),
+                Ok(None) => Err(refused()),
+                Err(_) => Err(internal("the index does not read")),
+            };
         }
     };
     Ok((state, rows))
