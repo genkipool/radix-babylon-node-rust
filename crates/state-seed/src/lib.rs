@@ -9,7 +9,7 @@
 pub mod node_db;
 pub mod rules;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::time::{Duration, Instant};
 
 use radix_common::prelude::{EntityType, NodeId};
@@ -109,6 +109,10 @@ pub struct SeedReport {
     pub balance_versions_confirmed: u64,
     pub balance_versions_corrected: u64,
     pub balance_versions_unverifiable: u64,
+    /// Of the corrected: those whose owner has no change index (not an account), found by
+    /// reading receipts back from their rewrite; and the receipts so read.
+    pub balance_versions_found_by_scan: u64,
+    pub rewrite_scan_versions: u64,
     pub verify_time: Duration,
     /// Vaults whose place in their creating transaction came from its receipt, and those
     /// whose receipt is pruned (their place stays unknown).
@@ -149,12 +153,30 @@ impl Chunked<'_> {
     }
 }
 
+/// Receipts read back, at most, to find the real last change of vaults whose state-tree write is
+/// a rewrite and whose owner keeps no change index.
+pub const DEFAULT_REWRITE_SCAN: u64 = 20_000_000;
+
 /// Seeds `store` (empty, or holding a seed cut short) from `node` at the node's tip, searching
-/// at most `epoch_search` versions back for the epoch start to verify from.
+/// at most `epoch_search` versions back for the epoch start to verify from, and at most
+/// [`DEFAULT_REWRITE_SCAN`] receipts back for rewritten balances.
 ///
 /// # Errors
 /// Any of [`SeedFailure`]; nothing moves the cursor until every row is in and consistent.
 pub fn seed(node: &NodeDb, store: &Store, epoch_search: u64) -> Result<SeedReport, SeedFailure> {
+    seed_with(node, store, epoch_search, DEFAULT_REWRITE_SCAN)
+}
+
+/// [`seed`], reading at most `rewrite_scan` receipts back for rewritten balances (0: none).
+///
+/// # Errors
+/// As [`seed`].
+pub fn seed_with(
+    node: &NodeDb,
+    store: &Store,
+    epoch_search: u64,
+    rewrite_scan: u64,
+) -> Result<SeedReport, SeedFailure> {
     let tip = node.tip()?.ok_or(SeedFailure::EmptyNode)?;
     let (epoch_start, roots) = find_epoch_start(node, tip, epoch_search)?;
     let mut report = SeedReport {
@@ -257,7 +279,7 @@ pub fn seed(node: &NodeDb, store: &Store, epoch_search: u64) -> Result<SeedRepor
     }
 
     let started = Instant::now();
-    verify_balance_versions(node, store, &mut report)?;
+    verify_balance_versions(node, store, rewrite_scan, &mut report)?;
     report.verify_time = started.elapsed();
 
     let started = Instant::now();
@@ -474,8 +496,10 @@ fn last_real_change(
 fn verify_balance_versions(
     node: &NodeDb,
     store: &Store,
+    rewrite_scan: u64,
     report: &mut SeedReport,
 ) -> Result<(), SeedFailure> {
+    let mut unindexed = HashMap::new();
     let mut by_version: BTreeMap<u64, Vec<(NodeId, [u8; 24])>> = BTreeMap::new();
     for (vault, value) in store.scan_prefix(Table::VaultBalance, b"")? {
         let vault =
@@ -509,12 +533,69 @@ fn verify_balance_versions(
                         vault_balance_value(attos, real),
                     ))?;
                 }
-                None => report.balance_versions_unverifiable += 1,
+                None => {
+                    unindexed.insert(vault, (version, attos));
+                }
             }
         }
     }
+    let (found, read) = scan_for_changes(node, &mut unindexed, rewrite_scan)?;
+    report.rewrite_scan_versions = read;
+    report.balance_versions_found_by_scan = found.len() as u64;
+    report.balance_versions_corrected += found.len() as u64;
+    report.balance_versions_unverifiable += unindexed.len() as u64;
+    for (vault, (real, attos)) in found {
+        out.push((
+            Table::VaultBalance,
+            vault.as_bytes().to_vec(),
+            vault_balance_value(attos, real),
+        ))?;
+    }
     out.flush()?;
     Ok(())
+}
+
+/// A vault's balance in attos with a version: its rewrite while pending, its real last change
+/// once found.
+type VersionedBalance = (u64, [u8; 24]);
+
+/// Reads receipts back from the newest rewrite, at most `budget` of them and never past a
+/// pruned one, for each vault's last real balance change below its rewrite. Found vaults
+/// leave `pending` with their real version; the rest stay. Returns the found and the count of
+/// receipts read.
+fn scan_for_changes(
+    node: &NodeDb,
+    pending: &mut HashMap<NodeId, VersionedBalance>,
+    budget: u64,
+) -> Result<(Vec<(NodeId, VersionedBalance)>, u64), SeedFailure> {
+    let mut found = Vec::new();
+    let Some(top) = pending.values().map(|(rewrite, _)| *rewrite).max() else {
+        return Ok((found, 0));
+    };
+    let mut read = 0;
+    let mut version = top;
+    while !pending.is_empty() && read < budget && version > 1 {
+        version -= 1;
+        let Some(receipt) = decoded_receipt(node, version)? else {
+            break;
+        };
+        read += 1;
+        for vault in receipt
+            .state_changes
+            .substate_level_changes
+            .by_node_id
+            .keys()
+        {
+            let Some(&(rewrite, attos)) = pending.get(vault) else {
+                continue;
+            };
+            if rewrite > version && balance_changed_in(&receipt, vault) {
+                pending.remove(vault);
+                found.push((*vault, (version, attos)));
+            }
+        }
+    }
+    Ok((found, read))
 }
 
 /// Fills in each vault's place among the vaults its creating transaction created, from that

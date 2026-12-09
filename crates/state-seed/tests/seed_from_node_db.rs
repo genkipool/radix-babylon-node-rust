@@ -79,7 +79,13 @@ fn unit() -> Vec<u8> {
     vec![0x5c, 0x21, 0x00]
 }
 
-fn receipt_changing(epoch_change: bool, created: &[NodeId], vaults: &[NodeId]) -> Vec<u8> {
+/// `touched` vaults have a field other than their balance changed (field 1, the frozen flag).
+fn receipt_changing(
+    epoch_change: bool,
+    created: &[NodeId],
+    vaults: &[NodeId],
+    touched: &[NodeId],
+) -> Vec<u8> {
     let events = if epoch_change {
         vec![ApplicationEvent {
             type_id: EventTypeIdentifier(
@@ -123,6 +129,19 @@ fn receipt_changing(epoch_change: bool, created: &[NodeId], vaults: &[NodeId]) -
             SubstateChangeAction::Update {
                 new: balance_of(Decimal::ONE),
                 previous: balance_of(Decimal::ZERO),
+            },
+        );
+        let mut partitions = index_map_new();
+        partitions.insert(PartitionNumber(64), fields);
+        by_node_id.insert(*vault, partitions);
+    }
+    for vault in touched {
+        let mut fields = index_map_new();
+        fields.insert(
+            SubstateKey::Field(1),
+            SubstateChangeAction::Update {
+                new: unit(),
+                previous: unit(),
             },
         );
         let mut partitions = index_map_new();
@@ -304,6 +323,8 @@ fn write_node_with(
 #[derive(Default)]
 struct History {
     vault_changed_at: Vec<u64>,
+    /// Receipts that change the main vault, but not its balance.
+    vault_touched_at: Vec<u64>,
     account_changes: Option<Vec<u64>>,
     /// Receipts below this version are gone, as on a pruned node.
     pruned_below: u64,
@@ -364,10 +385,15 @@ fn write_node_full(
         } else {
             &[]
         };
+        let touched: &[NodeId] = if history.vault_touched_at.contains(&v) {
+            &[w.vault]
+        } else {
+            &[]
+        };
         db.put_cf(
             cf(RECEIPTS),
             v.to_be_bytes(),
-            receipt_changing(Some(v) == epoch_end, created, changed),
+            receipt_changing(Some(v) == epoch_end, created, changed, touched),
         )
         .unwrap();
     }
@@ -469,11 +495,14 @@ fn a_seed_reads_a_fixed_view_and_the_pipeline_resumes_at_the_epoch_start() {
     );
 
     assert_eq!(store.cursor(), Ok(Some(5)));
-    // The balance written last at version 4; the vault created at version 2, second there.
+    // The tree's leaf says 4, but no receipt after the vault's creation at 2 changes its
+    // balance (no account change index here): read back from 4, the last real change is 2.
+    // The vault was created at version 2, second there.
     assert_eq!(
         store.lookup(Table::VaultBalance, w.vault.as_bytes()),
-        Ok(Some(vault_balance_value(w.amount.attos().to_le_bytes(), 4)))
+        Ok(Some(vault_balance_value(w.amount.attos().to_le_bytes(), 2)))
     );
+    assert_eq!(report.balance_versions_found_by_scan, 1);
     let owner_row = [w.account.as_bytes(), w.xrd.as_bytes(), w.vault.as_bytes()].concat();
     assert_eq!(
         store.lookup(Table::EntityVault, &owner_row),
@@ -581,11 +610,18 @@ fn a_substate_the_tree_does_not_hold_stops_the_seed() {
 }
 
 fn seeded_balance_version(history: &History) -> (u64, radixd_state_seed::SeedReport) {
+    seeded_balance_version_scanning(history, radixd_state_seed::DEFAULT_REWRITE_SCAN)
+}
+
+fn seeded_balance_version_scanning(
+    history: &History,
+    scan: u64,
+) -> (u64, radixd_state_seed::SeedReport) {
     let dir = tempfile::tempdir().unwrap();
     let (_primary, w) = write_node_full(&dir.path().join("node"), Some(3), false, &[], history);
     let view = NodeDb::open_secondary(&dir.path().join("node"), &dir.path().join("sec")).unwrap();
     let store = Store::open(&dir.path().join("index"), true).unwrap();
-    let report = seed(&view, &store, 100).unwrap();
+    let report = radixd_state_seed::seed_with(&view, &store, 100, scan).unwrap();
     let value = store
         .lookup(Table::VaultBalance, w.vault.as_bytes())
         .unwrap()
@@ -597,6 +633,7 @@ fn seeded_balance_version(history: &History) -> (u64, radixd_state_seed::SeedRep
 fn a_leaf_version_the_receipt_confirms_is_kept() {
     let (version, report) = seeded_balance_version(&History {
         vault_changed_at: vec![4],
+        vault_touched_at: Vec::new(),
         account_changes: Some(vec![2, 4]),
         pruned_below: 0,
     });
@@ -610,6 +647,7 @@ fn a_rewrite_without_change_moves_back_to_the_last_real_change() {
     // The tree's leaf says 4 (a rewrite); the receipts say the balance last changed at 2.
     let (version, report) = seeded_balance_version(&History {
         vault_changed_at: vec![2],
+        vault_touched_at: Vec::new(),
         account_changes: Some(vec![1, 2, 3]),
         pruned_below: 0,
     });
@@ -624,14 +662,48 @@ fn a_rewrite_without_change_moves_back_to_the_last_real_change() {
 }
 
 #[test]
-fn without_an_account_change_index_the_leaf_version_stays_and_is_counted() {
-    let (version, report) = seeded_balance_version(&History {
+fn without_an_account_change_index_the_receipts_are_read_back_to_the_last_real_change() {
+    // Version 3 changes the vault, but not its balance: it is passed over.
+    let history = History {
         vault_changed_at: vec![2],
+        vault_touched_at: vec![3],
         account_changes: None,
         pruned_below: 0,
-    });
+    };
+    let (version, report) = seeded_balance_version(&history);
+    assert_eq!(version, 2);
+    assert_eq!(
+        (
+            report.balance_versions_found_by_scan,
+            report.balance_versions_unverifiable,
+            report.rewrite_scan_versions
+        ),
+        (1, 0, 2)
+    );
+    // With no scan allowed, the leaf version stays and is counted.
+    let (version, report) = seeded_balance_version_scanning(&history, 0);
     assert_eq!(version, 4);
     assert_eq!(report.balance_versions_unverifiable, 1);
+}
+
+#[test]
+fn the_scan_stops_at_a_pruned_receipt_and_leaves_the_leaf_version() {
+    // The real change at 2 is below the pruned receipts: nothing can tell.
+    let (version, report) = seeded_balance_version(&History {
+        vault_changed_at: vec![2],
+        vault_touched_at: Vec::new(),
+        account_changes: None,
+        pruned_below: 3,
+    });
+    assert_eq!(version, 4);
+    // The non-fungible vault, created at the pruned 2, cannot be checked either.
+    assert_eq!(
+        (
+            report.balance_versions_found_by_scan,
+            report.balance_versions_unverifiable
+        ),
+        (0, 2)
+    );
 }
 
 #[test]
