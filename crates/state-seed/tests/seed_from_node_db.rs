@@ -996,12 +996,19 @@ fn seeded_mints(history: &History) -> (Vec<(u64, u32, u64, u64)>, radixd_state_s
         expected.push((9, 2, None));
     }
     assert_eq!(data, expected);
-    // Every minted id has its nf_mint row, agreeing with its place in the order.
+    // Every minted id has its nf_mint row, agreeing with its place in the order (an unknown
+    // place sorts by the id's hash there).
     for (version, place, n, _) in &order {
         let key = [badge.as_bytes(), &id_key(*n)[..]].concat();
+        let row = store.lookup(Table::NfMint, &key).unwrap().unwrap();
+        let (minted, known) = radixd_index_store::decode_nf_mint(&row).unwrap();
+        let unknown = radixd_index_store::MINT_PLACE_UNKNOWN;
         assert_eq!(
-            store.lookup(Table::NfMint, &key),
-            Ok(Some(radixd_index_store::nf_mint_value(*version, *place)))
+            (
+                minted,
+                radixd_ingest::storage_order_place(known, unknown, &id_key(*n))
+            ),
+            (*version, *place)
         );
     }
     (order, report)
@@ -1024,9 +1031,11 @@ fn a_mint_is_dated_by_its_receipt_or_read_back_to_it_and_counted_in_order() {
     let (order, report) = seeded_mints(&history(vec![(1, vec![1])], vec![], 0));
     assert_eq!(order, [(1, 0, 1, 1)]);
     assert_eq!(report.mint_versions_corrected, 1);
-    // Receipt 1 is pruned: the leaf's version stays, its place unknown, counted.
+    // Receipt 1 is pruned: the leaf's version stays, its place unknown (the order sorts it by
+    // its id's hash), counted.
     let (order, report) = seeded_mints(&history(vec![(1, vec![1])], vec![], 2));
-    assert_eq!(order, [(2, unknown, 1, 1)]);
+    let by_hash = radixd_ingest::storage_order_place(unknown, unknown, &id_key(1));
+    assert_eq!(order, [(2, by_hash, 1, 1)]);
     assert_eq!(
         (
             report.mint_versions_corrected,
@@ -1354,13 +1363,26 @@ fn key_value_entries_counts_and_types_are_seeded() {
             )))
         );
     }
-    assert_eq!(
-        store
-            .scan_prefix(Table::KvKeyOrder, kv.as_bytes())
-            .unwrap()
-            .len(),
-        2
-    );
+    // No receipt creates them: ordered by their hash.
+    let unknown = radixd_index_store::MINT_PLACE_UNKNOWN;
+    let mut order: Vec<Vec<u8>> = [1, 2]
+        .map(|n| {
+            radixd_index_store::nf_mint_order_key(
+                kv.as_bytes(),
+                leaf,
+                radixd_ingest::storage_order_place(unknown, unknown, &key(n)),
+                &key(n),
+            )
+        })
+        .to_vec();
+    order.sort();
+    let keys: Vec<Vec<u8>> = store
+        .scan_prefix(Table::KvKeyOrder, kv.as_bytes())
+        .unwrap()
+        .into_iter()
+        .map(|(k, _)| k)
+        .collect();
+    assert_eq!(keys, order);
     // One entry holds a value: the count at the tip.
     assert_eq!(
         store.lookup(

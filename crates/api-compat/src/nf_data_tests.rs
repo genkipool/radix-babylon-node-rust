@@ -235,3 +235,37 @@ fn a_resource_s_id_type_and_its_schema_local_or_remote() {
     assert!(id_type(&store, &unknown).is_err());
     assert!(data_schema(&store, &unknown).is_err());
 }
+
+#[test]
+fn ids_minted_together_with_unknown_places_come_by_their_hash_greatest_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, nft) = store(dir.path());
+    // #6 first seen at 30 too (mint unverified), next to #4.
+    let mut rows = Batch::new(41, 41);
+    rows.put(
+        Table::NfMint,
+        [nft.as_bytes(), &id(6)[..]].concat(),
+        nf_mint_value(30, MINT_PLACE_UNKNOWN),
+    );
+    rows.put(
+        Table::NfData,
+        nf_data_key(nft.as_bytes(), &id(6), 30),
+        nf_data_value(Some(&badge(7))),
+    );
+    store.commit(&rows).unwrap();
+    let enc = AddressBech32Encoder::new(&NetworkDefinition::mainnet());
+    let by_hash =
+        |n| radixd_ingest::storage_order_place(MINT_PLACE_UNKNOWN, MINT_PLACE_UNKNOWN, &id(n));
+    let mut expected = [4u64, 6];
+    expected.sort_by_key(|n| std::cmp::Reverse(by_hash(*n)));
+    for asked in [["#4#", "#6#"], ["#6#", "#4#"]] {
+        let asked: Vec<String> = asked.iter().map(|s| (*s).to_owned()).collect();
+        let got: Vec<String> = read_data(&store, &enc, &nft, &asked, 40)
+            .unwrap()
+            .into_iter()
+            .map(|i| i.non_fungible_id)
+            .collect();
+        let want: Vec<String> = expected.iter().map(|n| format!("#{n}#")).collect();
+        assert_eq!(got, want);
+    }
+}

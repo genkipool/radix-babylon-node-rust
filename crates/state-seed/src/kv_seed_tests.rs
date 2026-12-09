@@ -7,7 +7,9 @@ use radixd_ledger_types::{
     LedgerTransactionReceipt, SubstateChangeAction,
 };
 
-use super::{Dating, apply, order_place, receipt_writes};
+use radixd_ingest::storage_order_place;
+
+use super::{Dating, apply, receipt_writes};
 
 fn node(kind: EntityType, n: u8) -> NodeId {
     let mut bytes = [n; NodeId::LENGTH];
@@ -121,17 +123,18 @@ fn the_first_write_found_back_is_the_last_and_a_creation_the_first_sighting() {
 
 #[test]
 fn unknown_places_follow_the_key_s_hash() {
-    assert_eq!(order_place(3, b"x"), 3);
+    assert_eq!(storage_order_place(3, MINT_PLACE_UNKNOWN, b"x"), 3);
     let k = scrypto_encode(&1u8).unwrap();
     let h = radix_common::crypto::hash(&k);
     assert_eq!(
-        order_place(MINT_PLACE_UNKNOWN, &k),
+        storage_order_place(MINT_PLACE_UNKNOWN, MINT_PLACE_UNKNOWN, &k),
         u32::from_be_bytes(h.0[..4].try_into().unwrap())
     );
     // Stokenet's keys 0..4 first seen together, in the Gateway's order (newest id first).
     let mut keys: Vec<u8> = (0..5).collect();
     keys.sort_by_key(|n| {
-        std::cmp::Reverse(order_place(
+        std::cmp::Reverse(storage_order_place(
+            MINT_PLACE_UNKNOWN,
             MINT_PLACE_UNKNOWN,
             &scrypto_encode(&u64::from(*n)).unwrap(),
         ))

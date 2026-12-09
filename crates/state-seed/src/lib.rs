@@ -21,7 +21,9 @@ use radixd_index_store::{
     nf_order_key, nf_order_value, vault_balance_value, vault_history_key,
 };
 use radixd_indexer::seed_end;
-use radixd_ingest::{burned_ids, minted_ids, vault_creation_order, vault_id_changes};
+use radixd_ingest::{
+    burned_ids, minted_ids, storage_order_place, vault_creation_order, vault_id_changes,
+};
 use radixd_ledger_types::{LedgerHashes, RoundInfo, round_update};
 
 use crate::node_db::NodeDb;
@@ -1014,11 +1016,24 @@ fn push_mint_order(
     mints: &mut Vec<(u64, u32, Vec<u8>)>,
     out: &mut Chunked<'_>,
 ) -> Result<(), SeedFailure> {
-    mints.sort();
+    // Ids minted together whose places are unknown sort as the node stores them (see
+    // `storage_order_place`).
+    mints.sort_by_cached_key(|(version, place, id)| {
+        (
+            *version,
+            storage_order_place(*place, MINT_PLACE_UNKNOWN, id),
+            id.clone(),
+        )
+    });
     for (count, (version, place, id)) in (1u64..).zip(mints.drain(..)) {
         out.push((
             Table::NfMintOrder,
-            nf_mint_order_key(resource, version, place, &id),
+            nf_mint_order_key(
+                resource,
+                version,
+                storage_order_place(place, MINT_PLACE_UNKNOWN, &id),
+                &id,
+            ),
             count.to_be_bytes().to_vec(),
         ))?;
     }

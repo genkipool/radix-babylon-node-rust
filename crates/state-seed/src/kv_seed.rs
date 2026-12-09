@@ -12,12 +12,11 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use radix_common::crypto::hash;
 use radix_common::prelude::NodeId;
 use radixd_index_store::{
     MINT_PLACE_UNKNOWN, Table, kv_entry_value, nf_mint_order_key, nf_mint_value,
 };
-use radixd_ingest::{KV_ENTRIES_PARTITION, kv_writes};
+use radixd_ingest::{KV_ENTRIES_PARTITION, kv_writes, storage_order_place};
 
 use super::{
     Chunked, KvEntry, SeedError, SeedFailure, SeedReport, decoded_receipt, node_key, pieces,
@@ -203,20 +202,6 @@ pub(super) fn verify_kv_versions(
     Ok(())
 }
 
-/// Where a key sorts among the keys first seen with it: its place, or, unknown, its hash's
-/// first bytes. The Gateway numbers a transaction's new keys as the node stores them, by the
-/// hash prefix of their sort key (seen on Stokenet's keys first seen before its receipts),
-/// which this follows.
-fn order_place(place: u32, item: &[u8]) -> u32 {
-    if place != MINT_PLACE_UNKNOWN {
-        return place;
-    }
-    let digest = hash(item);
-    let mut head = [0u8; 4];
-    head.copy_from_slice(&digest.0[..4]);
-    u32::from_be_bytes(head)
-}
-
 /// An entry's final rows: its first sighting in `kv_key` and `kv_key_order` (its last known
 /// write, place unknown, when no creation was found) and its value in `kv_entry` at its last
 /// write (the leaf's when none was found).
@@ -260,7 +245,12 @@ fn write_entry(
     out.push((Table::KvKey, key.to_vec(), nf_mint_value(first, place)))?;
     out.push((
         Table::KvKeyOrder,
-        nf_mint_order_key(store, first, order_place(place, item), item),
+        nf_mint_order_key(
+            store,
+            first,
+            storage_order_place(place, MINT_PLACE_UNKNOWN, item),
+            item,
+        ),
         Vec::new(),
     ))?;
     out.push((

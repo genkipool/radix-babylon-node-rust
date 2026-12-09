@@ -15,6 +15,8 @@ use radixd_index_store::{
     decode_nf_mint, nf_data_key,
 };
 
+use radixd_ingest::storage_order_place;
+
 use crate::location::id_key;
 use crate::model::{NonFungibleDataItem, ScryptoSborValue};
 use crate::sbor_json::programmatic_json;
@@ -115,7 +117,8 @@ pub fn substitution_schema(
 }
 
 /// The asked ids minted at or before `at`, each with its data as it stood then, ordered as the
-/// Gateway orders them: latest mint first (ties: the later place in its transaction first).
+/// Gateway orders them: latest mint first (ties: the later place in its transaction first, or,
+/// places unknown, the greater hash first: see `storage_order_place`).
 /// Ids asked twice are answered once; ids not in their canonical form, or never minted by then,
 /// are left out.
 ///
@@ -165,7 +168,7 @@ pub fn read_data(
             }
         };
         found.push((
-            (minted, place),
+            (minted, storage_order_place(place, MINT_PLACE_UNKNOWN, &key)),
             NonFungibleDataItem {
                 non_fungible_id: text.clone(),
                 is_burned: data.is_none(),

@@ -164,6 +164,21 @@ pub fn entry_parts(entry: &[u8]) -> Result<(Option<Vec<u8>>, bool), NotAnEntry> 
     Ok((payload, locked))
 }
 
+/// Where an entry sorts among those a transaction created when its place in that transaction
+/// is not known (`unknown`): by the first bytes of its key's hash, the order the node stores
+/// them in, which is the order the Gateway numbers them in (seen on Stokenet's key-value keys
+/// and non-fungible ids created before the node's receipts). A known place is kept.
+#[must_use]
+pub fn storage_order_place(place: u32, unknown: u32, key: &[u8]) -> u32 {
+    if place != unknown {
+        return place;
+    }
+    let digest = radix_common::crypto::hash(key);
+    let mut head = [0u8; 4];
+    head.copy_from_slice(&digest.0[..4]);
+    u32::from_be_bytes(head)
+}
+
 /// The main partition of a key-value store: its entries.
 pub const KV_ENTRIES_PARTITION: u8 = 64;
 
