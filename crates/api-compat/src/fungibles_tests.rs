@@ -11,6 +11,8 @@ use radix_common::math::Decimal;
 use radix_common::network::NetworkDefinition;
 use radix_common::types::{EntityType, NodeId};
 
+use crate::test_support::{gunzip_lines, walk};
+
 use super::{
     FungiblesError, FungiblesRequest, PAGE_SIZE, VaultRow, page_from_rows, vaults_page_from_rows,
 };
@@ -307,32 +309,6 @@ fn rebuild_and_compare(network: &NetworkDefinition, record: &serde_json::Value) 
     .unwrap();
     assert_eq!(&serde_json::to_value(&ours).unwrap(), response, "{address}");
     true
-}
-
-fn walk(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
-    let mut out = Vec::new();
-    for entry in std::fs::read_dir(dir).unwrap() {
-        let path = entry.unwrap().path();
-        if path.is_dir() {
-            out.extend(walk(&path));
-        } else {
-            out.push(path);
-        }
-    }
-    out
-}
-
-fn gunzip_lines(path: &std::path::Path) -> Vec<String> {
-    let out = std::process::Command::new("gzip")
-        .arg("-dc")
-        .arg(path)
-        .output()
-        .unwrap();
-    String::from_utf8(out.stdout)
-        .unwrap()
-        .lines()
-        .map(str::to_owned)
-        .collect()
 }
 
 #[test]

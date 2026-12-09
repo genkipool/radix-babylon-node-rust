@@ -9,6 +9,9 @@ pub mod fungibles;
 pub mod http;
 pub mod ledger;
 pub mod model;
+pub mod status;
+#[cfg(test)]
+mod test_support;
 
 pub use fungibles::{FungiblesError, FungiblesRequest, fungibles_page, page_from_rows};
 pub use ledger::{LedgerStateError, iso_millis, ledger_state, ledger_state_at};

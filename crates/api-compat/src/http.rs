@@ -30,6 +30,7 @@ use crate::fungibles::{
 };
 use crate::ledger::{ledger_state, ledger_state_at};
 use crate::model::LedgerState;
+use crate::status::{gateway_status, network_configuration};
 
 /// What the routes read.
 #[derive(Debug)]
@@ -43,6 +44,8 @@ pub fn router(state: Arc<ApiState>) -> Router {
     Router::new()
         .route("/state/entity/page/fungibles", post(fungibles))
         .route("/state/entity/page/fungible-vaults", post(fungible_vaults))
+        .route("/status/gateway-status", post(status))
+        .route("/status/network-configuration", post(configuration))
         .with_state(state)
 }
 
@@ -333,6 +336,24 @@ async fn fungible_vaults(State(api): State<Arc<ApiState>>, body: Bytes) -> Respo
         }
     })
     .await
+}
+
+async fn status(State(api): State<Arc<ApiState>>) -> Response {
+    blocking(
+        move || match ledger_state(&api.store, &api.network.logical_name) {
+            Ok(Some(state)) => (StatusCode::OK, axum::Json(gateway_status(state))).into_response(),
+            Ok(None) => not_synced(),
+            Err(_) => internal("the ledger state does not read"),
+        },
+    )
+    .await
+}
+
+async fn configuration(State(api): State<Arc<ApiState>>) -> Response {
+    match network_configuration(&api.network) {
+        Ok(config) => (StatusCode::OK, axum::Json(config)).into_response(),
+        Err(_) => internal("a well-known address does not encode"),
+    }
 }
 
 fn not_readable(at: u64, current: &LedgerState) -> String {

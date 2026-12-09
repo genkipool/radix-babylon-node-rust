@@ -338,3 +338,22 @@ fn the_vaults_route_answers_and_refuses_as_the_gateway_does() {
         assert_eq!(body["details"]["address"], non_fungible.as_str());
     });
 }
+
+#[test]
+fn the_status_routes_answer() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _) = index(dir.path());
+    with_server(store, move |base| {
+        let (status, body) = post_to(base, "/status/gateway-status", &json!({}));
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body["ledger_state"]["state_version"], 50);
+        assert_eq!(body["release_info"]["open_api_schema_version"], "v1.10.6");
+        let (status, body) = post_to(base, "/status/network-configuration", &json!({}));
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body["network_name"], "stokenet");
+        assert_eq!(
+            body["well_known_addresses"]["xrd"],
+            "resource_tdx_2_1tknxxxxxxxxxradxrdxxxxxxxxx009923554798xxxxxxxxxtfd2jc"
+        );
+    });
+}
