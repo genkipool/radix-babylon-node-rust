@@ -1,379 +1,376 @@
-//! The Gateway reads each request body into a typed struct before it validates it: a field of
-//! the wrong type, a field given twice, or a body that is not an object is refused there, with
-//! the field's JSON path and the decoder's message (position included). These structs have the
-//! same field types and names, so those refusals read the same here; what the fields mean is
-//! checked afterwards, on the parsed value, by the routes. The structs bear the Gateway's
-//! names, which its messages quote ("expected struct StateEntityFungiblesPageRequest").
+//! The Gateway's request types (C# 1.10.7), as [`crate::newtonsoft`] reads them and
+//! [`crate::validation`] checks them: a body is first read with Newtonsoft's conversions, and only
+//! a body read without error has the route's FluentValidation rules run on it. Either step's
+//! failures come back as the Gateway lists them (ModelState keys and messages, in its order).
 
-use serde::de::{self, DeserializeOwned, IgnoredAny, Visitor};
-use serde::{Deserialize, Deserializer};
+use crate::newtonsoft::{self, Class, Field, ModelErrors, Ty};
+use crate::validation::{Context, Failures, MAX_DETAILS_ADDRESSES, MAX_PAGE_SIZE};
 use serde_json::Value;
 
-/// Refusals: each a path ("" for the body itself) and a message.
-pub type ShapeError = Vec<(String, String)>;
-
-/// A route's request shape and the fields it requires, in the order the Gateway reports them
-/// missing.
-pub trait Shape: DeserializeOwned {
-    const REQUIRED: &'static [&'static str];
+/// A route's request: its model class and its validator.
+pub trait Shape {
+    const CLASS: &'static Class;
+    fn validate(request: &Value, cx: &Context<'_>, f: &mut Failures);
 }
 
-/// The body as JSON, once it has the route's shape `T` and its required fields.
+/// The body read as `T` and validated: the model as JSON (canonical names, converted values).
 ///
 /// # Errors
-/// The path and message of the first field that does not fit, or of every required field
-/// missing, as the Gateway words them.
-pub fn read<T: Shape>(body: &[u8]) -> Result<Value, ShapeError> {
-    let one = |path: String, message: String| vec![(path, message)];
-    if body.iter().all(u8::is_ascii_whitespace) {
-        return Err(one(
-            String::new(),
-            "A non-empty request body is required.".into(),
-        ));
-    }
-    let mut decoder = serde_json::Deserializer::from_slice(body);
-    if let Err(e) = serde_path_to_error::deserialize::<_, T>(&mut decoder) {
-        let path = e.path().to_string();
-        // "." is the body itself; "?" a body that is not JSON at all.
-        let path = if path == "." || path == "?" {
-            String::new()
-        } else {
-            path
-        };
-        return Err(one(path, e.into_inner().to_string()));
-    }
-    let value: Value =
-        serde_json::from_slice(body).map_err(|e| one(String::new(), e.to_string()))?;
-    let (line, position) = closing_brace(body);
-    let missing: ShapeError = T::REQUIRED
-        .iter()
-        .filter(|field| value.get(**field).is_none())
-        .map(|field| {
-            (
-                (*field).to_owned(),
-                format!(
-                    "Required property '{field}' not found in JSON. Path '', line {line}, \
-                     position {position}."
-                ),
-            )
-        })
-        .collect();
-    if missing.is_empty() {
-        Ok(value)
+/// The ModelState keys and errors the Gateway answers 400 with.
+pub fn read<T: Shape>(body: &[u8], cx: &Context<'_>) -> Result<Value, ModelErrors> {
+    let request = newtonsoft::bind(body, T::CLASS).map_err(newtonsoft::model_state_order)?;
+    let mut failures = Failures::default();
+    T::validate(&request, cx, &mut failures);
+    if failures.0.is_empty() {
+        Ok(request)
     } else {
-        Err(missing)
+        Err(newtonsoft::model_state_order(failures.0))
     }
 }
 
-/// Where the body's closing brace is, as the Gateway's message gives it: its line from 1 and
-/// its place in that line from 1.
-fn closing_brace(body: &[u8]) -> (usize, usize) {
-    let mut values = serde_json::Deserializer::from_slice(body).into_iter::<IgnoredAny>();
-    let _ = values.next();
-    let brace = values.byte_offset().saturating_sub(1);
-    let before = body.get(..brace).unwrap_or(body);
-    let line = 1 + before.iter().filter(|b| **b == b'\n').count();
-    let start = before
-        .iter()
-        .rposition(|b| *b == b'\n')
-        .map_or(0, |i| i + 1);
-    (line, brace - start + 1)
-}
-
-/// `at_ledger_state`.
-#[derive(Debug, Deserialize)]
-#[expect(dead_code, reason = "read only for its shape")]
-struct LedgerStateSelector {
-    state_version: Option<i64>,
-    timestamp: Option<IgnoredAny>,
-    epoch: Option<i64>,
-    round: Option<i64>,
-}
-
-/// `aggregation_level`: a name in any case and with spaces around it, or a number (as a number
-/// or as text); which numbers are levels is checked afterwards.
-#[derive(Debug)]
-struct Level;
-
-impl<'de> Deserialize<'de> for Level {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        deserializer.deserialize_any(LevelVisitor)
+const fn field(name: &'static str, ty: Ty) -> Field {
+    Field {
+        name,
+        ty,
+        required: false,
     }
 }
 
-struct LevelVisitor;
-
-impl Visitor<'_> for LevelVisitor {
-    type Value = Level;
-
-    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("an aggregation level")
+const fn required(name: &'static str, ty: Ty) -> Field {
+    Field {
+        name,
+        ty,
+        required: true,
     }
+}
 
-    fn visit_str<E: de::Error>(self, v: &str) -> Result<Level, E> {
-        let name = v.trim();
-        if name.eq_ignore_ascii_case("global")
-            || name.eq_ignore_ascii_case("vault")
-            || name.parse::<i64>().is_ok()
-        {
-            Ok(Level)
-        } else {
-            Err(E::custom(format!("requested value '{v}' was not found")))
+const STR: Ty = Ty::Str;
+const STRINGS: Ty = Ty::List(&Ty::Str);
+
+const LEDGER_STATE: Class = Class {
+    name: "LedgerStateSelector",
+    creator: true,
+    fields: &[
+        field("state_version", Ty::Int64),
+        field("timestamp", Ty::Date),
+        field("epoch", Ty::Int64),
+        field("round", Ty::Int64),
+    ],
+};
+const AT: Field = field("at_ledger_state", Ty::Obj(&LEDGER_STATE));
+const CURSOR: Field = field("cursor", STR);
+const LIMIT: Field = field("limit_per_page", Ty::Int32);
+const LEVEL: Field = field("aggregation_level", Ty::Level);
+
+const FUNGIBLES_OPT_INS: Class = Class {
+    name: "StateEntityFungiblesPageRequestOptIns",
+    creator: true,
+    fields: &[field("explicit_metadata", STRINGS)],
+};
+const NON_FUNGIBLES_OPT_INS: Class = Class {
+    name: "StateEntityNonFungiblesPageRequestOptIns",
+    creator: true,
+    fields: &[
+        field("non_fungible_include_nfids", Ty::Bool),
+        field("explicit_metadata", STRINGS),
+    ],
+};
+const NF_VAULTS_OPT_INS: Class = Class {
+    name: "StateEntityNonFungibleResourceVaultsPageOptIns",
+    creator: true,
+    fields: &[field("non_fungible_include_nfids", Ty::Bool)],
+};
+const DETAILS_OPT_INS: Class = Class {
+    name: "StateEntityDetailsOptIns",
+    creator: true,
+    fields: &[
+        field("ancestor_identities", Ty::Bool),
+        field("component_royalty_config", Ty::Bool),
+        field("component_royalty_vault_balance", Ty::Bool),
+        field("package_royalty_vault_balance", Ty::Bool),
+        field("non_fungible_include_nfids", Ty::Bool),
+        field("explicit_metadata", STRINGS),
+        field("dapp_two_way_links", Ty::Bool),
+        field("native_resource_details", Ty::Bool),
+    ],
+};
+const KEY_ITEM: Class = Class {
+    name: "StateKeyValueStoreDataRequestKeyItem",
+    creator: true,
+    fields: &[field("key_hex", STR), field("key_json", Ty::Sbor)],
+};
+
+/// Address fields: their JSON name, property path and display name.
+type AddressField = (&'static str, &'static str, &'static str);
+const ADDRESS: AddressField = ("address", "Address", "Address");
+const RESOURCE: AddressField = ("resource_address", "ResourceAddress", "Resource Address");
+const VAULT: AddressField = ("vault_address", "VaultAddress", "Vault Address");
+const KV_STORE: AddressField = (
+    "key_value_store_address",
+    "KeyValueStoreAddress",
+    "Key Value Store Address",
+);
+
+/// Cursor, paging and page size, in the order the page validators run them.
+fn paging(request: &Value, f: &mut Failures) {
+    f.cursor(request);
+    f.paginable(request);
+    f.limit(request);
+}
+
+/// A route's request type: the struct naming it, its class and its validator.
+macro_rules! request {
+    ($(#[$doc:meta])* $name:ident, $fields:expr, |$r:ident, $cx:ident, $f:ident| $body:block) => {
+        $(#[$doc])*
+        #[derive(Debug)]
+        pub struct $name;
+
+        impl Shape for $name {
+            const CLASS: &'static Class = &Class {
+                name: stringify!($name),
+                creator: false,
+                fields: $fields,
+            };
+            fn validate($r: &Value, $cx: &Context<'_>, $f: &mut Failures) $body
         }
+    };
+}
+
+request!(
+    /// `/state/entity/page/fungibles`.
+    StateEntityFungiblesPageRequest,
+    &[
+        LEVEL,
+        AT,
+        CURSOR,
+        LIMIT,
+        required("address", STR),
+        field("opt_ins", Ty::Obj(&FUNGIBLES_OPT_INS)),
+    ],
+    |r, cx, f| {
+        f.address(r, ADDRESS, cx);
+        f.level(r);
+        f.ledger_state(r, cx);
+        f.cursor(r);
+        f.paginable(r);
+        f.limit(r);
+        f.explicit_metadata(r);
     }
+);
 
-    fn visit_i64<E: de::Error>(self, _: i64) -> Result<Level, E> {
-        Ok(Level)
+request!(
+    /// `/state/entity/page/fungible-vaults`.
+    StateEntityFungibleResourceVaultsPageRequest,
+    &[
+        AT,
+        CURSOR,
+        LIMIT,
+        required("address", STR),
+        required("resource_address", STR)
+    ],
+    |r, cx, f| {
+        f.address(r, ADDRESS, cx);
+        f.address(r, RESOURCE, cx);
+        f.ledger_state(r, cx);
+        paging(r, f);
     }
+);
 
-    fn visit_u64<E: de::Error>(self, _: u64) -> Result<Level, E> {
-        Ok(Level)
+request!(
+    /// `/state/entity/page/non-fungibles`.
+    StateEntityNonFungiblesPageRequest,
+    &[
+        LEVEL,
+        AT,
+        CURSOR,
+        LIMIT,
+        required("address", STR),
+        field("opt_ins", Ty::Obj(&NON_FUNGIBLES_OPT_INS)),
+    ],
+    |r, cx, f| {
+        f.address(r, ADDRESS, cx);
+        f.level(r);
+        f.ledger_state(r, cx);
+        f.cursor(r);
+        f.explicit_metadata(r);
+        f.paginable(r);
+        f.limit(r);
     }
+);
 
-    fn visit_f64<E: de::Error>(self, v: f64) -> Result<Level, E> {
-        Err(E::custom(format!("value {v} is not an integer")))
+request!(
+    /// `/state/entity/page/non-fungible-vaults`.
+    StateEntityNonFungibleResourceVaultsPageRequest,
+    &[
+        AT,
+        CURSOR,
+        LIMIT,
+        required("address", STR),
+        required("resource_address", STR),
+        field("opt_ins", Ty::Obj(&NF_VAULTS_OPT_INS)),
+    ],
+    |r, cx, f| {
+        f.address(r, ADDRESS, cx);
+        f.address(r, RESOURCE, cx);
+        f.ledger_state(r, cx);
+        paging(r, f);
     }
+);
 
-    fn visit_bool<E: de::Error>(self, v: bool) -> Result<Level, E> {
-        Err(E::custom(format!(
-            "unexpected {v} for an aggregation level"
-        )))
+request!(
+    /// `/state/entity/page/non-fungible-vault/ids`.
+    StateEntityNonFungibleIdsPageRequest,
+    &[
+        AT,
+        CURSOR,
+        LIMIT,
+        required("address", STR),
+        required("vault_address", STR),
+        required("resource_address", STR),
+    ],
+    |r, cx, f| {
+        f.address(r, ADDRESS, cx);
+        f.address(r, RESOURCE, cx);
+        f.address(r, VAULT, cx);
+        f.ledger_state(r, cx);
+        paging(r, f);
     }
+);
+
+/// The location and data lookups' rules.
+fn nf_lookup(r: &Value, cx: &Context<'_>, f: &mut Failures) {
+    f.address(r, RESOURCE, cx);
+    f.list(
+        r,
+        ("non_fungible_ids", "NonFungibleIds", "Non Fungible Ids"),
+        MAX_PAGE_SIZE,
+        |f, path, id| f.not_empty_item(path, "Non Fungible Ids", id),
+    );
+    f.ledger_state(r, cx);
 }
 
-#[derive(Debug, Deserialize)]
-#[expect(dead_code, reason = "read only for its shape")]
-struct StateEntityFungiblesPageRequestOptIns {
-    explicit_metadata: Option<Vec<String>>,
+request!(
+    /// `/state/non-fungible/location`.
+    StateNonFungibleLocationRequest,
+    &[
+        AT,
+        required("resource_address", STR),
+        required("non_fungible_ids", STRINGS)
+    ],
+    |r, cx, f| {
+        nf_lookup(r, cx, f);
+    }
+);
+
+request!(
+    /// `/state/non-fungible/data`.
+    StateNonFungibleDataRequest,
+    &[
+        AT,
+        required("resource_address", STR),
+        required("non_fungible_ids", STRINGS)
+    ],
+    |r, cx, f| {
+        nf_lookup(r, cx, f);
+    }
+);
+
+request!(
+    /// `/state/non-fungible/ids`.
+    StateNonFungibleIdsRequest,
+    &[AT, CURSOR, LIMIT, required("resource_address", STR)],
+    |r, cx, f| {
+        f.address(r, RESOURCE, cx);
+        f.ledger_state(r, cx);
+        paging(r, f);
+    }
+);
+
+request!(
+    /// `/state/key-value-store/keys`.
+    StateKeyValueStoreKeysRequest,
+    &[AT, CURSOR, LIMIT, required("key_value_store_address", STR)],
+    |r, cx, f| {
+        f.address(r, KV_STORE, cx);
+        f.ledger_state(r, cx);
+        paging(r, f);
+    }
+);
+
+request!(
+    /// `/state/key-value-store/data`.
+    StateKeyValueStoreDataRequest,
+    &[
+        AT,
+        required("key_value_store_address", STR),
+        required("keys", Ty::List(&Ty::Obj(&KEY_ITEM))),
+    ],
+    |r, cx, f| {
+        f.address(r, KV_STORE, cx);
+        f.list(
+            r,
+            ("keys", "Keys", "Keys"),
+            MAX_PAGE_SIZE,
+            Failures::key_item,
+        );
+        f.ledger_state(r, cx);
+    }
+);
+
+request!(
+    /// `/state/entity/page/metadata`.
+    StateEntityMetadataPageRequest,
+    &[AT, CURSOR, LIMIT, required("address", STR)],
+    |r, cx, f| {
+        f.address(r, ADDRESS, cx);
+        f.ledger_state(r, cx);
+        paging(r, f);
+    }
+);
+
+request!(
+    /// `/state/entity/details`. Its validator has no rule on `aggregation_level`.
+    StateEntityDetailsRequest,
+    &[
+        LEVEL,
+        AT,
+        field("opt_ins", Ty::Obj(&DETAILS_OPT_INS)),
+        required("addresses", STRINGS),
+    ],
+    |r, cx, f| {
+        f.ledger_state(r, cx);
+        f.list(
+            r,
+            ("addresses", "Addresses", "Addresses"),
+            MAX_DETAILS_ADDRESSES,
+            |f, path, address| f.address_item(path, address, cx),
+        );
+        f.explicit_metadata(r);
+    }
+);
+
+/// The account rule pages' rules: the address has no `NotEmpty` (the Gateway answers a null
+/// one with a 500; radixd refuses it later, as empty).
+fn account_page(r: &Value, cx: &Context<'_>, f: &mut Failures) {
+    f.ledger_state(r, cx);
+    paging(r, f);
+    f.address_only(r, "account_address", "AccountAddress", cx);
 }
 
-#[derive(Debug, Deserialize)]
-#[expect(dead_code, reason = "read only for its shape")]
-struct StateEntityNonFungiblesPageRequestOptIns {
-    explicit_metadata: Option<Vec<String>>,
-    #[serde(default)]
-    non_fungible_include_nfids: bool,
-}
+request!(
+    /// `/state/account/page/resource-preferences`.
+    StateAccountResourcePreferencesPageRequest,
+    &[AT, CURSOR, LIMIT, required("account_address", STR)],
+    |r, cx, f| {
+        account_page(r, cx, f);
+    }
+);
 
-#[derive(Debug, Deserialize)]
-#[expect(dead_code, reason = "read only for its shape")]
-struct StateEntityNonFungibleResourceVaultsPageOptIns {
-    #[serde(default)]
-    non_fungible_include_nfids: bool,
-}
-
-/// `/state/entity/page/fungibles`.
-#[derive(Debug, Deserialize)]
-#[expect(dead_code, reason = "read only for its shape")]
-pub struct StateEntityFungiblesPageRequest {
-    at_ledger_state: Option<LedgerStateSelector>,
-    cursor: Option<String>,
-    limit_per_page: Option<i32>,
-    address: Option<String>,
-    aggregation_level: Option<Level>,
-    opt_ins: Option<StateEntityFungiblesPageRequestOptIns>,
-}
-
-/// `/state/entity/page/fungible-vaults`.
-#[derive(Debug, Deserialize)]
-#[expect(dead_code, reason = "read only for its shape")]
-pub struct StateEntityFungibleResourceVaultsPageRequest {
-    at_ledger_state: Option<LedgerStateSelector>,
-    cursor: Option<String>,
-    limit_per_page: Option<i32>,
-    address: Option<String>,
-    resource_address: Option<String>,
-}
-
-/// `/state/entity/page/non-fungibles`.
-#[derive(Debug, Deserialize)]
-#[expect(dead_code, reason = "read only for its shape")]
-pub struct StateEntityNonFungiblesPageRequest {
-    at_ledger_state: Option<LedgerStateSelector>,
-    cursor: Option<String>,
-    limit_per_page: Option<i32>,
-    address: Option<String>,
-    aggregation_level: Option<Level>,
-    opt_ins: Option<StateEntityNonFungiblesPageRequestOptIns>,
-}
-
-/// `/state/entity/page/non-fungible-vaults`.
-#[derive(Debug, Deserialize)]
-#[expect(dead_code, reason = "read only for its shape")]
-pub struct StateEntityNonFungibleResourceVaultsPageRequest {
-    at_ledger_state: Option<LedgerStateSelector>,
-    cursor: Option<String>,
-    limit_per_page: Option<i32>,
-    address: Option<String>,
-    resource_address: Option<String>,
-    opt_ins: Option<StateEntityNonFungibleResourceVaultsPageOptIns>,
-}
-
-/// `/state/entity/page/non-fungible-vault/ids`.
-#[derive(Debug, Deserialize)]
-#[expect(dead_code, reason = "read only for its shape")]
-pub struct StateEntityNonFungibleIdsPageRequest {
-    at_ledger_state: Option<LedgerStateSelector>,
-    cursor: Option<String>,
-    limit_per_page: Option<i32>,
-    address: Option<String>,
-    resource_address: Option<String>,
-    vault_address: Option<String>,
-}
-
-/// `/state/non-fungible/location`.
-#[derive(Debug, Deserialize)]
-#[expect(dead_code, reason = "read only for its shape")]
-pub struct StateNonFungibleLookupRequest {
-    at_ledger_state: Option<LedgerStateSelector>,
-    resource_address: Option<String>,
-    non_fungible_ids: Option<Vec<String>>,
-}
-
-/// `/state/non-fungible/ids`.
-#[derive(Debug, Deserialize)]
-#[expect(dead_code, reason = "read only for its shape")]
-pub struct StateNonFungibleIdsRequest {
-    at_ledger_state: Option<LedgerStateSelector>,
-    cursor: Option<String>,
-    limit_per_page: Option<i32>,
-    resource_address: Option<String>,
-}
-
-/// `/state/key-value-store/keys`.
-#[derive(Debug, Deserialize)]
-#[expect(dead_code, reason = "read only for its shape")]
-pub struct StateKeyValueStoreKeysRequest {
-    at_ledger_state: Option<LedgerStateSelector>,
-    cursor: Option<String>,
-    limit_per_page: Option<i32>,
-    key_value_store_address: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-#[expect(dead_code, reason = "read only for its shape")]
-struct StateKeyValueStoreDataRequestKeyItem {
-    key_hex: Option<String>,
-    key_json: Option<Value>,
-}
-
-/// `/state/key-value-store/data`.
-#[derive(Debug, Deserialize)]
-#[expect(dead_code, reason = "read only for its shape")]
-pub struct StateKeyValueStoreDataRequest {
-    at_ledger_state: Option<LedgerStateSelector>,
-    key_value_store_address: Option<String>,
-    keys: Option<Vec<Option<StateKeyValueStoreDataRequestKeyItem>>>,
-}
-
-/// `/state/entity/page/metadata`.
-#[derive(Debug, Deserialize)]
-#[expect(dead_code, reason = "read only for its shape")]
-pub struct StateEntityMetadataPageRequest {
-    at_ledger_state: Option<LedgerStateSelector>,
-    cursor: Option<String>,
-    limit_per_page: Option<i32>,
-    address: Option<String>,
-}
-
-impl Shape for StateEntityMetadataPageRequest {
-    const REQUIRED: &'static [&'static str] = &["address"];
-}
-
-/// `StateAccountResourcePreferencesPageRequest`.
-#[derive(Debug, Deserialize)]
-#[expect(dead_code, reason = "read only for its shape")]
-pub struct StateAccountResourcePreferencesPageRequest {
-    at_ledger_state: Option<LedgerStateSelector>,
-    cursor: Option<String>,
-    limit_per_page: Option<i32>,
-    account_address: Option<String>,
-}
-
-impl Shape for StateAccountResourcePreferencesPageRequest {
-    const REQUIRED: &'static [&'static str] = &["account_address"];
-}
-
-/// `StateAccountAuthorizedDepositorsPageRequest`.
-#[derive(Debug, Deserialize)]
-#[expect(dead_code, reason = "read only for its shape")]
-pub struct StateAccountAuthorizedDepositorsPageRequest {
-    at_ledger_state: Option<LedgerStateSelector>,
-    cursor: Option<String>,
-    limit_per_page: Option<i32>,
-    account_address: Option<String>,
-}
-
-impl Shape for StateAccountAuthorizedDepositorsPageRequest {
-    const REQUIRED: &'static [&'static str] = &["account_address"];
-}
-
-impl Shape for StateKeyValueStoreKeysRequest {
-    const REQUIRED: &'static [&'static str] = &["key_value_store_address"];
-}
-
-impl Shape for StateKeyValueStoreDataRequest {
-    const REQUIRED: &'static [&'static str] = &["key_value_store_address", "keys"];
-}
-
-impl Shape for StateNonFungibleIdsRequest {
-    const REQUIRED: &'static [&'static str] = &["resource_address"];
-}
-
-impl Shape for StateEntityFungiblesPageRequest {
-    const REQUIRED: &'static [&'static str] = &["address"];
-}
-
-impl Shape for StateEntityFungibleResourceVaultsPageRequest {
-    const REQUIRED: &'static [&'static str] = &["address", "resource_address"];
-}
-
-impl Shape for StateEntityNonFungiblesPageRequest {
-    const REQUIRED: &'static [&'static str] = &["address"];
-}
-
-impl Shape for StateEntityNonFungibleResourceVaultsPageRequest {
-    const REQUIRED: &'static [&'static str] = &["address", "resource_address"];
-}
-
-impl Shape for StateEntityNonFungibleIdsPageRequest {
-    const REQUIRED: &'static [&'static str] = &["address", "vault_address", "resource_address"];
-}
-
-impl Shape for StateNonFungibleLookupRequest {
-    const REQUIRED: &'static [&'static str] = &["non_fungible_ids", "resource_address"];
-}
-
-#[derive(Debug, Deserialize)]
-#[expect(dead_code, reason = "read only for its shape")]
-struct StateEntityDetailsOptIns {
-    #[serde(default)]
-    ancestor_identities: bool,
-    #[serde(default)]
-    component_royalty_config: bool,
-    #[serde(default)]
-    component_royalty_vault_balance: bool,
-    #[serde(default)]
-    package_royalty_vault_balance: bool,
-    #[serde(default)]
-    non_fungible_include_nfids: bool,
-    #[serde(default)]
-    dapp_two_way_links: bool,
-    #[serde(default)]
-    native_resource_details: bool,
-    explicit_metadata: Option<Vec<Option<String>>>,
-}
-
-/// `/state/entity/details`.
-#[derive(Debug, Deserialize)]
-#[expect(dead_code, reason = "read only for its shape")]
-pub struct StateEntityDetailsRequest {
-    at_ledger_state: Option<LedgerStateSelector>,
-    opt_ins: Option<StateEntityDetailsOptIns>,
-    addresses: Option<Vec<Option<String>>>,
-    aggregation_level: Option<Level>,
-}
-
-impl Shape for StateEntityDetailsRequest {
-    const REQUIRED: &'static [&'static str] = &["addresses"];
-}
+request!(
+    /// `/state/account/page/authorized-depositors`.
+    StateAccountAuthorizedDepositorsPageRequest,
+    &[AT, CURSOR, LIMIT, required("account_address", STR)],
+    |r, cx, f| {
+        account_page(r, cx, f);
+    }
+);

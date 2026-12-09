@@ -1,0 +1,261 @@
+//! The .NET conversions Newtonsoft leans on, as the Gateway's runtime does them.
+
+/// `char.IsWhiteSpace` on one UTF-16 unit.
+pub(super) fn is_white_space(c: u16) -> bool {
+    char::from_u32(u32::from(c)).is_some_and(char::is_whitespace)
+}
+
+/// `char.IsLetterOrDigit` on one UTF-16 unit.
+pub(super) fn is_letter_or_digit(c: u16) -> bool {
+    char::from_u32(u32::from(c)).is_some_and(|c| c.is_alphabetic() || c.is_numeric())
+}
+
+/// `char.IsNumber` on one UTF-16 unit.
+pub(super) fn is_number(c: u16) -> bool {
+    char::from_u32(u32::from(c)).is_some_and(char::is_numeric)
+}
+
+/// One UTF-16 unit as text (a lone surrogate as U+FFFD).
+pub(super) fn unit(c: u16) -> String {
+    String::from_utf16_lossy(&[c])
+}
+
+/// The whitespace `NumberStyles.AllowLeadingWhite`/`AllowTrailingWhite` skip.
+fn is_number_white(c: char) -> bool {
+    matches!(c, '\t'..='\r' | ' ')
+}
+
+/// What `long.Parse(s, NumberStyles.Integer, InvariantCulture)` gives: `None` for a bad format,
+/// `Some(None)` for an overflow.
+pub(super) fn parse_integer(s: &str) -> Option<Option<i64>> {
+    let t = s.trim_matches(is_number_white);
+    let (negative, digits) = match t.as_bytes().first() {
+        Some(b'-') => (true, &t[1..]),
+        Some(b'+') => (false, &t[1..]),
+        _ => (false, t),
+    };
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let mut value: i128 = 0;
+    for b in digits.bytes() {
+        value = value * 10 + i128::from(b - b'0');
+        if value > i128::from(i64::MAX) + 1 {
+            return Some(None);
+        }
+    }
+    let value = if negative { -value } else { value };
+    Some(i64::try_from(value).ok())
+}
+
+/// `ConvertUtils.Int64TryParse` on a JSON number's text: an optional `-` and digits only.
+pub(super) enum Parsed {
+    Ok(i64),
+    Overflow,
+    Invalid,
+}
+
+pub(super) fn int_try_parse(text: &str, max_digits: usize, min: i128, max: i128) -> Parsed {
+    let digits = text.strip_prefix('-').unwrap_or(text);
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return Parsed::Invalid;
+    }
+    if digits.len() > max_digits {
+        return Parsed::Overflow;
+    }
+    let mut value: i128 = 0;
+    for b in digits.bytes() {
+        value = value * 10 + i128::from(b - b'0');
+    }
+    let value = if text.starts_with('-') { -value } else { value };
+    if value < min || value > max {
+        return Parsed::Overflow;
+    }
+    i64::try_from(value).map_or(Parsed::Overflow, Parsed::Ok)
+}
+
+/// `double.TryParse(s, NumberStyles.Float, InvariantCulture)` on a JSON number's text (only
+/// digits, signs, `.`, `e`, `x` and hex letters reach it).
+pub(super) fn parse_double(text: &str) -> Option<f64> {
+    if text
+        .bytes()
+        .any(|b| !matches!(b, b'0'..=b'9' | b'+' | b'-' | b'.' | b'e' | b'E'))
+    {
+        return None;
+    }
+    text.parse::<f64>().ok()
+}
+
+/// `Convert.ToInt64(string, 16)` (an optional `0x`) or `Convert.ToInt64(string, 8)`, as the
+/// unsigned bits read.
+pub(super) fn parse_radix(text: &str) -> Option<u64> {
+    let (digits, radix) = match text.get(..2) {
+        Some(p) if p.eq_ignore_ascii_case("0x") => (&text[2..], 16),
+        _ => (text, 8),
+    };
+    if digits.starts_with(['+', '-']) {
+        return None;
+    }
+    u64::from_str_radix(digits, radix).ok()
+}
+
+/// `Convert.ToInt64(double)`: rounded half to even; `None` when out of range (or NaN).
+pub(super) fn double_to_int64(value: f64) -> Option<i64> {
+    let (max, min) = (i64::MAX as f64, i64::MIN as f64);
+    if !(value >= min - 0.5 && value < max + 0.5) {
+        return None;
+    }
+    let rounded = value.round_ties_even();
+    if rounded >= max {
+        return None;
+    }
+    Some(rounded as i64)
+}
+
+/// `double.ToString()` in .NET Core 3+: the shortest text that reads back, in scientific
+/// notation when the exponent is below -5 or 15 and above.
+pub(super) fn double_to_string(value: f64) -> String {
+    if value.is_nan() {
+        return "NaN".into();
+    }
+    if value.is_infinite() {
+        return if value > 0.0 {
+            "∞".into()
+        } else {
+            "-∞".into()
+        };
+    }
+    if value == 0.0 {
+        return if value.is_sign_negative() {
+            "-0".into()
+        } else {
+            "0".into()
+        };
+    }
+    let sci = format!("{value:e}");
+    let (mantissa, exponent) = sci.split_once('e').unwrap_or((&sci, "0"));
+    let exponent: i32 = exponent.parse().unwrap_or(0);
+    if (-5..15).contains(&exponent) {
+        return format!("{value}");
+    }
+    let sign = if exponent < 0 { '-' } else { '+' };
+    format!("{}E{sign}{:02}", mantissa, exponent.unsigned_abs())
+}
+
+/// `bool.TryParse`: `true`/`false` in any case, whitespace and NULs around allowed.
+pub(super) fn parse_bool(s: &str) -> Option<bool> {
+    let t = s.trim_matches(|c: char| c.is_whitespace() || c == '\0');
+    if t.eq_ignore_ascii_case("true") {
+        Some(true)
+    } else if t.eq_ignore_ascii_case("false") {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+/// `EnumUtils.ParseEnum` for `ResourceAggregationLevel` (`Global` 1, `Vault` 2), numbers
+/// allowed: the value, or the `ArgumentException`/`OverflowException` it raises.
+pub(super) fn parse_level(value: &str) -> Result<i64, ()> {
+    const NAMES: [(&str, i64); 2] = [("Global", 1), ("Vault", 2)];
+    let by_name = |name: &str, ignore_case: bool| {
+        NAMES
+            .iter()
+            .find(|(n, _)| {
+                if ignore_case {
+                    n.eq_ignore_ascii_case(name)
+                } else {
+                    *n == name
+                }
+            })
+            .map(|(_, v)| *v)
+    };
+    if let Some(v) = by_name(value, false) {
+        return Ok(v);
+    }
+    let trimmed = value.trim();
+    let first = trimmed.chars().next().ok_or(())?;
+    if first.is_ascii_digit() || first == '-' || first == '+' {
+        match parse_integer(trimmed) {
+            Some(Some(n)) => return i32::try_from(n).map(i64::from).map_err(|_| ()),
+            Some(None) => return Err(()),
+            None => {}
+        }
+    }
+    // Flags: names joined by commas, each trimmed, case-sensitive first.
+    let mut result = 0;
+    for part in value.split(',') {
+        let part = part.trim();
+        match by_name(part, false).or_else(|| by_name(part, true)) {
+            Some(v) => result |= v,
+            None => return by_name(value, true).ok_or(()),
+        }
+    }
+    Ok(result)
+}
+
+/// `DateTime.TryParse`-like reading of the forms clients send: `yyyy-MM-dd`, optionally with a
+/// time (`T` or a space), seconds' fractions and a `Z` or `±hh:mm` offset. The instant, in
+/// milliseconds since 1970 (a time without an offset taken as UTC).
+pub(super) fn parse_date_time(s: &str) -> Option<i64> {
+    let s = s.trim();
+    let date = s.get(..10)?;
+    let mut parts = date.split('-');
+    let year: i64 = parts.next()?.parse().ok()?;
+    let month: i64 = parts.next()?.parse().ok()?;
+    let day: i64 = parts.next()?.parse().ok()?;
+    if date.as_bytes().get(4) != Some(&b'-') || !(1..=12).contains(&month) {
+        return None;
+    }
+    let days_in_month = match month {
+        2 if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    };
+    if !(1..=9999).contains(&year) || !(1..=days_in_month).contains(&day) {
+        return None;
+    }
+    let mut ms = days_from_civil(year, month, day) * 86_400_000;
+    let rest = &s[10..];
+    if rest.is_empty() {
+        return Some(ms);
+    }
+    let rest = rest.strip_prefix(['T', ' '])?;
+    let (time, offset) = match rest.find(['Z', 'z', '+', '-']) {
+        Some(at) => (&rest[..at], &rest[at..]),
+        None => (rest, ""),
+    };
+    let (hms, fraction) = time.split_once('.').unwrap_or((time, ""));
+    let mut hms = hms.split(':');
+    let h: i64 = hms.next()?.parse().ok()?;
+    let m: i64 = hms.next()?.parse().ok()?;
+    let sec: i64 = hms.next().map_or(Some(0), |x| x.parse().ok())?;
+    if h > 23 || m > 59 || sec > 59 || !fraction.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    ms += ((h * 60 + m) * 60 + sec) * 1000;
+    if let Some(digit) = fraction.bytes().next() {
+        ms += i64::from(digit - b'0') * 100;
+    }
+    match offset {
+        "" | "Z" | "z" => Some(ms),
+        _ => {
+            let sign = if offset.starts_with('-') { 1 } else { -1 };
+            let (oh, om) = offset[1..].split_once(':')?;
+            let (oh, om): (i64, i64) = (oh.parse().ok()?, om.parse().ok()?);
+            Some(ms + sign * (oh * 60 + om) * 60_000)
+        }
+    }
+}
+
+/// Days since 1970-01-01 of a proleptic Gregorian date.
+fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let mp = (month + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}

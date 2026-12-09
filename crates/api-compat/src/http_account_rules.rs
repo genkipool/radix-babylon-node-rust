@@ -31,7 +31,7 @@ pub(super) async fn resource_preferences(
     State(api): State<Arc<ApiState>>,
     body: Bytes,
 ) -> Response {
-    match parse_body::<shapes::StateAccountResourcePreferencesPageRequest>(&body) {
+    match parse_body::<shapes::StateAccountResourcePreferencesPageRequest>(&body, &api.network) {
         Ok(value) => rules_route(api, &value, Rules::ResourcePreferences, preference_item).await,
         Err(refusal) => refusal,
     }
@@ -42,7 +42,7 @@ pub(super) async fn authorized_depositors(
     State(api): State<Arc<ApiState>>,
     body: Bytes,
 ) -> Response {
-    match parse_body::<shapes::StateAccountAuthorizedDepositorsPageRequest>(&body) {
+    match parse_body::<shapes::StateAccountAuthorizedDepositorsPageRequest>(&body, &api.network) {
         Ok(value) => rules_route(api, &value, Rules::AuthorizedDepositors, depositor_item).await,
         Err(refusal) => refusal,
     }

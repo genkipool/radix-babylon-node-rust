@@ -18,6 +18,7 @@ pub mod metadata;
 pub mod metadata_value;
 pub mod minted;
 pub mod model;
+pub mod newtonsoft;
 pub mod nf_data;
 pub mod non_fungibles;
 pub mod sbor_json;
@@ -25,6 +26,7 @@ pub mod shapes;
 pub mod status;
 #[cfg(test)]
 mod test_support;
+pub mod validation;
 
 pub use fungibles::{FungiblesError, FungiblesRequest, fungibles_page, page_from_rows};
 pub use ledger::{LedgerStateError, iso_millis, ledger_state, ledger_state_at};

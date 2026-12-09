@@ -199,7 +199,8 @@ fn bad_requests_are_refused_in_the_gateway_s_error_shape() {
                 json!({"address": address, "aggregation_level": "Other"}),
                 "aggregation_level",
             ),
-            (json!({"address": address, "cursor": "00"}), "AtLedgerState"),
+            // Not base64, and without a version: both refused, the cursor listed first.
+            (json!({"address": address, "cursor": "00"}), "Cursor"),
             // Before the first round the index knows, and not reached yet.
             (
                 json!({"address": address, "at_ledger_state": {"state_version": 46}}),
@@ -801,24 +802,22 @@ fn a_bad_at_ledger_state_is_refused_never_read_as_the_top() {
         for (selector, path) in [
             (json!({"state_version": 0}), "AtLedgerState.StateVersion"),
             (json!({"state_version": -5}), "AtLedgerState.StateVersion"),
-            (
-                json!({"state_version": 1.5}),
-                "at_ledger_state.state_version",
-            ),
-            (
-                json!({"state_version": "50"}),
-                "at_ledger_state.state_version",
-            ),
+            // Read as 2 (rounded half to even), a version the index has no state for.
+            (json!({"state_version": 1.5}), "AtLedgerState"),
+            // Newtonsoft's error, keyed with the member after its path.
             (
                 json!({"state_version": 18_446_744_073_709_551_615u64}),
-                "at_ledger_state.state_version",
+                "at_ledger_state.state_version.at_ledger_state",
             ),
             (
                 json!({"timestamp": "2025-12-08T22:56:07Z"}),
                 "AtLedgerState",
             ),
             (json!({"epoch": 9}), "AtLedgerState"),
-            (json!({"state_version": 50, "epoch": 9}), "AtLedgerState"),
+            (
+                json!({"state_version": 50, "epoch": 9}),
+                "AtLedgerState.Epoch",
+            ),
             (json!({}), "AtLedgerState"),
             (json!(50), "at_ledger_state"),
         ] {
@@ -829,9 +828,15 @@ fn a_bad_at_ledger_state_is_refused_never_read_as_the_top() {
                 "{selector}"
             );
         }
-        // Null, and a version that is right, still answer.
+        // Null, and a version that is right (also as text, as Newtonsoft reads it), still
+        // answer.
         let (status, _) = post(base, &at(Value::Null));
         assert_eq!(status, 200);
+        let (status, body) = post(base, &at(json!({"state_version": "50"})));
+        assert_eq!(
+            (status, &body["ledger_state"]["state_version"]),
+            (200, &json!(50))
+        );
         let (status, body) = post(base, &at(json!({"state_version": 50})));
         assert_eq!(status, 200);
         assert_eq!(body["ledger_state"]["state_version"], 50);
@@ -896,20 +901,28 @@ fn odd_limits_and_levels_are_read_or_refused_as_the_gateway_reads_them() {
             (json!(-1), "LimitPerPage"),
             (json!(1.5), "limit_per_page"),
             (json!(1.0), "limit_per_page"),
-            (json!("10"), "limit_per_page"),
             (json!(true), "limit_per_page"),
             (json!(2_147_483_648u64), "limit_per_page"),
         ] {
             let (status, body) = ask(&with("limit_per_page", v.clone()));
             assert_eq!((status, refusal(&body).0.as_str()), (400, path), "{v}");
         }
-        for v in [json!(1), json!(1000), json!(2_147_483_647), Value::Null] {
+        // Newtonsoft reads a number in text as the number.
+        for v in [
+            json!(1),
+            json!(1000),
+            json!(2_147_483_647),
+            json!("10"),
+            Value::Null,
+        ] {
             let (status, body) = ask(&with("limit_per_page", v.clone()));
             assert_eq!(status, 200, "{v}: {body}");
             assert_eq!(body["total_count"], 1);
         }
-        // aggregation_level: names in any case and spacing, or the numbers 1 and 2.
+        // aggregation_level: names in any case and spacing, or the numbers 1 and 2; an empty
+        // text is none.
         for (v, level) in [
+            (json!(""), "Global"),
             (json!(" vault "), "Vault"),
             (json!("VAULT"), "Vault"),
             (json!(2), "Vault"),
@@ -936,17 +949,12 @@ fn odd_limits_and_levels_are_read_or_refused_as_the_gateway_reads_them() {
             (
                 json!(true),
                 "aggregation_level",
-                "unexpected true for an aggregation level",
+                "Unexpected token Boolean when parsing enum.",
             ),
             (
                 json!(1.5),
                 "aggregation_level",
-                "value 1.5 is not an integer",
-            ),
-            (
-                json!(""),
-                "aggregation_level",
-                "requested value '' was not found",
+                "Unexpected token Float when parsing enum.",
             ),
         ] {
             let (status, body) = ask(&with("aggregation_level", v.clone()));
@@ -965,12 +973,17 @@ fn odd_cursors_and_addresses_are_read_or_refused_as_the_gateway_reads_them() {
     with_account(move |base, address| {
         let with = |field: &str, v: Value| with_field(address, field, v);
         let ask = |body: &Value| post_to(base, FUNGIBLES, body);
-        // An empty cursor is no cursor; a cursor that is not text is refused.
+        // A cursor is checked as given: an empty one wants a version too, a number is read as
+        // its text (not base64).
         let (status, body) = ask(&with("cursor", json!("")));
-        assert_eq!(status, 200, "{body}");
+        assert_eq!(
+            (status, refusal(&body).0.as_str()),
+            (400, "AtLedgerState"),
+            "{body}"
+        );
         let (status, body) = ask(&with("cursor", json!(5)));
         assert_eq!(status, 400);
-        assert_eq!(refusal(&body).0, "cursor");
+        assert_eq!(refusal(&body).0, "Cursor");
         // Addresses: null or blank is empty, another network's says so, not text is refused.
         let refused = |v: Value| {
             let (status, body) = ask(&json!({ "address": v }));
@@ -1012,22 +1025,27 @@ fn odd_cursors_and_addresses_are_read_or_refused_as_the_gateway_reads_them() {
                 vec!["'Address' must be a valid Bech32M-encoded RadixAddress.".into()]
             )
         );
+        // Newtonsoft reads a number as its text.
         assert_eq!(
             refused(json!(7)),
             (
-                "address".into(),
-                vec!["invalid type: integer `7`, expected a string at line 1 column 12".into()]
+                "Address".into(),
+                vec!["'Address' must be a valid Bech32M-encoded RadixAddress.".into()]
             )
         );
-        // non_fungible_include_nfids is a boolean.
-        for v in [json!("yes"), Value::Null] {
+        // non_fungible_include_nfids is a boolean (null is no boolean: the member is added to
+        // the key, as the Gateway's input formatter adds it).
+        for (v, path) in [
+            (json!("yes"), "opt_ins.non_fungible_include_nfids"),
+            (Value::Null, "opt_ins.non_fungible_include_nfids.opt_ins"),
+        ] {
             let (status, body) = post_to(
                 base,
                 "/state/entity/page/non-fungibles",
                 &json!({"address": address, "opt_ins": {"non_fungible_include_nfids": v}}),
             );
             assert_eq!(status, 400, "{v}");
-            assert_eq!(refusal(&body).0, "opt_ins.non_fungible_include_nfids");
+            assert_eq!(refusal(&body).0, path);
         }
     });
 }
@@ -1053,32 +1071,31 @@ fn odd_bodies_are_refused_as_the_gateway_refuses_them() {
             raw("null"),
             (
                 String::new(),
-                vec![
-                    "invalid type: null, expected struct StateEntityFungiblesPageRequest at \
-                     line 1 column 4"
-                        .into()
-                ]
+                vec!["A non-empty request body is required.".into()]
             )
         );
         assert_eq!(
             raw("{"),
             (
                 String::new(),
-                vec!["EOF while parsing an object at line 1 column 1".into()]
+                vec!["Unexpected end when reading JSON. Path '', line 1, position 1.".into()]
             )
         );
+        // A field given twice: the last one read.
         let twice = format!(r#"{{"address": "{address}", "address": "x"}}"#);
-        let (path, messages) = raw(&twice);
-        assert_eq!(path, "");
-        assert!(
-            messages[0].starts_with("duplicate field `address`"),
-            "{messages:?}"
+        assert_eq!(raw(&twice).0, "Address");
+        assert_eq!(
+            raw("5"),
+            (
+                String::new(),
+                vec![
+                    "Error converting value 5 to type \
+                     'RadixDlt.NetworkGateway.GatewayApiSdk.Model.\
+                     StateEntityFungiblesPageRequest'. Path '', line 1, position 1."
+                        .into()
+                ]
+            )
         );
-        let (path, messages) = raw(
-            r#"{"address": "x", "opt_ins": {"explicit_metadata": [], "explicit_metadata": []}}"#,
-        );
-        assert_eq!(path, "opt_ins");
-        assert!(messages[0].starts_with("duplicate field `explicit_metadata`"));
         assert_eq!(
             raw("{ }"),
             (
@@ -1164,8 +1181,8 @@ fn a_vault_s_ids_are_read_whoever_holds_it_and_odd_id_lists_are_refused() {
             location,
             &json!({"resource_address": resource, "non_fungible_ids": ["#1#", 1]}),
         );
-        assert_eq!(status, 400);
-        assert_eq!(refusal(&body).0, "non_fungible_ids[1]");
+        // Newtonsoft reads 1 as the text "1", an id no resource has.
+        assert_eq!(status, 200, "{body}");
     });
 }
 
@@ -1766,7 +1783,7 @@ fn the_metadata_route_refuses_as_the_gateway() {
                 "'Cursor' must be Base64-encoded value.",
             ),
             (
-                json!({"address": account, "cursor": "zz"}),
+                json!({"address": account, "cursor": "AAAA"}),
                 400,
                 Some("AtLedgerState"),
                 "AtLedgerState.StateVersion is required if cursor is provided",

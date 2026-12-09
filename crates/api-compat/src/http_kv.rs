@@ -119,7 +119,7 @@ fn parse_keys(value: &Value) -> Result<Vec<Vec<u8>>, Response> {
 
 /// A key-value store's keys, newest first sighting first, a page at a time.
 pub(super) async fn kv_keys(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
-    let value = match parse_body::<shapes::StateKeyValueStoreKeysRequest>(&body) {
+    let value = match parse_body::<shapes::StateKeyValueStoreKeysRequest>(&body, &api.network) {
         Ok(value) => value,
         Err(refusal) => return refusal,
     };
@@ -170,7 +170,7 @@ pub(super) async fn kv_keys(State(api): State<Arc<ApiState>>, body: Bytes) -> Re
 
 /// The asked keys' entries in a key-value store.
 pub(super) async fn kv_data(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
-    let value = match parse_body::<shapes::StateKeyValueStoreDataRequest>(&body) {
+    let value = match parse_body::<shapes::StateKeyValueStoreDataRequest>(&body, &api.network) {
         Ok(value) => value,
         Err(refusal) => return refusal,
     };

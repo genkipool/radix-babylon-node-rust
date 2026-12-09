@@ -21,7 +21,7 @@ use crate::shapes;
 
 /// An entity's metadata, newest first sighting first, a page at a time.
 pub(super) async fn metadata(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
-    let value = match parse_body::<shapes::StateEntityMetadataPageRequest>(&body) {
+    let value = match parse_body::<shapes::StateEntityMetadataPageRequest>(&body, &api.network) {
         Ok(value) => value,
         Err(refusal) => return refusal,
     };

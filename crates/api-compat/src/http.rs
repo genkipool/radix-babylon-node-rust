@@ -169,7 +169,7 @@ fn parse_ids(value: &Value) -> Result<Vec<String>, Response> {
 }
 
 async fn non_fungible_location(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
-    let value = match parse_body::<shapes::StateNonFungibleLookupRequest>(&body) {
+    let value = match parse_body::<shapes::StateNonFungibleLocationRequest>(&body, &api.network) {
         Ok(value) => value,
         Err(refusal) => return refusal,
     };
@@ -235,7 +235,7 @@ async fn non_fungible_location(State(api): State<Arc<ApiState>>, body: Bytes) ->
 /// Each asked id's data at a version. Data writes are kept with their versions, so a version is
 /// read as it was unless an asked id's state then is only known from later (seeded ids).
 async fn non_fungible_data(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
-    let value = match parse_body::<shapes::StateNonFungibleLookupRequest>(&body) {
+    let value = match parse_body::<shapes::StateNonFungibleDataRequest>(&body, &api.network) {
         Ok(value) => value,
         Err(refusal) => return refusal,
     };
@@ -304,7 +304,7 @@ async fn non_fungible_data(State(api): State<Arc<ApiState>>, body: Bytes) -> Res
 /// A resource's ids in mint order. Mints only add rows, so every version the index has a
 /// ledger state for is read as it was.
 async fn minted_ids(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
-    let value = match parse_body::<shapes::StateNonFungibleIdsRequest>(&body) {
+    let value = match parse_body::<shapes::StateNonFungibleIdsRequest>(&body, &api.network) {
         Ok(value) => value,
         Err(refusal) => return refusal,
     };
@@ -556,16 +556,21 @@ fn entity_refusal(
     (status, axum::Json(body)).into_response()
 }
 
-/// The body as JSON once it has the route's shape `T` (see [`shapes`]).
-fn parse_body<T: shapes::Shape>(body: &[u8]) -> Result<Value, Response> {
-    shapes::read::<T>(body).map_err(|refusals| {
+/// The body as the Gateway reads and validates a `T` (see [`shapes`]): the model as JSON, or
+/// its 400 with every ModelState error.
+fn parse_body<T: shapes::Shape>(
+    body: &[u8],
+    network: &NetworkDefinition,
+) -> Result<Value, Response> {
+    let cx = crate::validation::Context {
+        hrp_suffix: &network.hrp_suffix,
+        now_ms: system_now_ms(),
+    };
+    shapes::read::<T>(body, &cx).map_err(|refusals| {
         invalid(
             refusals
                 .into_iter()
-                .map(|(path, message)| ValidationError {
-                    path,
-                    errors: vec![message],
-                })
+                .map(|(path, errors)| ValidationError { path, errors })
                 .collect(),
         )
     })
@@ -803,37 +808,11 @@ fn rows_at_all(
     }
 }
 
-/// `aggregation_level`: `Global` (the default) or `Vault`, in any case and with spaces around,
-/// or the enum's numbers 1 and 2 (as a number or as text), as the Gateway reads it.
-fn parse_level(value: &Value) -> Result<bool, Response> {
-    let number = match value.get("aggregation_level") {
-        None | Some(Value::Null) => return Ok(false),
-        Some(Value::String(level)) => {
-            let level = level.trim();
-            if level.eq_ignore_ascii_case("global") {
-                return Ok(false);
-            }
-            if level.eq_ignore_ascii_case("vault") {
-                return Ok(true);
-            }
-            level.parse::<i64>().ok()
-        }
-        Some(Value::Number(n)) => n.as_i64(),
-        Some(_) => None,
-    };
-    match number {
-        Some(1) => Ok(false),
-        Some(2) => Ok(true),
-        Some(n) => Err(invalid(one(
-            "AggregationLevel",
-            format!("'Aggregation Level' has a range of values which does not include '{n}'."),
-        ))),
-        // The shape check lets nothing else through.
-        None => Err(invalid(one(
-            "aggregation_level",
-            "requested value was not found",
-        ))),
-    }
+/// `aggregation_level`, as read and validated (its enum's number): `Vault` (2) or else `Global`
+/// (the default, and what `/state/entity/details`, which does not validate it, makes of any
+/// other number).
+fn parse_level(value: &Value) -> bool {
+    value.get("aggregation_level").and_then(Value::as_i64) == Some(2)
 }
 
 /// A page answered with each item's resource's `explicit_metadata` when keys are asked, as the
@@ -877,7 +856,7 @@ async fn blocking(read: impl FnOnce() -> Response + Send + 'static) -> Response 
 }
 
 async fn fungibles(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
-    let value = match parse_body::<shapes::StateEntityFungiblesPageRequest>(&body) {
+    let value = match parse_body::<shapes::StateEntityFungiblesPageRequest>(&body, &api.network) {
         Ok(value) => value,
         Err(refusal) => return refusal,
     };
@@ -885,10 +864,7 @@ async fn fungibles(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
         Ok(parsed) => parsed,
         Err(refusal) => return refusal,
     };
-    let per_vault = match parse_level(&value) {
-        Ok(level) => level,
-        Err(refusal) => return refusal,
-    };
+    let per_vault = parse_level(&value);
     let explicit = match details::parse_explicit(&value) {
         Ok(keys) => keys,
         Err(refusal) => return refusal,
@@ -921,7 +897,8 @@ async fn fungibles(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
 }
 
 async fn non_fungibles(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
-    let value = match parse_body::<shapes::StateEntityNonFungiblesPageRequest>(&body) {
+    let value = match parse_body::<shapes::StateEntityNonFungiblesPageRequest>(&body, &api.network)
+    {
         Ok(value) => value,
         Err(refusal) => return refusal,
     };
@@ -929,10 +906,7 @@ async fn non_fungibles(State(api): State<Arc<ApiState>>, body: Bytes) -> Respons
         Ok(parsed) => parsed,
         Err(refusal) => return refusal,
     };
-    let per_vault = match parse_level(&value) {
-        Ok(level) => level,
-        Err(refusal) => return refusal,
-    };
+    let per_vault = parse_level(&value);
     let explicit = match details::parse_explicit(&value) {
         Ok(keys) => keys,
         Err(refusal) => return refusal,
@@ -987,7 +961,10 @@ fn parse_owner_and_nf_resource(
 }
 
 async fn non_fungible_vaults(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
-    let value = match parse_body::<shapes::StateEntityNonFungibleResourceVaultsPageRequest>(&body) {
+    let value = match parse_body::<shapes::StateEntityNonFungibleResourceVaultsPageRequest>(
+        &body,
+        &api.network,
+    ) {
         Ok(value) => value,
         Err(refusal) => return refusal,
     };
@@ -1046,10 +1023,11 @@ fn parse_limit(value: &Value) -> Result<usize, Response> {
 }
 
 async fn non_fungible_ids(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
-    let value = match parse_body::<shapes::StateEntityNonFungibleIdsPageRequest>(&body) {
-        Ok(value) => value,
-        Err(refusal) => return refusal,
-    };
+    let value =
+        match parse_body::<shapes::StateEntityNonFungibleIdsPageRequest>(&body, &api.network) {
+            Ok(value) => value,
+            Err(refusal) => return refusal,
+        };
     let (owner, resource) = match parse_owner_and_nf_resource(&value, &api) {
         Ok(parsed) => parsed,
         Err(refusal) => return refusal,
@@ -1106,7 +1084,10 @@ async fn non_fungible_ids(State(api): State<Arc<ApiState>>, body: Bytes) -> Resp
 }
 
 async fn fungible_vaults(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
-    let value = match parse_body::<shapes::StateEntityFungibleResourceVaultsPageRequest>(&body) {
+    let value = match parse_body::<shapes::StateEntityFungibleResourceVaultsPageRequest>(
+        &body,
+        &api.network,
+    ) {
         Ok(value) => value,
         Err(refusal) => return refusal,
     };

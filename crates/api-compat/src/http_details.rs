@@ -366,7 +366,7 @@ fn item(
 
 /// The details of up to 20 entities at a version.
 pub(super) async fn details(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
-    let value = match parse_body::<shapes::StateEntityDetailsRequest>(&body) {
+    let value = match parse_body::<shapes::StateEntityDetailsRequest>(&body, &api.network) {
         Ok(value) => value,
         Err(refusal) => return refusal,
     };
@@ -382,10 +382,7 @@ pub(super) async fn details(State(api): State<Arc<ApiState>>, body: Bytes) -> Re
         Ok(keys) => keys,
         Err(refusal) => return refusal,
     };
-    let per_vault = match parse_level(&value) {
-        Ok(level) => level,
-        Err(refusal) => return refusal,
-    };
+    let per_vault = parse_level(&value);
     let asked = Asked {
         per_vault,
         include_ids: opt_in(&value, "non_fungible_include_nfids"),

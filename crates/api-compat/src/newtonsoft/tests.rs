@@ -1,0 +1,177 @@
+use super::*;
+use crate::shapes::{self, Shape};
+use crate::validation::Context;
+use serde_json::{Value, json};
+
+const MAINNET: Context<'static> = Context {
+    hrp_suffix: "rdx",
+    now_ms: 1_796_000_000_000,
+};
+
+/// The Gateway's answer to `body` as `T`: the model, or each ModelState key and its errors.
+fn read<T: Shape>(body: &str) -> Result<Value, ModelErrors> {
+    shapes::read::<T>(body.as_bytes(), &MAINNET)
+}
+
+/// The Gateway's answers (mainnet, 1.10.7) to odd bodies on every route, recorded with
+/// `newtonsoft_probe.py`: the errors it listed (in its order), or null where it read the body.
+const GATEWAY_ANSWERS: &str = include_str!("gateway_answers.jsonl");
+
+/// The route's request type, read from `body`.
+fn read_for(route: &str, body: &str) -> Option<Result<Value, ModelErrors>> {
+    Some(match route.strip_prefix("/state/")? {
+        "entity/page/fungibles" => read::<shapes::StateEntityFungiblesPageRequest>(body),
+        "entity/page/fungible-vaults" => {
+            read::<shapes::StateEntityFungibleResourceVaultsPageRequest>(body)
+        }
+        "entity/page/non-fungibles" => read::<shapes::StateEntityNonFungiblesPageRequest>(body),
+        "entity/page/non-fungible-vaults" => {
+            read::<shapes::StateEntityNonFungibleResourceVaultsPageRequest>(body)
+        }
+        "entity/page/non-fungible-vault/ids" => {
+            read::<shapes::StateEntityNonFungibleIdsPageRequest>(body)
+        }
+        "non-fungible/location" => read::<shapes::StateNonFungibleLocationRequest>(body),
+        "non-fungible/data" => read::<shapes::StateNonFungibleDataRequest>(body),
+        "non-fungible/ids" => read::<shapes::StateNonFungibleIdsRequest>(body),
+        "key-value-store/keys" => read::<shapes::StateKeyValueStoreKeysRequest>(body),
+        "key-value-store/data" => read::<shapes::StateKeyValueStoreDataRequest>(body),
+        "entity/page/metadata" => read::<shapes::StateEntityMetadataPageRequest>(body),
+        "entity/details" => read::<shapes::StateEntityDetailsRequest>(body),
+        "account/page/resource-preferences" => {
+            read::<shapes::StateAccountResourcePreferencesPageRequest>(body)
+        }
+        "account/page/authorized-depositors" => {
+            read::<shapes::StateAccountAuthorizedDepositorsPageRequest>(body)
+        }
+        _ => return None,
+    })
+}
+
+#[test]
+fn every_recorded_gateway_answer_comes_out_the_same() {
+    let (mut same, mut different) = (0, Vec::new());
+    for line in GATEWAY_ANSWERS.lines() {
+        let case: Value = serde_json::from_str(line).unwrap();
+        let route = case["route"].as_str().unwrap();
+        let ours = read_for(route, case["body"].as_str().unwrap()).unwrap();
+        let expected: Option<ModelErrors> = case["errors"].as_array().map(|list| {
+            list.iter()
+                .map(|e| {
+                    let errors = e["errors"].as_array().unwrap();
+                    (
+                        e["path"].as_str().unwrap().to_owned(),
+                        errors
+                            .iter()
+                            .map(|m| m.as_str().unwrap().to_owned())
+                            .collect(),
+                    )
+                })
+                .collect()
+        });
+        // A path "?" is the Gateway's refusal after reading (an epoch beyond the ledger): the
+        // body itself read.
+        let read_then_refused = expected
+            .as_ref()
+            .is_some_and(|e| e.iter().any(|(path, _)| path == "?"));
+        let got = ours.err();
+        if got == expected || (read_then_refused && got.is_none()) {
+            same += 1;
+        } else {
+            different.push(format!("{route} {}: ours {got:?}", case["label"]));
+        }
+    }
+    assert_eq!(different, Vec::<String>::new());
+    assert_eq!(same, GATEWAY_ANSWERS.lines().count());
+}
+
+/// The model as read, for `body` as a fungibles page request.
+fn model(body: &str) -> Value {
+    read::<shapes::StateEntityFungiblesPageRequest>(body).unwrap()
+}
+
+const ACCOUNT: &str = "account_rdx128qs0ljtlph8tlzwhet4k48r7y8s6ycsp7s0n6lsxj4406v76wr8wt";
+
+#[test]
+fn values_are_converted_as_newtonsoft_converts_them() {
+    let with = |rest: &str| model(&format!(r#"{{"address": "{ACCOUNT}", {rest}}}"#));
+    // Int32 from text; Int64 rounded half to even, and from text or a boolean.
+    assert_eq!(with(r#""limit_per_page": "10""#)["limit_per_page"], 10);
+    assert_eq!(
+        with(r#""at_ledger_state": {"state_version": 2.5}"#)["at_ledger_state"]["state_version"],
+        2
+    );
+    assert_eq!(
+        with(r#""at_ledger_state": {"state_version": " 7 "}"#)["at_ledger_state"]["state_version"],
+        7
+    );
+    assert_eq!(
+        with(r#""at_ledger_state": {"state_version": true}"#)["at_ledger_state"]["state_version"],
+        1
+    );
+    // Enums by name in any case, by number, or as flags; an empty text is null.
+    assert_eq!(
+        with(r#""aggregation_level": " vault ""#)["aggregation_level"],
+        2
+    );
+    let details = read::<shapes::StateEntityDetailsRequest>(&format!(
+        r#"{{"addresses": ["{ACCOUNT}"], "aggregation_level": "Vault,Global"}}"#
+    ));
+    assert_eq!(details.unwrap()["aggregation_level"], 3);
+    assert_eq!(
+        with(r#""aggregation_level": """#)["aggregation_level"],
+        Value::Null
+    );
+    // Strings in a list from any scalar.
+    assert_eq!(
+        with(r#""opt_ins": {"explicit_metadata": [1, true, 1.5]}"#)["opt_ins"]["explicit_metadata"],
+        json!(["1", "true", "1.5"])
+    );
+}
+
+#[test]
+fn bodies_are_read_leniently() {
+    // Names in any case, single quotes, bare names, comments, a trailing comma, junk after
+    // the object; a name given twice is the last one read.
+    let body = format!("{{'ADDRESS': 'x', /* c */ address: '{ACCOUNT}', limit_per_page: 5,}} junk");
+    let read = model(&body);
+    assert_eq!(
+        (read["address"].as_str(), &read["limit_per_page"]),
+        (Some(ACCOUNT), &json!(5))
+    );
+}
+
+#[test]
+fn model_state_keys_are_listed_breadth_first_by_length_then_name() {
+    let errors = |keys: &[&str]| {
+        model_state_order(
+            keys.iter()
+                .map(|k| ((*k).to_owned(), "e".to_owned()))
+                .collect(),
+        )
+        .into_iter()
+        .map(|(key, _)| key)
+        .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        errors(&[
+            "AtLedgerState.StateVersion",
+            "Address",
+            "Cursor",
+            "",
+            "AtLedgerState",
+            "address"
+        ]),
+        [
+            "",
+            "Cursor",
+            "Address",
+            "AtLedgerState",
+            "AtLedgerState.StateVersion"
+        ]
+    );
+    assert_eq!(
+        errors(&["keys[10]", "keys[2]", "keys", "keys[2].key_hex"]),
+        ["keys", "keys[2]", "keys[10]", "keys[2].key_hex"]
+    );
+}

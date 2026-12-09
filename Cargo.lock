@@ -1468,6 +1468,7 @@ version = "0.0.1"
 dependencies = [
  "axum",
  "base64",
+ "bech32",
  "hex",
  "radix-common",
  "radix-engine-interface",
