@@ -1,0 +1,46 @@
+# Daily watch for new official Radix releases (babylon-node and radixdlt-scrypto) so protocol
+# updates and urgent fixes are never missed. Opens one deduplicated issue per new release tag.
+name: upstream-watch
+on:
+  schedule:
+    - cron: "15 6 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: upstream-watch
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Check latest official releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          for upstream in radixdlt/babylon-node radixdlt/radixdlt-scrypto; do
+            rel=$(gh api "repos/${upstream}/releases/latest")
+            tag=$(jq -r '.tag_name // empty' <<<"$rel")
+            url=$(jq -r '.html_url // empty' <<<"$rel")
+            published=$(jq -r '.published_at // empty' <<<"$rel")
+            [ -n "$tag" ] || { echo "No release tag for ${upstream}"; continue; }
+
+            title="Upstream release: ${upstream} ${tag}"
+            existing=$(gh issue list --repo "$REPO" --state all --search "\"${title}\" in:title" --json title --jq ".[] | select(.title == \"${title}\") | .title")
+            if [ -n "$existing" ]; then
+              echo "Already tracked: ${title}"
+              continue
+            fi
+
+            body=$(printf 'A new official release was published:\n\n- **Repository:** `%s`\n- **Tag:** `%s`\n- **Published:** %s\n- **URL:** %s\n\nChecklist:\n- [ ] Review release notes for protocol updates or breaking changes\n- [ ] Merge / update fork and test on Stokenet before mainnet activation\n- [ ] Update both published variants (Java-backed and pure Rust, once available)\n' \
+              "$upstream" "$tag" "$published" "$url")
+            gh issue create --repo "$REPO" --title "$title" --body "$body"
+          done
