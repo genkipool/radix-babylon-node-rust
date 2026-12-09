@@ -224,6 +224,11 @@ pub struct SeedReport {
     /// Global entities' metadata entries, read and dated as the key-value stores' entries are
     /// (the receipts read back are the same pass: `scan_versions` equals `kv_scan_versions`).
     pub metadata: Dated,
+    /// Accounts' resource preferences and authorized depositors, read and dated as metadata
+    /// is, by their last write: `first_seen_known` counts those whose place among that
+    /// transaction's writes a receipt gave.
+    pub resource_preferences: Dated,
+    pub authorized_depositors: Dated,
     /// Global entities, each dated by its `TypeInfo`'s leaf (its creation).
     pub global_entities: u64,
     /// Substates entity details read (`substate`), each dated by its leaf.
@@ -323,12 +328,9 @@ pub fn seed_with(
             Some(VaultFact::Data(data)) => {
                 return data_rows(node, tip, data, &mut out, &mut report);
             }
-            Some(VaultFact::Kv(entry)) => {
-                return counting.kv((node, tip), entry, &mut out, &mut report);
-            }
-            Some(VaultFact::Metadata(entry)) => {
-                return counting.metadata((node, tip), entry, &mut out, &mut report);
-            }
+            Some(
+                fact @ (VaultFact::Kv(_) | VaultFact::Metadata(_) | VaultFact::AccountRule { .. }),
+            ) => return counting.entry((node, tip), fact, &mut out, &mut report),
             Some(
                 fact @ (VaultFact::Schema { .. }
                 | VaultFact::BlueprintTypes { .. }

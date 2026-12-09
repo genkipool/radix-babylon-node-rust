@@ -9,7 +9,9 @@ use radixd_ledger_types::{
 
 use radixd_ingest::storage_order_place;
 
-use super::{Dating, KV, METADATA, apply, receipt_writes};
+use super::{
+    AUTHORIZED_DEPOSITORS, Dating, KV, METADATA, RESOURCE_PREFERENCES, apply, receipt_writes,
+};
 
 fn node(kind: EntityType, n: u8) -> NodeId {
     let mut bytes = [n; NodeId::LENGTH];
@@ -198,4 +200,78 @@ fn metadata_writes_are_read_from_the_metadata_partition_of_global_entities() {
     assert_eq!(writes[&item("b")], Some(0));
     // The key-value collection does not read them.
     assert!(receipt_writes(&KV, &r, 7).unwrap().is_empty());
+}
+
+#[test]
+fn every_write_to_an_account_s_rules_gives_its_place_and_dates_its_last_write() {
+    use SubstateChangeAction::{Create, Delete, Update};
+    let account = node(EntityType::GlobalAccount, 3);
+    let mut r = receipt(vec![]);
+    let key = |n: u8| scrypto_encode(&n).unwrap();
+    // A single-versioned value (`V1(v)`), as accounts store their rules.
+    let entry = |v: u8| {
+        let unit = |d| ScryptoValue::Enum {
+            discriminator: d,
+            fields: vec![],
+        };
+        let value = ScryptoValue::Enum {
+            discriminator: 0,
+            fields: vec![ScryptoValue::U8 { value: v }],
+        };
+        scrypto_encode(&ScryptoValue::Enum {
+            discriminator: 0,
+            fields: vec![ScryptoValue::Tuple {
+                fields: vec![
+                    ScryptoValue::Enum {
+                        discriminator: 1,
+                        fields: vec![value],
+                    },
+                    unit(0),
+                ],
+            }],
+        })
+        .unwrap()
+    };
+    for (partition, n, change) in [
+        (
+            66,
+            1,
+            Update {
+                new: entry(1),
+                previous: entry(0),
+            },
+        ),
+        (67, 2, Create { new: entry(2) }),
+        (66, 3, Create { new: entry(3) }),
+        // Deleted outright: not a write the Gateway sees.
+        (66, 4, Delete { previous: entry(4) }),
+    ] {
+        r.state_changes
+            .substate_level_changes
+            .by_node_id
+            .entry(account)
+            .or_insert_with(index_map_new)
+            .entry(PartitionNumber(partition))
+            .or_insert_with(index_map_new)
+            .insert(SubstateKey::Map(key(n)), change);
+    }
+    let item = |n: u8| [account.as_bytes(), &key(n)[..]].concat();
+    let preferences = receipt_writes(&RESOURCE_PREFERENCES, &r, 7).unwrap();
+    assert_eq!(preferences.len(), 2);
+    // An update is a write like a creation: both give their place, in the receipt's order.
+    assert_eq!(preferences[&item(1)], Some(0));
+    assert_eq!(preferences[&item(3)], Some(1));
+    let depositors = receipt_writes(&AUTHORIZED_DEPOSITORS, &r, 7).unwrap();
+    assert_eq!(depositors.len(), 1);
+    assert_eq!(depositors[&item(2)], Some(0));
+    // Read back from a later leaf, the newest write found is both the last write and the
+    // place the Gateway orders by.
+    let mut d = Dating {
+        leaf: 9,
+        last: None,
+        first: None,
+    };
+    apply(&mut d, 7, preferences[&item(1)]);
+    apply(&mut d, 5, Some(4));
+    assert_eq!((d.last, d.first), (Some(7), Some((7, 0))));
 }

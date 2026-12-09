@@ -137,6 +137,10 @@ pub enum VaultFact {
     /// A global entity's metadata entry: `store` the entity, `key` the name's SBOR, `value`
     /// the `MetadataValue` SBOR without its version wrapper (`None` when removed).
     Metadata(KvEntry),
+    /// An account's resource preference or authorized depositor (`partition`, 66 or 67): `store`
+    /// the account, `key` the entry's key SBOR, `value` its SBOR without the version wrapper
+    /// (`None` when removed).
+    AccountRule { partition: u8, entry: KvEntry },
     /// A key-value store's key and value types, from its `TypeInfo`.
     KvType {
         store: NodeId,
@@ -180,6 +184,23 @@ fn metadata_fact(key: &[u8], value: &[u8]) -> Result<Option<VaultFact>, SeedErro
         value,
         locked,
     })))
+}
+
+/// An account's resource preference or authorized depositor.
+fn account_rule_fact(key: &[u8], value: &[u8]) -> Result<Option<VaultFact>, SeedError> {
+    let (account, partition, sort) = substate_key(key)?;
+    let key = map_key(account, sort)?;
+    let (value, locked) = metadata_entry(value).map_err(|_| SeedError::BadIdKey(account))?;
+    Ok(Some(VaultFact::AccountRule {
+        partition,
+        entry: KvEntry {
+            store: account,
+            key: key.to_vec(),
+            sort: sort.to_vec(),
+            value,
+            locked,
+        },
+    }))
 }
 
 /// The global entity whose `TypeInfo` (field 0 of partition 0, written when it is created)
@@ -266,6 +287,22 @@ pub fn vault_fact(key: &[u8], value: &[u8]) -> Result<Option<VaultFact>, SeedErr
         && kind.is_some_and(|k| k.is_global())
     {
         return metadata_fact(key, value);
+    }
+    if matches!(
+        partition_byte,
+        Some(
+            radixd_ingest::RESOURCE_PREFERENCES_PARTITION
+                | radixd_ingest::AUTHORIZED_DEPOSITORS_PARTITION
+        )
+    ) && matches!(
+        kind,
+        Some(
+            EntityType::GlobalAccount
+                | EntityType::GlobalPreallocatedSecp256k1Account
+                | EntityType::GlobalPreallocatedEd25519Account
+        )
+    ) {
+        return account_rule_fact(key, value);
     }
     if !matches!(
         kind,
