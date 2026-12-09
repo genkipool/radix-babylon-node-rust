@@ -1,4 +1,4 @@
-//! How much each setting may be changed by someone other than root on the machine (plan §3.7):
+//! How much each setting may be changed by someone other than root on the machine:
 //! the service decides this from the key, never from the tool or command that asks.
 //!
 //! Every key is dangerous unless listed: a new key is protected until someone decides otherwise.

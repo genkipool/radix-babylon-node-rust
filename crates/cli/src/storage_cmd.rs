@@ -1,5 +1,5 @@
 //! `storage status [--json] [file]`: where the ledger is, how much room it has, and how far the
-//! node's history pruning has got (plan §3.5.6). Read-only. The pruning part comes from the
+//! node's history pruning has got. Read-only. The pruning part comes from the
 //! status file the node's pruner writes after every run, next to its permission file.
 
 use std::ffi::OsString;

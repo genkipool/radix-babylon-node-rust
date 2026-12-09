@@ -1,4 +1,4 @@
-//! The administration core shared by the CLI and (later) MCP (plan §3.1, §3.7, F1-6).
+//! The administration core shared by the CLI and MCP.
 //!
 //! Pure: requests and answers are values, encoded as one JSON object per line. The service end
 //! (`radixd run`) and the client end (`radix-cli`) only move bytes over the local Unix
@@ -33,7 +33,7 @@ pub enum Request {
     /// Start a node stopped by `node_stop`.
     NodeStart,
     /// Change one `radixd.toml` setting and reload. The service decides from the key whether the
-    /// caller may (plan §3.7).
+    /// caller may.
     ConfigSet {
         /// The dotted key.
         key: String,
@@ -112,7 +112,7 @@ pub struct Refusal {
     pub error: String,
 }
 
-/// How healthy the node is, for exit codes: 0 healthy, 1 warning, 2 critical (plan §3.1).
+/// How healthy the node is, for exit codes: 0 healthy, 1 warning, 2 critical.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Verdict {
     /// Running and `UP`.

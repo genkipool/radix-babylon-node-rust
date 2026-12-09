@@ -1,4 +1,4 @@
-//! `ledger snapshot fetch --from=URL [--sha256=HEX] [--yes] [file]` (plan §3.5.7): downloads a
+//! `ledger snapshot fetch --from=URL [--sha256=HEX] [--yes] [file]`: downloads a
 //! snapshot over HTTPS (or from a `file://` path), checks its sha256 and that it holds only
 //! `state_manager`, and with `--yes` puts it in place of the node's database.
 //!

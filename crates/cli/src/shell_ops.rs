@@ -1,4 +1,4 @@
-//! The actions asked over the administration socket, carried out by `radixd run` (plan §3.7).
+//! The actions asked over the administration socket, carried out by `radixd run`.
 //!
 //! What is allowed and what the record says is decided in `admin_actions`; this only does it.
 //! Every action is recorded before it is carried out, and one that cannot be recorded is refused.

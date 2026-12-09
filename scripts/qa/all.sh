@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Every gate of plan §4.2, in the order CI runs them, leaving target/qa/report.json.
+# Every QA gate, in the order CI runs them, leaving target/qa/report.json.
 # A release is cut only from a commit whose report is all green on a clean tree.
 #
 # Gates whose subject does not exist yet (no recorded cases, no benchmarks, no ported unit) say so

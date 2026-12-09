@@ -1,4 +1,4 @@
-//! Fuzzing of what radix-cli reads from the network (plan §4.3): a snapshot manifest and the
+//! Fuzzing of what radix-cli reads from the network: a snapshot manifest and the
 //! archive listing it vouches for, the Core API's tip and GitHub's latest-release answer. Valid
 //! inputs, mutated byte by byte, never make a parser panic, and whatever a parser accepts keeps
 //! its promise (a manifest's archive name has no folder, an accepted listing stays inside

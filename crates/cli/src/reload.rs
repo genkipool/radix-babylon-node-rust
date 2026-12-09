@@ -1,6 +1,6 @@
 //! What a reload (SIGHUP, `systemctl reload radixd`) does with a changed `radixd.toml`: the few
 //! settings radixd can change while the node runs are applied; the rest wait for a restart, and
-//! `status` says which (plan §3.1: never pretend a setting was applied).
+//! `status` says which (never pretend a setting was applied).
 
 use radixd_config::{Config, effective};
 

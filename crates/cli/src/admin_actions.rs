@@ -1,4 +1,4 @@
-//! What the service decides about an action asked over the administration socket (plan §3.7):
+//! What the service decides about an action asked over the administration socket:
 //! who may, what changes and what the audit record says. The service shell only carries it out.
 //!
 //! Tiers are enforced here, in the service, never in the MCP or the CLI: a client that talks to

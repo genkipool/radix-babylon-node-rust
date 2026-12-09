@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Memory gate (plan §4.4): growth tests (dhat: repeated admin requests, metrics pages and MCP lines
+# Memory gate: growth tests (dhat: repeated admin requests, metrics pages and MCP lines
 # leave no live bytes behind) and radixd's own budget (resident memory under a ceiling and flat
 # under steady admin and metrics load). The 7-day endurance runs of the Java node are separate.
 set -uo pipefail

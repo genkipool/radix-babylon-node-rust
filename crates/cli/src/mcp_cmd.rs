@@ -1,4 +1,4 @@
-//! The MCP tools' answers, read the same way the CLI reads them (plan §3.7: one core for both).
+//! The MCP tools' answers, read the same way the CLI reads them (one core for both).
 
 use std::ffi::OsString;
 

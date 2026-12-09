@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Line coverage: 100 % in the pure decision crates (plan §4.2), a floor that only rises elsewhere.
+# Line coverage: 100 % in the pure decision crates, a floor that only rises elsewhere.
 # The process shells (main.rs) are left out: they only read the world and print.
 set -uo pipefail
 export LC_ALL=C

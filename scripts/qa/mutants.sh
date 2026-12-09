@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Mutation testing (plan §4.2): every surviving mutant of the pure crates and of the cli files that
+# Mutation testing: every surviving mutant of the pure crates and of the cli files that
 # decide or check what a caller may do is a missing test. Too slow for every push: run it before a
 # phase gate and on a schedule. Exit 0 only when no mutant is missed; a mutant that makes the
 # tests hang (a timeout) counts as caught. Output in target/mutants.

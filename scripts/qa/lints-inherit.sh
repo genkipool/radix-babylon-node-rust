@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Every crate inherits the workspace lints (`[lints] workspace = true`): without it a crate skips
 # forbid(unsafe_code), the unwrap/expect/panic denials and the rest, and every other gate still
-# passes. The pure decision crates also deny clippy::pedantic (plan §4.2).
+# passes. The pure decision crates also deny clippy::pedantic.
 set -uo pipefail
 export LC_ALL=C
 cd "$(dirname "$0")/../.." || exit 1

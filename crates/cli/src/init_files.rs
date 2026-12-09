@@ -1,4 +1,4 @@
-//! The files `init` writes for a new node (plan §3.1, F1 exit): the node's `.config`, its
+//! The files `init` writes for a new node: the node's `.config`, its
 //! environment file with the R2 memory profile and `radixd.toml`. Pure text, so every line is
 //! tested; `init_cmd` writes them.
 
@@ -58,7 +58,7 @@ impl InitNetwork {
     }
 }
 
-/// The node type (plan §3.1).
+/// The node type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum InitType {
     Full,

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # No placeholder pretending to be an implementation, and no recorded answer pasted into code
-# (plan §4.11.6): recordings are read by the conformance suite, never copied into a crate.
+# Recordings are read by the conformance suite, never copied into a crate.
 set -uo pipefail
 export LC_ALL=C
 cd "$(dirname "$0")/../.." || exit 1

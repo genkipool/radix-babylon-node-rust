@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Measurement harness, API load (plan §6): read-only Core API routes at rising concurrency with oha.
+# Measurement harness, API load: read-only Core API routes at rising concurrency with oha.
 # Requests oha cuts at the end of each step ("aborted due to deadline") are not errors.
 # Stops climbing a route once errors pass 1 % or p99 passes the SLO, so a node in use is not
 # pushed further than needed to find its limit.

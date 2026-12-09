@@ -1,4 +1,4 @@
-//! Growth test (plan §4.4): answering the admin socket's requests, accepted or refused, and
+//! Growth test: answering the admin socket's requests, accepted or refused, and
 //! rendering the metrics page, 10 000 times, leaves no live bytes behind.
 #![allow(
     clippy::unwrap_used,

@@ -15,8 +15,8 @@ present() {
         *) echo "unknown subject $1" >&2; return 0 ;;
     esac
 }
-declare -A waits=([conformance]="recorded Gateway cases (F3)" [memory]="a running radixd (F1, plan §4.4)"
-       [parity]="a unit declared ported (plan §4.11)" [benches]="criterion benchmarks of a hot path")
+declare -A waits=([conformance]="recorded Gateway cases (F3)" [memory]="a running radixd (F1)"
+       [parity]="a unit declared ported" [benches]="criterion benchmarks of a hot path")
 if present "$1"; then
     echo "$1 now exists in the workspace: replace scripts/qa/pending.sh $1 with the real gate" >&2
     exit 1

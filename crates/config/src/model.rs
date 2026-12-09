@@ -26,7 +26,7 @@ impl Network {
     }
 }
 
-/// The two node types (plan §3.1, owner decision 2026-12-06).
+/// The two node types.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum NodeType {
@@ -36,7 +36,7 @@ pub enum NodeType {
     Full,
 }
 
-/// Who the node's iroh endpoint answers (plan §3.8.6).
+/// Who the node's iroh endpoint answers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ServeMode {
@@ -111,7 +111,7 @@ pub struct SnapshotsSection {
     pub enabled: Option<bool>,
 }
 
-/// `[java]`: the Java node `radixd` runs as its child in Block A (plan §3.2).
+/// `[java]`: the Java node `radixd` runs as its child in Block A.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct JavaSection {
@@ -146,7 +146,7 @@ pub struct JavaSection {
     pub keystore_password_prompt: Option<bool>,
 }
 
-/// `[admin]`: the local administration socket (plan §3.1).
+/// `[admin]`: the local administration socket.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AdminSection {

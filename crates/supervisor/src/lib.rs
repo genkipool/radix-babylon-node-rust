@@ -1,4 +1,4 @@
-//! The supervisor's decisions about the Java node it runs as a child (plan §3.2, F1-3).
+//! The supervisor's decisions about the Java node it runs as a child.
 //!
 //! Pure: time comes in as milliseconds since the supervisor started, events come in as values, and
 //! what to do comes out as an [`Action`]. The process shell (`radixd run`) only carries them out.

@@ -1,4 +1,4 @@
-//! The command line of `radixd` and `radix-cli` (one binary, two names; plan §3.1).
+//! The command line of `radixd` and `radix-cli` (one binary, two names).
 //!
 //! Decisions only: the caller hands in the raw arguments, the raw environment and a way to read a
 //! file, and prints what comes back. Every command is therefore testable without a machine, and
@@ -65,7 +65,7 @@ pub use metrics_http::{
 pub use reload::{HOT_KEYS, Reload, plan_reload};
 pub use systemd_cmd::{UnitSpec, unit};
 
-/// Exit statuses, as plan §3.1 fixes them for scripts.
+/// Exit statuses fixed for scripts.
 pub mod exit {
     /// Healthy, or the command did what was asked.
     pub const OK: u8 = 0;
