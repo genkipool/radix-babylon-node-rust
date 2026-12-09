@@ -10,7 +10,9 @@ use std::sync::Arc;
 use radix_common::crypto::Hash;
 use radix_common::network::NetworkDefinition;
 use radix_common::types::{EntityType, NodeId};
-use radixd_index_store::{Batch, Store, Table, entity_vault_value, vault_balance_value};
+use radixd_index_store::{
+    Batch, Store, Table, entity_vault_value, nf_order_key, nf_order_value, vault_balance_value,
+};
 use radixd_indexer::seed_end;
 use radixd_ledger_types::{LedgerHashes, RoundInfo};
 use serde_json::{Value, json};
@@ -47,6 +49,35 @@ fn index(dir: &std::path::Path) -> (Store, String) {
         vault.as_bytes().to_vec(),
         vault_balance_value(attos, 40),
     );
+    // A non-fungible vault holding #1 (seen at 20) and #6 (seen at 30).
+    let nft = node(EntityType::GlobalNonFungibleResourceManager, 5);
+    let nf_vault = node(EntityType::InternalNonFungibleVault, 6);
+    rows.put(
+        Table::EntityVault,
+        [account.as_bytes(), nft.as_bytes(), nf_vault.as_bytes()].concat(),
+        entity_vault_value(20, 0),
+    );
+    rows.put(
+        Table::VaultBalance,
+        nf_vault.as_bytes().to_vec(),
+        vault_balance_value(
+            radix_common::math::Decimal::from(2).attos().to_le_bytes(),
+            30,
+        ),
+    );
+    for (first, n) in [(20u64, 1u64), (30, 6)] {
+        rows.put(
+            Table::NfOrder,
+            nf_order_key(nf_vault.as_bytes(), first, 0),
+            nf_order_value(
+                true,
+                &radix_common::data::scrypto::scrypto_encode(
+                    &radix_common::prelude::NonFungibleLocalId::integer(n),
+                )
+                .unwrap(),
+            ),
+        );
+    }
     let other = node(EntityType::GlobalAccount, 9);
     rows.put(
         Table::EntityTx,
@@ -355,5 +386,45 @@ fn the_status_routes_answer() {
             body["well_known_addresses"]["xrd"],
             "resource_tdx_2_1tknxxxxxxxxxradxrdxxxxxxxxx009923554798xxxxxxxxxtfd2jc"
         );
+    });
+}
+
+#[test]
+fn the_non_fungibles_route_answers_both_levels_and_refuses_metadata_it_lacks() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, address) = index(dir.path());
+    with_server(store, move |base| {
+        let route = "/state/entity/page/non-fungibles";
+        let (status, body) = post_to(base, route, &json!({"address": address}));
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body["total_count"], 1);
+        assert_eq!(body["items"][0]["aggregation_level"], "Global");
+        assert_eq!(body["items"][0]["amount"], 2);
+        assert_eq!(body["items"][0]["last_updated_at_state_version"], 30);
+        let (status, body) = post_to(
+            base,
+            route,
+            &json!({"address": address, "aggregation_level": "Vault",
+                    "opt_ins": {"non_fungible_include_nfids": true}}),
+        );
+        assert_eq!(status, 200, "{body}");
+        let vault = &body["items"][0]["vaults"]["items"][0];
+        assert_eq!(vault["total_count"], 2);
+        assert_eq!(vault["items"], json!(["#6#", "#1#"]));
+        // The fungibles page does not list the non-fungible vault.
+        let (_, fungibles) = post(base, &json!({"address": address}));
+        assert_eq!(fungibles["total_count"], 1);
+        for route in [route, "/state/entity/page/fungibles"] {
+            let (status, body) = post_to(
+                base,
+                route,
+                &json!({"address": address, "opt_ins": {"explicit_metadata": ["name"]}}),
+            );
+            assert_eq!(status, 400, "{route}");
+            assert_eq!(
+                body["details"]["validation_errors"][0]["path"],
+                "OptIns.ExplicitMetadata"
+            );
+        }
     });
 }

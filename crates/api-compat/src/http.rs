@@ -25,11 +25,12 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::fungibles::{
-    FungiblesError, FungiblesRequest, VaultRow, entity_rows, page_from_rows, unchanged_since,
+    FungiblesError, FungiblesRequest, VaultRow, page_from_rows, unchanged_since, vault_rows,
     vaults_page_from_rows,
 };
 use crate::ledger::{ledger_state, ledger_state_at};
 use crate::model::LedgerState;
+use crate::non_fungibles::{NonFungiblesRequest, non_fungibles_page};
 use crate::status::{gateway_status, network_configuration};
 
 /// What the routes read.
@@ -44,6 +45,7 @@ pub fn router(state: Arc<ApiState>) -> Router {
     Router::new()
         .route("/state/entity/page/fungibles", post(fungibles))
         .route("/state/entity/page/fungible-vaults", post(fungible_vaults))
+        .route("/state/entity/page/non-fungibles", post(non_fungibles))
         .route("/status/gateway-status", post(status))
         .route("/status/network-configuration", post(configuration))
         .with_state(state)
@@ -217,6 +219,7 @@ fn read_entity(
     api: &ApiState,
     owner: &NodeId,
     at_version: Option<u64>,
+    kind: EntityType,
 ) -> Result<(LedgerState, Vec<VaultRow>), Response> {
     let network = &api.network.logical_name;
     let current = match ledger_state(&api.store, network) {
@@ -224,7 +227,8 @@ fn read_entity(
         Ok(None) => return Err(not_synced()),
         Err(_) => return Err(internal("the ledger state does not read")),
     };
-    let rows = entity_rows(&api.store, owner).map_err(|_| internal("the index does not read"))?;
+    let rows =
+        vault_rows(&api.store, owner, kind).map_err(|_| internal("the index does not read"))?;
     let state = match at_version {
         None => current,
         Some(at) if at == current.state_version => current,
@@ -240,6 +244,36 @@ fn read_entity(
         }
     };
     Ok((state, rows))
+}
+
+/// `aggregation_level`: `Vault` or `Global` (the default).
+fn parse_level(value: &Value) -> Result<bool, Response> {
+    match value.get("aggregation_level") {
+        None | Some(Value::Null) => Ok(false),
+        Some(Value::String(level)) if level == "Global" => Ok(false),
+        Some(Value::String(level)) if level == "Vault" => Ok(true),
+        Some(other) => Err(invalid(one(
+            "aggregation_level",
+            format!("requested value {other} was not found"),
+        ))),
+    }
+}
+
+/// `opt_ins.explicit_metadata` asks for metadata the index does not keep yet: refused rather
+/// than answered without it.
+fn refuse_metadata(value: &Value) -> Result<(), Response> {
+    let asked = value
+        .get("opt_ins")
+        .and_then(|o| o.get("explicit_metadata"))
+        .and_then(Value::as_array)
+        .is_some_and(|keys| !keys.is_empty());
+    if asked {
+        return Err(invalid(one(
+            "OptIns.ExplicitMetadata",
+            "explicit_metadata is not available on this node yet",
+        )));
+    }
+    Ok(())
 }
 
 fn bad_cursor() -> Response {
@@ -262,26 +296,23 @@ async fn fungibles(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
         Ok(parsed) => parsed,
         Err(refusal) => return refusal,
     };
-    let per_vault = match value.get("aggregation_level") {
-        None | Some(Value::Null) => false,
-        Some(Value::String(level)) if level == "Global" => false,
-        Some(Value::String(level)) if level == "Vault" => true,
-        Some(other) => {
-            return invalid(one(
-                "aggregation_level",
-                format!("requested value {other} was not found"),
-            ));
-        }
+    let per_vault = match parse_level(&value) {
+        Ok(level) => level,
+        Err(refusal) => return refusal,
     };
+    if let Err(refusal) = refuse_metadata(&value) {
+        return refusal;
+    }
     let (cursor, at_version) = match parse_paging(&value) {
         Ok(paging) => paging,
         Err(refusal) => return refusal,
     };
     blocking(move || {
-        let (state, rows) = match read_entity(&api, &owner, at_version) {
-            Ok(read) => read,
-            Err(refusal) => return refusal,
-        };
+        let (state, rows) =
+            match read_entity(&api, &owner, at_version, EntityType::InternalFungibleVault) {
+                Ok(read) => read,
+                Err(refusal) => return refusal,
+            };
         let request = FungiblesRequest {
             owner,
             address: &address,
@@ -290,6 +321,57 @@ async fn fungibles(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
         };
         let enc = AddressBech32Encoder::new(&api.network);
         match page_from_rows(rows, &enc, state, &request) {
+            Ok(page) => (StatusCode::OK, axum::Json(page)).into_response(),
+            Err(FungiblesError::BadCursor) => bad_cursor(),
+            Err(_) => internal("the index does not read"),
+        }
+    })
+    .await
+}
+
+async fn non_fungibles(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
+    let value = match parse_body(&body) {
+        Ok(value) => value,
+        Err(refusal) => return refusal,
+    };
+    let (owner, address) = match parse_address(&value, ("address", "Address"), &api.network) {
+        Ok(parsed) => parsed,
+        Err(refusal) => return refusal,
+    };
+    let per_vault = match parse_level(&value) {
+        Ok(level) => level,
+        Err(refusal) => return refusal,
+    };
+    if let Err(refusal) = refuse_metadata(&value) {
+        return refusal;
+    }
+    let include_ids = value
+        .get("opt_ins")
+        .and_then(|o| o.get("non_fungible_include_nfids"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let (cursor, at_version) = match parse_paging(&value) {
+        Ok(paging) => paging,
+        Err(refusal) => return refusal,
+    };
+    blocking(move || {
+        let (state, rows) = match read_entity(
+            &api,
+            &owner,
+            at_version,
+            EntityType::InternalNonFungibleVault,
+        ) {
+            Ok(read) => read,
+            Err(refusal) => return refusal,
+        };
+        let request = NonFungiblesRequest {
+            address: &address,
+            per_vault,
+            include_ids,
+            cursor: cursor.as_deref(),
+        };
+        let enc = AddressBech32Encoder::new(&api.network);
+        match non_fungibles_page(&api.store, rows, &enc, state, &request) {
             Ok(page) => (StatusCode::OK, axum::Json(page)).into_response(),
             Err(FungiblesError::BadCursor) => bad_cursor(),
             Err(_) => internal("the index does not read"),
@@ -324,10 +406,11 @@ async fn fungible_vaults(State(api): State<Arc<ApiState>>, body: Bytes) -> Respo
         Err(refusal) => return refusal,
     };
     blocking(move || {
-        let (state, rows) = match read_entity(&api, &owner, at_version) {
-            Ok(read) => read,
-            Err(refusal) => return refusal,
-        };
+        let (state, rows) =
+            match read_entity(&api, &owner, at_version, EntityType::InternalFungibleVault) {
+                Ok(read) => read,
+                Err(refusal) => return refusal,
+            };
         let enc = AddressBech32Encoder::new(&api.network);
         match vaults_page_from_rows(rows, &enc, state, (&owner, &resource), cursor.as_deref()) {
             Ok(page) => (StatusCode::OK, axum::Json(page)).into_response(),
