@@ -124,16 +124,8 @@ fn main() -> Result<(), String> {
                 println!(
                     "{address} {}: ours {} | gateway {}",
                     item["non_fungible_id"],
-                    ours.map(|v| v.to_string())
-                        .unwrap_or_default()
-                        .chars()
-                        .take(300)
-                        .collect::<String>(),
+                    ours.map(|v| v.to_string()).unwrap_or_default(),
                     item["data"]["programmatic_json"]
-                        .to_string()
-                        .chars()
-                        .take(300)
-                        .collect::<String>()
                 );
             }
         }

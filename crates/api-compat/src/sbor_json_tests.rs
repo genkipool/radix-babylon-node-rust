@@ -76,3 +76,43 @@ fn a_value_is_written_with_its_schema_s_type_and_field_names() {
     );
     assert_eq!(programmatic_json(&[1, 2], &schema, type_id, &encoder), None);
 }
+
+#[derive(ScryptoSbor)]
+struct Offer {
+    wanted: Vec<Pair>,
+    by_name: IndexMap<String, Vec<Pair>>,
+}
+
+#[derive(ScryptoSbor)]
+struct Pair {
+    n: u8,
+}
+
+#[test]
+fn an_array_s_element_type_is_not_named_as_the_toolkit_writes_it() {
+    let (type_id, schema) = generate_full_schema_from_single_type::<Offer, ScryptoCustomSchema>();
+    let mut by_name = IndexMap::new();
+    by_name.insert("a".to_string(), vec![Pair { n: 2 }]);
+    let payload = scrypto_encode(&Offer {
+        wanted: vec![Pair { n: 1 }],
+        by_name,
+    })
+    .unwrap();
+    let enc = AddressBech32Encoder::new(&NetworkDefinition::mainnet());
+    let json = programmatic_json(&payload, &schema, type_id, &enc).unwrap();
+    let pair = json!({"kind": "Tuple", "type_name": "Pair", "fields": [
+        {"kind": "U8", "field_name": "n", "value": "1"}]});
+    assert_eq!(
+        json["fields"][0],
+        json!({"kind": "Array", "field_name": "wanted", "element_kind": "Tuple",
+               "elements": [pair]})
+    );
+    // Nested in a map's value too; the map's own names stay.
+    let entry = &json["fields"][1];
+    assert_eq!(entry["value_kind"], "Array");
+    assert_eq!(entry["entries"][0]["value"]["element_kind"], "Tuple");
+    assert!(
+        entry["entries"][0]["value"].get("element_name").is_none(),
+        "{json}"
+    );
+}

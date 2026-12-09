@@ -1,7 +1,8 @@
 //! SBOR values as the Gateway writes them: `raw_hex` and `programmatic_json`. The Gateway gets
 //! the JSON from the Radix Engine Toolkit (`ScryptoSborUtils.DataToProgrammaticJson`), which
 //! checks the payload against the schema and serializes it in sbor's `Programmatic` mode with
-//! the type's names; this does the same with sbor itself.
+//! the type's names; this does the same with sbor itself. One difference with sbor 1.4: the
+//! toolkit does not name an array's element type (`element_name`), so it is taken out.
 
 use radix_common::address::AddressBech32Encoder;
 use radix_common::data::scrypto::{
@@ -32,14 +33,30 @@ pub fn programmatic_json(
     )
     .ok()?;
     let raw = ScryptoRawPayload::new_from_valid_slice_with_checks(payload)?;
-    serde_json::to_value(raw.serializable(SerializationParameters::WithSchema {
+    let mut json = serde_json::to_value(raw.serializable(SerializationParameters::WithSchema {
         mode: SerializationMode::Programmatic,
         custom_context: ScryptoValueDisplayContext::with_optional_bech32(Some(encoder)),
         schema,
         type_id,
         depth_limit: SCRYPTO_SBOR_V1_MAX_DEPTH,
     }))
-    .ok()
+    .ok()?;
+    unname_elements(&mut json);
+    Some(json)
+}
+
+/// Takes `element_name` out of every array in `json`.
+fn unname_elements(json: &mut serde_json::Value) {
+    match json {
+        serde_json::Value::Object(fields) => {
+            if fields.get("kind").and_then(serde_json::Value::as_str) == Some("Array") {
+                fields.remove("element_name");
+            }
+            fields.values_mut().for_each(unname_elements);
+        }
+        serde_json::Value::Array(items) => items.iter_mut().for_each(unname_elements),
+        _ => {}
+    }
 }
 
 #[cfg(test)]
