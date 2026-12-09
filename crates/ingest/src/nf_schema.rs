@@ -122,6 +122,14 @@ pub type DataWrite = (NodeId, Vec<u8>, Option<Vec<u8>>);
 /// # Errors
 /// [`NotAnEntry`].
 pub fn entry_payload(entry: &[u8]) -> Result<Option<Vec<u8>>, NotAnEntry> {
+    entry_parts(entry).map(|(payload, _)| payload)
+}
+
+/// A key-value entry's payload (as [`entry_payload`]) and whether it is locked.
+///
+/// # Errors
+/// [`NotAnEntry`].
+pub fn entry_parts(entry: &[u8]) -> Result<(Option<Vec<u8>>, bool), NotAnEntry> {
     let ScryptoValue::Enum {
         discriminator: 0,
         fields,
@@ -132,19 +140,95 @@ pub fn entry_payload(entry: &[u8]) -> Result<Option<Vec<u8>>, NotAnEntry> {
     let Some(ScryptoValue::Tuple { fields }) = fields.into_iter().next() else {
         return Err(NotAnEntry);
     };
-    match fields.into_iter().next() {
+    let mut fields = fields.into_iter();
+    let payload = match fields.next() {
         Some(ScryptoValue::Enum {
             discriminator: 0, ..
-        }) => Ok(None),
+        }) => None,
         Some(ScryptoValue::Enum {
             discriminator: 1,
             fields,
         }) => {
             let value = fields.into_iter().next().ok_or(NotAnEntry)?;
-            scrypto_encode(&value).map(Some).map_err(|_| NotAnEntry)
+            Some(scrypto_encode(&value).map_err(|_| NotAnEntry)?)
         }
-        _ => Err(NotAnEntry),
+        _ => return Err(NotAnEntry),
+    };
+    let locked = match fields.next() {
+        Some(ScryptoValue::Enum {
+            discriminator,
+            fields,
+        }) if discriminator <= 1 && fields.is_empty() => discriminator == 1,
+        _ => return Err(NotAnEntry),
+    };
+    Ok((payload, locked))
+}
+
+/// The main partition of a key-value store: its entries.
+pub const KV_ENTRIES_PARTITION: u8 = 64;
+
+/// One write to a key-value store's entry, from a receipt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KvWrite {
+    pub store: NodeId,
+    /// The key's SBOR (with its prefix).
+    pub key: Vec<u8>,
+    /// The value after the write; `None` when the entry was removed or emptied.
+    pub value: Option<Vec<u8>>,
+    pub locked: bool,
+    /// The entry's substate was created by this write (a key seen for the first time, unless
+    /// it was removed before).
+    pub created: bool,
+    /// The change in the store's count of entries holding a value: -1, 0 or 1.
+    pub delta: i8,
+}
+
+/// What one transaction wrote to key-value stores, in the receipt's order.
+///
+/// # Errors
+/// An entry whose key is not a map key or whose value is not an entry.
+pub fn kv_writes(receipt: &LedgerTransactionReceipt) -> Result<Vec<KvWrite>, ChangeError> {
+    let mut out = Vec::new();
+    for (store, partitions) in &receipt.state_changes.substate_level_changes.by_node_id {
+        if store.entity_type() != Some(EntityType::InternalKeyValueStore) {
+            continue;
+        }
+        let Some(entries) = partitions.get(&PartitionNumber(KV_ENTRIES_PARTITION)) else {
+            continue;
+        };
+        let bad = || ChangeError::UndecodableId(*store);
+        let held = |bytes: &[u8]| {
+            entry_parts(bytes)
+                .map(|(p, _)| p.is_some())
+                .map_err(|_| bad())
+        };
+        for (key, change) in entries {
+            let SubstateKey::Map(key) = key else {
+                return Err(bad());
+            };
+            let (value, locked, created, before) = match change {
+                SubstateChangeAction::Create { new } => {
+                    let (value, locked) = entry_parts(new).map_err(|_| bad())?;
+                    (value, locked, true, false)
+                }
+                SubstateChangeAction::Update { new, previous } => {
+                    let (value, locked) = entry_parts(new).map_err(|_| bad())?;
+                    (value, locked, false, held(previous)?)
+                }
+                SubstateChangeAction::Delete { previous } => (None, false, false, held(previous)?),
+            };
+            let delta = i8::from(value.is_some()) - i8::from(before);
+            out.push(KvWrite {
+                store: *store,
+                key: key.clone(),
+                value,
+                locked,
+                created,
+                delta,
+            });
+        }
     }
+    Ok(out)
 }
 
 /// The written value of a create or an update; `None` for a delete.

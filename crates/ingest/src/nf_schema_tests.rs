@@ -7,9 +7,9 @@ use radix_engine_interface::types::{BlueprintInfo, ObjectInfo, ObjectType, Outer
 use radixd_ledger_types::{LedgerTransactionReceipt, SubstateChangeAction};
 
 use super::{
-    NotAnEntry, TypeInfoSubstate, blueprint_type, blueprint_type_writes, blueprint_types,
-    data_type, entry_payload, entry_value, id_type, kv_types, nf_data_type_writes, nf_data_writes,
-    nf_id_type_writes, schema_entry, schema_writes,
+    KvWrite, NotAnEntry, TypeInfoSubstate, blueprint_type, blueprint_type_writes, blueprint_types,
+    data_type, entry_parts, entry_payload, entry_value, id_type, kv_types, kv_writes,
+    nf_data_type_writes, nf_data_writes, nf_id_type_writes, schema_entry, schema_writes,
 };
 use crate::tests::{node, receipt};
 
@@ -470,4 +470,215 @@ fn a_resource_s_id_type_is_its_main_field_zero() {
         ),
     ]);
     assert_eq!(nf_id_type_writes(&r), vec![(nft, NonFungibleIdType::RUID)]);
+}
+
+/// An entry holding a `u8` (or empty), locked or not.
+fn entry_locked(value: Option<u8>, locked: bool) -> Vec<u8> {
+    let unit = |d| ScryptoValue::Enum {
+        discriminator: d,
+        fields: vec![],
+    };
+    let option = value.map_or(unit(0), |v| ScryptoValue::Enum {
+        discriminator: 1,
+        fields: vec![ScryptoValue::U8 { value: v }],
+    });
+    scrypto_encode(&ScryptoValue::Enum {
+        discriminator: 0,
+        fields: vec![ScryptoValue::Tuple {
+            fields: vec![option, unit(u8::from(locked))],
+        }],
+    })
+    .unwrap()
+}
+
+#[test]
+fn an_entry_s_parts_are_its_payload_and_its_lock() {
+    assert_eq!(
+        entry_parts(&entry_locked(Some(4), true)),
+        Ok((Some(vec![0x5c, 0x07, 4]), true))
+    );
+    assert_eq!(entry_parts(&entry_locked(None, false)), Ok((None, false)));
+    // A lock that is neither, or missing: not an entry.
+    let bad_lock = scrypto_encode(&ScryptoValue::Enum {
+        discriminator: 0,
+        fields: vec![ScryptoValue::Tuple {
+            fields: vec![
+                ScryptoValue::Enum {
+                    discriminator: 0,
+                    fields: vec![],
+                },
+                ScryptoValue::Enum {
+                    discriminator: 2,
+                    fields: vec![],
+                },
+            ],
+        }],
+    })
+    .unwrap();
+    assert_eq!(entry_parts(&bad_lock), Err(NotAnEntry));
+    let lock_with_fields = scrypto_encode(&ScryptoValue::Enum {
+        discriminator: 0,
+        fields: vec![ScryptoValue::Tuple {
+            fields: vec![
+                ScryptoValue::Enum {
+                    discriminator: 0,
+                    fields: vec![],
+                },
+                ScryptoValue::Enum {
+                    discriminator: 1,
+                    fields: vec![ScryptoValue::U8 { value: 1 }],
+                },
+            ],
+        }],
+    })
+    .unwrap();
+    assert_eq!(entry_parts(&lock_with_fields), Err(NotAnEntry));
+    let no_lock = scrypto_encode(&ScryptoValue::Enum {
+        discriminator: 0,
+        fields: vec![ScryptoValue::Tuple {
+            fields: vec![ScryptoValue::Enum {
+                discriminator: 0,
+                fields: vec![],
+            }],
+        }],
+    })
+    .unwrap();
+    assert_eq!(entry_parts(&no_lock), Err(NotAnEntry));
+}
+
+#[test]
+fn kv_writes_give_each_entry_s_value_lock_creation_and_count_change() {
+    use SubstateChangeAction::{Create, Delete, Update};
+    let store = node(EntityType::InternalKeyValueStore, 3);
+    let other = node(EntityType::InternalKeyValueStore, 4);
+    let nft = node(EntityType::GlobalNonFungibleResourceManager, 2);
+    let key = |n: u8| scrypto_encode(&n).unwrap();
+    let e = entry_locked;
+    let r = writing(vec![
+        (
+            store,
+            64,
+            SubstateKey::Map(key(1)),
+            Create {
+                new: e(Some(1), false),
+            },
+        ),
+        (
+            store,
+            64,
+            SubstateKey::Map(key(2)),
+            Create { new: e(None, true) },
+        ),
+        (
+            store,
+            64,
+            SubstateKey::Map(key(3)),
+            Update {
+                new: e(Some(3), true),
+                previous: e(None, false),
+            },
+        ),
+        (
+            store,
+            64,
+            SubstateKey::Map(key(4)),
+            Update {
+                new: e(None, false),
+                previous: e(Some(4), false),
+            },
+        ),
+        (
+            store,
+            64,
+            SubstateKey::Map(key(5)),
+            Update {
+                new: e(Some(6), false),
+                previous: e(Some(5), false),
+            },
+        ),
+        (
+            other,
+            64,
+            SubstateKey::Map(key(6)),
+            Delete {
+                previous: e(Some(6), false),
+            },
+        ),
+        (
+            other,
+            64,
+            SubstateKey::Map(key(7)),
+            Delete {
+                previous: e(None, false),
+            },
+        ),
+        // Another partition, or another kind of node: left out.
+        (
+            store,
+            0,
+            SubstateKey::Field(0),
+            Create {
+                new: e(Some(1), false),
+            },
+        ),
+        (
+            nft,
+            64,
+            SubstateKey::Map(key(8)),
+            Create {
+                new: e(Some(1), false),
+            },
+        ),
+    ]);
+    let w = |store, n, value: Option<u8>, locked, created, delta| KvWrite {
+        store,
+        key: key(n),
+        value: value.map(|v| vec![0x5c, 0x07, v]),
+        locked,
+        created,
+        delta,
+    };
+    assert_eq!(
+        kv_writes(&r),
+        Ok(vec![
+            w(store, 1, Some(1), false, true, 1),
+            w(store, 2, None, true, true, 0),
+            w(store, 3, Some(3), true, false, 1),
+            w(store, 4, None, false, false, -1),
+            w(store, 5, Some(6), false, false, 0),
+            w(other, 6, None, false, false, -1),
+            w(other, 7, None, false, false, 0),
+        ])
+    );
+}
+
+#[test]
+fn kv_writes_refuse_what_is_not_an_entry() {
+    use SubstateChangeAction::{Create, Delete};
+    let store = node(EntityType::InternalKeyValueStore, 3);
+    let key = |n: u8| scrypto_encode(&n).unwrap();
+    let e = entry_locked;
+    let field = writing(vec![(
+        store,
+        64,
+        SubstateKey::Field(0),
+        Create {
+            new: e(Some(1), false),
+        },
+    )]);
+    assert!(kv_writes(&field).is_err());
+    let bad = writing(vec![(
+        store,
+        64,
+        SubstateKey::Map(key(1)),
+        Create { new: vec![1] },
+    )]);
+    assert!(kv_writes(&bad).is_err());
+    let bad_previous = writing(vec![(
+        store,
+        64,
+        SubstateKey::Map(key(1)),
+        Delete { previous: vec![1] },
+    )]);
+    assert!(kv_writes(&bad_previous).is_err());
 }
