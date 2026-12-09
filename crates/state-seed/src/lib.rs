@@ -12,13 +12,13 @@ pub mod rules;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::{Duration, Instant};
 
-use radix_common::prelude::{EntityType, NodeId};
+use radix_common::prelude::{EntityType, NodeId, ScopedTypeId, scrypto_encode};
 
 use radixd_index_store::{
-    MINT_PLACE_UNKNOWN, Store, StoreError, Table, decode_entity_vault, decode_nf_location,
-    decode_nf_mint, decode_vault_balance, entity_vault_value, nf_entry_value, nf_location_value,
-    nf_mint_order_key, nf_mint_value, nf_order_key, nf_order_value, vault_balance_value,
-    vault_history_key,
+    MINT_PLACE_UNKNOWN, Store, StoreError, Table, blueprint_type_key, decode_entity_vault,
+    decode_nf_location, decode_nf_mint, decode_vault_balance, entity_vault_value, nf_data_key,
+    nf_data_value, nf_entry_value, nf_location_value, nf_mint_order_key, nf_mint_value,
+    nf_order_key, nf_order_value, vault_balance_value, vault_history_key,
 };
 use radixd_indexer::seed_end;
 use radixd_ingest::{burned_ids, minted_ids, vault_creation_order, vault_id_changes};
@@ -26,7 +26,7 @@ use radixd_ledger_types::{LedgerHashes, RoundInfo, round_update};
 
 use crate::node_db::NodeDb;
 use crate::rules::{
-    ID_INDEX_PARTITION, NF_DATA_PARTITION, SeedError, SeedRow, VaultFact, ancestry_rows,
+    DataEntry, ID_INDEX_PARTITION, NF_DATA_PARTITION, SeedError, SeedRow, VaultFact, ancestry_rows,
     balance_changed_in, balance_leaf, creation_leaf, epoch_start_roots, node_key, vault_fact,
 };
 
@@ -192,6 +192,11 @@ pub struct SeedReport {
     pub mint_versions_corrected: u64,
     pub mint_versions_unverifiable: u64,
     pub mint_scan_versions: u64,
+    /// Schemas nodes store, types named by blueprint interfaces, and non-fungible resources'
+    /// data types, for reading ids' data as the Gateway does.
+    pub schemas: u64,
+    pub blueprint_types: u64,
+    pub nf_data_types: u64,
     /// State-tree leaf lookups (balance versions, creation versions, ids), the tree nodes they
     /// read, and their time (inside the passes' times above).
     pub leaf_lookups: u64,
@@ -273,21 +278,14 @@ pub fn seed_with(
                 }
                 return Ok(());
             }
-            Some(VaultFact::Data {
-                resource,
-                id,
-                sort,
-                burned,
-            }) => match data_rows(
-                node,
-                tip,
-                (resource, id, sort, burned),
-                &mut out,
-                &mut report,
-            )? {
-                Some(row) => row,
-                None => return Ok(()),
-            },
+            Some(VaultFact::Data(data)) => {
+                return data_rows(node, tip, data, &mut out, &mut report);
+            }
+            Some(
+                fact @ (VaultFact::Schema { .. }
+                | VaultFact::BlueprintTypes { .. }
+                | VaultFact::DataType { .. }),
+            ) => return type_rows(fact, &mut out, &mut report),
             Some(VaultFact::Balance { vault, attos }) => {
                 report.vault_balances += 1;
                 let updated = node.upsert_version(tip, balance_leaf(&vault))?;
@@ -398,30 +396,85 @@ fn check_and_derive(
 /// An id's entry in its resource's data: its `nf_mint` row, at the leaf's version (the mint's,
 /// unless the entry was written since: a data update, a burn; checked against the receipts
 /// later), pushed here; and for a burned id its `nf_location` row, given back.
+/// The rows of a schema, of a blueprint's named types, or of a resource's data type.
+fn type_rows(
+    fact: VaultFact,
+    out: &mut Chunked<'_>,
+    report: &mut SeedReport,
+) -> Result<(), SeedFailure> {
+    let row = match fact {
+        VaultFact::Schema { node, hash, schema } => {
+            report.schemas += 1;
+            (
+                Table::Schema,
+                [node.as_bytes(), &hash.0.0[..]].concat(),
+                schema,
+            )
+        }
+        VaultFact::BlueprintTypes {
+            package,
+            blueprint,
+            types,
+        } => {
+            for (name, ScopedTypeId(hash, type_id)) in types {
+                report.blueprint_types += 1;
+                out.push((
+                    Table::BlueprintType,
+                    blueprint_type_key(package.as_bytes(), &blueprint, &name),
+                    [&hash.0.0[..], &scrypto_encode(&type_id).unwrap_or_default()].concat(),
+                ))?;
+            }
+            return Ok(());
+        }
+        VaultFact::DataType {
+            resource,
+            data_type,
+        } => {
+            report.nf_data_types += 1;
+            (
+                Table::NfDataType,
+                resource.as_bytes().to_vec(),
+                scrypto_encode(&data_type).unwrap_or_default(),
+            )
+        }
+        _ => return Ok(()),
+    };
+    out.push(row)?;
+    Ok(())
+}
+
 fn data_rows(
     node: &NodeDb,
     tip: u64,
-    (resource, id, sort, burned): (NodeId, Vec<u8>, Vec<u8>, bool),
+    DataEntry {
+        resource,
+        id,
+        sort,
+        burned,
+        payload,
+    }: DataEntry,
     out: &mut Chunked<'_>,
     report: &mut SeedReport,
-) -> Result<Option<SeedRow>, SeedFailure> {
+) -> Result<(), SeedFailure> {
     let leaf = node.upsert_version(tip, (node_key(&resource), NF_DATA_PARTITION, sort))?;
     let key = [resource.as_bytes(), &id[..]].concat();
+    // The data as it stands, from its last write; earlier values are not in the node's state.
+    out.push((
+        Table::NfData,
+        nf_data_key(resource.as_bytes(), &id, leaf),
+        nf_data_value(payload.as_deref()),
+    ))?;
     report.nf_minted += 1;
     out.push((
         Table::NfMint,
         key.clone(),
         nf_mint_value(leaf, MINT_PLACE_UNKNOWN),
     ))?;
-    if !burned {
-        return Ok(None);
+    if burned {
+        report.nf_burned += 1;
+        out.push((Table::NfLocation, key, nf_location_value(leaf, None)))?;
     }
-    report.nf_burned += 1;
-    Ok(Some((
-        Table::NfLocation,
-        key,
-        nf_location_value(leaf, None),
-    )))
+    Ok(())
 }
 
 /// Writes one vault's ids, each first seen at its leaf's version; ids sharing a version are

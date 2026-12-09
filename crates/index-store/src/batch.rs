@@ -58,10 +58,22 @@ pub enum Table {
     /// (oldest first), and its total minted at any version (the last row at or before it).
     /// See [`nf_mint_order_key`].
     NfMintOrder,
+    /// non-fungible resource (30) ‖ id (its SBOR) ‖ state version (8, big-endian) → the id's
+    /// data after that transaction: 1 ‖ its payload (SBOR with its prefix), or 0 when the
+    /// entry was emptied (burned). See [`nf_data_key`] and [`nf_data_value`].
+    NfData,
+    /// node (30) ‖ schema hash (32) → the schema (`VersionedScryptoSchema` SBOR): the schemas
+    /// nodes store, for the data types that name them.
+    Schema,
+    /// package (30) ‖ blueprint name ‖ 0 ‖ type name → the type's schema hash (32) ‖ its local
+    /// type id (SBOR): the types blueprint interfaces name. See [`blueprint_type_key`].
+    BlueprintType,
+    /// non-fungible resource (30) → its data type (`GenericSubstitution` SBOR).
+    NfDataType,
 }
 
 impl Table {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 19] = [
         Self::EntityTx,
         Self::TxFee,
         Self::VaultBalance,
@@ -77,6 +89,10 @@ impl Table {
         Self::NfLocation,
         Self::NfMint,
         Self::NfMintOrder,
+        Self::NfData,
+        Self::Schema,
+        Self::BlueprintType,
+        Self::NfDataType,
     ];
 
     /// The column family's name.
@@ -98,6 +114,10 @@ impl Table {
             Self::NfLocation => "nf_location",
             Self::NfMint => "nf_mint",
             Self::NfMintOrder => "nf_mint_order",
+            Self::NfData => "nf_data",
+            Self::Schema => "schema",
+            Self::BlueprintType => "blueprint_type",
+            Self::NfDataType => "nf_data_type",
         }
     }
 }
@@ -262,6 +282,38 @@ pub fn decode_nf_mint_order_key(key: &[u8]) -> Option<([u8; 30], u64, u32, &[u8]
         u32::from_be_bytes(*place),
         id,
     ))
+}
+
+/// An `nf_data` key: the resource ‖ the id ‖ the version the data was written at (ids are
+/// prefix-free SBOR, so one id's rows never mix with another's).
+#[must_use]
+pub fn nf_data_key(resource: &[u8], id: &[u8], version: u64) -> Vec<u8> {
+    [resource, id, &version.to_be_bytes()].concat()
+}
+
+/// An `nf_data` value: the payload, or `None` when the entry was emptied.
+#[must_use]
+pub fn nf_data_value(payload: Option<&[u8]>) -> Vec<u8> {
+    match payload {
+        Some(p) => [&[1u8][..], p].concat(),
+        None => vec![0],
+    }
+}
+
+/// An `nf_data` value back: `Some(None)` for an emptied entry, `None` when malformed.
+#[must_use]
+pub fn decode_nf_data(value: &[u8]) -> Option<Option<&[u8]>> {
+    match value.split_first()? {
+        (1, payload) => Some(Some(payload)),
+        (0, []) => Some(None),
+        _ => None,
+    }
+}
+
+/// A `blueprint_type` key: the package ‖ the blueprint's name ‖ 0 ‖ the type's name.
+#[must_use]
+pub fn blueprint_type_key(package: &[u8], blueprint: &str, type_name: &str) -> Vec<u8> {
+    [package, blueprint.as_bytes(), &[0], type_name.as_bytes()].concat()
 }
 
 /// A mint whose receipt is not there to tell its place among that transaction's mints.

@@ -974,6 +974,28 @@ fn seeded_mints(history: &History) -> (Vec<(u64, u32, u64, u64)>, radixd_state_s
             )
         })
         .collect();
+    // Every minted id has its data as it stands, at its leaf's version: #1's value, #9 burned.
+    let data: Vec<(u64, u64, Option<Vec<u8>>)> = store
+        .scan_prefix(Table::NfData, badge.as_bytes())
+        .unwrap()
+        .into_iter()
+        .map(|(key, value)| {
+            let rest = &key[30..];
+            let (id, version) = rest.split_at(rest.len() - 8);
+            let n = [1, 9].into_iter().find(|n| id_key(*n) == id).unwrap();
+            let payload = radixd_index_store::decode_nf_data(&value).unwrap();
+            (
+                n,
+                u64::from_be_bytes(version.try_into().unwrap()),
+                payload.map(<[u8]>::to_vec),
+            )
+        })
+        .collect();
+    let mut expected = vec![(1, 2, Some(vec![0x5c, 0x07, 1]))];
+    if history.burned_at.contains(&2) {
+        expected.push((9, 2, None));
+    }
+    assert_eq!(data, expected);
     // Every minted id has its nf_mint row, agreeing with its place in the order.
     for (version, place, n, _) in &order {
         let key = [badge.as_bytes(), &id_key(*n)[..]].concat();
@@ -1022,5 +1044,136 @@ fn a_mint_is_dated_by_its_receipt_or_read_back_to_it_and_counted_in_order() {
             report.mint_versions_corrected
         ),
         (2, 1, 2)
+    );
+}
+
+/// A key-value entry holding `value`, unlocked.
+fn kv_entry(value: ScryptoValue) -> Vec<u8> {
+    let unit = |d| ScryptoValue::Enum {
+        discriminator: d,
+        fields: vec![],
+    };
+    scrypto_encode(&ScryptoValue::Enum {
+        discriminator: 0,
+        fields: vec![ScryptoValue::Tuple {
+            fields: vec![
+                ScryptoValue::Enum {
+                    discriminator: 1,
+                    fields: vec![value],
+                },
+                unit(0),
+            ],
+        }],
+    })
+    .unwrap()
+}
+
+#[test]
+fn schemas_blueprint_types_and_data_types_are_seeded() {
+    use radix_engine_interface::blueprints::package::{
+        BlueprintDefinition, BlueprintInterface, BlueprintType, BlueprintVersionKey,
+        IndexedStateSchema,
+    };
+    use radix_engine_interface::types::{BlueprintInfo, ObjectInfo, ObjectType, OuterObjectInfo};
+    let map_sort = |key: &[u8]| [&hash(key).0[..20], key].concat();
+    let package = node(EntityType::GlobalPackage, 4);
+    let badge = node(EntityType::GlobalNonFungibleResourceManager, 2);
+    let schema_hash = SchemaHash(Hash([3; 32]));
+    let ticket = ScopedTypeId(schema_hash, LocalTypeId::SchemaLocalIndex(2));
+    let value_of = |bytes: Vec<u8>| scrypto_decode::<ScryptoValue>(&bytes).unwrap();
+    let definition = BlueprintDefinition {
+        interface: BlueprintInterface {
+            blueprint_type: BlueprintType::Outer,
+            is_transient: false,
+            generics: vec![],
+            feature_set: index_set_new(),
+            state: IndexedStateSchema {
+                fields: None,
+                collections: vec![],
+                num_logical_partitions: 0,
+            },
+            functions: index_map_new(),
+            events: index_map_new(),
+            types: [("Ticket".to_string(), ticket)].into_iter().collect(),
+        },
+        function_exports: index_map_new(),
+        hook_exports: index_map_new(),
+    };
+    let data_type = GenericSubstitution::Local(ticket);
+    let info = ObjectInfo {
+        blueprint_info: BlueprintInfo {
+            blueprint_id: BlueprintId::new(&RESOURCE_PACKAGE, "NonFungibleResourceManager"),
+            blueprint_version:
+                radix_engine_interface::blueprints::package::BlueprintVersion::default(),
+            outer_obj_info: OuterObjectInfo::None,
+            features: index_set_new(),
+            generic_substitutions: vec![data_type.clone()],
+        },
+        object_type: ObjectType::Global {
+            modules: index_map_new(),
+        },
+    };
+    let extra = [
+        (
+            db_key(
+                &package,
+                1,
+                &map_sort(&scrypto_encode(&schema_hash).unwrap()),
+            ),
+            kv_entry(ScryptoValue::U8 { value: 9 }),
+        ),
+        (
+            db_key(
+                &package,
+                65,
+                &map_sort(&scrypto_encode(&BlueprintVersionKey::new_default("Shop")).unwrap()),
+            ),
+            kv_entry(ScryptoValue::Enum {
+                discriminator: 0,
+                fields: vec![value_of(scrypto_encode(&definition).unwrap())],
+            }),
+        ),
+        (
+            db_key(&badge, 0, &[0]),
+            scrypto_encode(&ScryptoValue::Enum {
+                discriminator: 0,
+                fields: vec![value_of(scrypto_encode(&info).unwrap())],
+            })
+            .unwrap(),
+        ),
+    ];
+    let dir = tempfile::tempdir().unwrap();
+    let _node = write_node_full(
+        &dir.path().join("node"),
+        Some(3),
+        false,
+        &extra,
+        &History::default(),
+    );
+    let view = NodeDb::open_secondary(&dir.path().join("node"), &dir.path().join("sec")).unwrap();
+    let store = Store::open(&dir.path().join("index"), true).unwrap();
+    let report =
+        radixd_state_seed::seed_with(&view, &store, 100, radixd_state_seed::DEFAULT_REWRITE_SCAN)
+            .unwrap();
+    assert_eq!(
+        (report.schemas, report.blueprint_types, report.nf_data_types),
+        (1, 1, 1)
+    );
+    assert_eq!(
+        store.lookup(Table::Schema, &[package.as_bytes(), &[3; 32][..]].concat()),
+        Ok(Some(vec![0x5c, 0x07, 9]))
+    );
+    assert_eq!(
+        store.lookup(
+            Table::BlueprintType,
+            &radixd_index_store::blueprint_type_key(package.as_bytes(), "Shop", "Ticket")
+        ),
+        Ok(Some(
+            [&[3; 32][..], &scrypto_encode(&ticket.1).unwrap()].concat()
+        ))
+    );
+    assert_eq!(
+        store.lookup(Table::NfDataType, badge.as_bytes()),
+        Ok(Some(scrypto_encode(&data_type).unwrap()))
     );
 }

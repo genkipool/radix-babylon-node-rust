@@ -7,8 +7,9 @@ use radix_engine_interface::types::{BlueprintInfo, ObjectInfo, ObjectType, Outer
 use radixd_ledger_types::{LedgerTransactionReceipt, SubstateChangeAction};
 
 use super::{
-    NotAnEntry, TypeInfoSubstate, data_type, entry_payload, entry_value, nf_data_type_writes,
-    nf_data_writes, schema_entry, schema_writes,
+    NotAnEntry, TypeInfoSubstate, blueprint_type, blueprint_type_writes, blueprint_types,
+    data_type, entry_payload, entry_value, nf_data_type_writes, nf_data_writes, schema_entry,
+    schema_writes,
 };
 use crate::tests::{node, receipt};
 
@@ -238,4 +239,105 @@ fn schemas_and_data_types_are_read_from_their_writes() {
     ]);
     assert_eq!(schema_writes(&r), vec![(package, hash, schema_bytes)]);
     assert_eq!(nf_data_type_writes(&r), vec![(nft, local)]);
+}
+
+/// A package's blueprint definition entry (`V1(BlueprintDefinition)`) naming `types`.
+fn definition(types: &[(&str, ScopedTypeId)]) -> Vec<u8> {
+    use radix_engine_interface::blueprints::package::{
+        BlueprintDefinition, BlueprintInterface, BlueprintType, IndexedStateSchema,
+    };
+    let definition = BlueprintDefinition {
+        interface: BlueprintInterface {
+            blueprint_type: BlueprintType::Outer,
+            is_transient: false,
+            generics: vec![],
+            feature_set: index_set_new(),
+            state: IndexedStateSchema {
+                fields: None,
+                collections: vec![],
+                num_logical_partitions: 0,
+            },
+            functions: index_map_new(),
+            events: index_map_new(),
+            types: types.iter().map(|(n, t)| ((*n).to_string(), *t)).collect(),
+        },
+        function_exports: index_map_new(),
+        hook_exports: index_map_new(),
+    };
+    let value: ScryptoValue = scrypto_decode(&scrypto_encode(&definition).unwrap()).unwrap();
+    entry(Some(ScryptoValue::Enum {
+        discriminator: 0,
+        fields: vec![value],
+    }))
+}
+
+#[test]
+fn a_blueprint_definition_names_its_types() {
+    use SubstateChangeAction::{Create, Delete};
+    use radix_engine_interface::blueprints::package::BlueprintVersionKey;
+    let a = ScopedTypeId(SchemaHash(Hash([1; 32])), LocalTypeId::SchemaLocalIndex(4));
+    let b = ScopedTypeId(SchemaHash(Hash([2; 32])), LocalTypeId::SchemaLocalIndex(7));
+    let entry_bytes = definition(&[("Badge", a), ("Ticket", b)]);
+    assert_eq!(blueprint_type(&entry_bytes, "Ticket"), Some(b));
+    assert_eq!(blueprint_type(&entry_bytes, "Other"), None);
+    assert_eq!(
+        blueprint_types(&entry_bytes),
+        vec![("Badge".to_string(), a), ("Ticket".to_string(), b)]
+    );
+    // Not versioned V1, or not an entry: nothing.
+    assert_eq!(blueprint_types(&entry(None)), vec![]);
+    assert_eq!(blueprint_type(&[1, 2], "Badge"), None);
+
+    let package = node(EntityType::GlobalPackage, 4);
+    let nft = node(EntityType::GlobalNonFungibleResourceManager, 2);
+    let key = |name: &str| {
+        SubstateKey::Map(scrypto_encode(&BlueprintVersionKey::new_default(name)).unwrap())
+    };
+    let r = writing(vec![
+        (
+            package,
+            65,
+            key("Shop"),
+            Create {
+                new: entry_bytes.clone(),
+            },
+        ),
+        (
+            package,
+            65,
+            key("Gone"),
+            Delete {
+                previous: entry_bytes.clone(),
+            },
+        ),
+        (
+            package,
+            65,
+            SubstateKey::Map(vec![0x5c, 0x07, 1]),
+            Create {
+                new: entry_bytes.clone(),
+            },
+        ),
+        (
+            nft,
+            65,
+            key("NotAPackage"),
+            Create {
+                new: entry_bytes.clone(),
+            },
+        ),
+        (
+            package,
+            64,
+            key("OtherPartition"),
+            Create { new: entry_bytes },
+        ),
+    ]);
+    assert_eq!(
+        blueprint_type_writes(&r),
+        vec![
+            (package, "Shop".to_string(), "Badge".to_string(), a),
+            (package, "Shop".to_string(), "Ticket".to_string(), b)
+        ]
+    );
 }

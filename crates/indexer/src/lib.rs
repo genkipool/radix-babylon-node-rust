@@ -10,13 +10,15 @@ pub use pipeline::{
 
 use radix_common::prelude::*;
 use radixd_index_store::{
-    Batch, CREATION_ORDER_UNKNOWN, Store, StoreError, Table, decode_nf_entry, entity_vault_value,
-    nf_entry_value, nf_location_value, nf_mint_order_key, nf_mint_value, nf_order_key,
-    nf_order_value, vault_balance_value, vault_history_key,
+    Batch, CREATION_ORDER_UNKNOWN, Store, StoreError, Table, blueprint_type_key, decode_nf_entry,
+    entity_vault_value, nf_data_key, nf_data_value, nf_entry_value, nf_location_value,
+    nf_mint_order_key, nf_mint_value, nf_order_key, nf_order_value, vault_balance_value,
+    vault_history_key,
 };
 use radixd_ingest::{
-    Ancestry, AncestryError, ChangeError, FeeError, burned_ids, entity_changes, fee_paid,
-    fungible_vault_changes, minted_ids, non_fungible_changes, non_fungible_vault_changes, tip_paid,
+    Ancestry, AncestryError, ChangeError, FeeError, blueprint_type_writes, burned_ids,
+    entity_changes, fee_paid, fungible_vault_changes, minted_ids, nf_data_type_writes,
+    nf_data_writes, non_fungible_changes, non_fungible_vault_changes, schema_writes, tip_paid,
     vault_creation_order, vault_id_changes,
 };
 use radixd_ledger_types::LedgerTransactionReceipt;
@@ -191,6 +193,7 @@ fn index_one(
     index_vault_ids(batch, version, receipt, entries)?;
     index_locations(batch, version, receipt, ancestry)?;
     index_mints(batch, version, receipt, entries)?;
+    index_data(batch, version, receipt)?;
     let mut touched: IndexSet<NodeId> = index_set_new();
     for c in entity_changes(receipt, ancestry).map_err(|e| IndexError::Changes(version, e))? {
         touched.insert(c.entity);
@@ -295,6 +298,46 @@ fn index_mints(
             Table::NfMintOrder,
             nf_mint_order_key(resource.as_bytes(), version, place, &key),
             count.to_be_bytes().to_vec(),
+        );
+    }
+    Ok(())
+}
+
+/// Each id's data as written, and the schemas, blueprint types and resource data types that
+/// let it be read as the Gateway writes it.
+fn index_data(
+    batch: &mut Batch,
+    version: u64,
+    receipt: &LedgerTransactionReceipt,
+) -> Result<(), IndexError> {
+    for (resource, id, payload) in
+        nf_data_writes(receipt).map_err(|e| IndexError::Changes(version, e))?
+    {
+        batch.put(
+            Table::NfData,
+            nf_data_key(resource.as_bytes(), &id, version),
+            nf_data_value(payload.as_deref()),
+        );
+    }
+    for (node, hash, schema) in schema_writes(receipt) {
+        batch.put(
+            Table::Schema,
+            [node.as_bytes(), &hash.0.0[..]].concat(),
+            schema,
+        );
+    }
+    for (package, blueprint, name, ScopedTypeId(hash, type_id)) in blueprint_type_writes(receipt) {
+        batch.put(
+            Table::BlueprintType,
+            blueprint_type_key(package.as_bytes(), &blueprint, &name),
+            [&hash.0.0[..], &scrypto_encode(&type_id).unwrap_or_default()].concat(),
+        );
+    }
+    for (resource, data_type) in nf_data_type_writes(receipt) {
+        batch.put(
+            Table::NfDataType,
+            resource.as_bytes().to_vec(),
+            scrypto_encode(&data_type).unwrap_or_default(),
         );
     }
     Ok(())
@@ -657,6 +700,141 @@ mod tests {
         assert_eq!(location(2), (22, None));
     }
 
+    /// Adds to `receipt` a blueprint definition of `package` naming `ticket`, and `nft`'s
+    /// `TypeInfo` with `data_type`.
+    fn add_types(
+        receipt: &mut LedgerTransactionReceipt,
+        (nft, package): (NodeId, NodeId),
+        ticket: ScopedTypeId,
+        data_type: GenericSubstitution,
+    ) {
+        use radix_engine_interface::blueprints::package::BlueprintVersionKey;
+        use radixd_ledger_types::SubstateChangeAction::Create;
+        let as_value = |bytes: Vec<u8>| scrypto_decode::<ScryptoValue>(&bytes).unwrap();
+        let v1 = |bytes| ScryptoValue::Enum {
+            discriminator: 0,
+            fields: vec![as_value(bytes)],
+        };
+        let kv = |value: ScryptoValue| {
+            scrypto_encode(&ScryptoValue::Enum {
+                discriminator: 0,
+                fields: vec![ScryptoValue::Tuple {
+                    fields: vec![
+                        ScryptoValue::Enum {
+                            discriminator: 1,
+                            fields: vec![value],
+                        },
+                        ScryptoValue::Enum {
+                            discriminator: 0,
+                            fields: vec![],
+                        },
+                    ],
+                }],
+            })
+            .unwrap()
+        };
+        let (definition, info) = type_fixtures(ticket, data_type);
+        let mut defined = index_map_new();
+        defined.insert(
+            SubstateKey::Map(scrypto_encode(&BlueprintVersionKey::new_default("Shop")).unwrap()),
+            Create {
+                new: kv(v1(scrypto_encode(&definition).unwrap())),
+            },
+        );
+        let mut package_parts = index_map_new();
+        package_parts.insert(PartitionNumber(65), defined);
+        receipt
+            .state_changes
+            .substate_level_changes
+            .by_node_id
+            .insert(package, package_parts);
+        let mut type_info = index_map_new();
+        type_info.insert(
+            SubstateKey::Field(0),
+            Create {
+                new: scrypto_encode(&v1(scrypto_encode(&info).unwrap())).unwrap(),
+            },
+        );
+        receipt
+            .state_changes
+            .substate_level_changes
+            .by_node_id
+            .get_mut(&nft)
+            .unwrap()
+            .insert(PartitionNumber(0), type_info);
+    }
+
+    /// A blueprint definition naming `ticket`, and a resource's object info whose data type is
+    /// `data_type`.
+    fn type_fixtures(
+        ticket: ScopedTypeId,
+        data_type: GenericSubstitution,
+    ) -> (
+        radix_engine_interface::blueprints::package::BlueprintDefinition,
+        radix_engine_interface::types::ObjectInfo,
+    ) {
+        use radix_engine_interface::blueprints::package::{
+            BlueprintDefinition, BlueprintInterface, BlueprintType, BlueprintVersion,
+            IndexedStateSchema,
+        };
+        use radix_engine_interface::types::{
+            BlueprintInfo, ObjectInfo, ObjectType, OuterObjectInfo,
+        };
+        let definition = BlueprintDefinition {
+            interface: BlueprintInterface {
+                blueprint_type: BlueprintType::Outer,
+                is_transient: false,
+                generics: vec![],
+                feature_set: index_set_new(),
+                state: IndexedStateSchema {
+                    fields: None,
+                    collections: vec![],
+                    num_logical_partitions: 0,
+                },
+                functions: index_map_new(),
+                events: index_map_new(),
+                types: [("Ticket".to_string(), ticket)].into_iter().collect(),
+            },
+            function_exports: index_map_new(),
+            hook_exports: index_map_new(),
+        };
+        let info = ObjectInfo {
+            blueprint_info: BlueprintInfo {
+                blueprint_id: BlueprintId::new(&RESOURCE_PACKAGE, "NonFungibleResourceManager"),
+                blueprint_version: BlueprintVersion::default(),
+                outer_obj_info: OuterObjectInfo::None,
+                features: index_set_new(),
+                generic_substitutions: vec![data_type],
+            },
+            object_type: ObjectType::Global {
+                modules: index_map_new(),
+            },
+        };
+        (definition, info)
+    }
+
+    /// A key-value entry substate holding a `u8` (unlocked), or empty and locked (burned).
+    fn kv_entry(value: Option<u8>) -> Vec<u8> {
+        let unit = |d| ScryptoValue::Enum {
+            discriminator: d,
+            fields: vec![],
+        };
+        let (option, lock) = value.map_or((unit(0), unit(1)), |v| {
+            let some = ScryptoValue::Enum {
+                discriminator: 1,
+                fields: vec![ScryptoValue::U8 { value: v }],
+            };
+            (some, unit(0))
+        });
+        scrypto_encode(&ScryptoValue::Enum {
+            discriminator: 0,
+            fields: vec![ScryptoValue::Tuple {
+                fields: vec![option, lock],
+            }],
+        })
+        .unwrap()
+    }
+
     /// A receipt minting `ns` of `resource`, in that order (created data entries).
     fn mint(resource: NodeId, ns: &[u64]) -> LedgerTransactionReceipt {
         let mut r = empty_receipt();
@@ -665,7 +843,7 @@ mod tests {
             keys.insert(
                 SubstateKey::Map(scrypto_encode(&NonFungibleLocalId::integer(*n)).unwrap()),
                 radixd_ledger_types::SubstateChangeAction::Create {
-                    new: vec![0x5c, 0x21, 0x00],
+                    new: kv_entry(Some(1)),
                 },
             );
         }
@@ -748,6 +926,96 @@ mod tests {
         assert_eq!(minted_at(a, 1), (10, 1));
         assert_eq!(minted_at(b, 1), (11, 1));
         assert_eq!(minted_at(b, 9), (13, 1));
+    }
+
+    #[test]
+    fn data_writes_and_schemas_are_kept_by_version() {
+        #![allow(clippy::unwrap_used, reason = "test")]
+        use radixd_index_store::{decode_nf_data, nf_data_key};
+        use radixd_ledger_types::SubstateChangeAction::{Create, Update};
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path(), false).unwrap();
+        let nft = node(EntityType::GlobalNonFungibleResourceManager, 2);
+        let id = scrypto_encode(&NonFungibleLocalId::integer(1)).unwrap();
+        let entry = kv_entry;
+        let writing = |change| {
+            let mut r = empty_receipt();
+            let mut keys = index_map_new();
+            keys.insert(SubstateKey::Map(id.clone()), change);
+            let mut parts = index_map_new();
+            parts.insert(PartitionNumber(65), keys);
+            r.state_changes
+                .substate_level_changes
+                .by_node_id
+                .insert(nft, parts);
+            r
+        };
+        let hash = SchemaHash(Hash([5; 32]));
+        let mut minted = writing(Create {
+            new: entry(Some(7)),
+        });
+        let mut schemas = index_map_new();
+        schemas.insert(
+            SubstateKey::Map(scrypto_encode(&hash).unwrap()),
+            Create {
+                new: entry(Some(3)),
+            },
+        );
+        minted
+            .state_changes
+            .substate_level_changes
+            .by_node_id
+            .get_mut(&nft)
+            .unwrap()
+            .insert(PartitionNumber(1), schemas);
+        let burned = writing(Update {
+            new: entry(None),
+            previous: entry(Some(7)),
+        });
+        // The same receipt names a blueprint's type and the resource's data type.
+        let package = node(EntityType::GlobalPackage, 4);
+        let ticket = ScopedTypeId(hash, LocalTypeId::SchemaLocalIndex(2));
+        let data_type = GenericSubstitution::Local(ticket);
+        add_types(&mut minted, (nft, package), ticket, data_type.clone());
+        store
+            .commit(
+                &stretch_batch(
+                    &[(10, minted), (11, burned)],
+                    &mut Ancestry::default(),
+                    Some(&store),
+                )
+                .unwrap(),
+            )
+            .unwrap();
+        let data = |v| {
+            store
+                .lookup(Table::NfData, &nf_data_key(nft.as_bytes(), &id, v))
+                .unwrap()
+        };
+        assert_eq!(
+            data(10).as_deref().and_then(decode_nf_data),
+            Some(Some(&[0x5c, 0x07, 7][..]))
+        );
+        assert_eq!(data(11).as_deref().and_then(decode_nf_data), Some(None));
+        assert_eq!(
+            store
+                .lookup(Table::Schema, &[nft.as_bytes(), &hash.0.0[..]].concat())
+                .unwrap(),
+            Some(vec![0x5c, 0x07, 3])
+        );
+        assert_eq!(
+            store
+                .lookup(
+                    Table::BlueprintType,
+                    &blueprint_type_key(package.as_bytes(), "Shop", "Ticket")
+                )
+                .unwrap(),
+            Some([&hash.0.0[..], &scrypto_encode(&ticket.1).unwrap()].concat())
+        );
+        assert_eq!(
+            store.lookup(Table::NfDataType, nft.as_bytes()).unwrap(),
+            Some(scrypto_encode(&data_type).unwrap())
+        );
     }
 
     /// A fungible vault's balance field holding `amount`, as the engine encodes it:

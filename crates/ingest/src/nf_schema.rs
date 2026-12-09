@@ -61,7 +61,8 @@ pub fn blueprint_definition_key(blueprint: &str) -> Vec<u8> {
 
 /// The value inside a key-value entry substate (`V1 { value: Option<V>, lock_status }`), as SBOR
 /// of its own; `None` when the entry is empty or does not decode.
-fn entry_value(entry: &[u8]) -> Option<Vec<u8>> {
+#[must_use]
+pub fn entry_value(entry: &[u8]) -> Option<Vec<u8>> {
     let ScryptoValue::Enum {
         discriminator: 0,
         fields,

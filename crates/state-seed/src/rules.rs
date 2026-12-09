@@ -6,7 +6,10 @@
 use radix_common::crypto::hash;
 use radix_common::prelude::*;
 use radixd_index_store::{CREATION_ORDER_UNKNOWN, Table, entity_vault_value};
-use radixd_ingest::{fungible_vault_amount, is_burned_entry, vault_resource};
+use radixd_ingest::{
+    blueprint_types, data_type, entry_payload, entry_value, fungible_vault_amount, is_burned_entry,
+    vault_resource,
+};
 use radixd_ledger_types::{LedgerHashes, decode_identifiers, decode_receipt, is_epoch_change};
 use sbor::define_single_versioned;
 
@@ -67,6 +70,18 @@ pub fn substate_key(key: &[u8]) -> Result<(NodeId, u8, &[u8]), SeedError> {
     Ok((NodeId(node), partition, sort))
 }
 
+/// An id's entry in its resource's data, there since its mint (a burn leaves a tombstone,
+/// `burned`): `id` its SBOR, `sort` the key as stored, `payload` its value (`None` when
+/// emptied).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DataEntry {
+    pub resource: NodeId,
+    pub id: Vec<u8>,
+    pub sort: Vec<u8>,
+    pub burned: bool,
+    pub payload: Option<Vec<u8>>,
+}
+
 /// What one substate says about a vault.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VaultFact {
@@ -82,13 +97,24 @@ pub enum VaultFact {
         id: Vec<u8>,
         sort: Vec<u8>,
     },
-    /// An id's entry in its resource's data, there since its mint (a burn leaves a tombstone,
-    /// `burned`): `id` its SBOR, `sort` the key as stored.
-    Data {
+    /// An id's entry in its resource's data.
+    Data(DataEntry),
+    /// A schema a node stores (its schema partition), as SBOR.
+    Schema {
+        node: NodeId,
+        hash: SchemaHash,
+        schema: Vec<u8>,
+    },
+    /// The types a package blueprint's interface names.
+    BlueprintTypes {
+        package: NodeId,
+        blueprint: String,
+        types: Vec<(String, ScopedTypeId)>,
+    },
+    /// A non-fungible resource's data type, from its `TypeInfo`.
+    DataType {
         resource: NodeId,
-        id: Vec<u8>,
-        sort: Vec<u8>,
-        burned: bool,
+        data_type: GenericSubstitution,
     },
 }
 
@@ -102,6 +128,15 @@ pub fn vault_fact(key: &[u8], value: &[u8]) -> Result<Option<VaultFact>, SeedErr
     let kind = key
         .get(1 + HASHED_PREFIX)
         .and_then(|b| EntityType::from_repr(*b));
+    let partition_byte = key.get(1 + HASHED_PREFIX + NodeId::LENGTH).copied();
+    if partition_byte == Some(radixd_ingest::SCHEMAS_PARTITION) {
+        return schema_fact(key, value);
+    }
+    if kind == Some(EntityType::GlobalPackage)
+        && partition_byte == Some(radixd_ingest::BLUEPRINT_DEFINITIONS_PARTITION)
+    {
+        return blueprint_fact(key, value);
+    }
     if !matches!(
         kind,
         Some(
@@ -114,6 +149,12 @@ pub fn vault_fact(key: &[u8], value: &[u8]) -> Result<Option<VaultFact>, SeedErr
     }
     let (node, partition, sort) = substate_key(key)?;
     if kind == Some(EntityType::GlobalNonFungibleResourceManager) {
+        if partition == TYPE_INFO_PARTITION && sort == FIELD_ZERO {
+            return Ok(data_type(value).map(|data_type| VaultFact::DataType {
+                resource: node,
+                data_type,
+            }));
+        }
         if partition != NF_DATA_PARTITION {
             return Ok(None);
         }
@@ -123,12 +164,13 @@ pub fn vault_fact(key: &[u8], value: &[u8]) -> Result<Option<VaultFact>, SeedErr
         if hash(id).0.get(..HASHED_PREFIX) != Some(prefix) {
             return Err(SeedError::BadIdKey(node));
         }
-        return Ok(Some(VaultFact::Data {
+        return Ok(Some(VaultFact::Data(DataEntry {
             resource: node,
             id: id.to_vec(),
             sort: sort.to_vec(),
             burned: is_burned_entry(value),
-        }));
+            payload: entry_payload(value).map_err(|_| SeedError::BadIdKey(node))?,
+        })));
     }
     if partition == ID_INDEX_PARTITION && kind == Some(EntityType::InternalNonFungibleVault) {
         let (prefix, id) = sort
@@ -168,6 +210,42 @@ pub fn vault_fact(key: &[u8], value: &[u8]) -> Result<Option<VaultFact>, SeedErr
         }
         _ => Ok(None),
     }
+}
+
+/// A map entry's key behind its hash prefix, checked.
+fn map_key(node: NodeId, sort: &[u8]) -> Result<&[u8], SeedError> {
+    let (prefix, key) = sort
+        .split_at_checked(HASHED_PREFIX)
+        .ok_or(SeedError::BadIdKey(node))?;
+    if hash(key).0.get(..HASHED_PREFIX) != Some(prefix) {
+        return Err(SeedError::BadIdKey(node));
+    }
+    Ok(key)
+}
+
+/// A schema partition's entry: the schema under its hash. Entries that are not one (an empty
+/// entry, another key) give nothing.
+fn schema_fact(key: &[u8], value: &[u8]) -> Result<Option<VaultFact>, SeedError> {
+    let (node, _, sort) = substate_key(key)?;
+    let Ok(hash) = scrypto_decode::<SchemaHash>(map_key(node, sort)?) else {
+        return Ok(None);
+    };
+    Ok(entry_value(value).map(|schema| VaultFact::Schema { node, hash, schema }))
+}
+
+/// A package's blueprint definition: the types its interface names.
+fn blueprint_fact(key: &[u8], value: &[u8]) -> Result<Option<VaultFact>, SeedError> {
+    let (package, _, sort) = substate_key(key)?;
+    let Ok(version_key) = scrypto_decode::<
+        radix_engine_interface::blueprints::package::BlueprintVersionKey,
+    >(map_key(package, sort)?) else {
+        return Ok(None);
+    };
+    Ok(Some(VaultFact::BlueprintTypes {
+        package,
+        blueprint: version_key.blueprint,
+        types: blueprint_types(value),
+    }))
 }
 
 /// The `substates` key of field 0 of `partition` of `node` (the tree is keyed the same way).
