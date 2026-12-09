@@ -16,6 +16,7 @@ radixd-indexer = { version = "0.0.1", path = "../indexer" }
 radixd-ingest = { version = "0.0.1", path = "../ingest" }
 serde = { version = "1.0.229", features = ["derive"] }
 hex = "0.4.3"
+base64 = "0.23.1"
 serde_json = "1.0.156"
 sbor = { version = "=1.4.0", git = "https://github.com/radixdlt/radixdlt-scrypto", rev = "25e5fff46a7037d460f4f135647a8233e2360195" }
 serde_path_to_error = "0.1.20"

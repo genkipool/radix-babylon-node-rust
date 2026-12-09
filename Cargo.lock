@@ -1467,6 +1467,7 @@ name = "radixd-api-compat"
 version = "0.0.1"
 dependencies = [
  "axum",
+ "base64",
  "hex",
  "radix-common",
  "radix-engine-interface",

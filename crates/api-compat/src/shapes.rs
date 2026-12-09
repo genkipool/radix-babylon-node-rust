@@ -280,6 +280,34 @@ impl Shape for StateEntityMetadataPageRequest {
     const REQUIRED: &'static [&'static str] = &["address"];
 }
 
+/// `StateAccountResourcePreferencesPageRequest`.
+#[derive(Debug, Deserialize)]
+#[expect(dead_code, reason = "read only for its shape")]
+pub struct StateAccountResourcePreferencesPageRequest {
+    at_ledger_state: Option<LedgerStateSelector>,
+    cursor: Option<String>,
+    limit_per_page: Option<i32>,
+    account_address: Option<String>,
+}
+
+impl Shape for StateAccountResourcePreferencesPageRequest {
+    const REQUIRED: &'static [&'static str] = &["account_address"];
+}
+
+/// `StateAccountAuthorizedDepositorsPageRequest`.
+#[derive(Debug, Deserialize)]
+#[expect(dead_code, reason = "read only for its shape")]
+pub struct StateAccountAuthorizedDepositorsPageRequest {
+    at_ledger_state: Option<LedgerStateSelector>,
+    cursor: Option<String>,
+    limit_per_page: Option<i32>,
+    account_address: Option<String>,
+}
+
+impl Shape for StateAccountAuthorizedDepositorsPageRequest {
+    const REQUIRED: &'static [&'static str] = &["account_address"];
+}
+
 impl Shape for StateKeyValueStoreKeysRequest {
     const REQUIRED: &'static [&'static str] = &["key_value_store_address"];
 }

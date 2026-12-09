@@ -41,6 +41,8 @@ use crate::non_fungibles::{
 };
 use crate::shapes;
 
+#[path = "http_account_rules.rs"]
+mod account_rules;
 #[path = "http_details.rs"]
 mod details;
 #[path = "http_kv.rs"]
@@ -405,6 +407,14 @@ pub fn router(state: Arc<ApiState>) -> Router {
         .route("/state/key-value-store/data", post(kv::kv_data))
         .route("/state/entity/page/metadata", post(metadata::metadata))
         .route("/state/entity/details", post(details::details))
+        .route(
+            "/state/account/page/resource-preferences",
+            post(account_rules::resource_preferences),
+        )
+        .route(
+            "/state/account/page/authorized-depositors",
+            post(account_rules::authorized_depositors),
+        )
         .route("/state/entity/page/fungible-vaults", post(fungible_vaults))
         .route("/state/entity/page/non-fungibles", post(non_fungibles))
         .route(
