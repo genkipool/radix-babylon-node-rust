@@ -1,0 +1,54 @@
+# Heavy QA gates that do not belong on every push (docs/CI-BUDGET.md):
+# mutation testing today; Miri, sanitizers, long fuzzing, Kani and Quint join in later phases.
+name: monthly-heavy
+on:
+  schedule:
+    - cron: "11 3 1 * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: monthly-heavy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  mutants:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchain (pinned by rust-toolchain.toml)
+        run: rustup show active-toolchain
+      - name: Cache cargo-mutants
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin
+          key: heavy-tools-${{ runner.os }}-mutants27.1.0-${{ hashFiles('rust-toolchain.toml') }}
+      - name: Cache Cargo registry and target
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: heavy-cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          restore-keys: |
+            heavy-cargo-${{ runner.os }}-
+      - name: Install cargo-mutants
+        run: command -v cargo-mutants >/dev/null || cargo install --locked cargo-mutants@27.1.0
+      - name: Run mutation tests
+        env:
+          MUTANTS_JOBS: "2"
+        run: ./scripts/qa/mutants.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: mutants-report
+          path: target/mutants
+          retention-days: 14

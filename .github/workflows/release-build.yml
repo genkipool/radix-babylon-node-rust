@@ -1,0 +1,60 @@
+# Verifies the Ubuntu 22.04 release build script (glibc <= 2.35) for x86_64 and aarch64.
+# Runs on main when Rust/build inputs change, weekly, or on manual dispatch.
+name: release-build
+on:
+  push:
+    branches: [main]
+    paths:
+      - Cargo.toml
+      - Cargo.lock
+      - rust-toolchain.toml
+      - "crates/**"
+      - "scripts/build/**"
+      - .github/workflows/release-build.yml
+  schedule:
+    - cron: "23 4 * * 0"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: release-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86_64, aarch64]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Cache release build container state
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .release-cache
+          key: release-build-${{ matrix.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'scripts/build/radixd.sh') }}
+          restore-keys: |
+            release-build-${{ matrix.arch }}-
+      - name: Build in Ubuntu 22.04 container
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          mkdir -p "$PWD/.release-cache" "$PWD/target/dist"
+          docker run --rm \
+            -e ARCH="$ARCH" \
+            -v "$PWD:/src:ro" \
+            -v "$PWD/.release-cache:/cache" \
+            -v "$PWD/target/dist:/out" \
+            ubuntu:22.04 bash /src/scripts/build/radixd.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: radixd-${{ matrix.arch }}
+          path: target/dist/radixd-${{ matrix.arch }}
+          retention-days: 7
