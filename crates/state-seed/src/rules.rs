@@ -7,8 +7,8 @@ use radix_common::crypto::hash;
 use radix_common::prelude::*;
 use radixd_index_store::{CREATION_ORDER_UNKNOWN, Table, entity_vault_value};
 use radixd_ingest::{
-    blueprint_types, data_type, entry_payload, entry_value, fungible_vault_amount, id_type,
-    is_burned_entry, vault_resource,
+    blueprint_types, data_type, entry_parts, entry_payload, entry_value, fungible_vault_amount,
+    id_type, is_burned_entry, kv_types, vault_resource,
 };
 use radixd_ledger_types::{LedgerHashes, decode_identifiers, decode_receipt, is_epoch_change};
 use sbor::define_single_versioned;
@@ -82,6 +82,17 @@ pub struct DataEntry {
     pub payload: Option<Vec<u8>>,
 }
 
+/// A key-value store's entry as it stands: `key` its SBOR, `sort` the key as stored (behind
+/// its hash prefix), `value` its payload (`None` when emptied).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KvEntry {
+    pub store: NodeId,
+    pub key: Vec<u8>,
+    pub sort: Vec<u8>,
+    pub value: Option<Vec<u8>>,
+    pub locked: bool,
+}
+
 /// What one substate says about a vault.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VaultFact {
@@ -121,6 +132,37 @@ pub enum VaultFact {
         resource: NodeId,
         data_type: GenericSubstitution,
     },
+    /// A key-value store's entry.
+    Kv(KvEntry),
+    /// A key-value store's key and value types, from its `TypeInfo`.
+    KvType {
+        store: NodeId,
+        types: (GenericSubstitution, GenericSubstitution),
+    },
+}
+
+/// A key-value store's substate: its type, or one of its entries.
+fn kv_fact(key: &[u8], value: &[u8]) -> Result<Option<VaultFact>, SeedError> {
+    let (store, partition, sort) = substate_key(key)?;
+    if partition == TYPE_INFO_PARTITION && sort == FIELD_ZERO {
+        return Ok(kv_types(value).map(|types| VaultFact::KvType { store, types }));
+    }
+    if partition != MAIN_PARTITION {
+        return Ok(None);
+    }
+    let bad = || SeedError::BadIdKey(store);
+    let (prefix, key) = sort.split_at_checked(HASHED_PREFIX).ok_or_else(bad)?;
+    if hash(key).0.get(..HASHED_PREFIX) != Some(prefix) {
+        return Err(bad());
+    }
+    let (value, locked) = entry_parts(value).map_err(|_| bad())?;
+    Ok(Some(VaultFact::Kv(KvEntry {
+        store,
+        key: key.to_vec(),
+        sort: sort.to_vec(),
+        value,
+        locked,
+    })))
 }
 
 /// The vault fact one substate gives, if any.
@@ -141,6 +183,9 @@ pub fn vault_fact(key: &[u8], value: &[u8]) -> Result<Option<VaultFact>, SeedErr
         && partition_byte == Some(radixd_ingest::BLUEPRINT_DEFINITIONS_PARTITION)
     {
         return blueprint_fact(key, value);
+    }
+    if kind == Some(EntityType::InternalKeyValueStore) {
+        return kv_fact(key, value);
     }
     if !matches!(
         kind,
