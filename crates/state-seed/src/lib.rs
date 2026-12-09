@@ -22,7 +22,8 @@ use radixd_index_store::{
 };
 use radixd_indexer::seed_end;
 use radixd_ingest::{
-    burned_ids, minted_ids, storage_order_place, vault_creation_order, vault_id_changes,
+    burned_ids, minted_ids, nf_data_writes, storage_order_place, vault_creation_order,
+    vault_id_changes,
 };
 use radixd_ledger_types::{LedgerHashes, RoundInfo, round_update};
 
@@ -200,6 +201,13 @@ pub struct SeedReport {
     pub mint_versions_corrected: u64,
     pub mint_versions_unverifiable: u64,
     pub mint_scan_versions: u64,
+    /// Data versions (each id's `nf_data` row, at its leaf's version: the same leaf as its
+    /// `nf_mint` row) checked in the same passes: the receipt at the leaf writes the id's data;
+    /// moved back to the last receipt that did (read back with the mints, which end at the
+    /// mint, itself a data write); or left at the leaf's (pruned receipts, or past the scan).
+    pub data_versions_confirmed: u64,
+    pub data_versions_corrected: u64,
+    pub data_versions_unverifiable: u64,
     /// Schemas nodes store, types named by blueprint interfaces, and non-fungible resources'
     /// data types, for reading ids' data as the Gateway does.
     pub schemas: u64,
@@ -577,7 +585,8 @@ fn data_rows(
 ) -> Result<(), SeedFailure> {
     let leaf = node.upsert_version(tip, (node_key(&resource), NF_DATA_PARTITION, sort))?;
     let key = [resource.as_bytes(), &id[..]].concat();
-    // The data as it stands, from its last write; earlier values are not in the node's state.
+    // The data as it stands, at its leaf's version until the mint check dates its last real
+    // write; earlier values are not in the node's state.
     out.push((
         Table::NfData,
         nf_data_key(resource.as_bytes(), &id, leaf),
@@ -985,9 +994,24 @@ fn mint_events(
         .collect())
 }
 
+/// What a receipt writes to ids' data: each id's `nf_mint` key (resource ‖ id).
+fn data_events(
+    receipt: &radixd_ledger_types::LedgerTransactionReceipt,
+    version: u64,
+) -> Result<HashSet<Vec<u8>>, SeedFailure> {
+    let written = nf_data_writes(receipt)
+        .map_err(|e| SeedFailure::Rule(SeedError::Receipt(format!("{version}: {e:?}"))))?;
+    Ok(written
+        .into_iter()
+        .map(|(resource, id, _)| [resource.as_bytes(), &id[..]].concat())
+        .collect())
+}
+
 /// Checks every seeded mint version (its leaf's) against the receipt at that version, taking
 /// the id's place among that receipt's mints; the ones whose leaf was written since are read
-/// back to the receipt that minted them.
+/// back to the receipt that minted them. Each id's data version (the same leaf) is checked in
+/// the same reads: kept where that receipt writes the data, else moved back to the last
+/// receipt that did, found reading back before the mint (a mint writes the data).
 fn verify_mint_versions(
     node: &NodeDb,
     store: &Store,
@@ -995,6 +1019,7 @@ fn verify_mint_versions(
     report: &mut SeedReport,
 ) -> Result<(), SeedFailure> {
     let mut pending: HashMap<Vec<u8>, u64> = HashMap::new();
+    let mut data_pending: HashMap<Vec<u8>, u64> = HashMap::new();
     let mut out = Chunked::new(store);
     for piece in pieces(store, Table::NfMint) {
         let mut by_version: BTreeMap<u64, Vec<Vec<u8>>> = BTreeMap::new();
@@ -1006,10 +1031,17 @@ fn verify_mint_versions(
         for (version, keys) in by_version {
             let Some(receipt) = decoded_receipt(node, version)? else {
                 report.mint_versions_unverifiable += keys.len() as u64;
+                report.data_versions_unverifiable += keys.len() as u64;
                 continue;
             };
             let events = mint_events(&receipt, version)?;
+            let data = data_events(&receipt, version)?;
             for key in keys {
+                if data.contains(&key) {
+                    report.data_versions_confirmed += 1;
+                } else {
+                    data_pending.insert(key.clone(), version);
+                }
                 match events.get(&key) {
                     Some(place) => {
                         report.mint_versions_confirmed += 1;
@@ -1022,8 +1054,9 @@ fn verify_mint_versions(
             }
         }
     }
-    let top = pending.values().max().copied();
+    let top = pending.values().chain(data_pending.values()).max().copied();
     let mut read = 0u64;
+    let mut moves = Vec::new();
     if let Some(top) = top.filter(|_| rewrite_scan > 0) {
         node.receipts_back(top, |version, bytes| {
             let receipt = radixd_ledger_types::decode_receipt(bytes)
@@ -1036,13 +1069,36 @@ fn verify_mint_versions(
                     out.push((Table::NfMint, key, nf_mint_value(version, place)))?;
                 }
             }
-            Ok(pending.is_empty() || read >= rewrite_scan)
+            if !data_pending.is_empty() {
+                for key in data_events(&receipt, version)? {
+                    if let Some(leaf) = data_pending.remove(&key) {
+                        if leaf > version {
+                            report.data_versions_corrected += 1;
+                            moves.push(data_move(&key, leaf, version));
+                        } else {
+                            data_pending.insert(key, leaf);
+                        }
+                    }
+                }
+            }
+            Ok((pending.is_empty() && data_pending.is_empty()) || read >= rewrite_scan)
         })?;
     }
     report.mint_scan_versions = read;
     report.mint_versions_unverifiable += pending.len() as u64;
+    report.data_versions_unverifiable += data_pending.len() as u64;
     out.flush()?;
+    for chunk in moves.chunks(1_000) {
+        store.seed_moves(chunk)?;
+    }
     Ok(())
+}
+
+/// The move of an id's data row (`nf_mint` key `key`) from its leaf's version to its last real
+/// write.
+fn data_move(key: &[u8], leaf: u64, real: u64) -> (Table, Vec<u8>, Vec<u8>) {
+    let at = |v: u64| [key, &v.to_be_bytes()[..]].concat();
+    (Table::NfData, at(leaf), at(real))
 }
 
 /// Each resource's ids in mint order, with its running count of minted ids, from the checked

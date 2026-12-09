@@ -123,6 +123,7 @@ fn receipt_changing(
     touched: &[NodeId],
     burned: Option<NodeId>,
     minted: Option<(NodeId, &[u64])>,
+    updated: Option<NodeId>,
 ) -> Vec<u8> {
     let events = if epoch_change {
         vec![ApplicationEvent {
@@ -208,9 +209,26 @@ fn receipt_changing(
         for n in ids {
             data.insert(
                 SubstateKey::Map(id_key(*n)),
-                SubstateChangeAction::Create { new: unit() },
+                SubstateChangeAction::Create {
+                    new: live_data(resource).1,
+                },
             );
         }
+    }
+    // #1's data written again (what is written does not matter to the seed, only that it is).
+    if let Some(resource) = updated {
+        by_node_id
+            .entry(resource)
+            .or_insert_with(index_map_new)
+            .entry(PartitionNumber(65))
+            .or_insert_with(index_map_new)
+            .insert(
+                SubstateKey::Map(id_key(1)),
+                SubstateChangeAction::Update {
+                    new: live_data(resource).1,
+                    previous: live_data(resource).1,
+                },
+            );
     }
     let receipt = LedgerTransactionReceiptV1 {
         outcome: LedgerTransactionOutcome::Success,
@@ -455,6 +473,8 @@ struct History {
     minted_at: Vec<(u64, Vec<u64>)>,
     /// Receipts that create metadata entries (entity, key's SBOR), in that order.
     metadata_created_at: Vec<MetadataCreated>,
+    /// Receipts that write the badge's id #1's data again (not a mint).
+    data_updated_at: Vec<u64>,
 }
 
 fn write_node_full(
@@ -528,6 +548,7 @@ fn write_node_full(
                 .iter()
                 .find(|(at, _)| *at == v)
                 .map(|(_, ids)| (badge, &ids[..])),
+            history.data_updated_at.contains(&v).then_some(badge),
         );
         db.put_cf(
             cf(RECEIPTS),
@@ -815,6 +836,7 @@ fn a_leaf_version_the_receipt_confirms_is_kept() {
         burned_at: Vec::new(),
         minted_at: Vec::new(),
         metadata_created_at: Vec::new(),
+        data_updated_at: Vec::new(),
     });
     assert_eq!(version, 4);
     // The non-fungible vault's count, written when its receipt created it, is confirmed too.
@@ -832,6 +854,7 @@ fn a_rewrite_without_change_moves_back_to_the_last_real_change() {
         burned_at: Vec::new(),
         minted_at: Vec::new(),
         metadata_created_at: Vec::new(),
+        data_updated_at: Vec::new(),
     });
     assert_eq!(version, 2);
     assert_eq!(
@@ -854,6 +877,7 @@ fn without_an_account_change_index_the_receipts_are_read_back_to_the_last_real_c
         burned_at: Vec::new(),
         minted_at: Vec::new(),
         metadata_created_at: Vec::new(),
+        data_updated_at: Vec::new(),
     };
     let (version, report) = seeded_balance_version(&history);
     assert_eq!(version, 2);
@@ -882,6 +906,7 @@ fn the_scan_stops_at_a_pruned_receipt_and_leaves_the_leaf_version() {
         burned_at: Vec::new(),
         minted_at: Vec::new(),
         metadata_created_at: Vec::new(),
+        data_updated_at: Vec::new(),
     });
     assert_eq!(version, 4);
     // The non-fungible vault, created at the pruned 2, cannot be checked either.
@@ -991,6 +1016,7 @@ fn a_burn_is_located_at_its_receipt_or_read_back_to_it() {
         burned_at,
         minted_at: Vec::new(),
         metadata_created_at: Vec::new(),
+        data_updated_at: Vec::new(),
     };
     // The leaf (2) is the burn.
     let (location, report) = seeded_burn(&history(vec![2], 0));
@@ -1056,7 +1082,18 @@ fn seeded_mints(history: &History) -> (Vec<(u64, u32, u64, u64)>, radixd_state_s
             )
         })
         .collect();
-    let mut expected = vec![(1, 2, Some(vec![0x5c, 0x07, 1]))];
+    // #1's data is dated by its last write: the leaf (2) when that receipt writes it, else the
+    // last receipt that did read back (its mint at the latest), else the leaf's, unverified.
+    let writes_1 = |v: u64| {
+        v >= history.pruned_below
+            && (history.data_updated_at.contains(&v)
+                || history
+                    .minted_at
+                    .iter()
+                    .any(|(at, ids)| *at == v && ids.contains(&1)))
+    };
+    let written_1 = (1..=2).rev().find(|v| writes_1(*v)).unwrap_or(2);
+    let mut expected = vec![(1, written_1, Some(vec![0x5c, 0x07, 1]))];
     if history.burned_at.contains(&2) {
         expected.push((9, 2, None));
     }
@@ -1093,10 +1130,35 @@ fn a_mint_is_dated_by_its_receipt_or_read_back_to_it_and_counted_in_order() {
     let (order, report) = seeded_mints(&history(vec![(2, vec![3, 1])], vec![], 0));
     assert_eq!(order, [(2, 1, 1, 1)]);
     assert_eq!((report.nf_minted, report.mint_versions_confirmed), (1, 1));
+    assert_eq!(report.data_versions_confirmed, 1);
     // The leaf is a later write: the mint at 1 is found reading back.
     let (order, report) = seeded_mints(&history(vec![(1, vec![1])], vec![], 0));
     assert_eq!(order, [(1, 0, 1, 1)]);
     assert_eq!(report.mint_versions_corrected, 1);
+    // Its data too: the leaf only rewrote it, its last write is the mint.
+    assert_eq!(
+        (
+            report.data_versions_confirmed,
+            report.data_versions_corrected
+        ),
+        (0, 1)
+    );
+    // Written again at the leaf (2) after its mint at 1: the data is dated there, the mint
+    // read back.
+    let (order, report) = seeded_mints(&History {
+        minted_at: vec![(1, vec![1])],
+        data_updated_at: vec![2],
+        ..History::default()
+    });
+    assert_eq!(order, [(1, 0, 1, 1)]);
+    assert_eq!(
+        (
+            report.mint_versions_corrected,
+            report.data_versions_confirmed,
+            report.data_versions_corrected
+        ),
+        (1, 1, 0)
+    );
     // Receipt 1 is pruned: the leaf's version stays, its place unknown (the order sorts it by
     // its id's hash), counted.
     let (order, report) = seeded_mints(&history(vec![(1, vec![1])], vec![], 2));
@@ -1105,9 +1167,11 @@ fn a_mint_is_dated_by_its_receipt_or_read_back_to_it_and_counted_in_order() {
     assert_eq!(
         (
             report.mint_versions_corrected,
-            report.mint_versions_unverifiable
+            report.mint_versions_unverifiable,
+            report.data_versions_corrected,
+            report.data_versions_unverifiable
         ),
-        (0, 1)
+        (0, 1, 0, 1)
     );
     // A burned id stays minted: #9 (its leaf the burn at 2) and #1, both minted at 1.
     let (order, report) = seeded_mints(&history(vec![(1, vec![9, 1])], vec![2], 0));

@@ -158,6 +158,28 @@ fn seed_rows_go_in_before_the_cursor_and_never_after() {
 }
 
 #[test]
+fn seed_moves_take_a_row_to_its_new_key_once_and_never_after_the_cursor() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Store::open(dir.path(), false).unwrap();
+    s.seed(&[(Table::NfData, b"id9".to_vec(), b"x".to_vec())])
+        .unwrap();
+    let moves = [(Table::NfData, b"id9".to_vec(), b"id3".to_vec())];
+    assert_eq!(s.seed_moves(&moves), Ok(()));
+    assert_eq!(s.lookup(Table::NfData, b"id9"), Ok(None));
+    assert_eq!(s.lookup(Table::NfData, b"id3"), Ok(Some(b"x".to_vec())));
+    // Again (a seed cut short): the row is not at `from`, nothing changes.
+    assert_eq!(s.seed_moves(&moves), Ok(()));
+    assert_eq!(s.lookup(Table::NfData, b"id3"), Ok(Some(b"x".to_vec())));
+    s.commit(&batch(40, 40, &[])).unwrap();
+    let back = [(Table::NfData, b"id3".to_vec(), b"id9".to_vec())];
+    assert_eq!(
+        s.seed_moves(&back),
+        Err(StoreError::AlreadyFollowing { cursor: 40 })
+    );
+    assert_eq!(s.lookup(Table::NfData, b"id3"), Ok(Some(b"x".to_vec())));
+}
+
+#[test]
 fn seeks_find_the_nearest_row_on_each_side() {
     let dir = tempfile::tempdir().unwrap();
     let s = Store::open(dir.path(), false).unwrap();

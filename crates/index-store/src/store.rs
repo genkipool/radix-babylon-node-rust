@@ -151,6 +151,30 @@ impl Store {
         Ok(())
     }
 
+    /// Moves seeded rows, in one atomic write and without a cursor (as [`Store::seed`]): each
+    /// `(table, from, to)` takes the row at `from` and writes its value at `to`. A row already
+    /// moved (absent at `from`) is left alone, so a seed cut short can run it again.
+    ///
+    /// # Errors
+    /// RocksDB's, or [`StoreError::AlreadyFollowing`] once a cursor exists.
+    pub fn seed_moves(&self, moves: &[(Table, Vec<u8>, Vec<u8>)]) -> Result<(), StoreError> {
+        if let Some(cursor) = self.cursor()? {
+            return Err(StoreError::AlreadyFollowing { cursor });
+        }
+        let mut write = WriteBatch::default();
+        for (table, from, to) in moves {
+            let family = self.family(table.cf_name());
+            if let Some(value) = self.db.get_cf(family, from)? {
+                write.delete_cf(family, from);
+                write.put_cf(family, to, value);
+            }
+        }
+        let mut options = WriteOptions::default();
+        options.set_sync(self.sync);
+        self.db.write_opt(write, &options)?;
+        Ok(())
+    }
+
     /// A key's value.
     ///
     /// # Errors
