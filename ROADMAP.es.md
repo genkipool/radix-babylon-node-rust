@@ -74,4 +74,8 @@ de memoria de 24 h contando el swap.
   diferencias que quedan vienen de recibos que el nodo ya ha podado: `status/*`,
   `state/entity/page/{fungibles,fungible-vaults,non-fungibles,non-fungible-vaults,non-fungible-vault/ids}`,
   `state/non-fungible/{ids,data,location}`, `state/key-value-store/{keys,data}`,
-  `transaction/construction` y lecturas en versiones anteriores del ledger.
+  `state/entity/page/metadata`, `transaction/construction` y lecturas en versiones anteriores del
+  ledger.
+- `state/entity/details` para cuentas, identidades, componentes, pools, validadores, account lockers
+  y recursos; falta: totales acuñados/quemados de fungibles, código/blueprints/esquemas de paquetes,
+  enlaces dApp de doble sentido y estado del access controller.

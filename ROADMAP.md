@@ -74,4 +74,7 @@ memory sample with swap.
   differences left come from receipts the node has already pruned:
   `status/*`, `state/entity/page/{fungibles,fungible-vaults,non-fungibles,non-fungible-vaults,non-fungible-vault/ids}`,
   `state/non-fungible/{ids,data,location}`, `state/key-value-store/{keys,data}`,
-  `transaction/construction`, and reads at past ledger versions.
+  `state/entity/page/metadata`, `transaction/construction`, and reads at past ledger versions.
+- `state/entity/details` for accounts, identities, components, pools, validators, account lockers
+  and resources; still missing: fungible minted/burned totals, package code/blueprints/schemas,
+  two-way dApp links and access controller state.
