@@ -11,8 +11,12 @@ use radixd_index_store::Store;
 
 fn main() -> Result<(), String> {
     let args: Vec<String> = std::env::args().collect();
-    let [_, index, network, port] = args.as_slice() else {
-        return Err("usage: api_lab <index> <stokenet|mainnet> <port>".into());
+    // `any-lag`: answer however far behind the index is (a lab index left still), instead of
+    // refusing past 30 s as the Gateway does.
+    let (index, network, port, max_lag) = match args.as_slice() {
+        [_, i, n, p] => (i, n, p, Some(radixd_api_compat::http::MAX_LAG)),
+        [_, i, n, p, lag] if lag == "any-lag" => (i, n, p, None),
+        _ => return Err("usage: api_lab <index> <stokenet|mainnet> <port> [any-lag]".into()),
     };
     let network = match network.as_str() {
         "mainnet" => NetworkDefinition::mainnet(),
@@ -23,7 +27,7 @@ fn main() -> Result<(), String> {
     let state = Arc::new(ApiState {
         store: Arc::new(store),
         network,
-        max_lag: Some(radixd_api_compat::http::MAX_LAG),
+        max_lag,
         now_ms: radixd_api_compat::http::system_now_ms,
     });
     let runtime = tokio::runtime::Builder::new_multi_thread()
