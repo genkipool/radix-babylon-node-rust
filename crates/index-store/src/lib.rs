@@ -14,4 +14,4 @@ pub use batch::{
     nf_location_value, nf_mint_order_key, nf_mint_value, nf_order_key, nf_order_value,
     substate_key, vault_balance_value, vault_history_key,
 };
-pub use store::{Applied, Row, Store, StoreError};
+pub use store::{Applied, MEMTABLE_BUDGET, Row, Store, StoreError, WAL_BUDGET};

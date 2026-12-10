@@ -268,3 +268,28 @@ fn a_kv_entry_value_reads_back_with_its_value_and_lock() {
     assert_eq!(decode_kv_entry(&[0, 1]), None);
     assert_eq!(decode_kv_entry(&[2, 1]), None);
 }
+
+#[test]
+fn memtables_and_write_ahead_logs_have_one_budget_for_all_families() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path(), false).unwrap();
+    // RocksDB writes the options it opened with: the budgets must be there, not the defaults (0).
+    let options = std::fs::read_dir(dir.path())
+        .unwrap()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with("OPTIONS-"))
+        .map(|e| std::fs::read_to_string(e.path()).unwrap())
+        .max_by_key(String::len)
+        .unwrap();
+    assert!(options.contains(&format!("db_write_buffer_size={}", super::MEMTABLE_BUDGET)));
+    assert!(options.contains(&format!("max_total_wal_size={}", super::WAL_BUDGET)));
+
+    let empty = store.memtable_bytes().unwrap();
+    let value = "v".repeat(4096);
+    store
+        .commit(&batch(1, 1, &[("a", value.as_str())]))
+        .unwrap();
+    let written = store.memtable_bytes().unwrap();
+    // The 4 KiB just written is in a memtable, and counted.
+    assert!(written >= empty + 4096, "{empty} -> {written}");
+}

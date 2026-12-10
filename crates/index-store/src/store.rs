@@ -12,6 +12,14 @@ pub type Row = (Vec<u8>, Vec<u8>);
 const META: &str = "meta";
 const CURSOR_KEY: &[u8] = b"cursor";
 
+/// All memtables together, across every family. Without it each of the ~40 families keeps up
+/// to 2 × 64 MiB unflushed, so a node that writes a little at a time grows by its write rate
+/// (measured: ~1 MiB/h of RSS on mainnet) until each family reaches 64 MiB: several GiB at worst.
+pub const MEMTABLE_BUDGET: usize = 256 << 20;
+/// All write-ahead logs together. A family that seldom writes keeps old logs alive until it
+/// flushes (67 logs, 6 GB, after a mainnet seed); past this size RocksDB flushes it.
+pub const WAL_BUDGET: u64 = 512 << 20;
+
 /// Why the store refused or failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StoreError {
@@ -60,6 +68,8 @@ impl Store {
         options.create_if_missing(true);
         options.create_missing_column_families(true);
         options.set_compression_type(rocksdb::DBCompressionType::Zstd);
+        options.set_db_write_buffer_size(MEMTABLE_BUDGET);
+        options.set_max_total_wal_size(WAL_BUDGET);
         let families = std::iter::once(META)
             .chain(Table::ALL.iter().map(|t| t.cf_name()))
             .map(|name| ColumnFamilyDescriptor::new(name, options.clone()));
@@ -349,6 +359,22 @@ impl Store {
             property("rocksdb.total-sst-files-size")?,
             property("rocksdb.size-all-mem-tables")?,
         ))
+    }
+
+    /// Bytes held by every family's memtables right now (active, unflushed and pinned).
+    ///
+    /// # Errors
+    /// RocksDB's.
+    pub fn memtable_bytes(&self) -> Result<u64, StoreError> {
+        std::iter::once(META)
+            .chain(Table::ALL.iter().map(|t| t.cf_name()))
+            .try_fold(0u64, |sum, name| {
+                let bytes = self
+                    .db
+                    .property_int_value_cf(self.family(name), "rocksdb.size-all-mem-tables")?
+                    .unwrap_or(0);
+                Ok(sum.saturating_add(bytes))
+            })
     }
 }
 

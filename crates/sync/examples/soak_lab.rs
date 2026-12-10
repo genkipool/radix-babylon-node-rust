@@ -4,8 +4,8 @@
 //!
 //! Every minute it prints a tab-separated line: UTC time, index version, how far the index's
 //! round is behind the clock (s), versions indexed that minute, RSS and peak RSS (MiB), index
-//! size on disk (MiB), and sync errors so far. A sync error is logged and retried after 5 s:
-//! the test is how it holds up, not how it stops.
+//! size on disk (MiB), sync errors so far, and the index's memtables (MiB). A sync error is
+//! logged and retried after 5 s: the test is how it holds up, not how it stops.
 
 #![allow(clippy::print_stdout, clippy::print_stderr, reason = "a lab tool")]
 
@@ -127,7 +127,9 @@ fn main() -> Result<(), String> {
     let mut next_line = Instant::now();
     let mut errors = 0u64;
     let mut version_at_line = pipeline.wanted_from().saturating_sub(1);
-    println!("utc\tversion\tbehind_s\tversions_min\trss_mib\tpeak_mib\tindex_mib\terrors");
+    println!(
+        "utc\tversion\tbehind_s\tversions_min\trss_mib\tpeak_mib\tindex_mib\terrors\tmemtable_mib"
+    );
     while Instant::now() < end {
         match radixd_sync::follow_stream(&mut pipeline, &source, u64::MAX, |_| {}) {
             Ok(_) => std::thread::sleep(Duration::from_secs(1)),
@@ -148,12 +150,13 @@ fn main() -> Result<(), String> {
                 .flatten()
                 .map_or(-1, |ms| (system_now_ms() - ms) / 1000);
             println!(
-                "{}\t{version}\t{behind_s}\t{}\t{}\t{}\t{}\t{errors}",
+                "{}\t{version}\t{behind_s}\t{}\t{}\t{}\t{}\t{errors}\t{}",
                 utc_now(),
                 version.saturating_sub(version_at_line),
                 status_kib("VmRSS:") / 1024,
                 status_kib("VmHWM:") / 1024,
-                dir_bytes(&dir) >> 20
+                dir_bytes(&dir) >> 20,
+                store.memtable_bytes().unwrap_or(0) >> 20
             );
             version_at_line = version;
         }
