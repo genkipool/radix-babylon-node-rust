@@ -203,3 +203,40 @@ pub fn fungible_vault_deltas(
 #[cfg(test)]
 #[path = "balances_tests.rs"]
 mod tests;
+
+/// Model-checked with Kani (`cargo kani -p radixd-ingest`): every pair of balances the engine
+/// can write, not a sample.
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+
+    /// Any balance a vault can hold: a `Decimal` that is not negative.
+    fn balance() -> Decimal {
+        let attos = Decimal::from_attos(I192::from_digits(kani::any()));
+        kani::assume(!attos.is_negative());
+        attos
+    }
+
+    fn side() -> Option<Decimal> {
+        if kani::any() { Some(balance()) } else { None }
+    }
+
+    /// Two balances never overflow their difference, and the previous balance plus the delta is
+    /// the new one (a vault that appears or goes counts as zero on that side).
+    #[kani::proof]
+    fn a_delta_never_overflows_and_adds_back() {
+        let change = VaultChange {
+            previous: side(),
+            new: side(),
+        };
+        let vault = NodeId([0; NodeId::LENGTH]);
+        let Ok(delta) = change.delta(&vault) else {
+            panic!("the delta of two balances overflowed");
+        };
+        let zero = Decimal::ZERO;
+        assert_eq!(
+            change.previous.unwrap_or(zero).checked_add(delta),
+            Some(change.new.unwrap_or(zero))
+        );
+    }
+}

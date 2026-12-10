@@ -12,6 +12,7 @@ publish = false
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
 missing_debug_implementations = "warn"
 unreachable_pub = "warn"
 
