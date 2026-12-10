@@ -50,6 +50,9 @@ fn main() -> Result<(), String> {
     println!("opened secondary in {opened:?}");
     println!("{report:#?}");
     println!("total {total:?}, peak RSS {} MiB", peak_rss_kib() / 1024);
+    for (family, readers, memtables) in view.reader_memory() {
+        println!("node {family:<34} readers {readers:>12} B memtables {memtables:>10} B");
+    }
     for table in Table::ALL {
         let (keys, sst, mem) = store.table_size(table).map_err(|e| format!("{e:?}"))?;
         println!(

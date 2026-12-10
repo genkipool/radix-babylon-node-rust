@@ -94,6 +94,40 @@ impl NodeDb {
         })
     }
 
+    /// Memory RocksDB holds for this view's open files, per family: their readers' index and
+    /// filter blocks (`rocksdb.estimate-table-readers-mem`), and the memtables read from the
+    /// node's log (`rocksdb.cur-size-all-mem-tables`). Families whose figures cannot be read are
+    /// left out.
+    #[must_use]
+    pub fn reader_memory(&self) -> Vec<(&'static str, u64, u64)> {
+        let mut families = vec![
+            SUBSTATES,
+            ANCESTRY,
+            IDENTIFIERS,
+            RECEIPTS,
+            TREE,
+            RAW_TRANSACTIONS,
+        ];
+        if self.has_account_changes {
+            families.push(ACCOUNT_CHANGES);
+        }
+        families
+            .into_iter()
+            .filter_map(|name| {
+                let family = self.db.cf_handle(name)?;
+                let readers = self
+                    .db
+                    .property_int_value_cf(family, "rocksdb.estimate-table-readers-mem")
+                    .ok()??;
+                let memtables = self
+                    .db
+                    .property_int_value_cf(family, "rocksdb.cur-size-all-mem-tables")
+                    .ok()??;
+                Some((name, readers, memtables))
+            })
+            .collect()
+    }
+
     fn family(&self, name: &str) -> Result<&rocksdb::ColumnFamily, SeedFailure> {
         self.db
             .cf_handle(name)

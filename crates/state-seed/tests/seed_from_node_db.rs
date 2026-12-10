@@ -1602,6 +1602,12 @@ fn seed_metadata(history: &History) -> (Store, radixd_state_seed::SeedReport, te
     let report =
         radixd_state_seed::seed_with(&view, &store, 100, radixd_state_seed::DEFAULT_REWRITE_SCAN)
             .unwrap();
+    // Every family the view opens reports its readers' and memtables' memory.
+    let families: Vec<_> = view.reader_memory().iter().map(|f| f.0).collect();
+    assert_eq!(
+        families.len(),
+        6 + usize::from(history.account_changes.is_some())
+    );
     (store, report, dir)
 }
 
