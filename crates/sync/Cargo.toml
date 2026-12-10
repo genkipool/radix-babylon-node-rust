@@ -12,6 +12,7 @@ publish.workspace = true
 radixd-indexer = { version = "0.0.1", path = "../indexer" }
 radixd-index-store = { version = "0.0.1", path = "../index-store" }
 radixd-ledger-source = { version = "0.0.1", path = "../ledger-source" }
+serde_json = "1.0.156"
 ureq = { version = "3.6.0", default-features = false }
 
 [dev-dependencies]

@@ -29,6 +29,7 @@ fn main() -> Result<(), String> {
         network,
         max_lag,
         now_ms: radixd_api_compat::http::system_now_ms,
+        node_tip: None,
     });
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)

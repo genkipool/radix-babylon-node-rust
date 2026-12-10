@@ -1,21 +1,27 @@
 //! Soak test, the node's shape: `soak_lab <core api url> <stokenet|mainnet> <index dir>
-//! <port> <hours>` follows the tip into the index and serves the API from the same index in the
-//! same process (behind the guarded listener, refusing reads past 30 s behind), for `hours`.
+//! <port> <hours> [<system api url> [<poll ms>]]` follows the tip into the index and serves the
+//! API from the same index in the same process (behind the guarded listener, refusing reads past
+//! 30 s behind), for `hours`. With a System API it follows with [`radixd_sync::follow_tip`]
+//! (asking again every `poll ms`, 200 by default) and tells the API the node's top, so a quiet
+//! network is not refused as an index behind; without one it syncs to the top and sleeps 1 s,
+//! as before, for comparisons.
 //!
 //! Every minute it prints a tab-separated line: UTC time, index version, how far the index's
 //! round is behind the clock (s), versions indexed that minute, RSS and peak RSS (MiB), index
-//! size on disk (MiB), sync errors so far, and the index's memtables (MiB). A sync error is
-//! logged and retried after 5 s: the test is how it holds up, not how it stops.
+//! size on disk (MiB), sync errors so far, the index's memtables (MiB) and whether the API sees
+//! the index level with the node (1/0). A sync error is logged and retried after 5 s: the test
+//! is how it holds up, not how it stops.
 
 #![allow(clippy::print_stdout, clippy::print_stderr, reason = "a lab tool")]
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use radix_common::network::NetworkDefinition;
 use radixd_api_compat::guard::{GuardedListener, LIMITS};
-use radixd_api_compat::http::{ApiState, MAX_LAG, router, system_now_ms};
+use radixd_api_compat::http::{ApiState, MAX_LAG, NodeTip, router, system_now_ms};
 use radixd_index_store::Store;
 
 fn status_kib(key: &str) -> u64 {
@@ -66,12 +72,13 @@ fn utc_now() -> String {
     )
 }
 
-fn serve(store: Arc<Store>, network: NetworkDefinition, port: u16) {
+fn serve(store: Arc<Store>, network: NetworkDefinition, port: u16, node_tip: Option<Arc<NodeTip>>) {
     let state = Arc::new(ApiState {
         store,
         network,
         max_lag: Some(MAX_LAG),
         now_ms: system_now_ms,
+        node_tip,
     });
     let Ok(runtime) = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
@@ -96,10 +103,17 @@ fn serve(store: Arc<Store>, network: NetworkDefinition, port: u16) {
 
 fn main() -> Result<(), String> {
     let args: Vec<String> = std::env::args().collect();
-    let [_, core_api, network, dir, port, hours] = args.as_slice() else {
-        return Err(
-            "usage: soak_lab <core api url> <stokenet|mainnet> <index dir> <port> <hours>".into(),
-        );
+    let (core_api, network, dir, port, hours, system_api, poll_ms) = match args.as_slice() {
+        [_, c, n, d, p, h] => (c, n, d, p, h, None, "200"),
+        [_, c, n, d, p, h, s] => (c, n, d, p, h, Some(s.clone()), "200"),
+        [_, c, n, d, p, h, s, ms] => (c, n, d, p, h, Some(s.clone()), ms.as_str()),
+        _ => {
+            return Err(
+                "usage: soak_lab <core api url> <stokenet|mainnet> <index dir> <port> \
+                        <hours> [<system api url> [<poll ms>]]"
+                    .into(),
+            );
+        }
     };
     let definition = match network.as_str() {
         "mainnet" => NetworkDefinition::mainnet(),
@@ -108,13 +122,14 @@ fn main() -> Result<(), String> {
     };
     let port: u16 = port.parse().map_err(|_| "port must be a number")?;
     let hours: f64 = hours.parse().map_err(|_| "hours must be a number")?;
+    let poll = Duration::from_millis(poll_ms.parse().map_err(|_| "poll ms must be a number")?);
     let dir = PathBuf::from(dir);
     let store = Arc::new(Store::open(&dir, false).map_err(|e| format!("{e:?}"))?);
+    let node_tip = system_api.is_some().then(|| Arc::new(NodeTip::new()));
     let api_store = Arc::clone(&store);
-    std::thread::spawn(move || serve(api_store, definition, port));
+    let api_tip = node_tip.clone();
+    std::thread::spawn(move || serve(api_store, definition, port, api_tip));
 
-    let mut pipeline = radixd_indexer::Pipeline::resume(Arc::clone(&store), 1 << 20)
-        .map_err(|e| format!("{e:?}"))?;
     let source = radixd_sync::Source {
         core_api: core_api.clone(),
         network: network.clone(),
@@ -122,44 +137,73 @@ fn main() -> Result<(), String> {
         max_page_bytes: 2 << 30,
         ahead: 4,
         attempts: 5,
+        system_api,
     };
     let end = Instant::now() + Duration::from_secs_f64(hours * 3600.0);
-    let mut next_line = Instant::now();
-    let mut errors = 0u64;
-    let mut version_at_line = pipeline.wanted_from().saturating_sub(1);
-    println!(
-        "utc\tversion\tbehind_s\tversions_min\trss_mib\tpeak_mib\tindex_mib\terrors\tmemtable_mib"
-    );
-    while Instant::now() < end {
-        match radixd_sync::follow_stream(&mut pipeline, &source, u64::MAX, |_| {}) {
+    let errors = Arc::new(AtomicU64::new(0));
+    {
+        let (store, errors, node_tip, dir) = (
+            Arc::clone(&store),
+            Arc::clone(&errors),
+            node_tip.clone(),
+            dir.clone(),
+        );
+        std::thread::spawn(move || lines(&store, &errors, node_tip.as_deref(), &dir, end));
+    }
+    let keep_going = || Instant::now() < end;
+    let on_top = |top: radixd_sync::NodeTop| {
+        if let Some(tip) = &node_tip {
+            tip.record(top.top, top.target, system_now_ms());
+        }
+    };
+    while keep_going() {
+        let mut pipeline = radixd_indexer::Pipeline::resume(Arc::clone(&store), 1 << 20)
+            .map_err(|e| format!("{e:?}"))?;
+        let result = if node_tip.is_some() {
+            radixd_sync::follow_tip(&mut pipeline, &source, poll, &keep_going, &on_top, |_| {})
+        } else {
+            radixd_sync::follow_stream(&mut pipeline, &source, u64::MAX, |_| {})
+        };
+        match result {
             Ok(_) => std::thread::sleep(Duration::from_secs(1)),
             Err(e) => {
-                errors += 1;
-                eprintln!("{} sync error {errors}: {e:?}", utc_now());
+                let n = errors.fetch_add(1, Ordering::Relaxed) + 1;
+                eprintln!("{} sync error {n}: {e:?}", utc_now());
                 std::thread::sleep(Duration::from_secs(5));
-                // Start again from what was committed.
-                pipeline = radixd_indexer::Pipeline::resume(Arc::clone(&store), 1 << 20)
-                    .map_err(|e| format!("{e:?}"))?;
             }
-        }
-        if Instant::now() >= next_line {
-            next_line += Duration::from_secs(60);
-            let version = pipeline.wanted_from().saturating_sub(1);
-            let behind_s = radixd_api_compat::ledger::tip_round_ms(&store)
-                .ok()
-                .flatten()
-                .map_or(-1, |ms| (system_now_ms() - ms) / 1000);
-            println!(
-                "{}\t{version}\t{behind_s}\t{}\t{}\t{}\t{}\t{errors}\t{}",
-                utc_now(),
-                version.saturating_sub(version_at_line),
-                status_kib("VmRSS:") / 1024,
-                status_kib("VmHWM:") / 1024,
-                dir_bytes(&dir) >> 20,
-                store.memtable_bytes().unwrap_or(0) >> 20
-            );
-            version_at_line = version;
         }
     }
     Ok(())
+}
+
+/// The minute lines, until `end`.
+fn lines(store: &Store, errors: &AtomicU64, node_tip: Option<&NodeTip>, dir: &Path, end: Instant) {
+    println!(
+        "utc\tversion\tbehind_s\tversions_min\trss_mib\tpeak_mib\tindex_mib\terrors\tmemtable_mib\tlevel"
+    );
+    let mut previous: Option<u64> = None;
+    let mut next_line = Instant::now();
+    while Instant::now() < end {
+        std::thread::sleep(next_line.saturating_duration_since(Instant::now()));
+        next_line += Duration::from_secs(60);
+        let version = store.cursor().ok().flatten().unwrap_or(0);
+        let now = system_now_ms();
+        let behind_s = radixd_api_compat::ledger::tip_round_ms(store)
+            .ok()
+            .flatten()
+            .map_or(-1, |ms| (now - ms) / 1000);
+        let level = node_tip.is_some_and(|t| t.level_with(version, now));
+        println!(
+            "{}\t{version}\t{behind_s}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            utc_now(),
+            previous.map_or(0, |p| version.saturating_sub(p)),
+            status_kib("VmRSS:") / 1024,
+            status_kib("VmHWM:") / 1024,
+            dir_bytes(dir) >> 20,
+            errors.load(Ordering::Relaxed),
+            store.memtable_bytes().unwrap_or(0) >> 20,
+            u8::from(level)
+        );
+        previous = Some(version);
+    }
 }

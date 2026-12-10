@@ -23,6 +23,18 @@ pub struct Source {
     pub ahead: usize,
     /// Attempts per page before giving up, with backoff from 1 s to 30 s.
     pub attempts: u32,
+    /// Base URL of the node's System API, e.g. `http://127.0.0.1:3334`, read by
+    /// [`follow_tip`] for the network's top (`/system/network-sync-status`); `None` leaves
+    /// [`NodeTop::target`] unknown.
+    pub system_api: Option<String>,
+}
+
+/// The node's ledger as the follower last saw it: the top it has committed and, when the
+/// System API answers, the top it is syncing towards (the network's, as its peers report it).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NodeTop {
+    pub top: u64,
+    pub target: Option<u64>,
 }
 
 /// Why the sync stopped.
@@ -72,13 +84,43 @@ fn post(agent: &ureq::Agent, url: &str, body: &str, source: &Source) -> Result<V
     Err(SyncError::Http(last))
 }
 
-/// Downloads checked pages from `from` until `until` (inclusive) or the ledger's top, sending
-/// each one's transactions; stops at the first error or when the receiver is gone.
+/// What the download thread hands the indexing thread.
+enum Fetched {
+    Page(Vec<Transaction>),
+    /// Caught up: nothing new since the last page.
+    Top(NodeTop),
+}
+
+/// The node's sync target from its System API, `None` if it does not answer as expected.
+fn sync_target(agent: &ureq::Agent, system_api: &str) -> Option<u64> {
+    let url = format!(
+        "{}/system/network-sync-status",
+        system_api.trim_end_matches('/')
+    );
+    let mut response = agent.get(&url).call().ok()?;
+    let body = response
+        .body_mut()
+        .with_config()
+        .limit(1 << 16)
+        .read_to_vec()
+        .ok()?;
+    let json: serde_json::Value = serde_json::from_slice(&body).ok()?;
+    json.get("sync_status")?
+        .get("target_state_version")?
+        .as_u64()
+}
+
+/// Downloads checked pages from `from` until `until` (inclusive) or, without `poll`, the
+/// ledger's top; with `poll`, keeps asking every `poll` once caught up, on the same
+/// connection, until `keep_going` says no. Stops at the first error or when the receiver is
+/// gone.
 fn download(
     source: &Source,
     from: u64,
     until: u64,
-    pages: &mpsc::SyncSender<Result<Vec<Transaction>, SyncError>>,
+    poll: Option<Duration>,
+    keep_going: &(dyn Fn() -> bool + Sync),
+    pages: &mpsc::SyncSender<Result<Fetched, SyncError>>,
 ) {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(300)))
@@ -95,7 +137,26 @@ fn download(
             return;
         }
     };
-    while cursor.next_version() <= until && !cursor.caught_up() {
+    let mut target: Option<u64> = None;
+    let mut target_read: Option<Instant> = None;
+    while cursor.next_version() <= until && keep_going() {
+        if cursor.caught_up() {
+            let Some(poll) = poll else { return };
+            if let Some(system_api) = &source.system_api
+                && target_read.is_none_or(|t| t.elapsed() >= Duration::from_secs(1))
+            {
+                target = sync_target(&agent, system_api);
+                target_read = Some(Instant::now());
+            }
+            let top = NodeTop {
+                top: cursor.next_version().saturating_sub(1),
+                target,
+            };
+            if pages.send(Ok(Fetched::Top(top))).is_err() {
+                return;
+            }
+            std::thread::sleep(poll);
+        }
         let page = cursor
             .request()
             .map_err(SyncError::Request)
@@ -106,8 +167,13 @@ fn download(
             p.transactions
                 .into_iter()
                 .filter(|t| t.state_version <= until)
-                .collect()
+                .collect::<Vec<_>>()
         });
+        let page = match page {
+            // Nothing new while polling: the next turn reports the top.
+            Ok(txs) if txs.is_empty() && poll.is_some() => continue,
+            other => other.map(Fetched::Page),
+        };
         if pages.send(page).is_err() || stop {
             return;
         }
@@ -123,6 +189,45 @@ pub fn follow_stream(
     pipeline: &mut Pipeline,
     source: &Source,
     until: u64,
+    report: impl FnMut(&Progress),
+) -> Result<Progress, SyncError> {
+    run(pipeline, source, until, None, &|| true, &|_| {}, report)
+}
+
+/// Follows the tip until `keep_going` says no: once caught up it asks the node again every
+/// `poll` on the same connection, and after each answer that brings nothing new tells `on_top`
+/// the node's top, so an API can tell a quiet network
+/// from an index that is behind. `on_top` is only called once everything up to that top is
+/// committed.
+///
+/// # Errors
+/// The first of [`SyncError`]; what was committed before it stays.
+pub fn follow_tip(
+    pipeline: &mut Pipeline,
+    source: &Source,
+    poll: Duration,
+    keep_going: &(dyn Fn() -> bool + Sync),
+    on_top: &(dyn Fn(NodeTop) + Sync),
+    report: impl FnMut(&Progress),
+) -> Result<Progress, SyncError> {
+    run(
+        pipeline,
+        source,
+        u64::MAX,
+        Some(poll),
+        keep_going,
+        on_top,
+        report,
+    )
+}
+
+fn run(
+    pipeline: &mut Pipeline,
+    source: &Source,
+    until: u64,
+    poll: Option<Duration>,
+    keep_going: &(dyn Fn() -> bool + Sync),
+    on_top: &(dyn Fn(NodeTop) + Sync),
     mut report: impl FnMut(&Progress),
 ) -> Result<Progress, SyncError> {
     let (send, receive) = mpsc::sync_channel(source.ahead.max(1));
@@ -133,14 +238,22 @@ pub fn follow_stream(
     };
     std::thread::scope(|scope| {
         let source = source.clone();
-        scope.spawn(move || download(&source, from, until, &send));
+        scope.spawn(move || download(&source, from, until, poll, keep_going, &send));
         loop {
             let asked = Instant::now();
-            let Ok(page) = receive.recv() else {
+            let Ok(fetched) = receive.recv() else {
                 return Ok(progress);
             };
             progress.waiting += asked.elapsed();
-            let txs = page?;
+            let txs = match fetched? {
+                Fetched::Page(txs) => txs,
+                Fetched::Top(top) => {
+                    if top.top <= progress.last_version {
+                        on_top(top);
+                    }
+                    continue;
+                }
+            };
             let Some(last) = txs.last().map(|t| t.state_version) else {
                 return Ok(progress);
             };

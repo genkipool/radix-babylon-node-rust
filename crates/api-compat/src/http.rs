@@ -66,6 +66,70 @@ pub struct ApiState {
     pub max_lag: Option<std::time::Duration>,
     /// The clock, Unix milliseconds.
     pub now_ms: fn() -> i64,
+    /// The node's top as the follower last saw it. When the index holds all of it, the node
+    /// is level with the network and the sighting is fresh, a round older than `max_lag` is
+    /// a quiet network (rounds that time out without a commit), not an index behind, and the
+    /// answer is given; without it the clock alone decides, as in the Gateway.
+    pub node_tip: Option<Arc<NodeTip>>,
+}
+
+/// What the follower last saw of the node, shared with the API (see [`ApiState::node_tip`]).
+#[derive(Debug)]
+pub struct NodeTip {
+    top: std::sync::atomic::AtomicU64,
+    /// The node's sync target; `u64::MAX` while unknown.
+    target: std::sync::atomic::AtomicU64,
+    /// When it was seen, Unix ms; 0 for never.
+    seen_ms: std::sync::atomic::AtomicI64,
+}
+
+/// How far a node's sync target may run ahead of its top and still count as level: peers
+/// announce a few versions ahead between commits (measured on mainnet: −16 to +10).
+pub const NODE_TARGET_SLACK: u64 = 100;
+
+/// How old a sighting of the node may be and still count (the follower looks every second
+/// or less).
+pub const NODE_TIP_MAX_AGE_MS: i64 = 10_000;
+
+impl Default for NodeTip {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl NodeTip {
+    /// Unknown until the first [`Self::record`].
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            top: std::sync::atomic::AtomicU64::new(0),
+            target: std::sync::atomic::AtomicU64::new(u64::MAX),
+            seen_ms: std::sync::atomic::AtomicI64::new(0),
+        }
+    }
+
+    /// The node had committed up to `top`, syncing towards `target` (`None`: unknown), at
+    /// `now_ms`.
+    pub fn record(&self, top: u64, target: Option<u64>, now_ms: i64) {
+        use std::sync::atomic::Ordering::Release;
+        self.top.store(top, Release);
+        self.target.store(target.unwrap_or(u64::MAX), Release);
+        self.seen_ms.store(now_ms, Release);
+    }
+
+    /// Whether an index at `version` holds everything the node had, the node was level with
+    /// the network, and that was seen at most [`NODE_TIP_MAX_AGE_MS`] before `now_ms`.
+    #[must_use]
+    pub fn level_with(&self, version: u64, now_ms: i64) -> bool {
+        use std::sync::atomic::Ordering::Acquire;
+        let seen = self.seen_ms.load(Acquire);
+        let top = self.top.load(Acquire);
+        let target = self.target.load(Acquire);
+        seen > 0
+            && now_ms.saturating_sub(seen) <= NODE_TIP_MAX_AGE_MS
+            && version >= top
+            && target <= top.saturating_add(NODE_TARGET_SLACK)
+    }
 }
 
 /// The Gateway's `ReadRequestAcceptableDbLedgerLagSeconds` and
@@ -91,9 +155,16 @@ fn check_lag(api: &ApiState, request_type: &'static str) -> Result<(), Response>
         Ok(None) => return Err(not_synced()),
         Err(_) => return Err(internal("the ledger state does not read")),
     };
-    let behind = (api.now_ms)().saturating_sub(tip);
+    let now = (api.now_ms)();
+    let behind = now.saturating_sub(tip);
     let max_secs = max.as_secs();
     if behind <= i64::try_from(max.as_millis()).unwrap_or(i64::MAX) {
+        return Ok(());
+    }
+    if let Some(node) = &api.node_tip
+        && let Ok(Some(version)) = api.store.cursor()
+        && node.level_with(version, now)
+    {
         return Ok(());
     }
     #[derive(Serialize)]

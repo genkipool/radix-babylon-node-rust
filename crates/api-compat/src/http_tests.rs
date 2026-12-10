@@ -107,7 +107,7 @@ pub(super) fn index(dir: &std::path::Path) -> (Store, String) {
 
 /// Starts the router on a free port and runs `client` against its base URL.
 pub(super) fn with_server(store: Store, client: impl FnOnce(&str) + Send + 'static) {
-    with_server_at(store, None, || 0, client);
+    with_server_at(store, None, || 0, None, client);
 }
 
 /// The fixture's round: proposer timestamp 1 765 234 567 890 ms.
@@ -117,6 +117,7 @@ fn with_server_at(
     store: Store,
     max_lag: Option<std::time::Duration>,
     now_ms: fn() -> i64,
+    node_tip: Option<Arc<super::NodeTip>>,
     client: impl FnOnce(&str) + Send + 'static,
 ) {
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -131,6 +132,7 @@ fn with_server_at(
             network: NetworkDefinition::stokenet(),
             max_lag,
             now_ms,
+            node_tip,
         }));
         let server = tokio::spawn(async move { axum::serve(listener, app).await });
         tokio::task::spawn_blocking(move || client(&base))
@@ -668,6 +670,7 @@ fn behind_the_clock_reads_at_the_top_and_construction_are_refused_as_not_synced(
         store,
         Some(super::MAX_LAG),
         || ROUND_MS + 91_500,
+        None,
         move |base| {
             let (status, body) = post(base, &json!({"address": address}));
             assert_eq!(status, 500, "{body}");
@@ -700,6 +703,7 @@ fn behind_the_clock_reads_at_the_top_and_construction_are_refused_as_not_synced(
         store,
         Some(super::MAX_LAG),
         || ROUND_MS + 30_000,
+        None,
         move |base| {
             let (status, _) = post(base, &json!({"address": address}));
             assert_eq!(status, 200);
@@ -712,6 +716,41 @@ fn behind_the_clock_reads_at_the_top_and_construction_are_refused_as_not_synced(
             );
         },
     );
+}
+
+#[test]
+fn a_quiet_network_is_not_an_index_behind() {
+    // 91.5 s since the index's round, but the node had nothing newer, was level with the
+    // network and was seen 2 s ago: answered. Anything else falls back to the clock.
+    let now = ROUND_MS + 91_500;
+    let cases: [(u64, Option<u64>, i64, u16); 6] = [
+        (50, Some(50), now - 2_000, 200),
+        (50, Some(50 + super::NODE_TARGET_SLACK), now - 2_000, 200),
+        (51, Some(51), now - 2_000, 500),
+        (50, Some(51 + super::NODE_TARGET_SLACK), now - 2_000, 500),
+        (50, None, now - 2_000, 500),
+        (50, Some(50), now - super::NODE_TIP_MAX_AGE_MS - 1, 500),
+    ];
+    for (top, target, seen, want) in cases {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, address) = index(dir.path());
+        let tip = Arc::new(super::NodeTip::new());
+        tip.record(top, target, seen);
+        with_server_at(
+            store,
+            Some(super::MAX_LAG),
+            || ROUND_MS + 91_500,
+            Some(tip),
+            move |base| {
+                let (status, body) = post(base, &json!({"address": address}));
+                assert_eq!(status, want, "{top} {target:?} {seen}: {body}");
+                let (status, _) = post_to(base, "/transaction/construction", &json!({}));
+                assert_eq!(status, want);
+            },
+        );
+    }
+    // Never seen: the clock decides.
+    assert!(!super::NodeTip::new().level_with(50, now));
 }
 
 /// The base index plus, at 51: the non-fungible vault owned by an internal component of the

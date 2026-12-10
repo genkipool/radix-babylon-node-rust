@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use radixd_index_store::Store;
 use radixd_indexer::Pipeline;
-use radixd_sync::{Source, SyncError, follow_stream};
+use radixd_sync::{NodeTop, Source, SyncError, follow_stream, follow_tip};
 
 /// Answers every request with `status` and `body`, on a fresh local port.
 fn node(status: &'static str, body: &'static str) -> String {
@@ -53,6 +53,7 @@ fn sync_against(url: String) -> (Result<radixd_sync::Progress, SyncError>, Optio
         limit: 1000,
         max_page_bytes: 1 << 20,
         ahead: 2,
+        system_api: None,
         attempts: 1,
     };
     let result = follow_stream(&mut pipeline, &source, 100, |_| {});
@@ -74,4 +75,84 @@ fn a_page_that_is_not_the_stream_stops_the_sync() {
     let (result, cursor) = sync_against(node("200 OK", r#"{"transactions":"nope"}"#));
     assert!(matches!(result, Err(SyncError::Page(_))), "{result:?}");
     assert_eq!(cursor, None);
+}
+
+#[test]
+fn following_the_tip_polls_the_same_top_and_reports_it_once_committed() {
+    // Nothing on the ledger yet: every page is empty at top 0; the System API says the
+    // network is at 7. The follower must keep asking until told to stop, report the node's top
+    // and target each time it finds nothing new, and write nothing.
+    let core = node(
+        "200 OK",
+        r#"{"from_state_version":1,"max_ledger_state_version":0,"transactions":[]}"#,
+    );
+    let system = node(
+        "200 OK",
+        r#"{"sync_status":{"current_state_version":0,"target_state_version":7}}"#,
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(Store::open(dir.path(), false).unwrap());
+    let mut pipeline = Pipeline::resume(store.clone(), 16).unwrap();
+    let source = Source {
+        core_api: core,
+        network: "mainnet".into(),
+        limit: 1000,
+        max_page_bytes: 1 << 20,
+        ahead: 2,
+        system_api: Some(system),
+        attempts: 1,
+    };
+    let seen = std::sync::Mutex::new(Vec::new());
+    let keep_going = || seen.lock().unwrap().len() < 3;
+    let on_top = |top: NodeTop| seen.lock().unwrap().push(top);
+    let progress = follow_tip(
+        &mut pipeline,
+        &source,
+        std::time::Duration::from_millis(10),
+        &keep_going,
+        &on_top,
+        |_| {},
+    )
+    .unwrap();
+    assert_eq!(progress.pages, 0);
+    let seen = seen.into_inner().unwrap();
+    assert!(seen.len() >= 3, "{seen:?}");
+    assert!(
+        seen.iter().all(|t| *t
+            == NodeTop {
+                top: 0,
+                target: Some(7)
+            }),
+        "{seen:?}"
+    );
+    assert_eq!(store.cursor().unwrap(), None);
+}
+
+#[test]
+fn following_the_tip_stops_on_a_refusal() {
+    let core = node("410 Gone", r#"{"code":410,"message":"pruned"}"#);
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(Store::open(dir.path(), false).unwrap());
+    let mut pipeline = Pipeline::resume(store.clone(), 16).unwrap();
+    let source = Source {
+        core_api: core,
+        network: "mainnet".into(),
+        limit: 1000,
+        max_page_bytes: 1 << 20,
+        ahead: 2,
+        system_api: None,
+        attempts: 1,
+    };
+    let result = follow_tip(
+        &mut pipeline,
+        &source,
+        std::time::Duration::from_millis(10),
+        &|| true,
+        &|_| panic!("nothing was committed"),
+        |_| {},
+    );
+    assert!(
+        matches!(result, Err(SyncError::Http(ref e)) if e.contains("410")),
+        "{result:?}"
+    );
 }

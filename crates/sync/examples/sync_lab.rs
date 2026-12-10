@@ -54,6 +54,7 @@ fn main() -> Result<(), String> {
         limit: 1000,
         max_page_bytes: 2 << 30,
         ahead: 4,
+        system_api: None,
         attempts: 5,
     };
     let from = pipeline.wanted_from();
