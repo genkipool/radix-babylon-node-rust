@@ -239,13 +239,12 @@ fn no_payment_no_tip_and_a_missing_deposit_is_an_error() {
 /// `/stream/transactions` (`RADIXD_OFFICIAL_PAGES`): the derived fee must equal the node's own
 /// fee summary (execution + finalization + royalty + storage + tip) for every transaction.
 #[test]
-#[ignore = "needs pages saved from a node"]
 fn derived_fees_match_the_node_s_own() {
-    let env = |name| std::env::var(name).unwrap_or_default();
+    let env = radixd_testdata::var_or_mainnet;
     let mut official = std::collections::HashMap::new();
     for path in env("RADIXD_OFFICIAL_PAGES").split(',') {
         let page: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+            serde_json::from_slice(&radixd_testdata::read(path).unwrap()).unwrap();
         for t in page["transactions"].as_array().unwrap() {
             let fs = &t["receipt"]["fee_summary"];
             let total = [
@@ -272,7 +271,7 @@ fn derived_fees_match_the_node_s_own() {
     let (mut checked, mut paying, mut tipping) = (0, 0, 0);
     let started = std::time::Instant::now();
     for path in env("RADIXD_N10A_PAGES").split(',') {
-        let body = std::fs::read(path).unwrap();
+        let body = radixd_testdata::read(path).unwrap();
         let first = serde_json::from_slice::<serde_json::Value>(&body).unwrap()["transactions"][0]
             ["state_version"]
             .as_u64()

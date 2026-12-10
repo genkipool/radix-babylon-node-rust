@@ -123,6 +123,57 @@ fn mutated_receipt_bytes_never_panic() {
     );
 }
 
+/// The user transactions' receipts of the mainnet corpus (round changes carry a raw transaction
+/// of at most 64 bytes, user transactions of 544 or more).
+fn real_user_receipts() -> Vec<Vec<u8>> {
+    let mut found = Vec::new();
+    for path in radixd_testdata::var_or_mainnet("RADIXD_N10A_PAGES").split(',') {
+        let body = radixd_testdata::read(path).unwrap_or_default();
+        let first = serde_json::from_slice::<serde_json::Value>(&body)
+            .ok()
+            .and_then(|v| v["from_state_version"].as_u64())
+            .unwrap_or(1);
+        let page = radixd_ledger_source::parse_page(&body, first, 1000, 1 << 30).unwrap();
+        found.extend(
+            page.transactions
+                .into_iter()
+                .filter(|t| t.raw.len() > 100)
+                .map(|t| t.receipt),
+        );
+    }
+    found
+}
+
+/// Real receipts, mutated: every derivation must still return, whatever the bytes.
+#[test]
+fn mutated_real_receipts_never_panic() {
+    let seeds = real_user_receipts();
+    assert!(
+        seeds.len() >= 50,
+        "{} user receipts in the corpus",
+        seeds.len()
+    );
+    for r in &seeds {
+        derive_everything(&decode_receipt(r).unwrap());
+    }
+    let mut rng = Rng(0x7ea1_f2f2);
+    let mut decoded = 0;
+    for _ in 0..cases() {
+        let mut b = seeds[rng.below(seeds.len())].clone();
+        mutate(&mut rng, &mut b);
+        if let Ok(r) = decode_receipt(&b) {
+            decoded += 1;
+            derive_everything(&r);
+        }
+    }
+    assert!(decoded > 0, "some mutants still decode");
+    eprintln!(
+        "{decoded} of {} mutants of {} real receipts decoded and went through every derivation",
+        cases(),
+        seeds.len()
+    );
+}
+
 #[test]
 fn mutated_payloads_inside_a_good_receipt_never_panic() {
     let base = seed();

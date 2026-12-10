@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Runs the tests that are ignored by default because they need data saved from a real node.
-# Usage: scripts/qa/real-data-tests.sh DATA_DIR
+# Runs the tests on data saved from a real node with the larger data set: those ignored by default
+# (genesis, indexer) and those that otherwise run on the small corpus in testdata/mainnet.
 #
 # DATA_DIR layout (all files saved from a mainnet node, in the forms the tests document):
 #   n10a-575632398.b64.json   one N10a page starting at version 575632398
@@ -11,9 +11,15 @@
 #   fee2/b*.json              the same with balance_changes=true; fee2/seed.json vault seed
 set -uo pipefail
 export LC_ALL=C
-D=${1:?usage: $0 DATA_DIR}
-D=$(cd "$D" && pwd) || exit 1
+# Usage: scripts/qa/real-data-tests.sh [DATA_DIR]; default $RADIXD_REAL_DATA, then
+# ../radixd-lab/real-data next to the repository. Output never shows the data's path.
 cd "$(dirname "$0")/../.." || exit 1
+D=${1:-${RADIXD_REAL_DATA:-../radixd-lab/real-data}}
+if [ ! -d "$D" ]; then
+    echo "NOT RUN: no real node data (set RADIXD_REAL_DATA to its directory)"
+    exit 1
+fi
+D=$(cd "$D" && pwd) || exit 1
 unset RADIXD_RECORDINGS
 list() { ls "$@" 2>/dev/null | sort -V | paste -sd,; }
 fail=0
@@ -27,7 +33,7 @@ run() {
     if [ $rc -ne 0 ] || [ "$passed" = 0 ]; then
         fail=1
         echo "FAIL  $name"
-        grep -E 'panicked|error' <<<"$out" | head -5
+        grep -E 'panicked|error' <<<"$out" | head -5 | sed "s|$D|DATA_DIR|g; s|$HOME|~|g"
     else
         echo "ok    $name ($passed)"
     fi
@@ -52,19 +58,19 @@ EOF
 
 run "one page decodes, re-encodes and parses" \
     RADIXD_N10A_PAGE="$D/n10a-575632398.b64.json" RADIXD_N10A_FROM=575632398 \
-    cargo test -q -p radixd-ledger-types -p radixd-ledger-source -- --ignored a_real_page
+    cargo test -q -p radixd-ledger-types -p radixd-ledger-source -- --include-ignored a_real_page
 run "pages from genesis verify" RADIXD_N10A_PAGES="$gen" \
-    cargo test -q -p radixd-ledger-types -- --ignored real_pages_from_genesis_verify
+    cargo test -q -p radixd-ledger-types -- --include-ignored real_pages_from_genesis_verify
 run "epoch proofs chain their signatures" RADIXD_PROOFS="$D/ep/proofs.json" \
-    cargo test -q -p radixd-ledger-types -- --ignored real_epoch_proofs_chain
+    cargo test -q -p radixd-ledger-types -- --include-ignored real_epoch_proofs_chain
 run "pages reach the next epoch proofs" \
     RADIXD_ANCHOR="${proofs%%|*}" RADIXD_EXPECT="${proofs#*|}" RADIXD_N10A_PAGES="$ep" \
-    cargo test -q -p radixd-ledger-types -- --ignored real_pages_reach
+    cargo test -q -p radixd-ledger-types -- --include-ignored real_pages_reach
 run "indexer from genesis (pipeline, replay, restart)" RADIXD_N10A_PAGES="$full" \
-    cargo test -q --release -p radixd-indexer --no-fail-fast -- --ignored
+    cargo test -q --release -p radixd-indexer --no-fail-fast -- --include-ignored
 run "fees and vault balances match the node" RADIXD_N10A_PAGES="$n" RADIXD_OFFICIAL_PAGES="$o" \
-    cargo test -q -p radixd-ingest --no-fail-fast -- --ignored derived_fees vault_balances_match
+    cargo test -q -p radixd-ingest --no-fail-fast -- --include-ignored derived_fees vault_balances_match
 run "balance changes match the node" \
     RADIXD_N10A_PAGES="$n" RADIXD_BALANCE_PAGES="$b" RADIXD_VAULT_SEED="$D/fee2/seed.json" \
-    cargo test -q -p radixd-ingest -- --ignored entity_changes_match
+    cargo test -q -p radixd-ingest -- --include-ignored entity_changes_match
 exit $fail

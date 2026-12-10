@@ -124,7 +124,9 @@ mod key_json {
 
     /// What the mainnet Gateway (1.10.7) found for a real key of each kind given as its own
     /// programmatic JSON and as variants of it, recorded with `keyjson_match_probe.py`.
-    const FOUND: &str = include_str!("key_json_gateway_found.jsonl");
+    static FOUND: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        radixd_testdata::text("gateway-mainnet/key-json-found.jsonl").unwrap()
+    });
 
     #[test]
     fn key_json_finds_what_the_gateway_finds() {

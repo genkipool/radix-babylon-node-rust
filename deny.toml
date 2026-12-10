@@ -11,7 +11,8 @@ ignore = [
     "RUSTSEC-2026-0543",
     # curve25519-dalek 4.1.3 (through the Radix engine crates): wrong results only with the
     # AVX-512 backend, which 4.x selects only when built with nightly. This workspace builds with
-    # the pinned stable toolchain (rust-toolchain.toml), so the backend is never compiled in.
+    # the pinned stable toolchain (rust-toolchain.toml), so the backend is never compiled in;
+    # scripts/qa/supply-chain.sh fails on a nightly toolchain.
     # Revisit when the engine moves to curve25519-dalek >= 5.1.
     "RUSTSEC-2026-0620",
     # paste: UNMAINTAINED, not vulnerable; a compile-time macro the Radix engine crates use.

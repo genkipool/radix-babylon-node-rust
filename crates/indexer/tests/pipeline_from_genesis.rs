@@ -54,7 +54,7 @@ fn run(pipeline: &mut Pipeline, txs: &[Transaction], until: u64) -> usize {
 }
 
 #[test]
-#[ignore = "needs N10a pages from genesis saved from a node"]
+#[ignore = "needs pages from genesis past the first epoch checkpoint (about 1 GB): scripts/qa/real-data-tests.sh"]
 fn verified_indexing_survives_a_restart() {
     let txs = transactions();
     let top = txs.last().unwrap().state_version;

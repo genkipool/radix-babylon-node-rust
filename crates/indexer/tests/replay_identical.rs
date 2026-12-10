@@ -12,11 +12,13 @@ use radixd_ledger_types::LedgerTransactionReceipt;
 
 fn receipts() -> Vec<(u64, LedgerTransactionReceipt)> {
     let mut out = Vec::new();
-    for path in std::env::var("RADIXD_N10A_PAGES")
-        .unwrap_or_default()
-        .split(',')
+    // Without the variable: the corpus' first page from genesis (versions 1-9).
+    for path in radixd_testdata::var_or("RADIXD_N10A_PAGES", || {
+        radixd_testdata::mainnet("genesis-1")
+    })
+    .split(',')
     {
-        let body = std::fs::read(path).unwrap();
+        let body = radixd_testdata::read(path).unwrap();
         let first = serde_json::from_slice::<serde_json::Value>(&body).unwrap()["transactions"][0]
             ["state_version"]
             .as_u64()
@@ -54,7 +56,6 @@ fn dump(store: &Store) -> Vec<(Table, Vec<radixd_index_store::Row>)> {
 }
 
 #[test]
-#[ignore = "needs N10a pages from genesis saved from a node"]
 fn stretches_of_any_size_give_identical_tables() {
     let receipts = receipts();
     assert!(!receipts.is_empty());
@@ -91,7 +92,7 @@ fn stretches_of_any_size_give_identical_tables() {
 }
 
 #[test]
-#[ignore = "needs N10a pages from genesis saved from a node"]
+#[ignore = "needs pages from genesis that fill every table (about 1 GB): scripts/qa/real-data-tests.sh"]
 fn a_restart_carries_on_from_the_tables_alone() {
     let receipts = receipts();
     let half = receipts.len() / 2;
@@ -151,7 +152,6 @@ fn a_restart_carries_on_from_the_tables_alone() {
 }
 
 #[test]
-#[ignore = "needs N10a pages from genesis saved from a node"]
 fn a_small_cache_reading_the_tables_gives_the_same_tables() {
     let receipts = receipts();
     let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());

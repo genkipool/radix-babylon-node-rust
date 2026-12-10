@@ -29,7 +29,7 @@ fn kind_name(kind: FeeKind) -> &'static str {
 /// The seed file's vaults: each with its parent (and the parent's root) and resource.
 fn seeded(decoder: &AddressBech32Decoder, path: &str) -> Ancestry {
     let seed: HashMap<String, HashMap<String, Option<String>>> =
-        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        serde_json::from_slice(&radixd_testdata::read(path).unwrap()).unwrap();
     let mut ancestry = Ancestry::default();
     let main = PartitionNumber(64);
     for (vault, info) in &seed {
@@ -65,7 +65,7 @@ fn official_changes(paths: &str) -> HashMap<u64, BTreeMap<String, Side>> {
     let mut official: HashMap<u64, BTreeMap<String, Side>> = HashMap::new();
     for path in paths.split(',') {
         let page: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+            serde_json::from_slice(&radixd_testdata::read(path).unwrap()).unwrap();
         for t in page["transactions"].as_array().unwrap() {
             let v = t["resultant_state_identifiers"]["state_version"]
                 .as_u64()
@@ -125,7 +125,7 @@ fn official_non_fungible(paths: &str) -> HashMap<u64, NonFungibleSide> {
     let mut out = HashMap::new();
     for path in paths.split(',') {
         let page: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+            serde_json::from_slice(&radixd_testdata::read(path).unwrap()).unwrap();
         for t in page["transactions"].as_array().unwrap() {
             let v = t["resultant_state_identifiers"]["state_version"]
                 .as_u64()
@@ -155,9 +155,8 @@ fn official_non_fungible(paths: &str) -> HashMap<u64, NonFungibleSide> {
 /// parent, root and resource, from the Engine State API), standing in for the state an indexer
 /// carries from genesis; everything else comes from the signed receipts.
 #[test]
-#[ignore = "needs pages and a seed saved from a node"]
 fn entity_changes_match_the_node_s_balance_changes() {
-    let env = |name| std::env::var(name).unwrap_or_default();
+    let env = radixd_testdata::var_or_mainnet;
     let net = NetworkDefinition::mainnet();
     let (decoder, encoder) = (
         AddressBech32Decoder::new(&net),
@@ -170,7 +169,7 @@ fn entity_changes_match_the_node_s_balance_changes() {
     let (mut transactions, mut entities) = (0, 0);
     let started = std::time::Instant::now();
     for path in env("RADIXD_N10A_PAGES").split(',') {
-        let body = std::fs::read(path).unwrap();
+        let body = radixd_testdata::read(path).unwrap();
         let first = serde_json::from_slice::<serde_json::Value>(&body).unwrap()["transactions"][0]
             ["state_version"]
             .as_u64()

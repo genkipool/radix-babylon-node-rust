@@ -236,14 +236,12 @@ fn mutated_pages_never_panic_and_accepted_ones_are_contiguous() {
 /// A real page saved from a node (`RADIXD_N10A_PAGE`, with the start and limit it was asked
 /// with): parsed, and how fast. Run by hand with `--ignored --nocapture`.
 #[test]
-#[ignore = "needs a page saved from a node"]
 fn a_real_page_parses() {
-    let path = std::env::var("RADIXD_N10A_PAGE").unwrap_or_default();
-    let from: u64 = std::env::var("RADIXD_N10A_FROM")
-        .ok()
-        .and_then(|v| v.parse().ok())
+    let path = radixd_testdata::var_or_mainnet("RADIXD_N10A_PAGE");
+    let from: u64 = radixd_testdata::var_or_mainnet("RADIXD_N10A_FROM")
+        .parse()
         .unwrap_or(1);
-    let body = std::fs::read(&path).unwrap_or_default();
+    let body = radixd_testdata::read(&path).unwrap_or_default();
     let started = std::time::Instant::now();
     let rounds = 20;
     let mut page = None;
@@ -258,7 +256,12 @@ fn a_real_page_parses() {
         .map(|t| t.raw.len() + t.receipt.len() + t.identifiers.len())
         .sum();
     eprintln!(
-        "{path}: {} transactions, body {:.2} MB, SBOR {:.2} MB, {:.1} ms a page, {:.0} MB/s",
+        "{}: {} transactions, body {:.2} MB, SBOR {:.2} MB, {:.1} ms a page, {:.0} MB/s",
+        // The file's name only: a full path would show where it lives on this machine.
+        std::path::Path::new(&path)
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy(),
         page.transactions.len(),
         body.len() as f64 / 1e6,
         decoded as f64 / 1e6,

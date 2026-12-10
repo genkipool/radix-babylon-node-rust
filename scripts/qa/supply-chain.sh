@@ -5,6 +5,9 @@ set -uo pipefail
 export LC_ALL=C
 cd "$(dirname "$0")/../.." || exit 1
 command -v cargo-deny >/dev/null || { echo "cargo-deny missing: nothing checked counts as failure" >&2; exit 1; }
+# RUSTSEC-2026-0620 (curve25519-dalek 4.1.3) is ignored because its AVX-512 backend only exists
+# in nightly builds: make that a checked fact, not an assumption.
+rustc -V | grep -q nightly && { echo "the toolchain is nightly: RUSTSEC-2026-0620 would apply" >&2; exit 1; }
 cargo deny fetch all || { echo "could not refresh the advisory database" >&2; exit 1; }
 cargo deny check || exit 1
 if command -v cargo-audit >/dev/null; then

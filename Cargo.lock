@@ -1477,10 +1477,10 @@ dependencies = [
  "radixd-ingest",
  "radixd-ledger-types",
  "radixd-state-seed",
+ "radixd-testdata",
  "sbor",
  "serde",
  "serde_json",
- "serde_path_to_error",
  "tempfile",
  "tokio",
  "ureq",
@@ -1539,6 +1539,7 @@ dependencies = [
  "radixd-ingest",
  "radixd-ledger-source",
  "radixd-ledger-types",
+ "radixd-testdata",
  "serde_json",
  "tempfile",
 ]
@@ -1551,6 +1552,7 @@ dependencies = [
  "radix-engine-interface",
  "radixd-ledger-source",
  "radixd-ledger-types",
+ "radixd-testdata",
  "sbor",
  "serde_json",
 ]
@@ -1560,6 +1562,7 @@ name = "radixd-ledger-source"
 version = "0.0.1"
 dependencies = [
  "base64",
+ "radixd-testdata",
  "serde",
  "serde_json",
 ]
@@ -1574,6 +1577,7 @@ dependencies = [
  "radix-engine-interface",
  "radix-transactions",
  "radixd-ledger-source",
+ "radixd-testdata",
  "sbor",
  "serde",
  "serde_json",
@@ -1630,6 +1634,13 @@ dependencies = [
  "tempfile",
  "tokio",
  "ureq",
+]
+
+[[package]]
+name = "radixd-testdata"
+version = "0.0.1"
+dependencies = [
+ "zstd",
 ]
 
 [[package]]

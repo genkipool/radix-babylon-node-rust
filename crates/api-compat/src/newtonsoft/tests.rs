@@ -16,7 +16,9 @@ fn read<T: Shape>(body: &str) -> Result<Value, ModelErrors> {
 /// The Gateway's answers (mainnet, 1.10.7) to odd bodies on every route, recorded with
 /// `newtonsoft_probe.py` (`key_json` cases with `keyjson_probe.py`): the errors it listed (in
 /// its order), or null where it read the body.
-const GATEWAY_ANSWERS: &str = include_str!("gateway_answers.jsonl");
+static GATEWAY_ANSWERS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    radixd_testdata::text("gateway-mainnet/request-answers.jsonl").unwrap()
+});
 
 /// The route's request type, read from `body`.
 fn read_for(route: &str, body: &str) -> Option<Result<Value, ModelErrors>> {

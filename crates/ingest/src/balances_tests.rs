@@ -96,18 +96,19 @@ fn a_vault_balance_that_does_not_decode_is_an_error() {
 
 /// Every fungible vault balance the N10a receipts write (`RADIXD_N10A_PAGES`) must equal the
 /// new value the node's official stream shows (`RADIXD_OFFICIAL_PAGES`), and a vault's delta must
-/// equal the difference between its official values when it was already seen in the window.
+/// equal the difference between its official values when it was already seen in the window (pages
+/// with a gap between them start a new window). Without the variables, the corpus in
+/// `testdata/mainnet`.
 #[test]
-#[ignore = "needs pages saved from a node"]
 fn vault_balances_match_the_node_s_substates() {
     use radix_common::address::AddressBech32Encoder;
-    let env = |name| std::env::var(name).unwrap_or_default();
+    let env = radixd_testdata::var_or_mainnet;
     let encoder = AddressBech32Encoder::new(&NetworkDefinition::mainnet());
     let mut official: std::collections::HashMap<(u64, String), Option<Decimal>> =
         Default::default();
     for path in env("RADIXD_OFFICIAL_PAGES").split(',') {
         let page: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+            serde_json::from_slice(&radixd_testdata::read(path).unwrap()).unwrap();
         for t in page["transactions"].as_array().unwrap() {
             let v = t["resultant_state_identifiers"]["state_version"]
                 .as_u64()
@@ -145,13 +146,19 @@ fn vault_balances_match_the_node_s_substates() {
     }
     let mut last_seen: std::collections::HashMap<String, Option<Decimal>> = Default::default();
     let (mut values, mut deltas) = (0, 0);
+    let mut next = None;
     for path in env("RADIXD_N10A_PAGES").split(',') {
-        let body = std::fs::read(path).unwrap();
+        let body = radixd_testdata::read(path).unwrap();
         let first = serde_json::from_slice::<serde_json::Value>(&body).unwrap()["transactions"][0]
             ["state_version"]
             .as_u64()
             .unwrap();
         let page = radixd_ledger_source::parse_page(&body, first, 1000, 1 << 30).unwrap();
+        // After a gap in versions the last value seen is no longer the one before.
+        if next != Some(first) {
+            last_seen.clear();
+        }
+        next = page.transactions.last().map(|t| t.state_version + 1);
         for t in &page.transactions {
             let r = radixd_ledger_types::decode_receipt(&t.receipt).unwrap();
             let changes = fungible_vault_changes(&r).unwrap();

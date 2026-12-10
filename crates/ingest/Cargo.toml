@@ -15,8 +15,13 @@ radix-common = { version = "=1.4.0", git = "https://github.com/radixdlt/radixdlt
 radix-engine-interface = { version = "=1.4.0", git = "https://github.com/radixdlt/radixdlt-scrypto", rev = "25e5fff46a7037d460f4f135647a8233e2360195" }
 
 [dev-dependencies]
+radixd-testdata = { version = "0.0.1", path = "../testdata" }
 radixd-ledger-source = { version = "0.0.1", path = "../ledger-source" }
 serde_json = "1.0.156"
 
 [lints]
 workspace = true
+
+[package.metadata.cargo-machete]
+# The ScryptoSbor derive expands to paths under `::sbor`: used, though no line names it.
+ignored = ["sbor"]

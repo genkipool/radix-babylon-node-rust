@@ -196,11 +196,10 @@ pub fn read_bound(cursor: Option<&str>) -> Option<Bound> {
 /// `Convert.ToInt64(double)`: to the nearest, halves to even; `None` out of range.
 fn round_to_long(x: f64) -> Option<i64> {
     let r = x.round_ties_even();
-    #[allow(
-        clippy::cast_precision_loss,
-        reason = "range check against i64's bounds"
-    )]
-    let in_range = r >= i64::MIN as f64 && r < i64::MAX as f64;
+    // i64's bounds as exact doubles: -2^63 is i64::MIN, and 2^63 is one past i64::MAX. NaN fails both.
+    const LOWEST: f64 = -9_223_372_036_854_775_808.0;
+    const PAST_HIGHEST: f64 = 9_223_372_036_854_775_808.0;
+    let in_range = (LOWEST..PAST_HIGHEST).contains(&r);
     #[allow(clippy::cast_possible_truncation, reason = "checked in range")]
     in_range.then_some(r as i64)
 }

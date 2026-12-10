@@ -44,14 +44,12 @@ fn garbage_is_not_a_receipt_or_identifiers() {
 /// Every transaction of a page saved from a node (`RADIXD_N10A_PAGE`, `RADIXD_N10A_FROM`):
 /// receipts and identifiers decode, re-encode to the same bytes, and the summary is printed.
 #[test]
-#[ignore = "needs a page saved from a node"]
 fn a_real_page_decodes_and_reencodes_byte_for_byte() {
-    let path = std::env::var("RADIXD_N10A_PAGE").unwrap_or_default();
-    let from: u64 = std::env::var("RADIXD_N10A_FROM")
-        .ok()
-        .and_then(|v| v.parse().ok())
+    let path = radixd_testdata::var_or_mainnet("RADIXD_N10A_PAGE");
+    let from: u64 = radixd_testdata::var_or_mainnet("RADIXD_N10A_FROM")
+        .parse()
         .unwrap_or(1);
-    let body = std::fs::read(&path).unwrap_or_default();
+    let body = radixd_testdata::read(&path).unwrap_or_default();
     let page = radixd_ledger_source::parse_page(&body, from, 1000, 1 << 30).unwrap();
     let started = std::time::Instant::now();
     let (mut changes, mut events) = (0, 0);
@@ -116,16 +114,18 @@ fn a_verifier_refuses_out_of_order_and_undecodable_input_and_stays_put() {
 }
 
 /// Pages saved from a node, in order from version 1 (`RADIXD_N10A_PAGES`, paths separated by
-/// commas): every transaction verified against the roots, from the pre-genesis state.
+/// commas; without it the corpus' first page from genesis): every transaction verified against
+/// the roots, from the pre-genesis state.
 #[test]
-#[ignore = "needs pages saved from a node"]
 fn real_pages_from_genesis_verify() {
-    let pages = std::env::var("RADIXD_N10A_PAGES").unwrap_or_default();
+    let pages = radixd_testdata::var_or("RADIXD_N10A_PAGES", || {
+        radixd_testdata::mainnet("genesis-1")
+    });
     let mut v = StreamVerifier::from_pre_genesis();
     let started = std::time::Instant::now();
     let (mut n, mut epochs) = (0u64, 0u64);
     for path in pages.split(',') {
-        let body = std::fs::read(path).unwrap_or_default();
+        let body = radixd_testdata::read(path).unwrap_or_default();
         let page = radixd_ledger_source::parse_page(&body, v.verified_up_to().0 + 1, 1000, 1 << 30)
             .unwrap();
         for t in &page.transactions {
@@ -159,22 +159,45 @@ fn roots_of(text: &str) -> (u64, LedgerHashes) {
 /// pages saved from a node (`RADIXD_N10A_PAGES`), every later epoch proof listed in
 /// `RADIXD_EXPECT` (same form, separated by `;`) must be reached exactly, as an epoch change.
 #[test]
-#[ignore = "needs pages and proofs saved from a node"]
 fn real_pages_reach_the_next_epoch_proofs() {
-    let (version, roots) = roots_of(&std::env::var("RADIXD_ANCHOR").unwrap_or_default());
-    let expect: Vec<(u64, LedgerHashes)> = std::env::var("RADIXD_EXPECT")
-        .unwrap_or_default()
-        .split(';')
-        .map(roots_of)
+    // Without the variables: the corpus' epoch proofs and the pages between them.
+    let corpus: Vec<String> = serde_json::from_slice::<serde_json::Value>(
+        &radixd_testdata::read(radixd_testdata::mainnet("epoch-proofs")).unwrap(),
+    )
+    .unwrap()["page"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| {
+            let h = &p["ledger_header"];
+            let x = &h["hashes"];
+            format!(
+                "{}:{}:{}:{}",
+                h["state_version"],
+                x["state_tree_hash"].as_str().unwrap(),
+                x["transaction_tree_hash"].as_str().unwrap(),
+                x["receipt_tree_hash"].as_str().unwrap()
+            )
+        })
         .collect();
+    let (version, roots) = roots_of(&radixd_testdata::var_or("RADIXD_ANCHOR", || {
+        corpus[0].clone()
+    }));
+    let expect: Vec<(u64, LedgerHashes)> =
+        radixd_testdata::var_or("RADIXD_EXPECT", || corpus[1..].join(";"))
+            .split(';')
+            .map(roots_of)
+            .collect();
+    assert!(!expect.is_empty());
     let mut v = StreamVerifier::at_epoch_start(version, roots);
     let started = std::time::Instant::now();
     let mut reached = 0;
-    for path in std::env::var("RADIXD_N10A_PAGES")
-        .unwrap_or_default()
-        .split(',')
+    for path in radixd_testdata::var_or("RADIXD_N10A_PAGES", || {
+        radixd_testdata::mainnet_series("epoch")
+    })
+    .split(',')
     {
-        let body = std::fs::read(path).unwrap_or_default();
+        let body = radixd_testdata::read(path).unwrap_or_default();
         let page = radixd_ledger_source::parse_page(&body, v.verified_up_to().0 + 1, 1000, 1 << 30)
             .unwrap();
         for t in &page.transactions {
@@ -214,11 +237,10 @@ fn the_quorum_is_the_node_s() {
 /// Epoch proofs saved from `/stream/proofs` (`RADIXD_PROOFS`): each one after the first must be
 /// signed by a quorum of the set the one before announced, and a tampered proof must fail.
 #[test]
-#[ignore = "needs proofs saved from a node"]
 fn real_epoch_proofs_chain_their_signatures() {
-    let path = std::env::var("RADIXD_PROOFS").unwrap_or_default();
+    let path = radixd_testdata::var_or_mainnet("RADIXD_PROOFS");
     let page: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(path).unwrap_or_default()).unwrap();
+        serde_json::from_slice(&radixd_testdata::read(path).unwrap_or_default()).unwrap();
     let proofs = page["page"].as_array().unwrap();
     let mut set = announced_set(&proofs[0]).unwrap();
     let started = std::time::Instant::now();

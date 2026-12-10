@@ -8,7 +8,7 @@ use radixd_index_store::{Batch, Store, Table, vault_balance_value, vault_history
 
 use super::{
     VaultDefinition, balance_at, bound_cursor, definition_order, definitions, entry_defined,
-    last_touch, pair, read_bound,
+    last_touch, pair, read_bound, round_to_long,
 };
 
 fn node(kind: EntityType, n: u8) -> NodeId {
@@ -183,4 +183,23 @@ fn definition_order_follows_the_claim_keys_within_a_transaction() {
         definition_order(95_239_901, &locker, &id(asked[1]))
             < definition_order(95_239_902, &locker, &id(asked[2]))
     );
+}
+
+#[test]
+fn doubles_round_to_long_as_convert_to_int64_does() {
+    assert_eq!(round_to_long(2.5), Some(2));
+    assert_eq!(round_to_long(3.5), Some(4));
+    assert_eq!(round_to_long(-2.5), Some(-2));
+    // -2^63 is the lowest long; 2^63 is one past the highest, which no double below it reaches
+    // closer than 1024.
+    assert_eq!(round_to_long(-9_223_372_036_854_775_808.0), Some(i64::MIN));
+    assert_eq!(round_to_long(9_223_372_036_854_775_808.0), None);
+    assert_eq!(
+        round_to_long(9_223_372_036_854_774_784.0),
+        Some(9_223_372_036_854_774_784)
+    );
+    assert_eq!(round_to_long(-9_223_372_036_854_777_856.0), None);
+    assert_eq!(round_to_long(f64::NAN), None);
+    assert_eq!(round_to_long(f64::INFINITY), None);
+    assert_eq!(round_to_long(f64::NEG_INFINITY), None);
 }
