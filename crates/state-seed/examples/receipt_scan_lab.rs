@@ -4,7 +4,9 @@
 //! every store the index counts), (3) reading and decoding every one. Reports time, receipts,
 //! bytes and, for (2), how many receipts hold an id (only those would need decoding).
 //! `receipt_scan_lab <node db dir> <secondary dir> <index dir> <count> [passes]`, passes a
-//! comma-separated list of `read`, `filter`, `decode` (default `read,filter,decode,read`).
+//! comma-separated list of `read`, `filter`, `decode`, `writes` (decode and take out the
+//! key-value, metadata and accounts' rules writes, as the seed's scan does; default
+//! `read,filter,decode,read`).
 #![allow(clippy::print_stdout, reason = "a lab tool reports on stdout")]
 
 use std::path::Path;
@@ -56,6 +58,16 @@ fn main() -> Result<(), String> {
             bytes += value.len() as u64;
             match mode {
                 "filter" => hits += u64::from(finder.is_match(value)),
+                "writes" => {
+                    if let Ok(r) = radixd_ledger_types::decode_receipt(value) {
+                        hits += radixd_ingest::kv_writes(&r).map_or(0, |w| w.len() as u64);
+                        hits += radixd_ingest::metadata_writes(&r).map_or(0, |w| w.len() as u64);
+                        hits +=
+                            radixd_ingest::account_rule_writes(&r).map_or(0, |w| w.len() as u64);
+                    } else {
+                        failed += 1;
+                    }
+                }
                 "decode" => {
                     failed += u64::from(radixd_ledger_types::decode_receipt(value).is_err())
                 }
