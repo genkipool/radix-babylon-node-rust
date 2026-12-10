@@ -1729,6 +1729,39 @@ fn metadata_entries_and_counts_are_seeded_and_dated_by_their_receipts() {
 }
 
 #[test]
+fn the_first_sighting_scan_has_its_own_budget() {
+    let (_, [account, _, _]) = metadata_substates();
+    let key = |name: &str| scrypto_encode(name).unwrap();
+    let history = History {
+        metadata_created_at: vec![(2, vec![(account, key("gone")), (account, key("name"))])],
+        ..History::default()
+    };
+    let (extra, _) = metadata_substates();
+    let scans = |rewrite: u64, first_sighting: u64| {
+        let dir = tempfile::tempdir().unwrap();
+        let _node = write_node_full(&dir.path().join("node"), Some(3), false, &extra, &history);
+        let view =
+            NodeDb::open_secondary(&dir.path().join("node"), &dir.path().join("sec")).unwrap();
+        let store = Store::open(&dir.path().join("index"), true).unwrap();
+        let r = radixd_state_seed::seed_with_scans(&view, &store, 100, rewrite, first_sighting)
+            .unwrap();
+        (
+            r.metadata.scan_versions,
+            r.kv_scan_versions,
+            r.metadata.first_seen_known,
+        )
+    };
+    let default = radixd_state_seed::DEFAULT_REWRITE_SCAN;
+    // Entries without a receipt at their leaf are looked for back from it: version 1 here.
+    assert_eq!(scans(default, default), (1, 1, 2));
+    // No first-sighting scan: none read, whatever the rewrite scan allows; the leaf receipts
+    // still date the account's two.
+    assert_eq!(scans(default, 0), (0, 0, 2));
+    // No rewrite scan: the first sightings are still looked for.
+    assert_eq!(scans(0, default), (1, 1, 2));
+}
+
+#[test]
 fn metadata_whose_receipts_are_gone_is_seeded_at_its_leaf() {
     let (_, [account, _, _]) = metadata_substates();
     let key = |name: &str| scrypto_encode(name).unwrap();

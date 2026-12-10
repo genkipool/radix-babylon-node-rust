@@ -356,6 +356,23 @@ pub fn seed_with(
     epoch_search: u64,
     rewrite_scan: u64,
 ) -> Result<SeedReport, SeedFailure> {
+    seed_with_scans(node, store, epoch_search, rewrite_scan, rewrite_scan)
+}
+
+/// [`seed_with`], reading at most `first_sighting_scan` receipts back (instead of
+/// `rewrite_scan`) for the last writes and first sightings of key-value entries, metadata and
+/// accounts' rules. Reading and decoding receipts back costs about 2.4 s per million on mainnet
+/// (measured), so a scan down to the oldest receipt is a matter of minutes.
+///
+/// # Errors
+/// As [`seed`].
+pub fn seed_with_scans(
+    node: &NodeDb,
+    store: &Store,
+    epoch_search: u64,
+    rewrite_scan: u64,
+    first_sighting_scan: u64,
+) -> Result<SeedReport, SeedFailure> {
     let tip = node.tip()?.ok_or(SeedFailure::EmptyNode)?;
     let (epoch_start, roots) = find_epoch_start(node, tip, epoch_search)?;
     let mut report = SeedReport {
@@ -469,7 +486,7 @@ pub fn seed_with(
         });
     }
 
-    check_and_derive(node, store, rewrite_scan, &mut report)?;
+    check_and_derive(node, store, rewrite_scan, first_sighting_scan, &mut report)?;
 
     let (round_version, round) = last_round(node, tip, epoch_search)?;
     report.round = Some(round);
@@ -542,6 +559,7 @@ fn check_and_derive(
     node: &NodeDb,
     store: &Store,
     rewrite_scan: u64,
+    first_sighting_scan: u64,
     report: &mut SeedReport,
 ) -> Result<(), SeedFailure> {
     let started = Instant::now();
@@ -555,7 +573,7 @@ fn check_and_derive(
         verify_mint_versions(node, store, rewrite_scan, r)
     })?;
     verify_step(report, "key-value versions", |r| {
-        kv_seed::verify_versions(node, store, rewrite_scan, r)
+        kv_seed::verify_versions(node, store, first_sighting_scan, r)
     })?;
     verify_step(report, "lockers", |r| lockers_seed::write_lockers(store, r))?;
     verify_step(report, "mint order", |_| write_mint_order(store))?;
