@@ -137,6 +137,46 @@ impl From<SeedError> for SeedFailure {
     }
 }
 
+/// One step of a seed's verification: its name, time, and the process's resident memory and
+/// its peak so far when the step ended (KiB; `None` where `/proc/self/status` cannot be read).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VerifyStep {
+    pub name: &'static str,
+    pub time: Duration,
+    pub rss_kib: Option<u64>,
+    pub peak_kib: Option<u64>,
+}
+
+/// The process's resident memory and its peak so far, in KiB, from `/proc/self/status`.
+fn memory_kib() -> (Option<u64>, Option<u64>) {
+    let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+    let field = |name: &str| {
+        status
+            .lines()
+            .find(|l| l.starts_with(name))
+            .and_then(|l| l.split_whitespace().nth(1)?.parse().ok())
+    };
+    (field("VmRSS:"), field("VmHWM:"))
+}
+
+/// Runs one verification step and notes it in the report.
+fn verify_step(
+    report: &mut SeedReport,
+    name: &'static str,
+    step: impl FnOnce(&mut SeedReport) -> Result<(), SeedFailure>,
+) -> Result<(), SeedFailure> {
+    let started = Instant::now();
+    step(report)?;
+    let (rss_kib, peak_kib) = memory_kib();
+    report.verify_steps.push(VerifyStep {
+        name,
+        time: started.elapsed(),
+        rss_kib,
+        peak_kib,
+    });
+    Ok(())
+}
+
 /// What a seed did.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SeedReport {
@@ -167,6 +207,9 @@ pub struct SeedReport {
     pub balance_versions_found_by_scan: u64,
     pub rewrite_scan_versions: u64,
     pub verify_time: Duration,
+    /// Each step of the verification, in order, with what it took and the process's memory
+    /// when it ended: to tell which step holds memory on a large ledger.
+    pub verify_steps: Vec<VerifyStep>,
     /// Vaults whose place in their creating transaction came from its receipt, and those
     /// whose receipt is pruned (their place stays unknown).
     pub creation_order_known: u64,
@@ -502,13 +545,21 @@ fn check_and_derive(
     report: &mut SeedReport,
 ) -> Result<(), SeedFailure> {
     let started = Instant::now();
-    verify_balance_versions(node, store, rewrite_scan, report)?;
-    verify_location_versions(node, store, rewrite_scan, report)?;
-    verify_mint_versions(node, store, rewrite_scan, report)?;
-    kv_seed::verify_versions(node, store, rewrite_scan, report)?;
-    lockers_seed::write_lockers(store, report)?;
-    write_mint_order(store)?;
-    write_history_base(store)?;
+    verify_step(report, "balance versions", |r| {
+        verify_balance_versions(node, store, rewrite_scan, r)
+    })?;
+    verify_step(report, "location versions", |r| {
+        verify_location_versions(node, store, rewrite_scan, r)
+    })?;
+    verify_step(report, "mint and data versions", |r| {
+        verify_mint_versions(node, store, rewrite_scan, r)
+    })?;
+    verify_step(report, "key-value versions", |r| {
+        kv_seed::verify_versions(node, store, rewrite_scan, r)
+    })?;
+    verify_step(report, "lockers", |r| lockers_seed::write_lockers(store, r))?;
+    verify_step(report, "mint order", |_| write_mint_order(store))?;
+    verify_step(report, "history base", |_| write_history_base(store))?;
     report.verify_time = started.elapsed();
 
     let started = Instant::now();

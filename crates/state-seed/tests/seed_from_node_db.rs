@@ -645,6 +645,7 @@ fn a_seed_reads_a_fixed_view_and_the_pipeline_resumes_at_the_epoch_start() {
     };
     assert_eq!(report.round, Some(round));
     assert_eq!(ledger_round(&store).unwrap(), Some(round));
+    assert_verify_steps(&report);
     assert_eq!(
         (report.creation_order_known, report.creation_order_unknown),
         (2, 0)
@@ -1798,4 +1799,27 @@ fn details_substates_are_seeded_as_stored_at_their_leaf() {
             .is_empty()
     );
     assert!(report.details_substates >= 3);
+}
+
+/// Every verification step is noted, in order, with the memory it ended at (Linux).
+fn assert_verify_steps(report: &radixd_state_seed::SeedReport) {
+    let steps: Vec<_> = report.verify_steps.iter().map(|s| s.name).collect();
+    assert_eq!(
+        steps,
+        [
+            "balance versions",
+            "location versions",
+            "mint and data versions",
+            "key-value versions",
+            "lockers",
+            "mint order",
+            "history base"
+        ]
+    );
+    if cfg!(target_os = "linux") {
+        for step in &report.verify_steps {
+            let (rss, peak) = (step.rss_kib.unwrap(), step.peak_kib.unwrap());
+            assert!(rss > 0 && rss <= peak, "{step:?}");
+        }
+    }
 }
