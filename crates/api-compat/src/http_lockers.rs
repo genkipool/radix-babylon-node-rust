@@ -21,7 +21,7 @@ use super::kv::state_for;
 use super::{
     AddressField, ApiState, bad_cursor, blocking, decode_address, entity_not_found, internal,
     invalid, invalid_entity, not_readable, one, parse_address, parse_at_version, parse_body,
-    parse_limit, parse_paging, trace_id,
+    parse_limit, parse_paging, resolve_at, trace_id,
 };
 use crate::lockers::{
     TouchedAtItem, TouchedAtPage, VaultItem, VaultsPage, balance_at, bound_cursor, definitions,
@@ -60,6 +60,10 @@ pub(super) async fn vaults(State(api): State<Arc<ApiState>>, body: Bytes) -> Res
         return bad_cursor();
     };
     blocking(move || {
+        let at_version = match resolve_at(&api, at_version) {
+            Ok(at) => at,
+            Err(refusal) => return refusal,
+        };
         let state = match state_for(&api, at_version) {
             Ok(state) => state,
             Err(refusal) => return refusal,
@@ -176,6 +180,10 @@ pub(super) async fn touched_at(State(api): State<Arc<ApiState>>, body: Bytes) ->
         asked.push(one_pair);
     }
     blocking(move || {
+        let at_version = match resolve_at(&api, at_version) {
+            Ok(at) => at,
+            Err(refusal) => return refusal,
+        };
         let state = match state_for(&api, at_version) {
             Ok(state) => state,
             Err(refusal) => return refusal,

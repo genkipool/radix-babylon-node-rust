@@ -24,6 +24,7 @@ use radixd_index_store::Store;
 use serde::Serialize;
 use serde_json::Value;
 
+use crate::at_ledger::{self, At, Unresolved};
 use crate::fungibles::{
     FungiblesRequest, PAGE_SIZE, VaultRow, page_from_rows, unchanged_since, vault_rows,
     vault_rows_at, vaults_page_from_rows,
@@ -191,6 +192,10 @@ async fn non_fungible_location(State(api): State<Arc<ApiState>>, body: Bytes) ->
         Err(refusal) => return refusal,
     };
     blocking(move || {
+        let at_version = match resolve_at(&api, at_version) {
+            Ok(at) => at,
+            Err(refusal) => return refusal,
+        };
         let network = &api.network.logical_name;
         let current = match ledger_state(&api.store, network) {
             Ok(Some(state)) => state,
@@ -257,6 +262,10 @@ async fn non_fungible_data(State(api): State<Arc<ApiState>>, body: Bytes) -> Res
         Err(refusal) => return refusal,
     };
     blocking(move || {
+        let at_version = match resolve_at(&api, at_version) {
+            Ok(at) => at,
+            Err(refusal) => return refusal,
+        };
         let network = &api.network.logical_name;
         let current = match ledger_state(&api.store, network) {
             Ok(Some(state)) => state,
@@ -326,6 +335,10 @@ async fn minted_ids(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
         Err(refusal) => return refusal,
     };
     blocking(move || {
+        let at_version = match resolve_at(&api, at_version) {
+            Ok(at) => at,
+            Err(refusal) => return refusal,
+        };
         let network = &api.network.logical_name;
         let current = match ledger_state(&api.store, network) {
             Ok(Some(state)) => state,
@@ -476,6 +489,21 @@ fn invalid(errors: Vec<ValidationError>) -> Response {
         details: ErrorDetails {
             kind: "InvalidRequestError",
             validation_errors: errors,
+        },
+        trace_id: trace_id(),
+    };
+    (StatusCode::BAD_REQUEST, axum::Json(body)).into_response()
+}
+
+/// A refusal in the Gateway's `InvalidRequestException.FromOtherError` form: not a validation
+/// error, so another message and the path "?".
+fn other_error(text: String) -> Response {
+    let body = ErrorBody {
+        message: "One or more errors occurred".into(),
+        code: 400,
+        details: ErrorDetails {
+            kind: "InvalidRequestError",
+            validation_errors: one("?", text),
         },
         trace_id: trace_id(),
     };
@@ -657,12 +685,11 @@ fn decode_address(
     Ok(NodeId(bytes.try_into().map_err(|_| bad())?))
 }
 
-/// `at_ledger_state`: absent or null for the top, else a `state_version` above 0 (the
-/// Gateway's `LedgerStateSelectorValidator`). A version that is not a whole number, is 0 or
-/// below, or does not fit, is refused, never read as "the top". The Gateway's other selectors
-/// (timestamp, epoch and round) are not served yet: refused too, rather than answered at the
-/// top.
-fn parse_at_version(value: &Value) -> Result<Option<u64>, Response> {
+/// `at_ledger_state`: absent or null for the top, else the selector the request validation let
+/// through, taken in the Gateway's order (`LedgerStateQuerier.GetLedgerState`): a
+/// `state_version` above 0, an epoch and round, an epoch, or a timestamp. A version that is not
+/// a whole number, is 0 or below, or does not fit, is refused, never read as "the top".
+fn parse_at_version(value: &Value) -> Result<Option<At>, Response> {
     let selector = match value.get("at_ledger_state") {
         None | Some(Value::Null) => return Ok(None),
         Some(Value::Object(selector)) => selector,
@@ -673,12 +700,23 @@ fn parse_at_version(value: &Value) -> Result<Option<u64>, Response> {
             )));
         }
     };
-    let given = |k: &str| selector.get(k).is_some_and(|v| !v.is_null());
-    if ["timestamp", "epoch", "round"].into_iter().any(given) {
-        return Err(invalid(one(
-            "AtLedgerState",
-            "only at_ledger_state.state_version is available on this node yet",
-        )));
+    let given = |k: &str| selector.get(k).filter(|v| !v.is_null());
+    let positive = |k: &str| given(k).and_then(Value::as_u64).filter(|&n| n > 0);
+    if given("state_version").is_none() {
+        match (positive("epoch"), positive("round"), given("timestamp")) {
+            (Some(epoch), Some(round), _) => return Ok(Some(At::EpochRound(epoch, round))),
+            (Some(epoch), None, _) => return Ok(Some(At::Epoch(epoch))),
+            (None, _, Some(Value::String(text))) => {
+                return match crate::newtonsoft::date_ms(text) {
+                    Some(ms) => Ok(Some(At::Timestamp(ms))),
+                    None => Err(invalid(one(
+                        "at_ledger_state.timestamp",
+                        "The JSON value could not be converted to System.Nullable`1[System.DateTime].",
+                    ))),
+                };
+            }
+            _ => {}
+        }
     }
     match selector.get("state_version") {
         None | Some(Value::Null) => Err(invalid(one(
@@ -687,7 +725,7 @@ fn parse_at_version(value: &Value) -> Result<Option<u64>, Response> {
              only a Timestamp; (D) with only an Epoch; or (E) with only an Epoch and Round",
         ))),
         Some(Value::Number(n)) => match n.as_i64() {
-            Some(v) if v > 0 => Ok(u64::try_from(v).ok()),
+            Some(v) if v > 0 => Ok(u64::try_from(v).ok().map(At::Version)),
             Some(_) => Err(invalid(one(
                 "AtLedgerState.StateVersion",
                 "'State Version' must be greater than '0'.",
@@ -704,11 +742,34 @@ fn parse_at_version(value: &Value) -> Result<Option<u64>, Response> {
     }
 }
 
+/// The version an `at_ledger_state` selector names (`None`: the top), read from the index's
+/// rounds; refused as the Gateway refuses it, or, before the rounds the index keeps, as any
+/// version before its history.
+fn resolve_at(api: &ApiState, at: Option<At>) -> Result<Option<u64>, Response> {
+    let Some(at) = at else {
+        return Ok(None);
+    };
+    let tip = match api.store.cursor() {
+        Ok(Some(tip)) => tip,
+        Ok(None) => return Err(not_synced()),
+        Err(_) => return Err(internal("the index does not read")),
+    };
+    match at_ledger::resolve(&api.store, at, tip) {
+        Ok(version) => Ok(Some(version)),
+        Err(Unresolved::Gateway(text)) => Err(other_error(text)),
+        Err(Unresolved::BeforeHistory(text)) => Err(invalid(one("AtLedgerState", text))),
+        Err(Unresolved::NoRounds) => Err(not_synced()),
+        Err(Unresolved::Store(_) | Unresolved::BadRound) => {
+            Err(internal("the index's rounds do not read"))
+        }
+    }
+}
+
 /// `cursor` and `at_ledger_state.state_version`; the Gateway wants the version with a cursor.
 ///
 /// `limit_per_page` is checked here too: every page route refuses one at 0 or below, though
 /// only the ids page reads it (the others hold 100 items whatever it asks, as the Gateway's).
-fn parse_paging(value: &Value) -> Result<(Option<String>, Option<u64>), Response> {
+fn parse_paging(value: &Value) -> Result<(Option<String>, Option<At>), Response> {
     parse_limit(value)?;
     let cursor = match value.get("cursor") {
         // An empty cursor is no cursor, as at the Gateway.
@@ -880,6 +941,10 @@ async fn fungibles(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
         Err(refusal) => return refusal,
     };
     blocking(move || {
+        let at_version = match resolve_at(&api, at_version) {
+            Ok(at) => at,
+            Err(refusal) => return refusal,
+        };
         let (state, rows) =
             match read_entity(&api, &owner, at_version, EntityType::InternalFungibleVault) {
                 Ok(read) => read,
@@ -926,6 +991,10 @@ async fn non_fungibles(State(api): State<Arc<ApiState>>, body: Bytes) -> Respons
         Err(refusal) => return refusal,
     };
     blocking(move || {
+        let at_version = match resolve_at(&api, at_version) {
+            Ok(at) => at,
+            Err(refusal) => return refusal,
+        };
         let (state, rows) = match read_entity(
             &api,
             &owner,
@@ -986,6 +1055,10 @@ async fn non_fungible_vaults(State(api): State<Arc<ApiState>>, body: Bytes) -> R
         Err(refusal) => return refusal,
     };
     blocking(move || {
+        let at_version = match resolve_at(&api, at_version) {
+            Ok(at) => at,
+            Err(refusal) => return refusal,
+        };
         let (state, rows) = match read_entity(
             &api,
             &owner,
@@ -1054,6 +1127,10 @@ async fn non_fungible_ids(State(api): State<Arc<ApiState>>, body: Bytes) -> Resp
         Err(refusal) => return refusal,
     };
     blocking(move || {
+        let at_version = match resolve_at(&api, at_version) {
+            Ok(at) => at,
+            Err(refusal) => return refusal,
+        };
         // The Gateway reads the vault's ids whoever holds it, whatever `address` and
         // `resource_address` say (it echoes them): read the entity that holds it.
         let holder = match holder(&api.store, &vault) {
@@ -1110,6 +1187,10 @@ async fn fungible_vaults(State(api): State<Arc<ApiState>>, body: Bytes) -> Respo
         Err(refusal) => return refusal,
     };
     blocking(move || {
+        let at_version = match resolve_at(&api, at_version) {
+            Ok(at) => at,
+            Err(refusal) => return refusal,
+        };
         let (state, rows) =
             match read_entity(&api, &owner, at_version, EntityType::InternalFungibleVault) {
                 Ok(read) => read,

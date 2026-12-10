@@ -234,10 +234,14 @@ pub(super) fn parse_date_time(s: &str) -> Option<i64> {
     if h > 23 || m > 59 || sec > 59 || !fraction.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
+    // The fraction to the millisecond, the rest cut off: a round timestamp (whole
+    // milliseconds) is at or before the instant exactly when it is at or before this.
     ms += ((h * 60 + m) * 60 + sec) * 1000;
-    if let Some(digit) = fraction.bytes().next() {
-        ms += i64::from(digit - b'0') * 100;
-    }
+    ms += fraction
+        .bytes()
+        .chain(std::iter::repeat(b'0'))
+        .take(3)
+        .fold(0, |acc, digit| acc * 10 + i64::from(digit - b'0'));
     match offset {
         "" | "Z" | "z" => Some(ms),
         _ => {

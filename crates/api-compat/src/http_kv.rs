@@ -15,7 +15,7 @@ use serde_json::Value;
 use super::{
     AddressField, ApiState, PAGE_SIZE, ValidationError, blocking, check_lag, entity_not_found,
     internal, invalid, invalid_entity, ledger_state, ledger_state_at, not_readable, not_synced,
-    one, parse_address, parse_at_version, parse_body, parse_limit, parse_paging,
+    one, parse_address, parse_at_version, parse_body, parse_limit, parse_paging, resolve_at,
 };
 use crate::kv::{KvError, keys_page, kv_known, read_entries};
 use crate::model::{KeyValueStoreDataResponse, KeyValueStoreKeysResponse, LedgerState};
@@ -135,6 +135,10 @@ pub(super) async fn kv_keys(State(api): State<Arc<ApiState>>, body: Bytes) -> Re
         Err(refusal) => return refusal,
     };
     blocking(move || {
+        let at_version = match resolve_at(&api, at_version) {
+            Ok(at) => at,
+            Err(refusal) => return refusal,
+        };
         let state = match state_for(&api, at_version) {
             Ok(state) => state,
             Err(refusal) => return refusal,
@@ -185,6 +189,10 @@ pub(super) async fn kv_data(State(api): State<Arc<ApiState>>, body: Bytes) -> Re
         Err(refusal) => return refusal,
     };
     blocking(move || {
+        let at_version = match resolve_at(&api, at_version) {
+            Ok(at) => at,
+            Err(refusal) => return refusal,
+        };
         let state = match state_for(&api, at_version) {
             Ok(state) => state,
             Err(refusal) => return refusal,

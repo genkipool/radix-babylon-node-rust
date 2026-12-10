@@ -17,7 +17,7 @@ use serde::Serialize;
 use super::kv::state_for;
 use super::{
     AddressField, ApiState, bad_cursor, blocking, entity_not_found, internal, invalid_entity,
-    parse_address, parse_body, parse_limit, parse_paging,
+    parse_address, parse_body, parse_limit, parse_paging, resolve_at,
 };
 use crate::account_rules::{Rule, Rules, depositor_item, preference_item, read_offset, rules_page};
 use crate::metadata::{Lookup, lookup};
@@ -70,6 +70,10 @@ async fn rules_route<T: Serialize + Send + 'static>(
         return bad_cursor();
     };
     blocking(move || {
+        let at_version = match resolve_at(&api, at_version) {
+            Ok(at) => at,
+            Err(refusal) => return refusal,
+        };
         let state = match state_for(&api, at_version) {
             Ok(state) => state,
             Err(refusal) => return refusal,

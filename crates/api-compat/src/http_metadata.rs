@@ -12,7 +12,7 @@ use radix_common::address::AddressBech32Encoder;
 use super::kv::state_for;
 use super::{
     ADDRESS, ApiState, blocking, entity_not_found, internal, parse_address, parse_body,
-    parse_limit, parse_paging,
+    parse_limit, parse_paging, resolve_at,
 };
 use crate::kv::KvError;
 use crate::metadata::{Lookup, lookup, metadata_page, pre_allocated_page};
@@ -38,6 +38,10 @@ pub(super) async fn metadata(State(api): State<Arc<ApiState>>, body: Bytes) -> R
         Err(refusal) => return refusal,
     };
     blocking(move || {
+        let at_version = match resolve_at(&api, at_version) {
+            Ok(at) => at,
+            Err(refusal) => return refusal,
+        };
         let state = match state_for(&api, at_version) {
             Ok(state) => state,
             Err(refusal) => return refusal,

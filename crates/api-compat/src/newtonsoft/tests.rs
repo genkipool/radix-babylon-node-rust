@@ -175,3 +175,23 @@ fn model_state_keys_are_listed_breadth_first_by_length_then_name() {
         ["keys", "keys[2]", "keys[10]", "keys[2].key_hex"]
     );
 }
+
+#[test]
+fn a_date_reads_to_the_millisecond_with_its_offset() {
+    // 2025-12-08T22:56:07Z.
+    let base = 1_765_234_567_000;
+    assert_eq!(date_ms("2025-12-08T22:56:07Z"), Some(base));
+    assert_eq!(date_ms("2025-12-08T22:56:07.8Z"), Some(base + 800));
+    assert_eq!(date_ms("2025-12-08T22:56:07.89Z"), Some(base + 890));
+    assert_eq!(date_ms("2025-12-08T22:56:07.890Z"), Some(base + 890));
+    // .NET keeps ticks (7 digits); a round timestamp is whole milliseconds: cut, not rounded.
+    assert_eq!(date_ms("2025-12-08T22:56:07.8909999Z"), Some(base + 890));
+    assert_eq!(date_ms("2025-12-08T23:56:07.890+01:00"), Some(base + 890));
+    assert_eq!(date_ms("2025-12-08 22:56:07"), Some(base));
+    assert_eq!(
+        date_ms("2025-12-08"),
+        Some(base - (22 * 3600 + 56 * 60 + 7) * 1000)
+    );
+    assert_eq!(date_ms("2025-12-08T22:56:07.8x"), None);
+    assert_eq!(date_ms("2025-02-29"), None);
+}

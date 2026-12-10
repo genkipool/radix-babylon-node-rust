@@ -206,9 +206,10 @@ fn bad_requests_are_refused_in_the_gateway_s_error_shape() {
                 json!({"address": address, "at_ledger_state": {"state_version": 46}}),
                 "AtLedgerState",
             ),
+            // Past the tip (50): the Gateway's "other error", path "?".
             (
                 json!({"address": address, "at_ledger_state": {"state_version": 51}}),
-                "AtLedgerState",
+                "?",
             ),
             (
                 json!({"address": address, "cursor": "zz", "at_ledger_state": {"state_version": 50}}),
@@ -810,11 +811,6 @@ fn a_bad_at_ledger_state_is_refused_never_read_as_the_top() {
                 "at_ledger_state.state_version.at_ledger_state",
             ),
             (
-                json!({"timestamp": "2025-12-08T22:56:07Z"}),
-                "AtLedgerState",
-            ),
-            (json!({"epoch": 9}), "AtLedgerState"),
-            (
                 json!({"state_version": 50, "epoch": 9}),
                 "AtLedgerState.Epoch",
             ),
@@ -840,6 +836,55 @@ fn a_bad_at_ledger_state_is_refused_never_read_as_the_top() {
         let (status, body) = post(base, &at(json!({"state_version": 50})));
         assert_eq!(status, 200);
         assert_eq!(body["ledger_state"]["state_version"], 50);
+    });
+}
+
+#[test]
+fn a_timestamp_an_epoch_or_a_round_names_a_version_from_the_index_s_rounds() {
+    let dir = tempfile::tempdir().unwrap();
+    // One round row: epoch 9 round 4 from version 47, at 2025-12-08T22:56:07.890Z; tip 50.
+    let (store, address) = index(dir.path());
+    with_server(store, move |base| {
+        let at = |selector: Value| json!({"address": address, "at_ledger_state": selector});
+        for (selector, version) in [
+            (json!({"timestamp": "2025-12-08T22:56:08Z"}), 50),
+            (json!({"timestamp": "2025-12-08T22:56:07.890Z"}), 50),
+            (json!({"epoch": 9, "round": 4}), 47),
+        ] {
+            let (status, body) = post(base, &at(selector.clone()));
+            assert_eq!(status, 200, "{selector}: {body}");
+            assert_eq!(body["ledger_state"]["state_version"], version, "{selector}");
+        }
+        for (selector, path, message) in [
+            // Before the first round the index keeps: refused as any version before it.
+            (
+                json!({"timestamp": "2025-12-08T22:56:07Z"}),
+                "AtLedgerState",
+                "",
+            ),
+            (json!({"epoch": 9}), "AtLedgerState", ""),
+            (json!({"epoch": 9, "round": 3}), "AtLedgerState", ""),
+            // No such round or epoch yet: the Gateway's words.
+            (
+                json!({"epoch": 9, "round": 5}),
+                "?",
+                "Epoch 9 round 5 is beyond the end of the known ledger or invalid",
+            ),
+            (
+                json!({"epoch": 10}),
+                "?",
+                "Epoch 10 is beyond the end of the known ledger or invalid",
+            ),
+        ] {
+            let (status, body) = post(base, &at(selector.clone()));
+            assert_eq!(status, 400, "{selector}: {body}");
+            let error = &body["details"]["validation_errors"][0];
+            assert_eq!(error["path"], path, "{selector}: {body}");
+            if !message.is_empty() {
+                assert_eq!(error["errors"][0], message, "{selector}");
+                assert_eq!(body["message"], "One or more errors occurred");
+            }
+        }
     });
 }
 
@@ -1797,8 +1842,8 @@ fn the_metadata_route_refuses_as_the_gateway() {
             (
                 json!({"address": account, "at_ledger_state": {"state_version": 99}}),
                 400,
-                Some("AtLedgerState"),
-                "",
+                Some("?"),
+                "State version is beyond the end of the known ledger",
             ),
         ] {
             let (status, body) = post_to(base, route, &request);
