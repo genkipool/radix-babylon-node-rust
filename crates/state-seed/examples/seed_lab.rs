@@ -2,7 +2,7 @@
 //! and the size per table.
 //! `seed_lab <node db dir> <secondary dir> <index dir> [epoch search [rewrite scan]]`;
 //! `SEED_INDEX_CACHE_MIB` puts the node files' index blocks in a cache of that size;
-//! `SEED_FIRST_SIGHTING_SCAN` reads that many receipts back (instead of the rewrite scan) for
+//! `SEED_FIRST_SIGHTING_SCAN` reads at most that many receipts back (default: all) for
 //! key-value entries', metadata's and accounts' rules' first sightings.
 #![allow(clippy::print_stdout, reason = "a lab tool reports on stdout")]
 
@@ -11,7 +11,7 @@ use std::time::Instant;
 
 use radixd_index_store::{Store, Table};
 use radixd_state_seed::node_db::NodeDb;
-use radixd_state_seed::{DEFAULT_REWRITE_SCAN, seed_with_scans};
+use radixd_state_seed::{DEFAULT_FIRST_SIGHTING_SCAN, DEFAULT_REWRITE_SCAN, seed_with_scans};
 
 fn peak_rss_kib() -> u64 {
     std::fs::read_to_string("/proc/self/status")
@@ -59,7 +59,7 @@ fn main() -> Result<(), String> {
         .map(|n| n.parse::<u64>())
         .transpose()
         .map_err(|e| format!("SEED_FIRST_SIGHTING_SCAN: {e}"))?
-        .unwrap_or(scan);
+        .unwrap_or(DEFAULT_FIRST_SIGHTING_SCAN);
     let report = seed_with_scans(&view, &store, search, scan, first_sighting)
         .map_err(|e| format!("{e:?}"))?;
     let total = started.elapsed();

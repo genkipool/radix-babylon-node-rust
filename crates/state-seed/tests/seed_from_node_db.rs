@@ -1759,6 +1759,14 @@ fn the_first_sighting_scan_has_its_own_budget() {
     assert_eq!(scans(default, 0), (0, 0, 2));
     // No rewrite scan: the first sightings are still looked for.
     assert_eq!(scans(0, default), (1, 1, 2));
+    // By default the first sightings are looked for in every receipt, whatever the rewrite scan.
+    let dir = tempfile::tempdir().unwrap();
+    let _node = write_node_full(&dir.path().join("node"), Some(3), false, &extra, &history);
+    let view = NodeDb::open_secondary(&dir.path().join("node"), &dir.path().join("sec")).unwrap();
+    let store = Store::open(&dir.path().join("index"), true).unwrap();
+    let r = radixd_state_seed::seed_with(&view, &store, 100, 0).unwrap();
+    assert_eq!((r.metadata.scan_versions, r.rewrite_scan_versions), (1, 0));
+    assert_eq!(radixd_state_seed::DEFAULT_FIRST_SIGHTING_SCAN, u64::MAX);
 }
 
 #[test]

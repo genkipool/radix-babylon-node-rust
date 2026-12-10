@@ -336,9 +336,17 @@ impl<'a> Chunked<'a> {
 /// a rewrite and whose owner keeps no change index.
 pub const DEFAULT_REWRITE_SCAN: u64 = 20_000_000;
 
+/// Receipts read back, at most, for the first sightings and last writes of key-value entries,
+/// metadata and accounts' rules: all of them, down to the oldest the node keeps. The Gateway
+/// lists those keys by first sighting, and only the receipts give it (measured on mainnet: with
+/// 20 M, 1.37 M of 1.94 M key-value keys stayed undated and 19 of 22 stores listed in another
+/// order; with all, none and 22/22, for 45 more minutes of seeding).
+pub const DEFAULT_FIRST_SIGHTING_SCAN: u64 = u64::MAX;
+
 /// Seeds `store` (empty, or holding a seed cut short) from `node` at the node's tip, searching
-/// at most `epoch_search` versions back for the epoch start to verify from, and at most
-/// [`DEFAULT_REWRITE_SCAN`] receipts back for rewritten balances.
+/// at most `epoch_search` versions back for the epoch start to verify from, at most
+/// [`DEFAULT_REWRITE_SCAN`] receipts back for rewritten balances and
+/// [`DEFAULT_FIRST_SIGHTING_SCAN`] for first sightings.
 ///
 /// # Errors
 /// Any of [`SeedFailure`]; nothing moves the cursor until every row is in and consistent.
@@ -346,7 +354,8 @@ pub fn seed(node: &NodeDb, store: &Store, epoch_search: u64) -> Result<SeedRepor
     seed_with(node, store, epoch_search, DEFAULT_REWRITE_SCAN)
 }
 
-/// [`seed`], reading at most `rewrite_scan` receipts back for rewritten balances (0: none).
+/// [`seed`], reading at most `rewrite_scan` receipts back for rewritten balances (0: none) and
+/// [`DEFAULT_FIRST_SIGHTING_SCAN`] for first sightings.
 ///
 /// # Errors
 /// As [`seed`].
@@ -356,7 +365,13 @@ pub fn seed_with(
     epoch_search: u64,
     rewrite_scan: u64,
 ) -> Result<SeedReport, SeedFailure> {
-    seed_with_scans(node, store, epoch_search, rewrite_scan, rewrite_scan)
+    seed_with_scans(
+        node,
+        store,
+        epoch_search,
+        rewrite_scan,
+        DEFAULT_FIRST_SIGHTING_SCAN,
+    )
 }
 
 /// [`seed_with`], reading at most `first_sighting_scan` receipts back (instead of
