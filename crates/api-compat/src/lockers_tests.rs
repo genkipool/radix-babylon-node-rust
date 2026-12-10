@@ -7,8 +7,8 @@ use radix_common::prelude::{EntityType, NodeId};
 use radixd_index_store::{Batch, Store, Table, vault_balance_value, vault_history_key};
 
 use super::{
-    VaultDefinition, balance_at, bound_cursor, definitions, entry_defined, last_touch, pair,
-    read_bound,
+    VaultDefinition, balance_at, bound_cursor, definition_order, definitions, entry_defined,
+    last_touch, pair, read_bound,
 };
 
 fn node(kind: EntityType, n: u8) -> NodeId {
@@ -159,4 +159,28 @@ fn entries_touches_definitions_and_balances() {
         Some((Decimal::from(5), 30))
     );
     assert_eq!(balance_at(&store, &v2, 30).unwrap(), None);
+}
+
+/// Three entries one mainnet transaction (95 239 901) defined in one locker: the C# Gateway's
+/// `touched-at` lists them (asked 129y2…, 129ex…, 12xrhem…) as 12xrhem…, 129y2…, 129ex…, the
+/// order of their claim keys in the node's database (checked live, 2026-12-10).
+#[test]
+fn definition_order_follows_the_claim_keys_within_a_transaction() {
+    let network = radix_common::network::NetworkDefinition::mainnet();
+    let dec = radix_common::address::AddressBech32Decoder::new(&network);
+    let id = |a: &str| NodeId(dec.validate_and_decode(a).unwrap().1.try_into().unwrap());
+    let locker = id("locker_rdx1dppxlha2j2zfkkrl4kqjlsa0fjpehpnwcc8rnxy6ph4p0hqwy2ql6s");
+    let asked = [
+        "account_rdx129y2tc6s75x2kh28kae28zmst3rakqh9mapf7vlnfywcqqcf2jlqa3",
+        "account_rdx129ex07wckqg2h00f4hzs6rrm6uyrhh6n4vz7stu748dcs9pvwavk2k",
+        "account_rdx12xrhemqjhm32f5cupd9t7prxuqdan23gufmcvm5r5akvdwc0yhp5g2",
+    ];
+    let mut listed = asked.to_vec();
+    listed.sort_by_key(|a| definition_order(95_239_901, &locker, &id(a)));
+    assert_eq!(listed, [asked[2], asked[0], asked[1]]);
+    // A later definition comes after, whatever its key.
+    assert!(
+        definition_order(95_239_901, &locker, &id(asked[1]))
+            < definition_order(95_239_902, &locker, &id(asked[2]))
+    );
 }

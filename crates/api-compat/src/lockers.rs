@@ -13,6 +13,7 @@
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use radix_common::crypto::hash;
 use radix_common::math::{Decimal, I192};
 use radix_common::prelude::NodeId;
 use radixd_index_store::{Store, StoreError, Table, decode_vault_balance, vault_history_key};
@@ -33,10 +34,32 @@ pub fn pair(locker: &NodeId, account: &NodeId) -> Vec<u8> {
 /// # Errors
 /// The store's.
 pub fn entry_defined(store: &Store, pair: &[u8], version: u64) -> Result<bool, StoreError> {
+    Ok(entry_defined_at(store, pair)?.is_some_and(|defined| defined <= version))
+}
+
+/// The version that defined the entry (its account's first claim), if the index holds it.
+///
+/// # Errors
+/// The store's.
+pub fn entry_defined_at(store: &Store, pair: &[u8]) -> Result<Option<u64>, StoreError> {
     Ok(store
         .lookup(Table::LockerEntry, pair)?
         .and_then(|row| row.get(..8).and_then(|b| b.try_into().ok()))
-        .is_some_and(|b| u64::from_be_bytes(b) <= version))
+        .map(u64::from_be_bytes))
+}
+
+/// Where the Gateway's `account_locker_entry_definition` rows stand, which `touched-at` reads
+/// without an `ORDER BY` (in practice the table's insertion order): by the defining version,
+/// then, within one transaction, as the node lists the claims: by locker, then by the claim's
+/// key in the node's database (the hash prefix of the SBOR-encoded account reference).
+#[must_use]
+pub fn definition_order(
+    defined: u64,
+    locker: &NodeId,
+    account: &NodeId,
+) -> (u64, NodeId, [u8; 32]) {
+    let key = [&[0x5c, 0x80][..], account.as_bytes()].concat();
+    (defined, *locker, hash(key).0)
 }
 
 /// The entry's last touch at or before `version`.

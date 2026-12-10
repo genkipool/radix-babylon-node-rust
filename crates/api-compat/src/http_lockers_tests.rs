@@ -242,7 +242,7 @@ fn the_vaults_page_refuses_as_the_gateway() {
 }
 
 #[test]
-fn touched_at_answers_each_pair_in_order_and_leaves_out_untouched_ones() {
+fn touched_at_answers_in_definition_order_and_leaves_out_untouched_ones() {
     let dir = tempfile::tempdir().unwrap();
     let (store, f) = lockers_index(dir.path());
     with_server(store, move |base| {
@@ -260,15 +260,17 @@ fn touched_at_answers_each_pair_in_order_and_leaves_out_untouched_ones() {
         );
         assert_eq!(status, 200, "{body}");
         assert_eq!(body["ledger_state"]["state_version"], 51);
+        // The Gateway's join reads its definitions in their order (the account's at 10, then
+        // the pre-allocated one's at 30), each once per time it is asked.
         assert_eq!(
             body["items"],
             json!([
                 {"locker_address": f.locker, "account_address": f.account,
                  "last_touched_at_state_version": 40},
-                {"locker_address": f.locker, "account_address": f.pre_allocated,
-                 "last_touched_at_state_version": 30},
                 {"locker_address": f.locker, "account_address": f.account,
                  "last_touched_at_state_version": 40},
+                {"locker_address": f.locker, "account_address": f.pre_allocated,
+                 "last_touched_at_state_version": 30},
             ])
         );
         // At 47 (the index's first round): the same touches, all at or before it.

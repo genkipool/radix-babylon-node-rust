@@ -24,8 +24,8 @@ use super::{
     parse_limit, parse_paging, resolve_at, trace_id,
 };
 use crate::lockers::{
-    TouchedAtItem, TouchedAtPage, VaultItem, VaultsPage, balance_at, bound_cursor, definitions,
-    entry_defined, last_touch, pair, read_bound,
+    TouchedAtItem, TouchedAtPage, VaultItem, VaultsPage, balance_at, bound_cursor,
+    definition_order, definitions, entry_defined, entry_defined_at, last_touch, pair, read_bound,
 };
 use crate::metadata::{Lookup, lookup};
 use crate::shapes;
@@ -205,15 +205,15 @@ pub(super) async fn touched_at(State(api): State<Arc<ApiState>>, body: Bytes) ->
                 return internal("a locker pair is not whole");
             };
             let key = pair(locker, account);
-            let touched = match entry_defined(&api.store, &key, v) {
-                Ok(false) => None,
-                Ok(true) => match last_touch(&api.store, &key, v) {
-                    Ok(touched) => touched,
-                    Err(_) => return internal("the index does not read"),
-                },
+            let defined = match entry_defined_at(&api.store, &key) {
+                Ok(Some(defined)) if defined <= v => defined,
+                Ok(_) => continue,
                 Err(_) => return internal("the index does not read"),
             };
-            let Some(last_touched_at_state_version) = touched else {
+            let Some(last_touched_at_state_version) = (match last_touch(&api.store, &key, v) {
+                Ok(touched) => touched,
+                Err(_) => return internal("the index does not read"),
+            }) else {
                 continue;
             };
             let (Ok(locker_address), Ok(account_address)) = (
@@ -222,12 +222,18 @@ pub(super) async fn touched_at(State(api): State<Arc<ApiState>>, body: Bytes) ->
             ) else {
                 return internal("an address does not encode");
             };
-            items.push(TouchedAtItem {
-                locker_address,
-                account_address,
-                last_touched_at_state_version,
-            });
+            items.push((
+                definition_order(defined, locker, account),
+                TouchedAtItem {
+                    locker_address,
+                    account_address,
+                    last_touched_at_state_version,
+                },
+            ));
         }
+        // The Gateway's rows come in its definitions' order, not the request's.
+        items.sort_by_key(|(order, _)| *order);
+        let items = items.into_iter().map(|(_, item)| item).collect();
         let page = TouchedAtPage {
             ledger_state: state,
             items,
