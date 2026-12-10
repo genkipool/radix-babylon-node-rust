@@ -12,8 +12,10 @@
 //! version, an unknown place, and the entry. The check that follows reads the receipt at that
 //! version: one writing the entry confirms it, and one creating it gives the key's first
 //! sighting and its place among that transaction's new keys. Entries it does not settle are
-//! looked for in the receipts read back from the tip, within the scan budget. Then each entry's
-//! `kv_key`, `kv_key_order` and `kv_entry` rows are written as found.
+//! looked for in the receipts read back from the tip, within the scan budget; a metadata key still
+//! without a first sighting is then looked for in its entity's creation receipt. Then each
+//! entry's `kv_key`, `kv_key_order` and `kv_entry` rows are written as found; metadata's order
+//! rows list the keys one transaction defines by their storage hash, as the Gateway does.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -54,6 +56,10 @@ pub(super) struct Collection {
     pub(super) count: Option<Table>,
     /// One receipt's writes, in its order: node ‖ key, and whether the write created it.
     pub(super) writes: fn(&LedgerTransactionReceipt) -> Writes,
+    /// Metadata's rules (measured against the mainnet Gateway): the keys one transaction
+    /// defines are listed by their storage hash, not by the receipt's order; and a key whose
+    /// first sighting the scan back did not reach is looked for in its entity's creation.
+    pub(super) metadata_rules: bool,
 }
 
 /// A receipt's writes to a collection: node ‖ key, and whether the write created it.
@@ -98,6 +104,7 @@ pub(super) const KV: Collection = Collection {
     entry: Table::KvEntry,
     count: Some(Table::KvCount),
     writes: kv_receipt_writes,
+    metadata_rules: false,
 };
 
 /// Global entities' metadata entries.
@@ -108,6 +115,7 @@ pub(super) const METADATA: Collection = Collection {
     entry: Table::MetadataEntry,
     count: Some(Table::MetadataCount),
     writes: metadata_receipt_writes,
+    metadata_rules: true,
 };
 
 /// Accounts' resource preferences.
@@ -118,6 +126,7 @@ pub(super) const RESOURCE_PREFERENCES: Collection = Collection {
     entry: Table::ResourcePreferenceEntry,
     count: None,
     writes: preference_receipt_writes,
+    metadata_rules: false,
 };
 
 /// Accounts' authorized depositors.
@@ -128,6 +137,7 @@ pub(super) const AUTHORIZED_DEPOSITORS: Collection = Collection {
     entry: Table::AuthorizedDepositorEntry,
     count: None,
     writes: depositor_receipt_writes,
+    metadata_rules: false,
 };
 
 /// What the seed did with one collection.
@@ -147,6 +157,9 @@ pub struct Dated {
     pub first_seen_known: u64,
     pub first_seen_unknown: u64,
     pub scan_versions: u64,
+    /// Of the known first sightings, those found in the entity's creation receipt after the
+    /// scan back (metadata only).
+    pub first_seen_at_creation: u64,
 }
 
 /// An entry as it stands, at its leaf's version, provisionally in the collection's key table
@@ -373,6 +386,9 @@ pub(super) fn verify_versions(
     let read = scan_back(node, rewrite_scan, &mut all)?;
     for one in &mut all {
         one.tally.scan_versions = read;
+        if one.of.metadata_rules {
+            date_at_creation(node, store, one)?;
+        }
         for (key, dating) in std::mem::take(&mut one.pending) {
             let value = store.lookup(one.of.key, &key)?.ok_or_else(|| {
                 SeedFailure::NodeLayout(format!("a {:?} row went missing", one.of.key))
@@ -497,6 +513,74 @@ fn scan_back(
     Ok(read)
 }
 
+/// Pending entries of `one` still without a first sighting, looked for in the receipt that
+/// created their entity (its `global_entity` row): see [`date_from_creations`].
+fn date_at_creation(
+    node: &NodeDb,
+    store: &Store,
+    one: &mut Dating1<'_>,
+) -> Result<(), SeedFailure> {
+    let found = date_from_creations(
+        one.of,
+        &mut one.pending,
+        |entity| {
+            store
+                .lookup(Table::GlobalEntity, entity)?
+                .map(|v| {
+                    <[u8; 8]>::try_from(v.as_slice())
+                        .map(u64::from_be_bytes)
+                        .map_err(|_| {
+                            SeedFailure::NodeLayout("a malformed global_entity value".into())
+                        })
+                })
+                .transpose()
+        },
+        |version| decoded_receipt(node, version),
+    )?;
+    one.tally.first_seen_at_creation += found;
+    Ok(())
+}
+
+/// Gives each pending entry without a first sighting the one its entity's creation receipt
+/// holds, when that receipt (still kept, at or below the entry's leaf) creates the key: its
+/// version and place. `created` gives an entity's creation version (the first 30 bytes of a
+/// key), `receipt` a version's receipt; each receipt is read once. Gives how many were found.
+fn date_from_creations(
+    of: &Collection,
+    pending: &mut HashMap<Vec<u8>, Dating>,
+    mut created: impl FnMut(&[u8]) -> Result<Option<u64>, SeedFailure>,
+    mut receipt: impl FnMut(u64) -> Result<Option<LedgerTransactionReceipt>, SeedFailure>,
+) -> Result<u64, SeedFailure> {
+    let mut by_creation: BTreeMap<u64, Vec<Vec<u8>>> = BTreeMap::new();
+    for (key, dating) in pending.iter() {
+        if dating.first.is_some() {
+            continue;
+        }
+        let Some(entity) = key.get(..30) else {
+            continue;
+        };
+        if let Some(version) = created(entity)? {
+            by_creation.entry(version).or_default().push(key.clone());
+        }
+    }
+    let mut found = 0u64;
+    for (version, keys) in by_creation {
+        let Some(receipt) = receipt(version)? else {
+            continue;
+        };
+        let writes = receipt_writes(of, &receipt, version)?;
+        for key in keys {
+            if let (Some(Some(place)), Some(dating)) = (writes.get(&key), pending.get_mut(&key))
+                && version <= dating.leaf
+            {
+                dating.first = Some((version, *place));
+                found += 1;
+            }
+        }
+    }
+    Ok(found)
+}
+
 /// An entry's final rows: its first sighting in the key and order tables (its last known
 /// write, place unknown, when no creation was found) and its value in the entry table at its
 /// last write (the leaf's when none was found).
@@ -544,7 +628,15 @@ fn write_entry(
         nf_mint_order_key(
             node,
             first,
-            storage_order_place(place, MINT_PLACE_UNKNOWN, item),
+            storage_order_place(
+                if of.metadata_rules {
+                    MINT_PLACE_UNKNOWN
+                } else {
+                    place
+                },
+                MINT_PLACE_UNKNOWN,
+                item,
+            ),
             item,
         ),
         Vec::new(),

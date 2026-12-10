@@ -10,7 +10,8 @@ use radixd_ledger_types::{
 use radixd_ingest::storage_order_place;
 
 use super::{
-    AUTHORIZED_DEPOSITORS, Dating, KV, METADATA, RESOURCE_PREFERENCES, apply, receipt_writes,
+    AUTHORIZED_DEPOSITORS, Dating, KV, METADATA, RESOURCE_PREFERENCES, apply, date_from_creations,
+    receipt_writes,
 };
 
 fn node(kind: EntityType, n: u8) -> NodeId {
@@ -274,4 +275,74 @@ fn every_write_to_an_account_s_rules_gives_its_place_and_dates_its_last_write() 
     apply(&mut d, 7, preferences[&item(1)]);
     apply(&mut d, 5, Some(4));
     assert_eq!((d.last, d.first), (Some(7), Some((7, 0))));
+}
+
+#[test]
+fn a_key_the_scan_did_not_date_is_dated_by_its_entity_s_creation_receipt() {
+    use SubstateChangeAction::{Create, Update};
+    let a = node(EntityType::InternalKeyValueStore, 3);
+    let b = node(EntityType::InternalKeyValueStore, 4);
+    let c = node(EntityType::InternalKeyValueStore, 5);
+    let open = |leaf| Dating {
+        leaf,
+        last: Some(leaf),
+        first: None,
+    };
+    let mut pending: std::collections::HashMap<Vec<u8>, Dating> = [
+        // Created by its entity's creation: dated there, with its place.
+        (item(&a, 2), open(50)),
+        // Only updated there: still unknown.
+        (item(&a, 1), open(50)),
+        // Its leaf is older than the creation found: not that entity's key's history.
+        (item(&b, 1), open(5)),
+        // Already dated: left alone.
+        (
+            item(&a, 3),
+            Dating {
+                leaf: 50,
+                last: Some(50),
+                first: Some((40, 7)),
+            },
+        ),
+        // No creation known.
+        (item(&c, 1), open(50)),
+    ]
+    .into_iter()
+    .collect();
+    let creation = receipt(vec![
+        (
+            a,
+            1,
+            Update {
+                new: entry(2),
+                previous: entry(1),
+            },
+        ),
+        (b, 1, Create { new: entry(4) }),
+        (a, 2, Create { new: entry(3) }),
+        // Creates the key already dated too: that dating stands.
+        (a, 3, Create { new: entry(5) }),
+    ]);
+    let mut reads = Vec::new();
+    let found = date_from_creations(
+        &KV,
+        &mut pending,
+        |entity| Ok((entity != c.as_bytes()).then_some(10)),
+        |version| {
+            reads.push(version);
+            Ok(Some(creation.clone()))
+        },
+    )
+    .unwrap();
+    assert_eq!(found, 1);
+    assert_eq!(reads, [10], "each creation receipt is read once");
+    assert_eq!(pending[&item(&a, 2)].first, Some((10, 0)));
+    assert_eq!(pending[&item(&a, 1)].first, None);
+    assert_eq!(pending[&item(&b, 1)].first, None);
+    assert_eq!(pending[&item(&a, 3)].first, Some((40, 7)));
+    assert_eq!(pending[&item(&c, 1)].first, None);
+    // A pruned creation receipt dates nothing.
+    let mut later = [(item(&a, 2), open(50))].into_iter().collect();
+    let none = date_from_creations(&KV, &mut later, |_| Ok(Some(10)), |_| Ok(None)).unwrap();
+    assert_eq!(none, 0);
 }

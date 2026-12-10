@@ -1605,6 +1605,31 @@ fn seed_metadata(history: &History) -> (Store, radixd_state_seed::SeedReport, te
     (store, report, dir)
 }
 
+/// The keys one transaction (at `version`) defines are ordered by their storage hash, not by
+/// their known places (as the Gateway lists them).
+fn assert_metadata_ordered_by_hash(store: &Store, entity: &NodeId, version: u64, keys: &[Vec<u8>]) {
+    let unknown = radixd_index_store::MINT_PLACE_UNKNOWN;
+    let order: Vec<Vec<u8>> = store
+        .scan_prefix(Table::MetadataKeyOrder, entity.as_bytes())
+        .unwrap()
+        .into_iter()
+        .map(|(k, _)| k)
+        .collect();
+    let mut expected: Vec<Vec<u8>> = keys
+        .iter()
+        .map(|k| {
+            radixd_index_store::nf_mint_order_key(
+                entity.as_bytes(),
+                version,
+                radixd_ingest::storage_order_place(unknown, unknown, k),
+                k,
+            )
+        })
+        .collect();
+    expected.sort();
+    assert_eq!(order, expected);
+}
+
 #[test]
 fn metadata_entries_and_counts_are_seeded_and_dated_by_their_receipts() {
     let (_, [account, xrd, component]) = metadata_substates();
@@ -1662,20 +1687,8 @@ fn metadata_entries_and_counts_are_seeded_and_dated_by_their_receipts() {
     assert_eq!(first(&account, "name"), Some((2, 1)));
     assert_eq!(first(&xrd, "symbol"), Some((2, unknown)));
     assert_eq!(first(&component, "old"), Some((2, unknown)));
-    // Known places order the account's keys: "name" (place 1) after "gone" (place 0).
-    let order: Vec<Vec<u8>> = store
-        .scan_prefix(Table::MetadataKeyOrder, account.as_bytes())
-        .unwrap()
-        .into_iter()
-        .map(|(k, _)| k)
-        .collect();
-    assert_eq!(
-        order,
-        [
-            radixd_index_store::nf_mint_order_key(account.as_bytes(), 2, 0, &key("gone")),
-            radixd_index_store::nf_mint_order_key(account.as_bytes(), 2, 1, &key("name")),
-        ]
-    );
+    assert_metadata_ordered_by_hash(&store, &account, 2, &[key("gone"), key("name")]);
+    assert_eq!(m.first_seen_at_creation, 0);
     // Counts at the tip: one value each for the account and the resource; none for the
     // component; nothing for the vault.
     let count = |of: &NodeId| {

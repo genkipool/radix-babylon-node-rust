@@ -2,7 +2,9 @@
 
 use radix_common::prelude::*;
 use radix_engine_interface::object_modules::metadata::MetadataValue;
-use radixd_index_store::{Store, Table, decode_kv_entry, decode_nf_mint, nf_mint_order_key};
+use radixd_index_store::{
+    MINT_PLACE_UNKNOWN, Store, Table, decode_kv_entry, decode_nf_mint, nf_mint_order_key,
+};
 use radixd_ingest::{Ancestry, METADATA_PARTITION};
 use radixd_ledger_types::SubstateChangeAction::{Create, Delete, Update};
 use radixd_ledger_types::{
@@ -232,13 +234,19 @@ fn metadata_entries_keep_their_history_first_sighting_and_the_entity_s_count() {
         .into_iter()
         .map(|(k, _)| k)
         .collect();
-    assert_eq!(
-        order,
-        [
-            nf_mint_order_key(a.as_bytes(), 10, 0, &key("name")),
-            nf_mint_order_key(a.as_bytes(), 10, 1, &key("gone")),
-        ]
-    );
+    // The order table lists one transaction's new keys by their storage hash, as the Gateway.
+    let hashed = |name: &str| {
+        let k = key(name);
+        nf_mint_order_key(
+            a.as_bytes(),
+            10,
+            radixd_ingest::storage_order_place(MINT_PLACE_UNKNOWN, MINT_PLACE_UNKNOWN, &k),
+            &k,
+        )
+    };
+    let mut expected = vec![hashed("name"), hashed("gone")];
+    expected.sort();
+    assert_eq!(order, expected);
     // Counts of entries holding a value: a 1, 2, 1, 2 (the outright deletion not counted).
     let counts = |entity: &NodeId| -> Vec<(u64, u64)> {
         store
