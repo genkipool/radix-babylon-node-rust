@@ -77,7 +77,8 @@ de memoria de 24 h contando el swap.
   `state/account-locker/page/vaults`, `state/account-lockers/touched-at`, `transaction/construction`
   y lecturas en versiones anteriores del ledger, elegidas por versión, fecha, época o época y ronda.
 - Las peticiones se leen y se rechazan como lo hace el Gateway de mainnet (1.10.7), en un solo
-  sitio: las mismas conversiones de tipos, rutas y textos de error, y cursores.
+  sitio: las mismas conversiones de tipos, rutas y textos de error, y cursores; las claves dadas
+  como JSON programático (`key_json`) se leen y codifican como el Gateway y su toolkit.
 - `state/entity/details` para cuentas, identidades, componentes, pools, validadores, account lockers
   y recursos; falta: totales acuñados/quemados de fungibles, código/blueprints/esquemas de paquetes,
   enlaces dApp de doble sentido y estado del access controller.

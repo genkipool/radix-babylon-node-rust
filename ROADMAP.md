@@ -77,7 +77,8 @@ memory sample with swap.
   `state/account-locker/page/vaults`, `state/account-lockers/touched-at`, `transaction/construction`,
   and reads at past ledger versions, chosen by state version, timestamp, epoch, or epoch and round.
 - Requests are read and refused as the mainnet Gateway (1.10.7) does, in one place: the same
-  type conversions, error paths and texts, and cursors.
+  type conversions, error paths and texts, and cursors; keys given as programmatic JSON
+  (`key_json`) are read and encoded as the Gateway and its toolkit do.
 - `state/entity/details` for accounts, identities, components, pools, validators, account lockers
   and resources; still missing: fungible minted/burned totals, package code/blueprints/schemas,
   two-way dApp links and access controller state.
