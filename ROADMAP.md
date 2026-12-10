@@ -68,12 +68,16 @@ memory sample with swap.
 - Ledger stream reader with verification of hashes and signatures; fees, tips, fungible and
   non-fungible balances identical to the node's, from genesis.
 - Index store, indexer and sync pipeline; seeding the indexes from a node's state (a mainnet seed
-  takes about 1.5 h and under 2 GiB of memory).
+  takes about 1.5 h and under 2.5 GiB of memory).
 - Gateway-compatible routes, identical to the Gateway on the recorded answers; live, the only
   differences left come from receipts the node has already pruned:
   `status/*`, `state/entity/page/{fungibles,fungible-vaults,non-fungibles,non-fungible-vaults,non-fungible-vault/ids}`,
   `state/non-fungible/{ids,data,location}`, `state/key-value-store/{keys,data}`,
-  `state/entity/page/metadata`, `transaction/construction`, and reads at past ledger versions.
+  `state/entity/page/metadata`, `state/account/page/{resource-preferences,authorized-depositors}`,
+  `state/account-locker/page/vaults`, `state/account-lockers/touched-at`, `transaction/construction`,
+  and reads at past ledger versions, chosen by state version, timestamp, epoch, or epoch and round.
+- Requests are read and refused as the mainnet Gateway (1.10.7) does, in one place: the same
+  type conversions, error paths and texts, and cursors.
 - `state/entity/details` for accounts, identities, components, pools, validators, account lockers
   and resources; still missing: fungible minted/burned totals, package code/blueprints/schemas,
   two-way dApp links and access controller state.

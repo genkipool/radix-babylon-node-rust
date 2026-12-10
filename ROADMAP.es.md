@@ -68,13 +68,16 @@ de memoria de 24 h contando el swap.
 - Lector del *stream* del ledger con verificación de hashes y firmas; comisiones, propinas y saldos
   fungibles y no fungibles idénticos a los del nodo desde la génesis.
 - Almacén de índices, indexador y *pipeline* de sincronización; siembra de los índices desde el
-  estado de un nodo (en mainnet tarda ~1,5 h y usa menos de 2 GiB de memoria).
+  estado de un nodo (en mainnet tarda ~1,5 h y usa menos de 2,5 GiB de memoria).
 - Rutas compatibles con el Gateway, idénticas a él en las respuestas grabadas; en vivo, las únicas
   diferencias que quedan vienen de recibos que el nodo ya ha podado: `status/*`,
   `state/entity/page/{fungibles,fungible-vaults,non-fungibles,non-fungible-vaults,non-fungible-vault/ids}`,
   `state/non-fungible/{ids,data,location}`, `state/key-value-store/{keys,data}`,
-  `state/entity/page/metadata`, `transaction/construction` y lecturas en versiones anteriores del
-  ledger.
+  `state/entity/page/metadata`, `state/account/page/{resource-preferences,authorized-depositors}`,
+  `state/account-locker/page/vaults`, `state/account-lockers/touched-at`, `transaction/construction`
+  y lecturas en versiones anteriores del ledger, elegidas por versión, fecha, época o época y ronda.
+- Las peticiones se leen y se rechazan como lo hace el Gateway de mainnet (1.10.7), en un solo
+  sitio: las mismas conversiones de tipos, rutas y textos de error, y cursores.
 - `state/entity/details` para cuentas, identidades, componentes, pools, validadores, account lockers
   y recursos; falta: totales acuñados/quemados de fungibles, código/blueprints/esquemas de paquetes,
   enlaces dApp de doble sentido y estado del access controller.
