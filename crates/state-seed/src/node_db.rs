@@ -246,6 +246,34 @@ impl NodeDb {
         }
         Ok(())
     }
+
+    /// Calls `f` on every row of a family whose key starts with `prefix`, in key order,
+    /// without filling the block cache.
+    ///
+    /// # Errors
+    /// RocksDB's, or the first error `f` returns.
+    pub fn for_each_prefix(
+        &self,
+        family: &str,
+        prefix: &[u8],
+        mut f: impl FnMut(&[u8], &[u8]) -> Result<(), SeedFailure>,
+    ) -> Result<(), SeedFailure> {
+        let mut read = ReadOptions::default();
+        read.fill_cache(false);
+        let iter = self.db.iterator_cf_opt(
+            self.family(family)?,
+            read,
+            IteratorMode::From(prefix, rocksdb::Direction::Forward),
+        );
+        for item in iter {
+            let (key, value) = item?;
+            if !key.starts_with(prefix) {
+                break;
+            }
+            f(&key, &value)?;
+        }
+        Ok(())
+    }
 }
 
 /// The node's state tree read through this view; the first failure is kept, since the engine's
