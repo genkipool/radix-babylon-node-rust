@@ -1,6 +1,7 @@
 //! Seeds an index from a running node's database and reports the time, the rows, the peak RSS
 //! and the size per table.
-//! `seed_lab <node db dir> <secondary dir> <index dir> [epoch search [rewrite scan]]`.
+//! `seed_lab <node db dir> <secondary dir> <index dir> [epoch search [rewrite scan]]`;
+//! `SEED_INDEX_CACHE_MIB` puts the node files' index blocks in a cache of that size.
 #![allow(clippy::print_stdout, reason = "a lab tool reports on stdout")]
 
 use std::path::Path;
@@ -41,7 +42,13 @@ fn main() -> Result<(), String> {
         }
     };
     let started = Instant::now();
-    let view = NodeDb::open_secondary(Path::new(node), Path::new(secondary))
+    // `SEED_INDEX_CACHE_MIB`: put the node files' index blocks in a cache of that size.
+    let cache = std::env::var("SEED_INDEX_CACHE_MIB")
+        .ok()
+        .map(|mib| mib.parse::<usize>().map(|m| m << 20))
+        .transpose()
+        .map_err(|e| format!("SEED_INDEX_CACHE_MIB: {e}"))?;
+    let view = NodeDb::open_secondary_with(Path::new(node), Path::new(secondary), cache)
         .map_err(|e| format!("open node db: {e}"))?;
     let opened = started.elapsed();
     let store = Store::open(Path::new(index), false).map_err(|e| format!("{e:?}"))?;

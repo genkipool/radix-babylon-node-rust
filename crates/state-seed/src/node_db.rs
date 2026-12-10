@@ -12,7 +12,7 @@ use radix_substate_store_impls::state_tree::tree_store::{
     ReadableTreeStore, StoredTreeNodeKey, TreeNode, VersionedTreeNode, encode_key,
 };
 use radix_substate_store_interface::interface::DbSortKey;
-use rocksdb::{DB, IteratorMode, Options, ReadOptions};
+use rocksdb::{BlockBasedOptions, Cache, DB, IteratorMode, Options, ReadOptions};
 use sbor::Versioned;
 
 use crate::SeedFailure;
@@ -59,7 +59,28 @@ impl NodeDb {
     /// # Errors
     /// RocksDB's (a missing family, a path that is not a node database).
     pub fn open_secondary(primary: &Path, secondary: &Path) -> Result<Self, rocksdb::Error> {
+        Self::open_secondary_with(primary, secondary, None)
+    }
+
+    /// As [`Self::open_secondary`]; with `index_cache` (bytes) the open files' index and filter
+    /// blocks go into a block cache of that size instead of staying loaded for every file
+    /// (on mainnet those of `transaction_receipts` alone take ~740 MiB).
+    ///
+    /// # Errors
+    /// RocksDB's (a missing family, a path that is not a node database).
+    pub fn open_secondary_with(
+        primary: &Path,
+        secondary: &Path,
+        index_cache: Option<usize>,
+    ) -> Result<Self, rocksdb::Error> {
         let mut options = Options::default();
+        if let Some(bytes) = index_cache {
+            let mut table = BlockBasedOptions::default();
+            table.set_block_cache(&Cache::new_lru_cache(bytes));
+            table.set_cache_index_and_filter_blocks(true);
+            table.set_pin_l0_filter_and_index_blocks_in_cache(true);
+            options.set_block_based_table_factory(&table);
+        }
         // A secondary must keep every file open: the node may compact a file away mid-read.
         options.set_max_open_files(-1);
         // Without the node's write-ahead log the view holds only what each family has flushed,
@@ -83,7 +104,12 @@ impl NodeDb {
         if has_account_changes {
             families.push(ACCOUNT_CHANGES);
         }
-        let db = DB::open_cf_as_secondary(&options, primary, secondary, families)?;
+        // Each family takes these options too (opening by name would give them the defaults,
+        // and the index cache would not apply).
+        let descriptors = families
+            .into_iter()
+            .map(|name| rocksdb::ColumnFamilyDescriptor::new(name, options.clone()));
+        let db = DB::open_cf_descriptors_as_secondary(&options, primary, secondary, descriptors)?;
         Ok(Self {
             db,
             has_account_changes,

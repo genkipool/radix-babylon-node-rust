@@ -1842,3 +1842,36 @@ fn assert_verify_steps(report: &radixd_state_seed::SeedReport) {
         }
     }
 }
+
+#[test]
+fn a_view_with_an_index_cache_seeds_the_same_rows() {
+    let history = History {
+        metadata_created_at: vec![(2, vec![])],
+        ..History::default()
+    };
+    let (extra, _) = metadata_substates();
+    let dir = tempfile::tempdir().unwrap();
+    let _node = write_node_full(&dir.path().join("node"), Some(3), false, &extra, &history);
+    let rows = |cache: Option<usize>, name: &str| {
+        let view = NodeDb::open_secondary_with(
+            &dir.path().join("node"),
+            &dir.path().join(format!("sec-{name}")),
+            cache,
+        )
+        .unwrap();
+        let store = Store::open(&dir.path().join(format!("index-{name}")), true).unwrap();
+        let report = radixd_state_seed::seed_with(
+            &view,
+            &store,
+            100,
+            radixd_state_seed::DEFAULT_REWRITE_SCAN,
+        )
+        .unwrap();
+        let tables: Vec<_> = Table::ALL
+            .iter()
+            .map(|t| store.scan_prefix(*t, &[]).unwrap())
+            .collect();
+        (report.metadata, report.global_entities, tables)
+    };
+    assert_eq!(rows(None, "plain"), rows(Some(1 << 20), "cached"));
+}
