@@ -114,10 +114,34 @@ fn a_restart_carries_on_from_the_tables_alone() {
         );
     }
     let (dc, dr) = (dump(&continuous), dump(&s));
+    // Account rules and lockers came with later protocol updates (Bottlenose and on): pages from
+    // genesis hold none, so their tables may be empty here (their indexing has unit tests in
+    // `account_rules_tests.rs` and `lockers_tests.rs`; a restart across them is not tested yet).
+    let later_features = |t: &Table| {
+        matches!(
+            t,
+            Table::ResourcePreference
+                | Table::ResourcePreferenceOrder
+                | Table::ResourcePreferenceEntry
+                | Table::AuthorizedDepositor
+                | Table::AuthorizedDepositorOrder
+                | Table::AuthorizedDepositorEntry
+                | Table::LockerEntry
+                | Table::LockerOf
+                | Table::LockerVault
+                | Table::LockerTouch
+        )
+    };
+    let empty: Vec<_> = dc
+        .iter()
+        .filter(|(t, rows)| {
+            rows.is_empty() && !matches!(t, Table::Checkpoint | Table::Round) && !later_features(t)
+        })
+        .map(|(t, _)| *t)
+        .collect();
     assert!(
-        dc.iter()
-            .all(|(t, rows)| matches!(t, Table::Checkpoint | Table::Round) || !rows.is_empty()),
-        "every table but the pipeline's checkpoint and rounds has rows"
+        empty.is_empty(),
+        "every table genesis-era pages can fill has rows; empty: {empty:?}"
     );
     assert_eq!(dc, dr);
     eprintln!(
