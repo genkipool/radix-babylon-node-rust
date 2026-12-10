@@ -128,3 +128,76 @@ fn genesis_packages_answer_as_the_mainnet_gateway() {
         assert_eq!(items, 15 + 9 + 10 + 10);
     });
 }
+
+/// An earlier version the index holds no ledger state for: "Entity not found" (as the mainnet
+/// Gateway answers) when the package was created after it, the refusal otherwise (a package
+/// that already existed, a version not reached yet).
+#[test]
+fn before_a_package_exists_answers_entity_not_found() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = genesis_index(dir.path());
+    // As a seeded index: rounds (so ledger states) known only from its last version on.
+    let round = RoundInfo {
+        epoch: 32_717,
+        round: 0,
+        proposer_timestamp_ms: 0,
+    };
+    let roots = LedgerHashes {
+        state_root: Hash([0; 32]),
+        transaction_root: Hash([0; 32]),
+        receipt_root: Hash([0; 32]),
+    };
+    let mut batch = radixd_indexer::seed_end(10, 0, &roots, (10, &round)).unwrap();
+    batch.delete(
+        radixd_index_store::Table::Round,
+        0u64.to_be_bytes().to_vec(),
+    );
+    store.commit(&batch).unwrap();
+    // The genesis packages and the versions that created them, latest first.
+    let enc = radix_common::address::AddressBech32Encoder::new(&NetworkDefinition::mainnet());
+    let mut created: Vec<(u64, String)> = store
+        .scan_prefix(radixd_index_store::Table::GlobalEntity, &[])
+        .unwrap()
+        .into_iter()
+        .filter(|(key, _)| key.first() == Some(&0x0d))
+        .map(|(key, value)| {
+            (
+                u64::from_be_bytes(value.as_slice().try_into().unwrap()),
+                enc.encode(&key).unwrap(),
+            )
+        })
+        .collect();
+    created.sort();
+    let (latest_at, latest) = created.last().cloned().unwrap();
+    let (first_at, first) = created.first().cloned().unwrap();
+    assert!(first_at < latest_at, "{created:?}");
+    assert!(latest_at > 1);
+    with_mainnet_server(store, move |base| {
+        let ask = |package: &str, at: u64| {
+            post(
+                base,
+                &serde_json::json!({
+                    "package_address": package,
+                    "at_ledger_state": {"state_version": at}
+                }),
+            )
+        };
+        let (status, body) = ask(&latest, latest_at - 1);
+        assert_eq!(status, 404, "{body}");
+        assert_eq!(body["details"]["type"], "EntityNotFoundError");
+        assert_eq!(body["details"]["address"], latest.as_str());
+        // Existed then: the version still cannot be read here.
+        let (status, body) = ask(&first, latest_at - 1);
+        assert_ne!(status, 404, "{body}");
+        // Not reached yet: refused whether or not the package exists.
+        let (status, body) = ask(&latest, 1_000);
+        assert_eq!(status, 400, "{body}");
+        let mut never = [7u8; 30];
+        never[0] = 0x0d;
+        let unknown = enc.encode(&never).unwrap();
+        let (status, body) = ask(&unknown, 1);
+        assert_eq!(status, 404, "{body}");
+        let (status, body) = ask(&unknown, 1_000);
+        assert_eq!(status, 400, "{body}");
+    });
+}

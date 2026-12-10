@@ -13,7 +13,7 @@ use radix_common::address::AddressBech32Encoder;
 use radix_common::types::EntityType;
 use serde_json::Value;
 
-use super::kv::state_for;
+use super::kv::{not_yet_created, state_for};
 use super::{
     AddressField, ApiState, bad_cursor, blocking, entity_not_found, internal, invalid_entity,
     null_result, parse_address, parse_body, parse_limit, parse_paging, resolve_at,
@@ -67,7 +67,9 @@ pub(super) async fn blueprints(State(api): State<Arc<ApiState>>, body: Bytes) ->
         };
         let state = match state_for(&api, at_version) {
             Ok(state) => state,
-            Err(refusal) => return refusal,
+            Err(refusal) => {
+                return not_yet_created(&api, &package, &address, at_version).unwrap_or(refusal);
+            }
         };
         match lookup(&api.store, &package, state.state_version) {
             Ok(Lookup::Exists | Lookup::PreAllocated) => {}

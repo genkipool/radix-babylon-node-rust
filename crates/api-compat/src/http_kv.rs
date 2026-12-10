@@ -18,6 +18,7 @@ use super::{
     one, parse_address, parse_at_version, parse_body, parse_limit, parse_paging, resolve_at,
 };
 use crate::kv::{KvError, keys_page, kv_known, read_entries};
+use crate::metadata::{Lookup, lookup};
 use crate::model::{KeyValueStoreDataResponse, KeyValueStoreKeysResponse, LedgerState};
 use crate::shapes;
 
@@ -47,6 +48,21 @@ pub(super) fn state_for(api: &ApiState, at_version: Option<u64>) -> Result<Ledge
             Ok(None) => Err(invalid(one("AtLedgerState", not_readable(at, &current)))),
             Err(_) => Err(internal("the ledger state does not read")),
         },
+    }
+}
+
+/// For a refused earlier version (see [`state_for`]; `at_version` as [`resolve_at`] gives it,
+/// so never beyond the index): the Gateway's "Entity not found" when the entity did not exist
+/// yet at that version, which needs no ledger state of then; `None` keeps the refusal.
+pub(super) fn not_yet_created(
+    api: &ApiState,
+    entity: &NodeId,
+    address: &str,
+    at_version: Option<u64>,
+) -> Option<Response> {
+    match lookup(&api.store, entity, at_version?) {
+        Ok(Lookup::NotFound) => Some(entity_not_found(address)),
+        Ok(Lookup::Exists | Lookup::PreAllocated) | Err(_) => None,
     }
 }
 
