@@ -231,7 +231,13 @@ fn resources(
     asked: &Asked,
 ) -> Result<(ResourcesCollection, ResourcesCollection), Response> {
     let at = state.state_version;
-    let rows = rows_at(api, node, EntityType::InternalFungibleVault, at, current)?;
+    let rows = rows_at(
+        api,
+        node,
+        (EntityType::InternalFungibleVault, false),
+        at,
+        current,
+    )?;
     let request = FungiblesRequest {
         owner: *node,
         address,
@@ -251,7 +257,16 @@ fn resources(
             at,
         )?,
     };
-    let rows = rows_at(api, node, EntityType::InternalNonFungibleVault, at, current)?;
+    let rows = rows_at(
+        api,
+        node,
+        (
+            EntityType::InternalNonFungibleVault,
+            asked.per_vault && asked.include_ids,
+        ),
+        at,
+        current,
+    )?;
     let request = NonFungiblesRequest {
         address,
         per_vault: asked.per_vault,

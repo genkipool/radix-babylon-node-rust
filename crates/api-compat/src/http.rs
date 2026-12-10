@@ -799,7 +799,7 @@ fn read_entity(
     api: &ApiState,
     owner: &NodeId,
     at_version: Option<u64>,
-    kind: EntityType,
+    (kind, ids): (EntityType, bool),
 ) -> Result<(LedgerState, Vec<VaultRow>), Response> {
     let network = &api.network.logical_name;
     let current = match ledger_state(&api.store, network) {
@@ -822,23 +822,24 @@ fn read_entity(
             }
         }
     };
-    let rows = rows_at(api, owner, kind, state.state_version, &current)?;
+    let rows = rows_at(api, owner, (kind, ids), state.state_version, &current)?;
     Ok((state, rows))
 }
 
 /// The entity's vaults of `kind` at version `at` (`current` the index's top): the current rows
-/// while the entity is as it was then; else, for fungible vaults, their history; else refused.
+/// while the entity is as it was then; else their history (balances, and counts of ids); else
+/// refused. `ids`: the answer lists non-fungible ids, which the history does not keep.
 fn rows_at(
     api: &ApiState,
     owner: &NodeId,
-    kind: EntityType,
+    (kind, ids): (EntityType, bool),
     at: u64,
     current: &LedgerState,
 ) -> Result<Vec<VaultRow>, Response> {
     // The Gateway leaves an entity's royalty vault out of its resources.
     let royalty = crate::details_state::royalty_vault(&api.store, owner, current.state_version)
         .map_err(|_| internal("the index does not read"))?;
-    let rows = rows_at_all(api, owner, kind, at, current)?;
+    let rows = rows_at_all(api, owner, (kind, ids), at, current)?;
     Ok(rows
         .into_iter()
         .filter(|row| Some(row.vault) != royalty)
@@ -848,7 +849,7 @@ fn rows_at(
 fn rows_at_all(
     api: &ApiState,
     owner: &NodeId,
-    kind: EntityType,
+    (kind, ids): (EntityType, bool),
     at: u64,
     current: &LedgerState,
 ) -> Result<Vec<VaultRow>, Response> {
@@ -863,9 +864,9 @@ fn rows_at_all(
     if unchanged {
         return Ok(rows);
     }
-    // Non-fungible pages would need each vault's ids then, which the index does not keep: only
-    // fungible vaults are read from their history.
-    if kind != EntityType::InternalFungibleVault {
+    // The history keeps each vault's balance (for non-fungible vaults, its count of ids), not
+    // which ids it held: an answer that lists them is refused.
+    if ids && kind == EntityType::InternalNonFungibleVault {
         return Err(refused());
     }
     match vault_rows_at(&api.store, owner, kind, at) {
@@ -945,11 +946,15 @@ async fn fungibles(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
             Ok(at) => at,
             Err(refusal) => return refusal,
         };
-        let (state, rows) =
-            match read_entity(&api, &owner, at_version, EntityType::InternalFungibleVault) {
-                Ok(read) => read,
-                Err(refusal) => return refusal,
-            };
+        let (state, rows) = match read_entity(
+            &api,
+            &owner,
+            at_version,
+            (EntityType::InternalFungibleVault, false),
+        ) {
+            Ok(read) => read,
+            Err(refusal) => return refusal,
+        };
         let request = FungiblesRequest {
             owner,
             address: &address,
@@ -999,7 +1004,10 @@ async fn non_fungibles(State(api): State<Arc<ApiState>>, body: Bytes) -> Respons
             &api,
             &owner,
             at_version,
-            EntityType::InternalNonFungibleVault,
+            (
+                EntityType::InternalNonFungibleVault,
+                per_vault && include_ids,
+            ),
         ) {
             Ok(read) => read,
             Err(refusal) => return refusal,
@@ -1063,7 +1071,7 @@ async fn non_fungible_vaults(State(api): State<Arc<ApiState>>, body: Bytes) -> R
             &api,
             &owner,
             at_version,
-            EntityType::InternalNonFungibleVault,
+            (EntityType::InternalNonFungibleVault, include_ids),
         ) {
             Ok(read) => read,
             Err(refusal) => return refusal,
@@ -1141,7 +1149,7 @@ async fn non_fungible_ids(State(api): State<Arc<ApiState>>, body: Bytes) -> Resp
             &api,
             &holder,
             at_version,
-            EntityType::InternalNonFungibleVault,
+            (EntityType::InternalNonFungibleVault, true),
         ) {
             Ok(read) => read,
             Err(refusal) => return refusal,
@@ -1191,11 +1199,15 @@ async fn fungible_vaults(State(api): State<Arc<ApiState>>, body: Bytes) -> Respo
             Ok(at) => at,
             Err(refusal) => return refusal,
         };
-        let (state, rows) =
-            match read_entity(&api, &owner, at_version, EntityType::InternalFungibleVault) {
-                Ok(read) => read,
-                Err(refusal) => return refusal,
-            };
+        let (state, rows) = match read_entity(
+            &api,
+            &owner,
+            at_version,
+            (EntityType::InternalFungibleVault, false),
+        ) {
+            Ok(read) => read,
+            Err(refusal) => return refusal,
+        };
         let enc = AddressBech32Encoder::new(&api.network);
         match vaults_page_from_rows(rows, &enc, state, (&owner, &resource), cursor.as_deref()) {
             Ok(page) => (StatusCode::OK, axum::Json(page)).into_response(),

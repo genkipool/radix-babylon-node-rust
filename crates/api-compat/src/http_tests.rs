@@ -465,6 +465,71 @@ fn the_non_fungibles_route_answers_both_levels_and_refuses_metadata_it_lacks() {
     });
 }
 
+#[test]
+fn an_earlier_version_reads_non_fungible_counts_from_history_but_not_ids() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, address) = index(dir.path());
+    // The account's non-fungible vault went from 2 ids (since 30) to 5 at 51.
+    let account = node(EntityType::GlobalAccount, 1);
+    let nf_vault = node(EntityType::InternalNonFungibleVault, 6);
+    let count = |n: u64| radix_common::math::Decimal::from(n).attos().to_le_bytes();
+    let mut rows = Batch::new(51, 51);
+    rows.put(
+        Table::EntityTx,
+        [account.as_bytes(), &51u64.to_be_bytes()[..]].concat(),
+        Vec::new(),
+    );
+    rows.put(
+        Table::VaultBalance,
+        nf_vault.as_bytes().to_vec(),
+        vault_balance_value(count(5), 51),
+    );
+    for (version, n) in [(30u64, 2u64), (51, 5)] {
+        rows.put(
+            Table::VaultHistory,
+            vault_history_key(nf_vault.as_bytes(), version),
+            count(n).to_vec(),
+        );
+    }
+    store.commit(&rows).unwrap();
+    let at = move |version: u64, extra: Value| {
+        let mut body = json!({"address": address, "at_ledger_state": {"state_version": version}});
+        body.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        body
+    };
+    with_server(store, move |base| {
+        let route = "/state/entity/page/non-fungibles";
+        let (status, body) = post_to(base, route, &at(50, json!({})));
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body["ledger_state"]["state_version"], 50);
+        assert_eq!(body["items"][0]["amount"], 2);
+        assert_eq!(body["items"][0]["last_updated_at_state_version"], 30);
+        let (status, body) = post_to(base, route, &at(51, json!({})));
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body["items"][0]["amount"], 5);
+        // Per vault, the count without the ids; with them, refused.
+        let (status, body) = post_to(base, route, &at(50, json!({"aggregation_level": "Vault"})));
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body["items"][0]["vaults"]["items"][0]["total_count"], 2);
+        let ids = json!({"aggregation_level": "Vault",
+                         "opt_ins": {"non_fungible_include_nfids": true}});
+        let (status, body) = post_to(base, route, &at(50, ids.clone()));
+        assert_eq!(status, 400, "{body}");
+        assert_eq!(
+            body["details"]["validation_errors"][0]["path"],
+            "AtLedgerState"
+        );
+        // At Global the ids are not read, so the opt-in does not matter.
+        let global_ids = json!({"opt_ins": {"non_fungible_include_nfids": true}});
+        let (status, _) = post_to(base, route, &at(50, global_ids));
+        assert_eq!(status, 200);
+        let (status, _) = post_to(base, route, &at(51, ids));
+        assert_eq!(status, 200);
+    });
+}
+
 /// [`index`] with a `name` on its fungible resource (written at 21) and on its non-fungible
 /// one (at 51).
 fn named_resources_index(dir: &std::path::Path) -> (Store, String) {
