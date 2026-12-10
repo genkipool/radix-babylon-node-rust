@@ -3,7 +3,11 @@
 
 use super::dotnet::{double_to_int64, double_to_string, parse_integer, parse_level};
 use super::reader::{Fail, R, ReadType, Reader, Token, Val};
-use serde_json::{Map, Number, Value};
+use serde_json::{Map, Value};
+
+mod subtypes;
+
+pub use subtypes::BASE_MARK;
 
 /// A property's .NET type, as far as reading it goes.
 #[derive(Debug, Clone, Copy)]
@@ -25,8 +29,11 @@ pub enum Ty {
     List(&'static Ty),
     /// A model class.
     Obj(&'static Class),
-    /// `ProgrammaticScryptoSborValue`, read by `JsonSubtypes` on `kind` (kept as JSON).
+    /// `ProgrammaticScryptoSborValue`, read by `JsonSubtypes` on `kind` (see `subtypes`).
     Sbor,
+    /// `ProgrammaticScryptoSborValueKind` (not nullable), read by a `StringEnumConverter` (the
+    /// value kept as its name, or its number when it names none).
+    Kind,
 }
 
 /// A model class of the Gateway's SDK.
@@ -63,6 +70,7 @@ impl Ty {
             Self::List(item) => format!("System.Collections.Generic.List`1[{}]", item.type_name()),
             Self::Obj(class) => format!("{MODEL}{}", class.name),
             Self::Sbor => format!("{MODEL}ProgrammaticScryptoSborValue"),
+            Self::Kind => format!("{MODEL}ProgrammaticScryptoSborValueKind"),
         }
     }
 
@@ -76,11 +84,11 @@ impl Ty {
     }
 
     fn nullable(self) -> bool {
-        !matches!(self, Self::Bool)
+        !matches!(self, Self::Bool | Self::Kind)
     }
 
     fn has_converter(self) -> bool {
-        matches!(self, Self::Level | Self::Sbor)
+        matches!(self, Self::Level | Self::Sbor | Self::Kind)
     }
 }
 
@@ -211,6 +219,7 @@ impl Binder {
         match ty {
             Ty::Level => self.read_level(),
             Ty::Sbor => self.read_sbor(),
+            Ty::Kind => self.read_kind(),
             _ => self.create_value(ty),
         }
     }
@@ -516,94 +525,6 @@ impl Binder {
                 .serialization_error(&format!("Unexpected token {token} when parsing enum."))),
         }
     }
-
-    /// `JsonSubtypes` on `kind`: null, or an object kept whole once it names its kind.
-    fn read_sbor(&mut self) -> R<Value> {
-        match self.reader.token {
-            Token::Null => Ok(Value::Null),
-            Token::StartObject => {
-                let (line, position) = (self.reader.line_number(), self.reader.line_position());
-                let object = self.load()?;
-                if object.get("kind").is_some() {
-                    return Ok(object);
-                }
-                // Read again as the base type, from the object alone: its required `kind` is
-                // missing; that read's error is recorded and the value left null.
-                let message = super::reader::format_message(
-                    "",
-                    line,
-                    position,
-                    "Required property 'kind' not found in JSON.",
-                );
-                self.errors.push(("kind".into(), message));
-                Ok(Value::Null)
-            }
-            // JsonSubtypes' own exceptions: their messages carry no place.
-            Token::StartArray => Err(Fail {
-                abort: false,
-                serialization: true,
-                message: "Impossible to read JSON array to fill type: ProgrammaticScryptoSborValue"
-                    .into(),
-            }),
-            token => Err(Fail {
-                abort: false,
-                serialization: false,
-                message: format!("Unrecognized token: {token}"),
-            }),
-        }
-    }
-
-    /// `JToken.ReadFrom`: the value at the reader, whole.
-    fn load(&mut self) -> R<Value> {
-        match self.reader.token {
-            Token::StartObject => {
-                let mut map = Map::new();
-                loop {
-                    if !self.reader.read()? {
-                        return Err(self
-                            .reader
-                            .reader_error("Unexpected end of content while loading JObject."));
-                    }
-                    match self.reader.token {
-                        Token::EndObject => return Ok(Value::Object(map)),
-                        Token::PropertyName => {
-                            let name = self.reader.text_of_property();
-                            if !self.reader.read()? {
-                                return Err(self.reader.reader_error(
-                                    "Unexpected end of content while loading JObject.",
-                                ));
-                            }
-                            let value = self.load()?;
-                            map.insert(name, value);
-                        }
-                        _ => {}
-                    }
-                }
-            }
-            Token::StartArray => {
-                let mut items = Vec::new();
-                loop {
-                    if !self.reader.read()? {
-                        return Err(self
-                            .reader
-                            .reader_error("Unexpected end of content while loading JArray."));
-                    }
-                    match self.reader.token {
-                        Token::EndArray => return Ok(Value::Array(items)),
-                        Token::Comment => {}
-                        _ => items.push(self.load()?),
-                    }
-                }
-            }
-            _ => Ok(match &self.reader.value {
-                Val::Null => Value::Null,
-                Val::Str(s) | Val::Big(s) | Val::Date(_, s) => Value::String(s.clone()),
-                Val::Long(n) => Value::from(*n),
-                Val::Double(d) => Number::from_f64(*d).map_or(Value::Null, Value::Number),
-                Val::Bool(b) => Value::Bool(*b),
-            }),
-        }
-    }
 }
 
 impl Reader {
@@ -631,7 +552,7 @@ fn closest(class: &Class, name: &str) -> Option<usize> {
 }
 
 /// A value as `ToString()` writes it (`ReadAsString` on a primitive).
-fn net_text(value: &Val) -> String {
+pub(super) fn net_text(value: &Val) -> String {
     match value {
         Val::Null => String::new(),
         Val::Str(s) | Val::Big(s) | Val::Date(_, s) => s.clone(),

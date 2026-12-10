@@ -116,3 +116,37 @@ fn an_array_s_element_type_is_not_named_as_the_toolkit_writes_it() {
         "{json}"
     );
 }
+
+mod key_json {
+    use crate::shapes::{self, StateKeyValueStoreDataRequest};
+    use crate::validation::Context;
+    use serde_json::{Value, json};
+
+    /// What the mainnet Gateway (1.10.7) found for a real key of each kind given as its own
+    /// programmatic JSON and as variants of it, recorded with `keyjson_match_probe.py`.
+    const FOUND: &str = include_str!("key_json_gateway_found.jsonl");
+
+    #[test]
+    fn key_json_finds_what_the_gateway_finds() {
+        let cx = Context {
+            hrp_suffix: "rdx",
+            now_ms: 1_796_000_000_000,
+        };
+        let mut different = Vec::new();
+        for line in FOUND.lines() {
+            let case: Value = serde_json::from_str(line).unwrap();
+            let body = json!({"key_value_store_address": case["store"],
+                              "keys": [{"key_json": case["key_json"]}]});
+            let model =
+                shapes::read::<StateKeyValueStoreDataRequest>(body.to_string().as_bytes(), &cx)
+                    .unwrap();
+            let encoded = super::super::encode_programmatic(&model["keys"][0]["key_json"]);
+            let found = encoded.map(hex::encode).as_deref() == case["raw_hex"].as_str();
+            if found != case["found"].as_bool().unwrap() {
+                different.push(format!("{} {}", case["label"], case["key_json"]));
+            }
+        }
+        assert_eq!(different, Vec::<String>::new());
+        assert_eq!(FOUND.lines().count(), 99);
+    }
+}

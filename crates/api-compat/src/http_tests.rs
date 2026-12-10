@@ -1659,18 +1659,34 @@ fn key_value_store_routes_refuse_as_the_gateway() {
                 }
             }
         }
-        // key_json is not read yet: said so, never answered as if absent.
+        // key_json: read as the Gateway's SDK reads it and encoded as its toolkit does; a
+        // key the toolkit cannot encode is left out unreported, a shape error refused.
         let (status, body) = post_to(
             base,
             data,
             &json!({"key_value_store_address": store_address,
-                    "keys": [{"key_json": {"kind": "U8", "value": "1"}}]}),
+                    "keys": [{"key_json": {"kind": "U8", "value": "1"}},
+                             {"key_json": {"Kind": "U8", "Value": 2}},
+                             {"key_json": {"kind": "u8", "value": "9"}},
+                             {"key_json": {"kind": "U8", "value": "x"}},
+                             {"key_json": {"kind": "U16", "value": "1"}}]}),
+        );
+        assert_eq!(status, 200, "{body}");
+        let found: Vec<_> = body["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["key"]["raw_hex"].as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(found, ["5c0701", "5c0702"]);
+        let (status, body) = post_to(
+            base,
+            data,
+            &json!({"key_value_store_address": store_address,
+                    "keys": [{"key_json": {"kind": "U8"}}]}),
         );
         assert_eq!(status, 400, "{body}");
-        assert_eq!(
-            body["details"]["validation_errors"][0]["path"],
-            "Keys[0].KeyJson"
-        );
+        assert_eq!(body["details"]["validation_errors"][0]["path"], "value");
     });
 }
 

@@ -68,8 +68,8 @@ fn check_known(api: &ApiState, kv: &NodeId, address: &str) -> Result<(), Respons
     }
 }
 
-/// `keys`: 1 to 100 items, each with `key_hex` (hex of whole bytes) or `key_json`. Only
-/// `key_hex` is read here: `key_json` needs encoding programmatic JSON to SBOR, not done yet.
+/// `keys`: 1 to 100 items, each with `key_hex` (hex of whole bytes) or `key_json` (programmatic
+/// JSON as the Gateway's SDK reads it, encoded to SBOR as its toolkit does).
 fn parse_keys(value: &Value) -> Result<Vec<Vec<u8>>, Response> {
     let empty = || invalid(one("Keys", "'Keys' must not be empty."));
     let keys = match value.get("keys") {
@@ -102,12 +102,8 @@ fn parse_keys(value: &Value) -> Result<Vec<Vec<u8>>, Response> {
                 Ok(bytes) => out.push(bytes),
                 Err(_) => return Err(at(".KeyHex", "'Key Hex' must be HEX-encoded value.")),
             },
-            (None, Some(_)) => {
-                return Err(at(
-                    ".KeyJson",
-                    "only key_hex is available on this node yet: key_json is not read",
-                ));
-            }
+            // As the Gateway: a `key_json` the toolkit cannot encode is left out, unreported.
+            (None, Some(model)) => out.extend(crate::sbor_json::encode_programmatic(model)),
             (None, None) => {
                 return Err(at("", "Either key_hex or key_json must be not empty."));
             }

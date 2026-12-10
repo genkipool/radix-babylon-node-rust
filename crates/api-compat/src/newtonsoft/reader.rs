@@ -181,6 +181,28 @@ pub(super) struct Reader {
     stack: Vec<Position>,
     exceeded: bool,
     text: Vec<u16>,
+    /// `JTokenReader` over a loaded object: its tokens replayed, see [`Reader::replay`].
+    replay: Option<Replay>,
+}
+
+/// A loaded token and the line information `JObject.Load` gave it.
+#[derive(Clone, Debug)]
+pub(super) struct Replayed {
+    pub(super) token: Token,
+    pub(super) value: Val,
+    pub(super) line: usize,
+    pub(super) position: usize,
+}
+
+#[derive(Debug)]
+struct Replay {
+    tokens: Vec<Replayed>,
+    next: usize,
+    /// The current token's line information.
+    line: usize,
+    position: usize,
+    /// Each open container's own, which an end token reports.
+    open: Vec<(usize, usize)>,
 }
 
 impl Reader {
@@ -197,7 +219,22 @@ impl Reader {
             stack: Vec::new(),
             exceeded: false,
             text: Vec::new(),
+            replay: None,
         }
+    }
+
+    /// A `JTokenReader` over `tokens` (a loaded object, start to end): paths start at the
+    /// object, and positions are those its tokens had in the body.
+    pub(super) fn replay(tokens: Vec<Replayed>) -> Self {
+        let mut reader = Self::new("");
+        reader.replay = Some(Replay {
+            tokens,
+            next: 0,
+            line: 0,
+            position: 0,
+            open: Vec::new(),
+        });
+        reader
     }
 
     // --- JsonReader ---------------------------------------------------------------------
@@ -216,10 +253,16 @@ impl Reader {
     }
 
     pub(super) fn line_position(&self) -> usize {
+        if let Some(replay) = &self.replay {
+            return replay.position;
+        }
         self.pos - self.line_start
     }
 
     pub(super) fn line_number(&self) -> usize {
+        if let Some(replay) = &self.replay {
+            return replay.line;
+        }
         if self.state == State::Start && self.line_position() == 0 && self.token != Token::Comment {
             0
         } else {
@@ -420,6 +463,9 @@ impl Reader {
     // --- JsonTextReader -----------------------------------------------------------------
 
     pub(super) fn read(&mut self) -> R<bool> {
+        if self.replay.is_some() {
+            return self.replay_read();
+        }
         loop {
             match self.state {
                 State::Start
@@ -459,6 +505,9 @@ impl Reader {
     /// `ReadAsString`, `ReadAsInt32`, `ReadAsBoolean` or `ReadAsDateTime`: the next value read
     /// as that type, or an error.
     pub(super) fn read_as(&mut self, kind: ReadType) -> R<()> {
+        if self.replay.is_some() {
+            return self.replay_read_as(kind);
+        }
         match self.state {
             State::PostValue => {
                 if self.parse_post_value(true)? {
@@ -1306,6 +1355,95 @@ impl Reader {
 
 fn is_identifier(c: u16) -> bool {
     is_letter_or_digit(c) || c == u16::from(b'_') || c == u16::from(b'$')
+}
+
+// --- JTokenReader ---------------------------------------------------------------------
+
+impl Reader {
+    /// `JTokenReader.Read`: the next loaded token, with its line information (an end token
+    /// has its container's).
+    fn replay_read(&mut self) -> R<bool> {
+        let Some(replay) = self.replay.as_mut() else {
+            return Ok(false);
+        };
+        let Some(next) = replay.tokens.get(replay.next).cloned() else {
+            self.set_token(Token::None, Val::Null, false)?;
+            return Ok(false);
+        };
+        replay.next += 1;
+        match next.token {
+            Token::StartObject | Token::StartArray => {
+                replay.open.push((next.line, next.position));
+                (replay.line, replay.position) = (next.line, next.position);
+            }
+            Token::EndObject | Token::EndArray => {
+                (replay.line, replay.position) = replay.open.pop().unwrap_or_default();
+            }
+            _ => (replay.line, replay.position) = (next.line, next.position),
+        }
+        self.set_token(next.token, next.value, true)?;
+        Ok(true)
+    }
+
+    /// `JsonReader.ReadAsString` and `ReadAsBoolean` as the base reader has them (what a
+    /// `JTokenReader` uses): the next token, converted.
+    fn replay_read_as(&mut self, kind: ReadType) -> R<()> {
+        if !self.replay_read()? {
+            return Ok(());
+        }
+        while self.token == Token::Comment {
+            if !self.replay_read()? {
+                return Ok(());
+            }
+        }
+        let token = self.token;
+        if matches!(token, Token::Null | Token::EndArray) {
+            return Ok(());
+        }
+        let primitive = matches!(
+            token,
+            Token::Integer
+                | Token::Float
+                | Token::String
+                | Token::Boolean
+                | Token::Undefined
+                | Token::Null
+                | Token::Date
+        );
+        match kind {
+            ReadType::Read => Ok(()),
+            ReadType::String => {
+                if token == Token::String {
+                    return Ok(());
+                }
+                if primitive && self.value != Val::Null {
+                    let text = super::bind::net_text(&self.value);
+                    return self.set_token(Token::String, Val::Str(text), false);
+                }
+                Err(self.reader_error(&format!("Error reading string. Unexpected token: {token}.")))
+            }
+            ReadType::Boolean => match (token, self.value.clone()) {
+                (Token::Integer | Token::Float, value) => {
+                    let b = match value {
+                        Val::Big(s) => !s.trim_start_matches(['-', '0']).is_empty(),
+                        Val::Long(n) => n != 0,
+                        Val::Double(d) => d != 0.0,
+                        _ => false,
+                    };
+                    self.set_token(Token::Boolean, Val::Bool(b), false)
+                }
+                (Token::String, Val::Str(s)) => self.read_boolean_string(&s),
+                (Token::Boolean, _) => Ok(()),
+                _ => Err(self.reader_error(&format!(
+                    "Error reading boolean. Unexpected token: {token}."
+                ))),
+            },
+            // Not asked of a loaded object by the request types.
+            ReadType::Int32 | ReadType::DateTime => Err(self.reader_error(&format!(
+                "Error reading {kind:?}. Unexpected token: {token}."
+            ))),
+        }
+    }
 }
 
 /// `JsonPosition.FormatMessage`.

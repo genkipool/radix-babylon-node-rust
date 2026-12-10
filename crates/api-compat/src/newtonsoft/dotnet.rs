@@ -157,9 +157,13 @@ pub(super) fn parse_bool(s: &str) -> Option<bool> {
 /// `EnumUtils.ParseEnum` for `ResourceAggregationLevel` (`Global` 1, `Vault` 2), numbers
 /// allowed: the value, or the `ArgumentException`/`OverflowException` it raises.
 pub(super) fn parse_level(value: &str) -> Result<i64, ()> {
-    const NAMES: [(&str, i64); 2] = [("Global", 1), ("Vault", 2)];
+    parse_enum(&[("Global", 1), ("Vault", 2)], value)
+}
+
+/// `EnumUtils.ParseEnum` for an enum of these names and values, numbers allowed.
+pub(super) fn parse_enum(names: &[(&str, i64)], value: &str) -> Result<i64, ()> {
     let by_name = |name: &str, ignore_case: bool| {
-        NAMES
+        names
             .iter()
             .find(|(n, _)| {
                 if ignore_case {

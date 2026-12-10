@@ -14,7 +14,8 @@ fn read<T: Shape>(body: &str) -> Result<Value, ModelErrors> {
 }
 
 /// The Gateway's answers (mainnet, 1.10.7) to odd bodies on every route, recorded with
-/// `newtonsoft_probe.py`: the errors it listed (in its order), or null where it read the body.
+/// `newtonsoft_probe.py` (`key_json` cases with `keyjson_probe.py`): the errors it listed (in
+/// its order), or null where it read the body.
 const GATEWAY_ANSWERS: &str = include_str!("gateway_answers.jsonl");
 
 /// The route's request type, read from `body`.

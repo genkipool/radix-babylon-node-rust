@@ -12,14 +12,17 @@
 //! The port follows the original's code paths (`JsonTextReader`, `JsonReader` and the parts of
 //! `JsonSerializerInternalReader`, `StringEnumConverter` and `EnumUtils` the request types use),
 //! so the converted values, the error texts and their ModelState keys come out the same.
-//! What it leaves out: `new Date(...)` constructors, `$type`/`$ref` metadata properties and the
-//! contents of `key_json` beyond its `kind` (see [`bind`]).
+//! `key_json` is read as `JsonSubtypes` reads it (the object loaded, then read again as the
+//! subtype its `kind` names; see `bind/subtypes.rs`). What it leaves out: `new Date(...)`
+//! constructors, `$type`/`$ref` metadata properties, and dates: Newtonsoft's `JObject.Load`
+//! would turn a `key_json` text that looks like a date into a `DateTime`, which the SDK then
+//! may write back in another form (not checked against the Gateway: radixd keeps the text).
 
 mod bind;
 mod dotnet;
 mod reader;
 
-pub use bind::{Class, Field, Ty, bind};
+pub use bind::{BASE_MARK, Class, Field, Ty, bind};
 
 /// ModelState keys and their errors, in the order the Gateway lists them.
 pub type ModelErrors = Vec<(String, Vec<String>)>;
