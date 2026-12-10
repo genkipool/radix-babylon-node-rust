@@ -374,6 +374,7 @@ pub(super) fn verify_versions(
     node: &NodeDb,
     store: &Store,
     rewrite_scan: u64,
+    threads: usize,
     report: &mut SeedReport,
 ) -> Result<(), SeedFailure> {
     let mut out = Chunked::new(store);
@@ -383,7 +384,7 @@ pub(super) fn verify_versions(
         settle_at_leaves(node, store, &RESOURCE_PREFERENCES, &mut out)?,
         settle_at_leaves(node, store, &AUTHORIZED_DEPOSITORS, &mut out)?,
     ];
-    let read = scan_back(node, rewrite_scan, &mut all)?;
+    let read = scan_back(node, rewrite_scan, threads, &mut all)?;
     for one in &mut all {
         one.tally.scan_versions = read;
         if one.of.metadata_rules {
@@ -474,43 +475,57 @@ fn settle_at_leaves<'c>(
 }
 
 /// Reads receipts back from the newest pending leaf, within `rewrite_scan`, applying each to
-/// every collection's pending entries; stops once all have their first sighting. Gives the
-/// receipts read.
+/// every collection's pending entries; stops once all have their first sighting. `threads`
+/// decode receipts at once (see [`Receipts::back_parallel`]); they are applied newest first, as
+/// one thread would. Gives the receipts read.
+///
+/// [`Receipts::back_parallel`]: crate::node_db::Receipts::back_parallel
 fn scan_back(
     node: &NodeDb,
     rewrite_scan: u64,
+    threads: usize,
     all: &mut [Dating1<'_>],
 ) -> Result<u64, SeedFailure> {
     let top = all
         .iter()
         .flat_map(|one| one.pending.values().map(|d| d.leaf))
         .max();
-    let mut read = 0u64;
     let Some(top) = top.filter(|_| rewrite_scan > 0) else {
-        return Ok(read);
+        return Ok(0);
     };
     let mut open: usize = all.iter().map(|one| one.pending.len()).sum();
-    node.receipts_back(top, |version, bytes| {
-        let receipt = radixd_ledger_types::decode_receipt(bytes)
-            .map_err(|e| SeedFailure::Rule(SeedError::Receipt(format!("{version}: {e:?}"))))?;
-        read += 1;
-        for one in all.iter_mut() {
-            if one.pending.is_empty() {
-                continue;
-            }
-            for (key, created) in receipt_writes(one.of, &receipt, version)? {
-                if let Some(dating) = one.pending.get_mut(&key) {
-                    let was_open = dating.first.is_none();
-                    apply(dating, version, created);
-                    if was_open && dating.first.is_some() {
-                        open -= 1;
+    let collections: Vec<&Collection> = all.iter().map(|one| one.of).collect();
+    node.receipts().back_parallel(
+        top,
+        rewrite_scan,
+        threads,
+        |version, bytes| {
+            let receipt = radixd_ledger_types::decode_receipt(bytes)
+                .map_err(|e| SeedFailure::Rule(SeedError::Receipt(format!("{version}: {e:?}"))))?;
+            let writes = collections
+                .iter()
+                .map(|of| receipt_writes(of, &receipt, version))
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(writes.iter().any(|w| !w.is_empty()).then_some(writes))
+        },
+        |version, writes| {
+            for (one, writes) in all.iter_mut().zip(writes) {
+                if one.pending.is_empty() {
+                    continue;
+                }
+                for (key, created) in writes {
+                    if let Some(dating) = one.pending.get_mut(&key) {
+                        let was_open = dating.first.is_none();
+                        apply(dating, version, created);
+                        if was_open && dating.first.is_some() {
+                            open -= 1;
+                        }
                     }
                 }
             }
-        }
-        Ok(open == 0 || read >= rewrite_scan)
-    })?;
-    Ok(read)
+            Ok(open == 0)
+        },
+    )
 }
 
 /// Pending entries of `one` still without a first sighting, looked for in the receipt that

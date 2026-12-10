@@ -343,6 +343,20 @@ pub const DEFAULT_REWRITE_SCAN: u64 = 20_000_000;
 /// order; with all, none and 22/22, for 45 more minutes of seeding).
 pub const DEFAULT_FIRST_SIGHTING_SCAN: u64 = u64::MAX;
 
+/// Threads that decode receipts in the first-sighting scan at most when none are named: the
+/// scan is bound by decoding, and eight already brought it from 40 to 8 minutes on mainnet.
+pub const DEFAULT_SCAN_THREADS: usize = 8;
+
+/// `threads`, or for 0 as many as the machine has, at most [`DEFAULT_SCAN_THREADS`].
+fn scan_threads(threads: usize) -> usize {
+    if threads > 0 {
+        return threads;
+    }
+    std::thread::available_parallelism()
+        .map_or(1, std::num::NonZeroUsize::get)
+        .min(DEFAULT_SCAN_THREADS)
+}
+
 /// Seeds `store` (empty, or holding a seed cut short) from `node` at the node's tip, searching
 /// at most `epoch_search` versions back for the epoch start to verify from, at most
 /// [`DEFAULT_REWRITE_SCAN`] receipts back for rewritten balances and
@@ -371,13 +385,15 @@ pub fn seed_with(
         epoch_search,
         rewrite_scan,
         DEFAULT_FIRST_SIGHTING_SCAN,
+        0,
     )
 }
 
-/// [`seed_with`], reading at most `first_sighting_scan` receipts back (instead of
-/// `rewrite_scan`) for the last writes and first sightings of key-value entries, metadata and
-/// accounts' rules. Reading and decoding receipts back costs about 2.4 s per million on mainnet
-/// (measured), so a scan down to the oldest receipt is a matter of minutes.
+/// [`seed_with`], reading at most `first_sighting` receipts back (instead of
+/// `rewrite`) for the last writes and first sightings of key-value entries, metadata and
+/// accounts' rules, decoding them in `threads` threads (0: [`DEFAULT_SCAN_THREADS`] at most,
+/// as many as the machine has). On mainnet, reading and decoding every receipt (576 M) and
+/// taking their writes out took 39 min 51 s in one thread and 7 min 50 s in eight (measured).
 ///
 /// # Errors
 /// As [`seed`].
@@ -385,8 +401,9 @@ pub fn seed_with_scans(
     node: &NodeDb,
     store: &Store,
     epoch_search: u64,
-    rewrite_scan: u64,
-    first_sighting_scan: u64,
+    rewrite: u64,
+    first_sighting: u64,
+    threads: usize,
 ) -> Result<SeedReport, SeedFailure> {
     let tip = node.tip()?.ok_or(SeedFailure::EmptyNode)?;
     let (epoch_start, roots) = find_epoch_start(node, tip, epoch_search)?;
@@ -501,7 +518,7 @@ pub fn seed_with_scans(
         });
     }
 
-    check_and_derive(node, store, rewrite_scan, first_sighting_scan, &mut report)?;
+    check_and_derive(node, store, rewrite, first_sighting, threads, &mut report)?;
 
     let (round_version, round) = last_round(node, tip, epoch_search)?;
     report.round = Some(round);
@@ -575,6 +592,7 @@ fn check_and_derive(
     store: &Store,
     rewrite_scan: u64,
     first_sighting_scan: u64,
+    threads: usize,
     report: &mut SeedReport,
 ) -> Result<(), SeedFailure> {
     let started = Instant::now();
@@ -588,7 +606,7 @@ fn check_and_derive(
         verify_mint_versions(node, store, rewrite_scan, r)
     })?;
     verify_step(report, "key-value versions", |r| {
-        kv_seed::verify_versions(node, store, first_sighting_scan, r)
+        kv_seed::verify_versions(node, store, first_sighting_scan, scan_threads(threads), r)
     })?;
     verify_step(report, "lockers", |r| lockers_seed::write_lockers(store, r))?;
     verify_step(report, "mint order", |_| write_mint_order(store))?;

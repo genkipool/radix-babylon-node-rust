@@ -2,6 +2,8 @@
 //! and the size per table.
 //! `seed_lab <node db dir> <secondary dir> <index dir> [epoch search [rewrite scan]]`;
 //! `SEED_INDEX_CACHE_MIB` puts the node files' index blocks in a cache of that size;
+//! `SEED_SCAN_THREADS` decodes them in that many threads (default 0: as many as the machine
+//! has, at most 8).
 //! `SEED_FIRST_SIGHTING_SCAN` reads at most that many receipts back (default: all) for
 //! key-value entries', metadata's and accounts' rules' first sightings.
 #![allow(clippy::print_stdout, reason = "a lab tool reports on stdout")]
@@ -60,7 +62,13 @@ fn main() -> Result<(), String> {
         .transpose()
         .map_err(|e| format!("SEED_FIRST_SIGHTING_SCAN: {e}"))?
         .unwrap_or(DEFAULT_FIRST_SIGHTING_SCAN);
-    let report = seed_with_scans(&view, &store, search, scan, first_sighting)
+    let threads = std::env::var("SEED_SCAN_THREADS")
+        .ok()
+        .map(|n| n.parse::<usize>())
+        .transpose()
+        .map_err(|e| format!("SEED_SCAN_THREADS: {e}"))?
+        .unwrap_or(0);
+    let report = seed_with_scans(&view, &store, search, scan, first_sighting, threads)
         .map_err(|e| format!("{e:?}"))?;
     let total = started.elapsed();
     println!("opened secondary in {opened:?}");
