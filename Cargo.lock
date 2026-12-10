@@ -1591,6 +1591,7 @@ dependencies = [
 name = "radixd-state-seed"
 version = "0.0.1"
 dependencies = [
+ "aho-corasick",
  "hex",
  "radix-common",
  "radix-engine-interface",
