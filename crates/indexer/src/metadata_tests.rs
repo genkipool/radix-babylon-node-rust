@@ -384,3 +384,51 @@ fn details_substates_are_kept_with_each_write_s_version() {
         ]
     );
 }
+
+#[test]
+fn each_transaction_s_blueprint_writes_are_kept_in_the_gateway_s_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path(), false).unwrap();
+    let package = node(EntityType::GlobalPackage, 1);
+    let bp = |name: &str| scrypto_encode(name).unwrap();
+    let sv = |n: u8| scrypto_encode(&n).unwrap();
+    let new = || Create { new: sv(1) };
+    commit(
+        &store,
+        &[
+            (
+                10,
+                substate_receipt(vec![
+                    (package, 65, SubstateKey::Map(bp("B")), new()),
+                    (package, 65, SubstateKey::Map(bp("A")), new()),
+                    (package, 68, SubstateKey::Map(bp("B")), new()),
+                ]),
+            ),
+            (
+                11,
+                substate_receipt(vec![(
+                    package,
+                    67,
+                    SubstateKey::Map(bp("A")),
+                    Update {
+                        previous: sv(1),
+                        new: sv(2),
+                    },
+                )]),
+            ),
+        ],
+    );
+    let touch = |v: u64, place: u32| {
+        radixd_index_store::package_blueprint_touch_key(package.as_bytes(), v, place)
+    };
+    assert_eq!(
+        store
+            .scan_prefix(Table::PackageBlueprintTouch, package.as_bytes())
+            .unwrap(),
+        [
+            (touch(10, 0), bp("B")),
+            (touch(10, 1), bp("A")),
+            (touch(11, 0), bp("A")),
+        ]
+    );
+}

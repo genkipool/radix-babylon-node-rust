@@ -108,6 +108,60 @@ pub fn substate_writes(receipt: &LedgerTransactionReceipt) -> Vec<SubstateWrite>
     out
 }
 
+/// A package's partition of blueprint auth templates, the last its blueprint page reads
+/// (after definitions, dependencies and royalty configs).
+pub const PACKAGE_AUTH_TEMPLATE_PARTITION: u8 = 68;
+
+/// The blueprints each package one transaction wrote, keyed by `BlueprintVersionKey` SBOR, in
+/// the order the Gateway first meets them: its `PackageBlueprintProcessor` visits the Core API's
+/// created substates, then its updated ones (`StateUpdates.UpsertedSubstates`), each list in
+/// the receipt's order, and keeps a blueprint where it first appears in partitions 65 to 68.
+/// Deletions are not visited. Packages come in the order they first appear.
+#[must_use]
+pub fn blueprint_touches(receipt: &LedgerTransactionReceipt) -> Vec<(NodeId, Vec<Vec<u8>>)> {
+    let mut out: Vec<(NodeId, Vec<Vec<u8>>)> = Vec::new();
+    for created in [true, false] {
+        for (node, partitions) in &receipt.state_changes.substate_level_changes.by_node_id {
+            if node.entity_type() != Some(EntityType::GlobalPackage) {
+                continue;
+            }
+            for (partition, entries) in partitions {
+                if !(MAIN_FIELDS_PARTITION + 1..=PACKAGE_AUTH_TEMPLATE_PARTITION)
+                    .contains(&partition.0)
+                {
+                    continue;
+                }
+                for (key, change) in entries {
+                    let wanted = match change {
+                        SubstateChangeAction::Create { .. } => created,
+                        SubstateChangeAction::Update { .. } => !created,
+                        SubstateChangeAction::Delete { .. } => false,
+                    };
+                    let SubstateKey::Map(key) = key else {
+                        continue;
+                    };
+                    if !wanted {
+                        continue;
+                    }
+                    let at = match out.iter().position(|(n, _)| n == node) {
+                        Some(at) => at,
+                        None => {
+                            out.push((*node, Vec::new()));
+                            out.len() - 1
+                        }
+                    };
+                    if let Some((_, keys)) = out.get_mut(at)
+                        && !keys.contains(key)
+                    {
+                        keys.push(key.clone());
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 #[path = "substates_tests.rs"]
 mod tests;

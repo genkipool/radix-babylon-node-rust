@@ -1939,6 +1939,17 @@ fn details_substates_are_seeded_as_stored_at_their_leaf() {
         ),
         (db_key(&consensus, 64, &[0]), v(5)),
     ];
+    // A package's blueprints: definitions and an auth template, keyed by name and version.
+    let package = node(EntityType::GlobalPackage, 14);
+    let bp = |n: &str| scrypto_encode(n).unwrap();
+    let mut extra = extra;
+    for (partition, name) in [(65, "B"), (65, "A"), (68, "B")] {
+        let k = bp(name);
+        extra.push((
+            db_key(&package, partition, &[&hash(&k).0[..20], &k[..]].concat()),
+            v(7),
+        ));
+    }
     let dir = tempfile::tempdir().unwrap();
     let _node = write_node_full(
         &dir.path().join("node"),
@@ -1969,6 +1980,23 @@ fn details_substates_are_seeded_as_stored_at_their_leaf() {
             .unwrap()
             .is_empty()
     );
+    // Their leaf's receipt does not name them (a rewrite): in key order, and counted.
+    let touch =
+        |place| radixd_index_store::package_blueprint_touch_key(package.as_bytes(), 2, place);
+    assert_eq!(
+        store
+            .scan_prefix(Table::PackageBlueprintTouch, package.as_bytes())
+            .unwrap(),
+        [(touch(0), bp("A")), (touch(1), bp("B"))]
+    );
+    assert_eq!(
+        (
+            report.blueprint_touches,
+            report.blueprint_keys_unconfirmed,
+            report.blueprint_versions_unverifiable
+        ),
+        (2, 2, 0)
+    );
     assert!(report.details_substates >= 3);
 }
 
@@ -1983,6 +2011,7 @@ fn assert_verify_steps(report: &radixd_state_seed::SeedReport) {
             "mint and data versions",
             "key-value versions",
             "lockers",
+            "blueprint order",
             "mint order",
             "history base"
         ]

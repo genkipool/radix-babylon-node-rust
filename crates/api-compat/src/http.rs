@@ -52,6 +52,8 @@ mod kv;
 mod lockers;
 #[path = "http_metadata.rs"]
 mod metadata;
+#[path = "http_packages.rs"]
+mod packages;
 use crate::status::{gateway_status, network_configuration};
 
 /// What the routes read.
@@ -444,6 +446,7 @@ pub fn router(state: Arc<ApiState>) -> Router {
             "/state/entity/page/non-fungible-vault/ids",
             post(non_fungible_ids),
         )
+        .route("/state/package/page/blueprints", post(packages::blueprints))
         .route("/status/gateway-status", post(status))
         .route("/status/network-configuration", post(configuration))
         .with_state(state)
@@ -541,6 +544,26 @@ fn not_synced() -> Response {
         trace_id: trace_id(),
     };
     (StatusCode::SERVICE_UNAVAILABLE, axum::Json(body)).into_response()
+}
+
+/// ASP.NET's answer to an action that returns null (the Gateway's queriers do for an empty
+/// page of some collections): a bare 404 in the RFC 9457 problem form.
+fn null_result() -> Response {
+    let body = serde_json::json!({
+        "type": "https://tools.ietf.org/html/rfc9110#section-15.5.5",
+        "title": "Not Found",
+        "status": 404,
+        "traceId": trace_id(),
+    });
+    (
+        StatusCode::NOT_FOUND,
+        [(
+            axum::http::header::CONTENT_TYPE,
+            "application/problem+json; charset=utf-8",
+        )],
+        body.to_string(),
+    )
+        .into_response()
 }
 
 fn invalid_entity(address: &str) -> Response {

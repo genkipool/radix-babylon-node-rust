@@ -29,6 +29,7 @@ use radixd_ledger_types::{LedgerHashes, RoundInfo, round_update};
 
 use crate::node_db::NodeDb;
 
+mod blueprints_seed;
 mod kv_seed;
 mod lockers_seed;
 use crate::rules::{
@@ -286,6 +287,13 @@ pub struct SeedReport {
     pub locker_entries: u64,
     pub locker_vaults: u64,
     pub locker_touches: u64,
+    /// Packages' blueprint order (see `blueprints_seed`): touch rows written; (package,
+    /// version) groups whose receipt named every blueprint dated there; blueprints dated at a
+    /// version whose receipt does not name them; groups with no receipt.
+    pub blueprint_touches: u64,
+    pub blueprint_versions_confirmed: u64,
+    pub blueprint_keys_unconfirmed: u64,
+    pub blueprint_versions_unverifiable: u64,
     /// Global entities, each dated by its `TypeInfo`'s leaf (its creation).
     pub global_entities: u64,
     /// Substates entity details read (`substate`), each dated by its leaf.
@@ -609,6 +617,9 @@ fn check_and_derive(
         kv_seed::verify_versions(node, store, first_sighting_scan, scan_threads(threads), r)
     })?;
     verify_step(report, "lockers", |r| lockers_seed::write_lockers(store, r))?;
+    verify_step(report, "blueprint order", |r| {
+        blueprints_seed::write_blueprint_touches(node, store, r)
+    })?;
     verify_step(report, "mint order", |_| write_mint_order(store))?;
     verify_step(report, "history base", |_| write_history_base(store))?;
     report.verify_time = started.elapsed();
@@ -894,7 +905,7 @@ fn is_account(node: &NodeId) -> bool {
     )
 }
 
-fn decoded_receipt(
+pub(crate) fn decoded_receipt(
     node: &NodeDb,
     version: u64,
 ) -> Result<Option<radixd_ledger_types::LedgerTransactionReceipt>, SeedFailure> {

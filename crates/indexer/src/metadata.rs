@@ -6,10 +6,11 @@
 use radix_common::prelude::NodeId;
 use radixd_index_store::{
     Batch, MINT_PLACE_UNKNOWN, Table, kv_entry_value, nf_mint_order_key, nf_mint_value,
-    substate_key,
+    package_blueprint_touch_key, substate_key,
 };
 use radixd_ingest::{
-    global_entities_created, metadata_writes, storage_order_place, substate_writes,
+    blueprint_touches, global_entities_created, metadata_writes, storage_order_place,
+    substate_writes,
 };
 use radixd_ledger_types::LedgerTransactionReceipt;
 
@@ -17,6 +18,7 @@ use super::{IndexError, NfEntries};
 
 /// One transaction's writes to the substates entity details read, each kept with its version
 /// (a deletion as an empty value).
+/// With them, the blueprints each package's page moves first (see [`blueprint_touches`]).
 pub(super) fn index_substates(batch: &mut Batch, version: u64, receipt: &LedgerTransactionReceipt) {
     for write in substate_writes(receipt) {
         batch.put(
@@ -24,6 +26,15 @@ pub(super) fn index_substates(batch: &mut Batch, version: u64, receipt: &LedgerT
             substate_key(write.node.as_bytes(), write.partition, &write.key, version),
             write.value.unwrap_or_default(),
         );
+    }
+    for (package, keys) in blueprint_touches(receipt) {
+        for (place, key) in (0u32..).zip(keys) {
+            batch.put(
+                Table::PackageBlueprintTouch,
+                package_blueprint_touch_key(package.as_bytes(), version, place),
+                key,
+            );
+        }
     }
 }
 

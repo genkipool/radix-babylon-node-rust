@@ -1,0 +1,130 @@
+#![allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "tests")]
+
+use std::sync::Arc;
+
+use radix_common::crypto::Hash;
+use radix_common::network::NetworkDefinition;
+use radixd_index_store::Store;
+use radixd_ingest::Ancestry;
+use radixd_ledger_types::{LedgerHashes, RoundInfo};
+use serde_json::Value;
+
+use super::super::{ApiState, router};
+
+/// The corpus' first page from genesis (versions 1 to 9, where the native packages are
+/// published), indexed.
+fn genesis_index(dir: &std::path::Path) -> Store {
+    let store = Store::open(dir, false).unwrap();
+    // Before genesis: the round the ledger state reads (the pages index no round update).
+    let roots = LedgerHashes {
+        state_root: Hash([0; 32]),
+        transaction_root: Hash([0; 32]),
+        receipt_root: Hash([0; 32]),
+    };
+    let round = RoundInfo {
+        epoch: 32_717,
+        round: 0,
+        proposer_timestamp_ms: 0,
+    };
+    store
+        .commit(&radixd_indexer::seed_end(0, 0, &roots, (0, &round)).unwrap())
+        .unwrap();
+    let body = radixd_testdata::read(radixd_testdata::mainnet("genesis-1")).unwrap();
+    let page = radixd_ledger_source::parse_page(&body, 1, 1000, 1 << 30).unwrap();
+    let receipts: Vec<_> = page
+        .transactions
+        .iter()
+        .map(|t| {
+            (
+                t.state_version,
+                radixd_ledger_types::decode_receipt(&t.receipt).unwrap(),
+            )
+        })
+        .collect();
+    let batch =
+        radixd_indexer::stretch_batch(&receipts, &mut Ancestry::default(), Some(&store)).unwrap();
+    store.commit(&batch).unwrap();
+    store
+}
+
+fn with_mainnet_server(store: Store, client: impl FnOnce(&str) + Send + 'static) {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async move {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let app = router(Arc::new(ApiState {
+            store: Arc::new(store),
+            network: NetworkDefinition::mainnet(),
+            max_lag: None,
+            now_ms: || 0,
+        }));
+        let server = tokio::spawn(async move { axum::serve(listener, app).await });
+        tokio::task::spawn_blocking(move || client(&base))
+            .await
+            .unwrap();
+        server.abort();
+    });
+}
+
+fn post(base: &str, body: &Value) -> (u16, Value) {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .build()
+        .into();
+    let mut response = agent
+        .post(&format!("{base}/state/package/page/blueprints"))
+        .header("Content-Type", "application/json")
+        .send(body.to_string())
+        .unwrap();
+    let status = response.status().as_u16();
+    let text = response.body_mut().read_to_string().unwrap();
+    (status, serde_json::from_str(&text).unwrap())
+}
+
+/// The mainnet Gateway's answers at version 9 for every package genesis publishes, and pages
+/// of the resource package (`testdata/gateway-mainnet/package-blueprints.jsonl.zst`): the
+/// same status, and the same body but the ledger state (its round and timestamp come from the
+/// consensus, which this page does not index).
+#[test]
+fn genesis_packages_answer_as_the_mainnet_gateway() {
+    let recorded = radixd_testdata::read(
+        radixd_testdata::mainnet_dir().join("../gateway-mainnet/package-blueprints.jsonl.zst"),
+    )
+    .unwrap();
+    let cases: Vec<Value> = String::from_utf8(recorded)
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(cases.len(), 20);
+    let dir = tempfile::tempdir().unwrap();
+    let store = genesis_index(dir.path());
+    with_mainnet_server(store, move |base| {
+        let mut items = 0;
+        for case in &cases {
+            let (status, mut got) = post(base, &case["request"]);
+            let mut want = case["answer"].clone();
+            assert_eq!(
+                status,
+                case["status"].as_u64().unwrap() as u16,
+                "{}",
+                case["request"]
+            );
+            for body in [&mut got, &mut want] {
+                if let Some(o) = body.as_object_mut() {
+                    o.remove("trace_id");
+                    o.remove("traceId");
+                    if let Some(state) = o.remove("ledger_state") {
+                        assert_eq!(state["state_version"], 9);
+                    }
+                }
+            }
+            items += want["items"].as_array().map_or(0, Vec::len);
+            assert_eq!(got, want, "{}", case["request"]);
+        }
+        assert_eq!(items, 15 + 9 + 10 + 10);
+    });
+}

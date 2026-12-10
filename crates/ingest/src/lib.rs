@@ -47,8 +47,9 @@ pub use nf_schema::{
     nf_id_type_writes, object_info, schema_entry, schema_key, schema_writes, storage_order_place,
 };
 pub use substates::{
-    MAIN_FIELDS_PARTITION, OWNER_ROLE_PARTITION, PACKAGE_VM_TYPE_PARTITION, ROLE_RULES_PARTITION,
-    ROYALTY_CONFIG_PARTITION, ROYALTY_FIELDS_PARTITION, SubstateWrite, TYPE_INFO_PARTITION, kept,
+    MAIN_FIELDS_PARTITION, OWNER_ROLE_PARTITION, PACKAGE_AUTH_TEMPLATE_PARTITION,
+    PACKAGE_VM_TYPE_PARTITION, ROLE_RULES_PARTITION, ROYALTY_CONFIG_PARTITION,
+    ROYALTY_FIELDS_PARTITION, SubstateWrite, TYPE_INFO_PARTITION, blueprint_touches, kept,
     substate_key_bytes, substate_writes,
 };
 

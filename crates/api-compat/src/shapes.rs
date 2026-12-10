@@ -113,6 +113,7 @@ const ACCOUNT_LOCKER_ADDRESS: Class = Class {
 type AddressField = (&'static str, &'static str, &'static str);
 const ADDRESS: AddressField = ("address", "Address", "Address");
 const RESOURCE: AddressField = ("resource_address", "ResourceAddress", "Resource Address");
+const PACKAGE: AddressField = ("package_address", "PackageAddress", "Package Address");
 const VAULT: AddressField = ("vault_address", "VaultAddress", "Vault Address");
 const KV_STORE: AddressField = (
     "key_value_store_address",
@@ -365,6 +366,20 @@ fn account_page(r: &Value, cx: &Context<'_>, f: &mut Failures) {
     paging(r, f);
     f.address_only(r, "account_address", "AccountAddress", cx);
 }
+
+request!(
+    /// `/state/package/page/blueprints` (`StatePackageBlueprintPageRequestValidator`: the
+    /// address, the ledger state, the cursor, the limit, then the paging rules).
+    StatePackageBlueprintPageRequest,
+    &[AT, CURSOR, LIMIT, required("package_address", STR)],
+    |r, cx, f| {
+        f.address(r, PACKAGE, cx);
+        f.ledger_state(r, cx);
+        f.cursor(r);
+        f.limit(r);
+        f.paginable(r);
+    }
+);
 
 request!(
     /// `/state/account/page/resource-preferences`.

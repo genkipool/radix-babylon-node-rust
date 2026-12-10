@@ -100,3 +100,42 @@ fn writes_keep_the_substate_as_stored_and_deletions_as_none() {
         ]
     );
 }
+
+#[test]
+fn blueprint_touches_list_creates_then_updates_each_blueprint_once() {
+    let package = node(EntityType::GlobalPackage, 1);
+    let other = node(EntityType::GlobalPackage, 2);
+    let component = node(EntityType::GlobalGenericComponent, 3);
+    let m = |b: u8| SubstateKey::Map(vec![b]);
+    let create = || SubstateChangeAction::Create { new: vec![1] };
+    let update = || SubstateChangeAction::Update {
+        previous: vec![1],
+        new: vec![2],
+    };
+    let delete = || SubstateChangeAction::Delete { previous: vec![1] };
+    let r = writing(vec![
+        // An update met first in the receipt comes after every create.
+        (package, 65, m(9), update()),
+        (package, 65, m(2), create()),
+        (package, 65, m(1), create()),
+        (package, 66, m(2), create()),
+        // A blueprint first named in a later partition still counts.
+        (package, 67, m(3), create()),
+        (package, 68, m(1), update()),
+        // Deletions, other partitions, fields and other entities are not visited.
+        (package, 68, m(7), delete()),
+        (package, 64, m(8), create()),
+        (package, 69, m(8), create()),
+        (package, 65, SubstateKey::Field(0), create()),
+        (component, 65, m(8), create()),
+        (other, 68, m(5), update()),
+    ]);
+    assert_eq!(
+        super::blueprint_touches(&r),
+        vec![
+            (package, vec![vec![2], vec![1], vec![3], vec![9]]),
+            (other, vec![vec![5]]),
+        ]
+    );
+    assert!(super::blueprint_touches(&receipt(vec![])).is_empty());
+}

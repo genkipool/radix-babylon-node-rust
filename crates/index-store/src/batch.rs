@@ -147,10 +147,16 @@ pub enum Table {
     /// entry's vaults or changed their balances, the Gateway's
     /// `account_locker_entry_touch_history`.
     LockerTouch,
+    /// package (30) ‖ state version (8) ‖ place (4) → the blueprint's key (`BlueprintVersionKey`
+    /// SBOR): the blueprints each transaction wrote (definition, dependencies, royalties or
+    /// auth template), in the order the receipt first names them. The Gateway's
+    /// `package_blueprint_aggregate_history` puts each one first, in that order, so the page
+    /// lists them by their last write, newest first, and backwards within a transaction.
+    PackageBlueprintTouch,
 }
 
 impl Table {
-    pub const ALL: [Self; 41] = [
+    pub const ALL: [Self; 42] = [
         Self::EntityTx,
         Self::TxFee,
         Self::VaultBalance,
@@ -192,6 +198,7 @@ impl Table {
         Self::LockerOf,
         Self::LockerVault,
         Self::LockerTouch,
+        Self::PackageBlueprintTouch,
     ];
 
     /// The column family's name.
@@ -239,6 +246,7 @@ impl Table {
             Self::LockerOf => "locker_of",
             Self::LockerVault => "locker_vault",
             Self::LockerTouch => "locker_touch",
+            Self::PackageBlueprintTouch => "package_blueprint_touch",
         }
     }
 }
@@ -448,6 +456,17 @@ pub fn decode_kv_entry(bytes: &[u8]) -> Option<(Option<&[u8]>, bool)> {
         0 if value.is_empty() => Some((None, locked)),
         _ => None,
     }
+}
+
+/// A `package_blueprint_touch` key: the package ‖ the state version ‖ the place.
+#[must_use]
+pub fn package_blueprint_touch_key(package: &[u8], version: u64, place: u32) -> Vec<u8> {
+    [
+        package,
+        &version.to_be_bytes()[..],
+        &place.to_be_bytes()[..],
+    ]
+    .concat()
 }
 
 /// A `blueprint_type` key: the package ‖ the blueprint's name ‖ 0 ‖ the type's name.
