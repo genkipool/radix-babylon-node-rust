@@ -41,6 +41,7 @@ use crate::non_fungibles::{
     NonFungiblesRequest, ids_page, non_fungibles_page, resource_vaults_page,
 };
 use crate::shapes;
+use kv::first_not_yet_created;
 
 #[path = "http_account_rules.rs"]
 mod account_rules;
@@ -298,7 +299,12 @@ async fn non_fungible_location(State(api): State<Arc<ApiState>>, body: Bytes) ->
                 let moved = items.iter().any(|i| i.last_updated_at_state_version > at);
                 match then {
                     Some(then) if !moved => then,
-                    _ => return invalid(one("AtLedgerState", not_readable(at, &current))),
+                    _ => {
+                        let asked = [(&resource, resource_address.as_str())];
+                        return first_not_yet_created(&api, &asked, at_version).unwrap_or_else(
+                            || invalid(one("AtLedgerState", not_readable(at, &current))),
+                        );
+                    }
                 }
             }
         };
@@ -355,7 +361,12 @@ async fn non_fungible_data(State(api): State<Arc<ApiState>>, body: Bytes) -> Res
             Some(at) if at == current.state_version => current.clone(),
             Some(at) => match ledger_state_at(&api.store, network, at) {
                 Ok(Some(then)) => then,
-                Ok(None) => return invalid(one("AtLedgerState", not_readable(at, &current))),
+                Ok(None) => {
+                    let asked = [(&resource, resource_address.as_str())];
+                    return first_not_yet_created(&api, &asked, at_version).unwrap_or_else(|| {
+                        invalid(one("AtLedgerState", not_readable(at, &current)))
+                    });
+                }
                 Err(_) => return internal("the ledger state does not read"),
             },
         };
@@ -428,7 +439,12 @@ async fn minted_ids(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
             Some(at) if at == current.state_version => current,
             Some(at) => match ledger_state_at(&api.store, network, at) {
                 Ok(Some(then)) => then,
-                Ok(_) => return invalid(one("AtLedgerState", not_readable(at, &current))),
+                Ok(_) => {
+                    let asked = [(&resource, resource_address.as_str())];
+                    return first_not_yet_created(&api, &asked, at_version).unwrap_or_else(|| {
+                        invalid(one("AtLedgerState", not_readable(at, &current)))
+                    });
+                }
                 Err(_) => return internal("the ledger state does not read"),
             },
         };
@@ -892,7 +908,7 @@ fn parse_paging(value: &Value) -> Result<(Option<String>, Option<At>), Response>
 /// entity is as it was then (the answer is then the current one with that version's state).
 fn read_entity(
     api: &ApiState,
-    owner: &NodeId,
+    (owner, asked): (&NodeId, &[(&NodeId, &str)]),
     at_version: Option<u64>,
     (kind, ids): (EntityType, bool),
 ) -> Result<(LedgerState, Vec<VaultRow>), Response> {
@@ -913,7 +929,13 @@ fn read_entity(
                 .map_err(|_| internal("the ledger state does not read"))?;
             match then.filter(|_| at < current.state_version) {
                 Some(then) => then,
-                None => return Err(invalid(one("AtLedgerState", not_readable(at, &current)))),
+                None => {
+                    return Err(
+                        first_not_yet_created(api, asked, at_version).unwrap_or_else(|| {
+                            invalid(one("AtLedgerState", not_readable(at, &current)))
+                        }),
+                    );
+                }
             }
         }
     };
@@ -1043,7 +1065,7 @@ async fn fungibles(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
         };
         let (state, rows) = match read_entity(
             &api,
-            &owner,
+            (&owner, &[(&owner, &address)]),
             at_version,
             (EntityType::InternalFungibleVault, false),
         ) {
@@ -1097,7 +1119,7 @@ async fn non_fungibles(State(api): State<Arc<ApiState>>, body: Bytes) -> Respons
         };
         let (state, rows) = match read_entity(
             &api,
-            &owner,
+            (&owner, &[(&owner, &address)]),
             at_version,
             (
                 EntityType::InternalNonFungibleVault,
@@ -1123,17 +1145,17 @@ async fn non_fungibles(State(api): State<Arc<ApiState>>, body: Bytes) -> Respons
     .await
 }
 
+/// An entity and its address as asked.
+type Named = (NodeId, String);
+
 /// `address` and `resource_address`, the resource a non-fungible one (else `InvalidEntityError`).
-fn parse_owner_and_nf_resource(
-    value: &Value,
-    api: &ApiState,
-) -> Result<(NodeId, NodeId), Response> {
-    let (owner, _) = parse_address(value, ADDRESS, &api.network)?;
+fn parse_owner_and_nf_resource(value: &Value, api: &ApiState) -> Result<(Named, Named), Response> {
+    let owner = parse_address(value, ADDRESS, &api.network)?;
     let (resource, resource_address) = parse_address(value, RESOURCE_ADDRESS, &api.network)?;
     if resource.entity_type() != Some(EntityType::GlobalNonFungibleResourceManager) {
         return Err(invalid_entity(&resource_address));
     }
-    Ok((owner, resource))
+    Ok((owner, (resource, resource_address)))
 }
 
 async fn non_fungible_vaults(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
@@ -1144,10 +1166,11 @@ async fn non_fungible_vaults(State(api): State<Arc<ApiState>>, body: Bytes) -> R
         Ok(value) => value,
         Err(refusal) => return refusal,
     };
-    let (owner, resource) = match parse_owner_and_nf_resource(&value, &api) {
-        Ok(parsed) => parsed,
-        Err(refusal) => return refusal,
-    };
+    let ((owner, address), (resource, resource_address)) =
+        match parse_owner_and_nf_resource(&value, &api) {
+            Ok(parsed) => parsed,
+            Err(refusal) => return refusal,
+        };
     let include_ids = value
         .get("opt_ins")
         .and_then(|o| o.get("non_fungible_include_nfids"))
@@ -1164,7 +1187,10 @@ async fn non_fungible_vaults(State(api): State<Arc<ApiState>>, body: Bytes) -> R
         };
         let (state, rows) = match read_entity(
             &api,
-            &owner,
+            (
+                &owner,
+                &[(&owner, &address), (&resource, &resource_address)],
+            ),
             at_version,
             (EntityType::InternalNonFungibleVault, include_ids),
         ) {
@@ -1207,7 +1233,7 @@ async fn non_fungible_ids(State(api): State<Arc<ApiState>>, body: Bytes) -> Resp
             Ok(value) => value,
             Err(refusal) => return refusal,
         };
-    let (owner, resource) = match parse_owner_and_nf_resource(&value, &api) {
+    let ((owner, _), (resource, _)) = match parse_owner_and_nf_resource(&value, &api) {
         Ok(parsed) => parsed,
         Err(refusal) => return refusal,
     };
@@ -1242,7 +1268,7 @@ async fn non_fungible_ids(State(api): State<Arc<ApiState>>, body: Bytes) -> Resp
         };
         let (state, rows) = match read_entity(
             &api,
-            &holder,
+            (&holder, &[]),
             at_version,
             (EntityType::InternalNonFungibleVault, true),
         ) {
@@ -1273,7 +1299,7 @@ async fn fungible_vaults(State(api): State<Arc<ApiState>>, body: Bytes) -> Respo
         Ok(value) => value,
         Err(refusal) => return refusal,
     };
-    let (owner, _) = match parse_address(&value, ADDRESS, &api.network) {
+    let (owner, address) = match parse_address(&value, ADDRESS, &api.network) {
         Ok(parsed) => parsed,
         Err(refusal) => return refusal,
     };
@@ -1296,7 +1322,10 @@ async fn fungible_vaults(State(api): State<Arc<ApiState>>, body: Bytes) -> Respo
         };
         let (state, rows) = match read_entity(
             &api,
-            &owner,
+            (
+                &owner,
+                &[(&owner, &address), (&resource, &resource_address)],
+            ),
             at_version,
             (EntityType::InternalFungibleVault, false),
         ) {

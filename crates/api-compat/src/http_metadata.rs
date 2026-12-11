@@ -9,7 +9,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use radix_common::address::AddressBech32Encoder;
 
-use super::kv::state_for;
+use super::kv::state_for_entities;
 use super::{
     ADDRESS, ApiState, blocking, entity_not_found, internal, parse_address, parse_body,
     parse_limit, parse_paging, resolve_at,
@@ -42,7 +42,7 @@ pub(super) async fn metadata(State(api): State<Arc<ApiState>>, body: Bytes) -> R
             Ok(at) => at,
             Err(refusal) => return refusal,
         };
-        let state = match state_for(&api, at_version) {
+        let state = match state_for_entities(&api, at_version, &[(&entity, &address)]) {
             Ok(state) => state,
             Err(refusal) => return refusal,
         };

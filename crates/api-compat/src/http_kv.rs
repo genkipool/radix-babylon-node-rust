@@ -66,6 +66,29 @@ pub(super) fn not_yet_created(
     }
 }
 
+/// [`state_for`], except that a refused earlier version answers the Gateway's "Entity not found"
+/// for the first of `entities` (in the order the Gateway looks them up) that did not exist yet
+/// then (see [`not_yet_created`]).
+pub(super) fn state_for_entities(
+    api: &ApiState,
+    at_version: Option<u64>,
+    entities: &[(&NodeId, &str)],
+) -> Result<LedgerState, Response> {
+    state_for(api, at_version)
+        .map_err(|refusal| first_not_yet_created(api, entities, at_version).unwrap_or(refusal))
+}
+
+/// The first of `entities` that did not exist yet at `at_version`, as [`not_yet_created`] tells.
+pub(super) fn first_not_yet_created(
+    api: &ApiState,
+    entities: &[(&NodeId, &str)],
+    at_version: Option<u64>,
+) -> Option<Response> {
+    entities
+        .iter()
+        .find_map(|(entity, address)| not_yet_created(api, entity, address, at_version))
+}
+
 /// The store's address, refused unless it names a key-value store.
 fn parse_store(value: &Value, api: &ApiState) -> Result<(NodeId, String), Response> {
     let (kv, address) = parse_address(value, KV_ADDRESS, &api.network)?;

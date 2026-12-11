@@ -14,7 +14,7 @@ use radix_common::address::AddressBech32Encoder;
 use radixd_ingest::is_account;
 use serde::Serialize;
 
-use super::kv::state_for;
+use super::kv::state_for_entities;
 use super::{
     AddressField, ApiState, bad_cursor, blocking, entity_not_found, internal, invalid_entity,
     parse_address, parse_body, parse_limit, parse_paging, resolve_at,
@@ -74,7 +74,7 @@ async fn rules_route<T: Serialize + Send + 'static>(
             Ok(at) => at,
             Err(refusal) => return refusal,
         };
-        let state = match state_for(&api, at_version) {
+        let state = match state_for_entities(&api, at_version, &[(&account, &address)]) {
             Ok(state) => state,
             Err(refusal) => return refusal,
         };

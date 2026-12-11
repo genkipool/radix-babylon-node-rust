@@ -17,7 +17,7 @@ use radixd_ingest::is_account;
 use serde::Serialize;
 use serde_json::Value;
 
-use super::kv::state_for;
+use super::kv::state_for_entities;
 use super::{
     AddressField, ApiState, bad_cursor, blocking, decode_address, entity_not_found, internal,
     invalid, invalid_entity, not_readable, one, parse_address, parse_at_version, parse_body,
@@ -64,7 +64,11 @@ pub(super) async fn vaults(State(api): State<Arc<ApiState>>, body: Bytes) -> Res
             Ok(at) => at,
             Err(refusal) => return refusal,
         };
-        let state = match state_for(&api, at_version) {
+        let entities = [
+            (&locker, locker_address.as_str()),
+            (&account, account_address.as_str()),
+        ];
+        let state = match state_for_entities(&api, at_version, &entities) {
             Ok(state) => state,
             Err(refusal) => return refusal,
         };
@@ -184,7 +188,12 @@ pub(super) async fn touched_at(State(api): State<Arc<ApiState>>, body: Bytes) ->
             Ok(at) => at,
             Err(refusal) => return refusal,
         };
-        let state = match state_for(&api, at_version) {
+        let entities: Vec<(&NodeId, &str)> = asked
+            .iter()
+            .flatten()
+            .map(|(node, address)| (node, address.as_str()))
+            .collect();
+        let state = match state_for_entities(&api, at_version, &entities) {
             Ok(state) => state,
             Err(refusal) => return refusal,
         };

@@ -30,12 +30,26 @@ pub(super) fn node(kind: EntityType, n: u32) -> NodeId {
 /// An index at version 50 in epoch 9, round 4 (its round update at 47, the first it has), with
 /// one account holding 1.5 of one resource (vault created at 12, written at 40) and a
 /// transaction at 45 that changed the balances of a second account.
+/// The global entities' `global_entity` rows: created at `at`.
+fn created_at(rows: &mut Batch, entities: &[NodeId], at: u64) {
+    for entity in entities {
+        rows.put(
+            Table::GlobalEntity,
+            entity.as_bytes().to_vec(),
+            at.to_be_bytes().to_vec(),
+        );
+    }
+}
+
 pub(super) fn index(dir: &std::path::Path) -> (Store, String) {
     let store = Store::open(dir, false).unwrap();
     let account = node(EntityType::GlobalAccount, 1);
     let resource = node(EntityType::GlobalFungibleResourceManager, 2);
     let vault = node(EntityType::InternalFungibleVault, 3);
     let mut rows = Batch::new(1, 49);
+    // As in a real index, the global entities have their creation (before the first round).
+    let nft = node(EntityType::GlobalNonFungibleResourceManager, 5);
+    created_at(&mut rows, &[account, resource, nft], 1);
     rows.put(
         Table::EntityVault,
         [account.as_bytes(), resource.as_bytes(), vault.as_bytes()].concat(),
@@ -51,7 +65,6 @@ pub(super) fn index(dir: &std::path::Path) -> (Store, String) {
         vault_balance_value(attos, 40),
     );
     // A non-fungible vault holding #1 (seen at 20) and #6 (seen at 30).
-    let nft = node(EntityType::GlobalNonFungibleResourceManager, 5);
     let nf_vault = node(EntityType::InternalNonFungibleVault, 6);
     rows.put(
         Table::EntityVault,

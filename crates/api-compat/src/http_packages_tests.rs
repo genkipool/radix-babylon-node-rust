@@ -227,3 +227,6 @@ fn before_a_package_exists_answers_entity_not_found() {
         assert_eq!(status, 400, "{body}");
     });
 }
+
+#[path = "http_created_tests.rs"]
+mod created;

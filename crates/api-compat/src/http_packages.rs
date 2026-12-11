@@ -13,7 +13,7 @@ use radix_common::address::AddressBech32Encoder;
 use radix_common::types::{EntityType, NodeId};
 use serde_json::Value;
 
-use super::kv::{not_yet_created, state_for};
+use super::kv::state_for_entities;
 use super::{
     AddressField, ApiState, bad_cursor, blocking, entity_not_found, internal, invalid_entity,
     null_result, parse_address, parse_body, parse_limit, parse_paging, resolve_at,
@@ -82,11 +82,9 @@ where
             Ok(at) => at,
             Err(refusal) => return refusal,
         };
-        let state = match state_for(&api, at_version) {
+        let state = match state_for_entities(&api, at_version, &[(&package, &address)]) {
             Ok(state) => state,
-            Err(refusal) => {
-                return not_yet_created(&api, &package, &address, at_version).unwrap_or(refusal);
-            }
+            Err(refusal) => return refusal,
         };
         match lookup(&api.store, &package, state.state_version) {
             Ok(Lookup::Exists | Lookup::PreAllocated) => {}
