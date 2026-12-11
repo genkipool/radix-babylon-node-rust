@@ -118,6 +118,7 @@ run-index = Index { $dir } at version { $version }, following the node at { $cor
 run-no-index-store = Could not open the index { $dir }: { $reason }. The node runs without its index and API.
 run-no-index-api = Could not listen for the API on { $bind } (address in use, or no permission: { $reason }); the node runs without its index and API.
 run-index-sync-error = The index stopped following the node: { $reason }. It starts again from where it stood in 5 s.
+run-index-not-built = [index] enabled is set, but this radixd was built without the index (feature "index"); the node runs without its index and API.
 systemd-absolute-path = { $path } is relative: give the configuration's absolute path, because systemd starts the service from /.
 export-usage = Usage: export run --core-api=URL --network=NAME --out=DIR [--max-segments=N] [--retries=N] | export verify --out=DIR [--core-api=URL --network=NAME [--allow-pruning=FILE]] [--sample=N]
 export-segment = Segment { $index }: { $rows } versions, { $mb } MB, { $seconds } s.

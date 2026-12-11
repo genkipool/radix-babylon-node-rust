@@ -37,6 +37,8 @@ fail=0
 step "Formatting"        cargo fmt --all --check || fail=1
 step "Lints inherited"   ./scripts/qa/lints-inherit.sh || fail=1
 step "Clippy"            clippy_once || fail=1
+# The validator's build, without the index: it must stay warning-free too.
+step "Clippy, no index"  cargo clippy -q -p radix-babylon-node-rust --no-default-features --all-targets -- -D warnings || fail=1
 step "Lint debt"         ./scripts/qa/lint-budget.sh || fail=1
 step "Language debt"     ./scripts/qa/i18n-budget.sh || fail=1
 step "Tests"             ./scripts/qa/hermetic-tests.sh || fail=1

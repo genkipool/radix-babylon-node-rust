@@ -3,6 +3,10 @@
 mod admin_server;
 mod class_data_fs;
 mod export_shell;
+#[cfg(feature = "index")]
+mod index_service;
+#[cfg(not(feature = "index"))]
+#[path = "index_off.rs"]
 mod index_service;
 mod metrics_server;
 mod shell;

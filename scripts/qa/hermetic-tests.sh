@@ -17,5 +17,7 @@ run() {
 }
 unshare -rn true 2>/dev/null && echo "(no network but loopback: unshare -rn)" || echo "(unshare unavailable: offline only)"
 run cargo test --all-features --offline || exit 1
+# The validator's build, without the index (`radixd run` must still run and say why).
+run cargo test -p radix-babylon-node-rust --no-default-features --offline || exit 1
 # The measurement harness's own tests (bench/test_*.py), without writing bytecode into the tree.
 (cd bench && run python3 -B -m unittest -q) || exit 1

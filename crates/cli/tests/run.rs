@@ -18,6 +18,11 @@ fn fake_node(dir: &std::path::Path, script: &str) {
 }
 
 fn radixd(dir: &std::path::Path, grace: u32) -> Child {
+    radixd_with_index(dir, grace, "")
+}
+
+/// `radixd run` on a fake node; `index` is added to the `[index]` table.
+fn radixd_with_index(dir: &std::path::Path, grace: u32, index: &str) -> Child {
     let env_file = dir.join("environment");
     std::fs::write(&env_file, "# fake\nFAKE_FLAG=\"on\"\n").unwrap();
     let config = dir.join("radixd.toml");
@@ -28,7 +33,7 @@ fn radixd(dir: &std::path::Path, grace: u32) -> Child {
              dist_dir = \"{d}\"\nconfig_file = \"{d}/node.config\"\nenvironment_file = \"{e}\"\n\
              health_url = \"http://127.0.0.1:9/system/health\"\nstop_grace_seconds = {grace}\n\
              [admin]\nsocket = \"{d}/admin.sock\"\n\
-             [index]\ndir = \"{d}/index\"\napi_bind = \"127.0.0.1:0\"\n",
+             [index]\ndir = \"{d}/index\"\napi_bind = \"127.0.0.1:0\"\n{index}",
             d = dir.display(),
             e = env_file.display()
         ),
@@ -114,11 +119,41 @@ fn a_node_that_stops_when_asked_ends_the_run_cleanly() {
         "{err}"
     );
     // A full node keeps its index and serves the API from the same process.
-    assert!(
-        err.contains("Index ") && err.contains("Gateway-compatible API at http://127.0.0.1:"),
-        "{err}"
+    #[cfg(feature = "index")]
+    {
+        assert!(
+            err.contains("Index ") && err.contains("Gateway-compatible API at http://127.0.0.1:"),
+            "{err}"
+        );
+        assert!(dir.path().join("index").is_dir(), "{err}");
+    }
+    // Built without the index (a validator's build), the node runs and says why there is none.
+    #[cfg(not(feature = "index"))]
+    {
+        assert!(
+            err.contains("built without the index") && !err.contains("Gateway-compatible API"),
+            "{err}"
+        );
+        assert!(!dir.path().join("index").exists(), "{err}");
+    }
+}
+
+#[test]
+fn with_the_index_turned_off_the_run_says_nothing_about_it() {
+    let dir = tempfile::tempdir().unwrap();
+    fake_node(
+        dir.path(),
+        "trap 'exit 0' TERM; n=0; while kill -0 $PPID 2>/dev/null && [ $n -lt 6000 ]; do n=$((n+1)); sleep 0.1; done",
     );
-    assert!(dir.path().join("index").is_dir(), "{err}");
+    let child = radixd_with_index(dir.path(), 5, "enabled = false\n");
+    std::thread::sleep(Duration::from_millis(800));
+    term(&child);
+    let (code, err) = finish(child, Duration::from_secs(5));
+    assert_eq!(code, 0, "{err}");
+    assert!(err.contains("Stopping the Java node"), "{err}");
+    // Neither the index nor a word about it, in either build (a validator's default).
+    assert!(!err.contains("ndex"), "{err}");
+    assert!(!dir.path().join("index").exists(), "{err}");
 }
 
 #[test]
