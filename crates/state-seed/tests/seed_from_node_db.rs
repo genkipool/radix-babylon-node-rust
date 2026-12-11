@@ -1950,6 +1950,12 @@ fn details_substates_are_seeded_as_stored_at_their_leaf() {
             v(7),
         ));
     }
+    // Its code: a VM type and the original code, keyed by the code's hash.
+    let code = vec![0xc0, 0xde];
+    let code_key = scrypto_encode(&hash(&code)).unwrap();
+    let code_sort = [&hash(&code_key).0[..20], &code_key[..]].concat();
+    extra.push((db_key(&package, 69, &code_sort), v(8)));
+    extra.push((db_key(&package, 70, &code_sort), code_entry(&code)));
     let dir = tempfile::tempdir().unwrap();
     let _node = write_node_full(
         &dir.path().join("node"),
@@ -1963,6 +1969,29 @@ fn details_substates_are_seeded_as_stored_at_their_leaf() {
     let report =
         radixd_state_seed::seed_with(&view, &store, 100, radixd_state_seed::DEFAULT_REWRITE_SCAN)
             .unwrap();
+    assert_eq!(
+        store
+            .scan_prefix(Table::PackageCodeTouch, package.as_bytes())
+            .unwrap(),
+        [(
+            radixd_index_store::package_blueprint_touch_key(package.as_bytes(), 2, 0),
+            [&hash(&code).0[..], &[0]].concat()
+        )]
+    );
+    assert_eq!(
+        store.scan_prefix(Table::PackageCode, &[]).unwrap(),
+        [(hash(&code).0.to_vec(), code.clone())]
+    );
+    assert_eq!(
+        (
+            report.code_touches,
+            report.code_keys_unconfirmed,
+            report.codes_kept,
+            report.code_bytes,
+            report.codes_missing
+        ),
+        (1, 1, 1, 2, 0)
+    );
     let at = |p: u8, k: &[u8]| radixd_index_store::substate_key(component.as_bytes(), p, k, 2);
     assert_eq!(
         store
@@ -2000,6 +2029,22 @@ fn details_substates_are_seeded_as_stored_at_their_leaf() {
     assert!(report.details_substates >= 3);
 }
 
+/// An original code entry substate holding `code`, as the node stores it.
+fn code_entry(code: &[u8]) -> Vec<u8> {
+    let e = |d: u8, fields| ScryptoValue::Enum {
+        discriminator: d,
+        fields,
+    };
+    let code: ScryptoValue = scrypto_decode(&scrypto_encode(&code.to_vec()).unwrap()).unwrap();
+    scrypto_encode(&e(
+        0,
+        vec![ScryptoValue::Tuple {
+            fields: vec![e(1, vec![e(0, vec![code])]), e(1, vec![])],
+        }],
+    ))
+    .unwrap()
+}
+
 /// Every verification step is noted, in order, with the memory it ended at (Linux).
 fn assert_verify_steps(report: &radixd_state_seed::SeedReport) {
     let steps: Vec<_> = report.verify_steps.iter().map(|s| s.name).collect();
@@ -2012,6 +2057,7 @@ fn assert_verify_steps(report: &radixd_state_seed::SeedReport) {
             "key-value versions",
             "lockers",
             "blueprint order",
+            "code order",
             "mint order",
             "history base"
         ]

@@ -1,7 +1,7 @@
-//! `/state/package/page/blueprints`' handler: the request checked as the Gateway's
+//! `/state/package/page/blueprints` and `/state/package/page/codes`' handlers: the request checked as the Gateway's
 //! `StatePackageBlueprintPageRequestValidator` checks it, the package looked up as its
 //! `GetEntity<GlobalPackageEntity>` does, the page sized as its `ResolveHeavyPageSize`, then
-//! read with [`crate::blueprints`].
+//! read with [`crate::blueprints`] or [`crate::codes`].
 
 use std::sync::Arc;
 
@@ -10,7 +10,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use radix_common::address::AddressBech32Encoder;
-use radix_common::types::EntityType;
+use radix_common::types::{EntityType, NodeId};
 use serde_json::Value;
 
 use super::kv::{not_yet_created, state_for};
@@ -20,7 +20,10 @@ use super::{
 };
 use crate::account_rules::read_offset;
 use crate::blueprints::blueprints_page;
+use crate::codes::codes_page;
 use crate::metadata::{Lookup, lookup};
+use crate::model::LedgerState;
+use crate::nf_data::DataError;
 use crate::shapes;
 
 const PACKAGE_ADDRESS: AddressField = ("package_address", "PackageAddress", "Package Address");
@@ -39,9 +42,23 @@ fn heavy_limit(value: &Value) -> Result<i32, Response> {
     })
 }
 
-/// A package's blueprints, last written first, a page at a time.
-pub(super) async fn blueprints(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
-    let value = match parse_body::<shapes::StatePackageBlueprintPageRequest>(&body, &api.network) {
+/// A page of a package: the request checked (`R`, its validator), the package looked up at the
+/// asked version, then `read` with the store, the package and its address, the state and the
+/// (offset, limit); its `None` is the Gateway's null result.
+async fn package_page<R, P, F>(api: Arc<ApiState>, body: Bytes, read: F) -> Response
+where
+    R: shapes::Shape,
+    P: serde::Serialize,
+    F: FnOnce(
+            &ApiState,
+            (&NodeId, String),
+            LedgerState,
+            (i32, i32),
+        ) -> Result<Option<P>, DataError>
+        + Send
+        + 'static,
+{
+    let value = match parse_body::<R>(&body, &api.network) {
         Ok(value) => value,
         Err(refusal) => return refusal,
     };
@@ -79,19 +96,35 @@ pub(super) async fn blueprints(State(api): State<Arc<ApiState>>, body: Bytes) ->
         if package.entity_type() != Some(EntityType::GlobalPackage) {
             return invalid_entity(&address);
         }
-        let enc = AddressBech32Encoder::new(&api.network);
-        match blueprints_page(
-            &api.store,
-            &enc,
-            (&package, address),
-            state,
-            (offset, limit),
-        ) {
+        match read(&api, (&package, address), state, (offset, limit)) {
             Ok(Some(page)) => (StatusCode::OK, axum::Json(page)).into_response(),
             Ok(None) => null_result(),
             Err(_) => internal("the index does not read"),
         }
     })
+    .await
+}
+
+/// A package's blueprints, last written first, a page at a time.
+pub(super) async fn blueprints(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
+    package_page::<shapes::StatePackageBlueprintPageRequest, _, _>(
+        api,
+        body,
+        |api, package, state, page| {
+            let enc = AddressBech32Encoder::new(&api.network);
+            blueprints_page(&api.store, &enc, package, state, page)
+        },
+    )
+    .await
+}
+
+/// A package's codes, last written first, a page at a time.
+pub(super) async fn codes(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
+    package_page::<shapes::StatePackageCodePageRequest, _, _>(
+        api,
+        body,
+        |api, package, state, page| codes_page(&api.store, package, state, page),
+    )
     .await
 }
 

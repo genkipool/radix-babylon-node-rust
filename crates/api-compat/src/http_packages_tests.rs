@@ -71,12 +71,16 @@ fn with_mainnet_server(store: Store, client: impl FnOnce(&str) + Send + 'static)
 }
 
 fn post(base: &str, body: &Value) -> (u16, Value) {
+    post_to(base, "/state/package/page/blueprints", body)
+}
+
+fn post_to(base: &str, route: &str, body: &Value) -> (u16, Value) {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .http_status_as_error(false)
         .build()
         .into();
     let mut response = agent
-        .post(&format!("{base}/state/package/page/blueprints"))
+        .post(&format!("{base}{route}"))
         .header("Content-Type", "application/json")
         .send(body.to_string())
         .unwrap();
@@ -91,8 +95,27 @@ fn post(base: &str, body: &Value) -> (u16, Value) {
 /// consensus, which this page does not index).
 #[test]
 fn genesis_packages_answer_as_the_mainnet_gateway() {
+    assert_eq!(
+        recorded_answers_match("package-blueprints", "blueprints"),
+        (20, 15 + 9 + 10 + 10)
+    );
+}
+
+/// The same for their code (`package-codes.jsonl.zst`): each genesis package's one code (13
+/// native, the faucet's and genesis helper's Scrypto), and pages of the resource package's.
+#[test]
+fn genesis_package_codes_answer_as_the_mainnet_gateway() {
+    assert_eq!(
+        recorded_answers_match("package-codes", "codes"),
+        (18, 15 + 1 + 1)
+    );
+}
+
+/// Asks every recorded request of `testdata/gateway-mainnet/<file>.jsonl.zst` of
+/// `/state/package/page/<route>` and checks the answer; gives the cases and items seen.
+fn recorded_answers_match(file: &str, route: &'static str) -> (usize, usize) {
     let recorded = radixd_testdata::read(
-        radixd_testdata::mainnet_dir().join("../gateway-mainnet/package-blueprints.jsonl.zst"),
+        radixd_testdata::mainnet_dir().join(format!("../gateway-mainnet/{file}.jsonl.zst")),
     )
     .unwrap();
     let cases: Vec<Value> = String::from_utf8(recorded)
@@ -100,13 +123,14 @@ fn genesis_packages_answer_as_the_mainnet_gateway() {
         .lines()
         .map(|l| serde_json::from_str(l).unwrap())
         .collect();
-    assert_eq!(cases.len(), 20);
     let dir = tempfile::tempdir().unwrap();
     let store = genesis_index(dir.path());
+    let (sender, seen) = std::sync::mpsc::channel();
     with_mainnet_server(store, move |base| {
         let mut items = 0;
+        let route = format!("/state/package/page/{route}");
         for case in &cases {
-            let (status, mut got) = post(base, &case["request"]);
+            let (status, mut got) = post_to(base, &route, &case["request"]);
             let mut want = case["answer"].clone();
             assert_eq!(
                 status,
@@ -126,8 +150,9 @@ fn genesis_packages_answer_as_the_mainnet_gateway() {
             items += want["items"].as_array().map_or(0, Vec::len);
             assert_eq!(got, want, "{}", case["request"]);
         }
-        assert_eq!(items, 15 + 9 + 10 + 10);
+        sender.send((cases.len(), items)).unwrap();
     });
+    seen.recv().unwrap()
 }
 
 /// An earlier version the index holds no ledger state for: "Entity not found" (as the mainnet

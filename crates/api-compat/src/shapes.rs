@@ -382,6 +382,19 @@ request!(
 );
 
 request!(
+    /// `/state/package/page/codes` (`StatePackageCodePageRequestValidator`, the same).
+    StatePackageCodePageRequest,
+    &[AT, CURSOR, LIMIT, required("package_address", STR)],
+    |r, cx, f| {
+        f.address(r, PACKAGE, cx);
+        f.ledger_state(r, cx);
+        f.cursor(r);
+        f.limit(r);
+        f.paginable(r);
+    }
+);
+
+request!(
     /// `/state/account/page/resource-preferences`.
     StateAccountResourcePreferencesPageRequest,
     &[AT, CURSOR, LIMIT, required("account_address", STR)],

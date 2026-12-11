@@ -9,6 +9,7 @@ pub mod account_rules;
 pub mod at_ledger;
 pub mod blueprint_json;
 pub mod blueprints;
+pub mod codes;
 pub mod details;
 pub mod details_state;
 pub mod fungibles;

@@ -30,6 +30,7 @@ use radixd_ledger_types::{LedgerHashes, RoundInfo, round_update};
 use crate::node_db::NodeDb;
 
 mod blueprints_seed;
+mod codes_seed;
 mod kv_seed;
 mod lockers_seed;
 use crate::rules::{
@@ -294,6 +295,15 @@ pub struct SeedReport {
     pub blueprint_versions_confirmed: u64,
     pub blueprint_keys_unconfirmed: u64,
     pub blueprint_versions_unverifiable: u64,
+    /// Packages' code order the same way (see `codes_seed`); and the original codes copied
+    /// from the node's state (once per hash), their bytes, and VM types with no original code.
+    pub code_touches: u64,
+    pub code_versions_confirmed: u64,
+    pub code_keys_unconfirmed: u64,
+    pub code_versions_unverifiable: u64,
+    pub codes_kept: u64,
+    pub code_bytes: u64,
+    pub codes_missing: u64,
     /// Global entities, each dated by its `TypeInfo`'s leaf (its creation).
     pub global_entities: u64,
     /// Substates entity details read (`substate`), each dated by its leaf.
@@ -619,6 +629,9 @@ fn check_and_derive(
     verify_step(report, "lockers", |r| lockers_seed::write_lockers(store, r))?;
     verify_step(report, "blueprint order", |r| {
         blueprints_seed::write_blueprint_touches(node, store, r)
+    })?;
+    verify_step(report, "code order", |r| {
+        codes_seed::write_code_touches(node, store, r)
     })?;
     verify_step(report, "mint order", |_| write_mint_order(store))?;
     verify_step(report, "history base", |_| write_history_base(store))?;

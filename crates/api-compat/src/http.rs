@@ -518,6 +518,7 @@ pub fn router(state: Arc<ApiState>) -> Router {
             post(non_fungible_ids),
         )
         .route("/state/package/page/blueprints", post(packages::blueprints))
+        .route("/state/package/page/codes", post(packages::codes))
         .route("/status/gateway-status", post(status))
         .route("/status/network-configuration", post(configuration))
         .with_state(state)

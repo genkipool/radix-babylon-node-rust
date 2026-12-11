@@ -8,3 +8,6 @@ a crate (`scripts/qa/anti-stubs.sh`).
   (in its order), or null where it read the body.
 - `key-json-found.jsonl`: real keys of each kind given as programmatic JSON and as variants of
   it, and what the Gateway found for each.
+- `package-blueprints.jsonl.zst`, `package-codes.jsonl.zst`: `/state/package/page/blueprints` and
+  `/state/package/page/codes` for every package genesis publishes, at version 9, and pages of the
+  resource package (request, status, answer without its trace id).

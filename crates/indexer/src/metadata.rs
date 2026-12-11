@@ -12,14 +12,23 @@ use radixd_ingest::{
     blueprint_touches, global_entities_created, metadata_writes, storage_order_place,
     substate_writes,
 };
+use radixd_ingest::{code_touches, original_codes};
 use radixd_ledger_types::LedgerTransactionReceipt;
 
 use super::{IndexError, NfEntries};
 
 /// One transaction's writes to the substates entity details read, each kept with its version
 /// (a deletion as an empty value).
-/// With them, the blueprints each package's page moves first (see [`blueprint_touches`]).
-pub(super) fn index_substates(batch: &mut Batch, version: u64, receipt: &LedgerTransactionReceipt) {
+/// With them, the blueprints and code hashes each package's pages move first (see
+/// [`blueprint_touches`] and [`code_touches`]), and the original code written, once per hash.
+///
+/// # Errors
+/// [`IndexError::Substate`] when an original code substate does not decode.
+pub(super) fn index_substates(
+    batch: &mut Batch,
+    version: u64,
+    receipt: &LedgerTransactionReceipt,
+) -> Result<(), IndexError> {
     for write in substate_writes(receipt) {
         batch.put(
             Table::Substate,
@@ -36,6 +45,21 @@ pub(super) fn index_substates(batch: &mut Batch, version: u64, receipt: &LedgerT
             );
         }
     }
+    for (package, touches) in code_touches(receipt) {
+        for (place, touch) in (0u32..).zip(touches) {
+            batch.put(
+                Table::PackageCodeTouch,
+                package_blueprint_touch_key(package.as_bytes(), version, place),
+                [&touch.hash[..], &[u8::from(touch.deleted)]].concat(),
+            );
+        }
+    }
+    let codes = original_codes(receipt)
+        .map_err(|_| IndexError::Substate(version, "an original code entry".into()))?;
+    for (hash, code) in codes {
+        batch.put(Table::PackageCode, hash.to_vec(), code);
+    }
+    Ok(())
 }
 
 /// One transaction's metadata writes, and the global entities it created.
@@ -107,3 +131,7 @@ pub(super) fn index_metadata(
 #[cfg(test)]
 #[path = "metadata_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "package_tests.rs"]
+mod package_tests;

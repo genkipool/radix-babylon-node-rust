@@ -43,6 +43,8 @@ pub enum IndexError {
     Empty,
     /// The store did not read (an `nf_entry` row), or held a malformed one.
     Store(u64, String),
+    /// A substate the receipt wrote does not decode as its partition's (a package's code).
+    Substate(u64, String),
 }
 
 /// Where a vault's ids were first seen: the rows this stretch wrote, then the store's.
@@ -277,7 +279,7 @@ fn index_one(
         &mut entries.lockers,
     )?;
     metadata::index_metadata(batch, version, receipt, entries)?;
-    metadata::index_substates(batch, version, receipt);
+    metadata::index_substates(batch, version, receipt)?;
     account_rules::index_account_rules(batch, version, receipt)?;
     let mut touched: IndexSet<NodeId> = index_set_new();
     for c in entity_changes(receipt, ancestry).map_err(|e| IndexError::Changes(version, e))? {

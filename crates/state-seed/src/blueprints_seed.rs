@@ -6,6 +6,7 @@
 //! the places. Earlier writes are not in the node's state.
 
 use std::collections::BTreeMap;
+use std::ops::RangeInclusive;
 
 use radix_common::prelude::{EntityType, NodeId};
 use radixd_index_store::{Store, Table, package_blueprint_touch_key};
@@ -16,15 +17,19 @@ use crate::node_db::NodeDb;
 use crate::rules::SeedRow;
 use crate::{Chunked, SeedFailure, SeedReport, decoded_receipt};
 
-/// A package's blueprint keys (SBOR) grouped by the version that last wrote them.
+/// A package's keys (SBOR) grouped by the version that last wrote them.
 pub(crate) type ByVersion = BTreeMap<u64, Vec<Vec<u8>>>;
 
-/// Each package's blueprints (key SBOR) by the newest version that wrote any of their four
-/// substates, read from the `substate` rows (node ‖ partition ‖ key ‖ version).
+/// Each package's map keys in `partitions` (a blueprint's `BlueprintVersionKey`, a code's
+/// `CodeHash`, as SBOR) by the newest version that wrote any of their substates there, read
+/// from the `substate` rows (node ‖ partition ‖ key ‖ version).
 ///
 /// # Errors
 /// The store's.
-pub(crate) fn last_writes(store: &Store) -> Result<BTreeMap<NodeId, ByVersion>, SeedFailure> {
+pub(crate) fn last_writes(
+    store: &Store,
+    partitions: RangeInclusive<u8>,
+) -> Result<BTreeMap<NodeId, ByVersion>, SeedFailure> {
     let mut newest: BTreeMap<(NodeId, Vec<u8>), u64> = BTreeMap::new();
     let prefix = [EntityType::GlobalPackage as u8];
     for (row, _) in store.scan_prefix(Table::Substate, &prefix)? {
@@ -37,7 +42,7 @@ pub(crate) fn last_writes(store: &Store) -> Result<BTreeMap<NodeId, ByVersion>, 
         let Some((&partition, key)) = rest.split_first() else {
             continue;
         };
-        if !(MAIN_FIELDS_PARTITION + 1..=PACKAGE_AUTH_TEMPLATE_PARTITION).contains(&partition) {
+        if !partitions.contains(&partition) {
             continue;
         }
         let version = u64::from_be_bytes(*version);
@@ -115,7 +120,8 @@ pub(crate) fn write_blueprint_touches(
     report: &mut SeedReport,
 ) -> Result<(), SeedFailure> {
     let mut out = Chunked::new(store);
-    for (package, by_version) in last_writes(store)? {
+    let blueprints = MAIN_FIELDS_PARTITION + 1..=PACKAGE_AUTH_TEMPLATE_PARTITION;
+    for (package, by_version) in last_writes(store, blueprints)? {
         for (version, keys) in by_version {
             let receipt = decoded_receipt(node, version)?;
             let (rows, dated) = touch_rows(&package, version, &keys, receipt.as_ref());

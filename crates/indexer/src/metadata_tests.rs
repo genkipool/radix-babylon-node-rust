@@ -14,7 +14,7 @@ use radixd_ledger_types::{
 
 use crate::stretch_batch;
 
-fn node(kind: EntityType, n: u8) -> NodeId {
+pub(super) fn node(kind: EntityType, n: u8) -> NodeId {
     let mut bytes = [n; NodeId::LENGTH];
     bytes[0] = kind as u8;
     NodeId(bytes)
@@ -78,7 +78,7 @@ fn receipt(changes: Vec<(NodeId, &str, SubstateChangeAction)>) -> LedgerTransact
     r
 }
 
-fn commit(store: &Store, receipts: &[(u64, LedgerTransactionReceipt)]) {
+pub(super) fn commit(store: &Store, receipts: &[(u64, LedgerTransactionReceipt)]) {
     store
         .commit(&stretch_batch(receipts, &mut Ancestry::default(), Some(store)).unwrap())
         .unwrap();
@@ -307,7 +307,7 @@ fn a_global_entity_is_kept_with_the_version_that_created_it() {
 }
 
 /// A receipt writing `changes` to any substate (entity, partition, key, change).
-fn substate_receipt(
+pub(super) fn substate_receipt(
     changes: Vec<(NodeId, u8, SubstateKey, SubstateChangeAction)>,
 ) -> LedgerTransactionReceipt {
     let mut r = receipt(vec![]);
@@ -381,54 +381,6 @@ fn details_substates_are_kept_with_each_write_s_version() {
             (at(6, &rule_key, 11), vec![]),
             (at(64, &[0], 10), sv(1)),
             (at(64, &[0], 11), sv(2)),
-        ]
-    );
-}
-
-#[test]
-fn each_transaction_s_blueprint_writes_are_kept_in_the_gateway_s_order() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path(), false).unwrap();
-    let package = node(EntityType::GlobalPackage, 1);
-    let bp = |name: &str| scrypto_encode(name).unwrap();
-    let sv = |n: u8| scrypto_encode(&n).unwrap();
-    let new = || Create { new: sv(1) };
-    commit(
-        &store,
-        &[
-            (
-                10,
-                substate_receipt(vec![
-                    (package, 65, SubstateKey::Map(bp("B")), new()),
-                    (package, 65, SubstateKey::Map(bp("A")), new()),
-                    (package, 68, SubstateKey::Map(bp("B")), new()),
-                ]),
-            ),
-            (
-                11,
-                substate_receipt(vec![(
-                    package,
-                    67,
-                    SubstateKey::Map(bp("A")),
-                    Update {
-                        previous: sv(1),
-                        new: sv(2),
-                    },
-                )]),
-            ),
-        ],
-    );
-    let touch = |v: u64, place: u32| {
-        radixd_index_store::package_blueprint_touch_key(package.as_bytes(), v, place)
-    };
-    assert_eq!(
-        store
-            .scan_prefix(Table::PackageBlueprintTouch, package.as_bytes())
-            .unwrap(),
-        [
-            (touch(10, 0), bp("B")),
-            (touch(10, 1), bp("A")),
-            (touch(11, 0), bp("A")),
         ]
     );
 }

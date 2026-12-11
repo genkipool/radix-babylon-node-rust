@@ -74,7 +74,7 @@ fn each_blueprint_is_dated_by_the_newest_of_its_four_substates() {
         );
     }
     store.commit(&rows).unwrap();
-    let got = last_writes(&store).unwrap();
+    let got = last_writes(&store, 65..=68).unwrap();
     assert_eq!(got.len(), 1);
     let by_version = &got[&package];
     assert_eq!(

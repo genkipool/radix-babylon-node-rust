@@ -153,10 +153,19 @@ pub enum Table {
     /// `package_blueprint_aggregate_history` puts each one first, in that order, so the page
     /// lists them by their last write, newest first, and backwards within a transaction.
     PackageBlueprintTouch,
+    /// package (30) ‖ state version (8) ‖ place (4) → code hash (32) ‖ deleted (1): the code
+    /// hashes each transaction wrote (VM type or original code), in the order the receipt first
+    /// names them (`radixd_ingest::code_touches`). The Gateway's
+    /// `package_code_aggregate_history` puts each one first, in that order, and drops a deleted
+    /// one, so the page lists them by their last write, newest first.
+    PackageCodeTouch,
+    /// code hash (32) → original code: each code once, whatever packages hold it (the hash is
+    /// the code's). The Gateway's `package_code_history.code`.
+    PackageCode,
 }
 
 impl Table {
-    pub const ALL: [Self; 42] = [
+    pub const ALL: [Self; 44] = [
         Self::EntityTx,
         Self::TxFee,
         Self::VaultBalance,
@@ -199,6 +208,8 @@ impl Table {
         Self::LockerVault,
         Self::LockerTouch,
         Self::PackageBlueprintTouch,
+        Self::PackageCodeTouch,
+        Self::PackageCode,
     ];
 
     /// The column family's name.
@@ -247,6 +258,8 @@ impl Table {
             Self::LockerVault => "locker_vault",
             Self::LockerTouch => "locker_touch",
             Self::PackageBlueprintTouch => "package_blueprint_touch",
+            Self::PackageCodeTouch => "package_code_touch",
+            Self::PackageCode => "package_code",
         }
     }
 }
@@ -458,7 +471,8 @@ pub fn decode_kv_entry(bytes: &[u8]) -> Option<(Option<&[u8]>, bool)> {
     }
 }
 
-/// A `package_blueprint_touch` key: the package ‖ the state version ‖ the place.
+/// A `package_blueprint_touch` or `package_code_touch` key: the package ‖ the state version ‖
+/// the place.
 #[must_use]
 pub fn package_blueprint_touch_key(package: &[u8], version: u64, place: u32) -> Vec<u8> {
     [
