@@ -48,6 +48,18 @@ pub enum ServeMode {
     Public,
 }
 
+/// How `radixd run` fills an empty index before following the node.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum IndexStart {
+    /// From the node's own database at its current version, then the tip (measured on mainnet:
+    /// 1 h 41 min, 2.2 GiB peak).
+    Seed,
+    /// Every transaction from genesis through the Core API (measured: about 2000 versions/s,
+    /// days on mainnet); needs a node that kept its whole history.
+    Genesis,
+}
+
 /// Where the Archive option uploads history and snapshots.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -74,6 +86,8 @@ pub struct IndexSection {
     /// Where the Gateway-compatible API listens, `IP:port` on this machine only (`public_http`
     /// is what opens it to others). Unset means [`DEFAULT_INDEX_API_BIND`].
     pub api_bind: Option<String>,
+    /// How an empty index is filled. Unset means [`IndexStart::Seed`].
+    pub start: Option<IndexStart>,
 }
 
 /// `[iroh.relay]`: the operator's own iroh relay.
@@ -257,6 +271,12 @@ impl Config {
             .unwrap_or(DEFAULT_INDEX_API_BIND)
     }
 
+    /// How an empty index is filled, after the default.
+    #[must_use]
+    pub fn index_start(&self) -> IndexStart {
+        self.index.start.unwrap_or(IndexStart::Seed)
+    }
+
     /// Who the iroh endpoint answers, after the default.
     #[must_use]
     pub fn serve_mode(&self) -> ServeMode {
@@ -317,6 +337,7 @@ impl Config {
         out.index.enabled = Some(self.index_enabled());
         out.index.dir = Some(self.index_dir().to_owned());
         out.index.api_bind = Some(self.index_api_bind().to_owned());
+        out.index.start = Some(self.index_start());
         out.iroh.serve = Some(self.serve_mode());
         out.snapshots.enabled = Some(self.snapshots_enabled());
         out.java.health_url = Some(self.health_url().to_owned());
@@ -341,6 +362,7 @@ impl Config {
                 enabled: Some(true),
                 dir: Some(String::new()),
                 api_bind: Some(String::new()),
+                start: Some(IndexStart::Genesis),
             },
             iroh: IrohSection {
                 serve: Some(ServeMode::Off),

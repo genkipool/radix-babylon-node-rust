@@ -1,6 +1,12 @@
 //! `radixd run`'s index: follows the node's ledger into radixd's own indices and serves the
 //! Gateway-compatible API from them, in this process (the shape `soak_lab` measured).
 //!
+//! An empty index is filled first, as `[index] start` says: by default seeded from the node's own
+//! database at its current version (read-only, as a RocksDB secondary; measured on mainnet:
+//! 1 h 41 min, 2.2 GiB peak), or from genesis through the Core API (days on mainnet). A seed that
+//! fails or is cut short leaves no cursor, so the next start seeds again; it is never followed by
+//! a silent start from genesis.
+//!
 //! The follower keeps up with [`radixd_sync::follow_tip`] and tells the API the node's top from
 //! the System API, so a quiet network is not mistaken for an index that is behind. A sync error
 //! is reported and the follower starts again from the index's cursor after a pause: what was
@@ -17,7 +23,7 @@ use std::time::{Duration, Instant};
 use radix_common::network::NetworkDefinition;
 use radixd_api_compat::guard::{GuardedListener, LIMITS};
 use radixd_api_compat::http::{ApiState, MAX_LAG, NodeTip, router, system_now_ms};
-use radixd_config::Network;
+use radixd_config::{IndexStart, Network};
 use radixd_i18n::{Arg, Catalog};
 use radixd_index_store::Store;
 
@@ -33,6 +39,9 @@ const STOP_WAIT: Duration = Duration::from_secs(2);
 /// pages are hundreds of megabytes).
 const PAGE_LIMIT: u32 = 1000;
 const MAX_PAGE_BYTES: usize = 2 << 30;
+/// How many versions back from the node's top a seed looks for the last epoch change (what
+/// `seed_lab` used on mainnet).
+const SEED_EPOCH_SEARCH: u64 = 100_000;
 /// Versions of the ledger the pipeline keeps in its cache.
 const PIPELINE_CACHE: usize = 1 << 20;
 
@@ -45,6 +54,10 @@ pub(crate) struct Settings {
     /// The node's Core API and System API, `http://host:port`.
     pub(crate) core_api: String,
     pub(crate) system_api: String,
+    /// How an empty index is filled.
+    pub(crate) start: IndexStart,
+    /// The node's database (`db.location/state_manager`), if its `.config` names one.
+    pub(crate) node_db: Option<String>,
 }
 
 /// Why the index did not start; the node runs without it.
@@ -61,6 +74,14 @@ pub(crate) enum StartError {
 pub(crate) enum Event {
     /// The follower stopped on an error and will start again after [`RETRY`].
     SyncError(String),
+    /// The index is empty and is being seeded from the node's database.
+    Seeding { node_db: String },
+    /// The seed is in, at this version, after this many seconds; following starts.
+    Seeded { version: u64, seconds: u64 },
+    /// The seed failed; the index stays empty and is not followed until the next start.
+    SeedError { node_db: String, reason: String },
+    /// The index is empty, a seed was asked for and the node's `.config` names no database.
+    NoNodeDb,
 }
 
 /// The running index; dropping it stops it.
@@ -121,9 +142,23 @@ pub(crate) fn start(settings: &Settings) -> Result<IndexService, StartError> {
         attempts: 5,
         system_api: Some(settings.system_api.clone()),
     };
+    let seed = match (settings.start, store.cursor()) {
+        (IndexStart::Seed, Ok(None)) => Some(settings.node_db.as_ref().map(|db| Seed {
+            node_db: db.clone(),
+            secondary: format!("{}-seed", settings.dir.trim_end_matches('/')),
+        })),
+        _ => None,
+    };
     let follower = {
         let (store, stop, events) = (Arc::clone(&store), Arc::clone(&stop), Arc::clone(&events));
-        std::thread::spawn(move || follow(&store, &source, &tip, &stop, &events))
+        std::thread::spawn(move || {
+            if let Some(seed) = seed
+                && !fill(&store, seed.as_ref(), &events)
+            {
+                return;
+            }
+            follow(&store, &source, &tip, &stop, &events);
+        })
     };
     Ok(IndexService {
         stop,
@@ -157,6 +192,56 @@ fn serve(listener: std::net::TcpListener, state: Arc<ApiState>, stop: Arc<Atomic
             .with_graceful_shutdown(stopped)
             .await;
     });
+}
+
+/// Where an empty index is seeded from, and the scratch directory of the node's secondary view.
+struct Seed {
+    node_db: String,
+    secondary: String,
+}
+
+/// Seeds an empty index; whether following may start.
+fn fill(store: &Store, seed: Option<&Seed>, events: &Mutex<Vec<Event>>) -> bool {
+    let say = |e: Event| {
+        events
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(e);
+    };
+    let Some(seed) = seed else {
+        say(Event::NoNodeDb);
+        return false;
+    };
+    say(Event::Seeding {
+        node_db: seed.node_db.clone(),
+    });
+    let started = Instant::now();
+    let result = radixd_state_seed::node_db::NodeDb::open_secondary(
+        Path::new(&seed.node_db),
+        Path::new(&seed.secondary),
+    )
+    .map_err(|e| e.to_string())
+    .and_then(|view| {
+        radixd_state_seed::seed(&view, store, SEED_EPOCH_SEARCH).map_err(|e| format!("{e:?}"))
+    });
+    // The secondary's scratch files are of no use once the seed is over, whichever way.
+    let _ = std::fs::remove_dir_all(&seed.secondary);
+    match result {
+        Ok(report) => {
+            say(Event::Seeded {
+                version: report.tip,
+                seconds: started.elapsed().as_secs(),
+            });
+            true
+        }
+        Err(reason) => {
+            say(Event::SeedError {
+                node_db: seed.node_db.clone(),
+                reason,
+            });
+            false
+        }
+    }
 }
 
 /// Follows the tip until `stop`, starting again from the index's cursor after each error.
@@ -208,8 +293,29 @@ impl IndexService {
     /// Says, in the operator's language, what happened since the last call.
     pub(crate) fn report(&self, catalog: &Catalog) {
         for event in self.take_events() {
-            let Event::SyncError(reason) = event;
-            let text = catalog.text("run-index-sync-error", &[("reason", Arg::Text(&reason))]);
+            let text = match event {
+                Event::SyncError(reason) => {
+                    catalog.text("run-index-sync-error", &[("reason", Arg::Text(&reason))])
+                }
+                Event::Seeding { node_db } => {
+                    catalog.text("run-index-seeding", &[("node", Arg::Text(&node_db))])
+                }
+                Event::Seeded { version, seconds } => catalog.text(
+                    "run-index-seeded",
+                    &[
+                        ("version", Arg::Text(&version.to_string())),
+                        ("minutes", Arg::Text(&seconds.div_ceil(60).to_string())),
+                    ],
+                ),
+                Event::SeedError { node_db, reason } => catalog.text(
+                    "run-index-seed-error",
+                    &[
+                        ("node", Arg::Text(&node_db)),
+                        ("reason", Arg::Text(&reason)),
+                    ],
+                ),
+                Event::NoNodeDb => catalog.text("run-index-no-node-db", &[]),
+            };
             eprintln!("radixd: {text}");
         }
     }
@@ -255,6 +361,8 @@ pub(crate) fn start_reported(
         api_bind: config.index_api_bind().to_owned(),
         core_api,
         system_api,
+        start: config.index_start(),
+        node_db: radix_babylon_node_rust::node_db_dir(node_config),
     };
     let dir = Arg::Text(&settings.dir);
     match start(&settings) {

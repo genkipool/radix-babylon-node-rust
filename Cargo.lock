@@ -1313,6 +1313,7 @@ dependencies = [
  "radixd-index-store",
  "radixd-indexer",
  "radixd-mcp",
+ "radixd-state-seed",
  "radixd-supervisor",
  "radixd-sync",
  "rustix",

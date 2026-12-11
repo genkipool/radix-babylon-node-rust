@@ -89,6 +89,7 @@ const KEYS: &[&str] = &[
     "node_type",
     "public_http",
     "index.enabled",
+    "index.start",
     "iroh.serve",
     "java.dist_dir",
     "java.stop_grace_seconds",

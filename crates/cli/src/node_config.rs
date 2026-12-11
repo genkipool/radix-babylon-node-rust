@@ -73,6 +73,16 @@ pub(crate) fn read_properties(text: &str) -> NodeConfig {
     out
 }
 
+impl NodeConfig {
+    /// The node's own database, `db.location/state_manager` (`node_rust_environment.rs` at
+    /// v1.4.0.0), if `db.location` is set.
+    pub(crate) fn state_manager_dir(&self) -> Option<String> {
+        self.db_location
+            .as_ref()
+            .map(|db| format!("{}/state_manager", db.trim_end_matches('/')))
+    }
+}
+
 /// The host to reach an API that listens on `bind`: loopback for every address (or none set).
 fn reach(bind: Option<&str>) -> String {
     match bind {

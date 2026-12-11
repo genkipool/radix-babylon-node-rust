@@ -84,6 +84,12 @@ pub fn node_api_urls(node_config: &str) -> (String, String) {
     (node.core_api(), node.system_api())
 }
 
+/// The node's own database named by its `.config` (`db.location/state_manager`), if any.
+#[must_use]
+pub fn node_db_dir(node_config: &str) -> Option<String> {
+    crate::node_config::read_properties(node_config).state_manager_dir()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

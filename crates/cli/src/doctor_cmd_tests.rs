@@ -65,13 +65,32 @@ fn a_healthy_installation_is_all_ok() {
     h.free
         .borrow_mut()
         .insert("/srv/data".into(), 100_000_000_000);
+    // The node's database is there, so the empty index will be seeded from it.
+    h.files.borrow_mut().insert(
+        "/srv/data/state_manager/CURRENT".into(),
+        Ok("MANIFEST-000001\n".into()),
+    );
     h.http
         .borrow_mut()
         .insert(HEALTH.into(), r#"{"status":"UP"}"#.into());
     let out = run(&h, Lang::En);
-    assert_eq!(out.code, exit::OK, "{}", out.stdout);
+    // A build without the index warns that a full node's index is missing, and only that.
+    let (code, index) = if cfg!(feature = "index") {
+        (
+            exit::OK,
+            "seed it from the node's database (/srv/data/state_manager)",
+        )
+    } else {
+        (
+            exit::WARNING,
+            "[warning] [index] enabled is set, but this radixd was built",
+        )
+    };
+    assert_eq!(out.code, code, "{}", out.stdout);
     assert!(
-        out.stdout.lines().all(|l| l.starts_with("[ok] ")),
+        out.stdout
+            .lines()
+            .all(|l| l.starts_with("[ok] ") || l.starts_with(&index[..9])),
         "{}",
         out.stdout
     );
@@ -81,6 +100,7 @@ fn a_healthy_installation_is_all_ok() {
         "P2P port 30000",
         "open 65536 files",
         "15.2 GiB in all",
+        index,
     ] {
         assert!(out.stdout.contains(text), "missing {text}:\n{}", out.stdout);
     }

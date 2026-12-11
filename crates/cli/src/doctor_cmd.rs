@@ -204,6 +204,7 @@ pub(crate) fn doctor(
     let set = |v: &Option<String>| v.clone().filter(|s| !s.is_empty());
     let mut p2p_port = node_config::DEFAULT_P2P_PORT;
     let mut peers: Option<(String, bool)> = None;
+    let mut node_db: Option<String> = None;
     let mut findings = vec![if checked.warnings.is_empty() {
         finding(Level::Ok, "doctor-config-ok", &[("path", path)])
     } else {
@@ -228,6 +229,7 @@ pub(crate) fn doctor(
                     findings.push(disk_finding(db, host.free_bytes(db)));
                 }
                 p2p_port = node.p2p_port.unwrap_or(node_config::DEFAULT_P2P_PORT);
+                node_db = node.state_manager_dir();
                 peers = Some((node.system_peers_url(), node.network() == Some("mainnet")));
             }
         },
@@ -242,6 +244,11 @@ pub(crate) fn doctor(
             }),
         }
     }
+    findings.extend(crate::doctor_index::index_findings(
+        &checked.config,
+        node_db.as_deref(),
+        host,
+    ));
     findings.extend(memory_findings(host.read("/proc/meminfo").ok().as_deref()));
     findings.push(clock_finding(
         host.command("timedatectl", &["show", "-p", "NTPSynchronized", "--value"])

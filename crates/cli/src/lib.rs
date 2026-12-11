@@ -16,6 +16,7 @@ mod api_listen;
 pub mod class_data;
 mod config_cmd;
 mod doctor_cmd;
+mod doctor_index;
 mod doctor_system;
 mod files;
 mod import_cmd;
@@ -61,7 +62,7 @@ pub use launch::{
 pub use mcp_cmd::HostTools;
 pub use metrics_http::{
     MAX_REQUEST_HEAD, MetricsRoute, http_response, metrics_body, metrics_route, node_api_urls,
-    node_metrics_url,
+    node_db_dir, node_metrics_url,
 };
 pub use reload::{HOT_KEYS, Reload, plan_reload};
 pub use systemd_cmd::{UnitSpec, unit};

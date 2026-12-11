@@ -17,6 +17,7 @@ radixd-index-store = { version = "0.0.1", path = "../index-store", optional = tr
 radixd-indexer = { version = "0.0.1", path = "../indexer", optional = true }
 radixd-mcp = { version = "0.0.1", path = "../mcp" }
 radixd-supervisor = { version = "0.0.1", path = "../supervisor" }
+radixd-state-seed = { version = "0.0.1", path = "../state-seed", optional = true }
 radixd-sync = { version = "0.0.1", path = "../sync", optional = true }
 radix-common = { version = "=1.4.0", git = "https://github.com/radixdlt/radixdlt-scrypto", rev = "25e5fff46a7037d460f4f135647a8233e2360195", optional = true }
 axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "tokio"], optional = true }
@@ -32,7 +33,7 @@ ureq = { version = "3.6.0", default-features = false }
 # binary). A validator does only consensus, so it can be built without them
 # (`--no-default-features`); `radixd run` then says so if `[index] enabled` asks for it.
 default = ["index"]
-index = ["dep:axum", "dep:tokio", "dep:radix-common", "dep:radixd-api-compat", "dep:radixd-index-store", "dep:radixd-indexer", "dep:radixd-sync"]
+index = ["dep:axum", "dep:tokio", "dep:radix-common", "dep:radixd-api-compat", "dep:radixd-index-store", "dep:radixd-indexer", "dep:radixd-state-seed", "dep:radixd-sync"]
 
 [lints]
 workspace = true

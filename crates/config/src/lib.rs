@@ -21,7 +21,7 @@ pub use edit::{Edited, set_key};
 pub use model::{
     AdminSection, ArchiveSection, Config, DEFAULT_ADMIN_SOCKET, DEFAULT_AUDIT_LOG,
     DEFAULT_HEALTH_URL, DEFAULT_INDEX_API_BIND, DEFAULT_INDEX_DIR, DEFAULT_METRICS_BIND,
-    DEFAULT_STOP_GRACE_SECONDS, Destination, IndexSection, IrohSection, JavaSection,
+    DEFAULT_STOP_GRACE_SECONDS, Destination, IndexSection, IndexStart, IrohSection, JavaSection,
     MetricsSection, Network, NodeType, RelaySection, ServeMode, SnapshotsSection,
 };
 pub use overrides::{ENV_PREFIX, Origin, Origins};

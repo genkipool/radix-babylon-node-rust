@@ -119,6 +119,10 @@ run-no-index-store = No se pudo abrir el índice { $dir }: { $reason }. El nodo 
 run-no-index-api = No se pudo escuchar la API en { $bind } (dirección en uso, o sin permiso: { $reason }); el nodo sigue sin su índice ni su API.
 run-index-sync-error = El índice dejó de seguir al nodo: { $reason }. Vuelve a empezar desde donde estaba en 5 s.
 run-index-not-built = [index] enabled está puesto, pero este radixd se compiló sin el índice (feature «index»); el nodo sigue sin su índice ni su API.
+run-index-seeding = El índice está vacío: se siembra desde la base del nodo ({ $node }), solo leyendo; en mainnet tarda unas 2 h y usa ~2,2 GiB. La API contesta «no sincronizado» hasta que acabe.
+run-index-seeded = Índice sembrado en la versión { $version } en { $minutes } min; ahora sigue al nodo.
+run-index-seed-error = No se pudo sembrar el índice desde { $node }: { $reason }. El índice sigue vacío y no sigue al nodo; arréglalo y vuelve a arrancar, o pon [index] start = "genesis".
+run-index-no-node-db = El índice está vacío y [index] start = "seed", pero el .config del nodo no dice db.location: no hay de dónde sembrar. El índice no sigue al nodo; pon db.location, o [index] start = "genesis".
 systemd-absolute-path = { $path } es una ruta relativa: indica la ruta absoluta de la configuración, porque systemd arranca el servicio desde /.
 export-usage = Uso: export run --core-api=URL --network=RED --out=DIR [--max-segments=N] [--retries=N] | export verify --out=DIR [--core-api=URL --network=RED [--allow-pruning=FICHERO]] [--sample=N]
 export-segment = Segmento { $index }: { $rows } versiones, { $mb } MB, { $seconds } s.
@@ -182,6 +186,12 @@ doctor-password-in-env = { $path } guarda la contraseña del keystore en texto c
 doctor-disk-ok = { $gb } GB libres donde está el ledger ({ $path }).
 doctor-disk-low = Solo quedan { $gb } GB libres donde está el ledger ({ $path }). Libera espacio o poda.
 doctor-disk-unknown = No se pudo saber cuánto espacio libre hay en { $path }.
+doctor-index-present = Índice en { $dir }: radixd run lo sigue desde donde está.
+doctor-index-will-seed = El índice { $dir } está vacío: radixd run lo sembrará desde la base del nodo ({ $node }), solo leyendo (en mainnet ~2 h y ~2,2 GiB; la API contesta «no sincronizado» mientras).
+doctor-index-empty-genesis = El índice { $dir } está vacío y [index] start = "genesis": radixd run lo llenará desde la génesis por la Core API, días en mainnet (~2000 versiones/s), y solo si el nodo guarda todo su historial. Quita start para sembrarlo desde la base del nodo (~2 h).
+doctor-index-no-node-db = El índice { $dir } está vacío y el .config del nodo no dice db.location: radixd run no tendrá de dónde sembrarlo y el índice no seguirá al nodo. Pon db.location, o [index] start = "genesis".
+doctor-index-node-db-missing = El índice { $dir } está vacío y no hay base del nodo en { $node } (¿el nodo no ha arrancado nunca, o db.location está mal?): la siembra fallará hasta que exista.
+doctor-index-not-built = [index] enabled está puesto, pero este radixd se compiló sin el índice (feature «index»): no habrá índice ni API.
 doctor-health-up = El nodo responde y está al día con la red.
 doctor-health-other = El nodo responde, pero su salud es { $status }.
 doctor-health-unreachable = El nodo no responde a la comprobación de salud en { $url }. ¿Está en marcha?

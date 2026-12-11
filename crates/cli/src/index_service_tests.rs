@@ -11,7 +11,20 @@ fn settings(dir: &str, api_bind: &str, node: &str) -> Settings {
         api_bind: api_bind.to_owned(),
         core_api: node.to_owned(),
         system_api: node.to_owned(),
+        start: IndexStart::Genesis,
+        node_db: None,
     }
+}
+
+/// The events until `enough` says so, or 20 s.
+fn events_until(index: &IndexService, enough: impl Fn(&[Event]) -> bool) -> Vec<Event> {
+    let until = Instant::now() + Duration::from_secs(20);
+    let mut events = Vec::new();
+    while !enough(&events) && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(50));
+        events.extend(index.take_events());
+    }
+    events
 }
 
 /// A node that answers every request with `200 {}`, which no page check accepts.
@@ -93,4 +106,61 @@ fn it_serves_reports_a_refused_page_and_stops_promptly() {
         "{:?}",
         asked.elapsed()
     );
+}
+
+#[test]
+fn an_empty_index_without_a_node_database_is_neither_seeded_nor_followed() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = settings(dir.path().to_str().unwrap(), "127.0.0.1:0", &broken_node());
+    s.start = IndexStart::Seed;
+    let index = start(&s).unwrap();
+    let events = events_until(&index, |e| !e.is_empty());
+    assert_eq!(events, [Event::NoNodeDb]);
+    // Not followed from genesis instead: no page is asked for, so no sync error ever comes.
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(index.take_events(), []);
+    assert_eq!(index.indexed_version(), None);
+}
+
+#[test]
+fn a_seed_that_fails_leaves_the_index_empty_unfollowed_and_no_scratch_files() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("index");
+    let node = root.path().join("node-without-a-database");
+    std::fs::create_dir(&node).unwrap();
+    // Left by an earlier seed that was cut short.
+    std::fs::create_dir(root.path().join("index-seed")).unwrap();
+    std::fs::write(root.path().join("index-seed/LOG"), "old").unwrap();
+    let mut s = settings(dir.to_str().unwrap(), "127.0.0.1:0", &broken_node());
+    s.start = IndexStart::Seed;
+    s.node_db = Some(node.to_str().unwrap().to_owned());
+    let index = start(&s).unwrap();
+    let events = events_until(&index, |e| e.len() >= 2);
+    let node_db = node.to_str().unwrap().to_owned();
+    assert!(
+        matches!(events.as_slice(), [Event::Seeding { node_db: a }, Event::SeedError { node_db: b, .. }] if *a == node_db && *b == node_db),
+        "{events:?}"
+    );
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(index.take_events(), []);
+    assert_eq!(index.indexed_version(), None);
+    assert!(!root.path().join("index-seed").exists());
+}
+
+#[test]
+fn an_index_with_a_cursor_is_followed_not_seeded_again() {
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let store = Store::open(dir.path(), true).unwrap();
+        store.commit(&radixd_index_store::Batch::new(1, 1)).unwrap();
+    }
+    let mut s = settings(dir.path().to_str().unwrap(), "127.0.0.1:0", &broken_node());
+    s.start = IndexStart::Seed;
+    let index = start(&s).unwrap();
+    let events = events_until(&index, |e| !e.is_empty());
+    assert!(
+        matches!(events.as_slice(), [Event::SyncError(_), ..]),
+        "{events:?}"
+    );
+    assert_eq!(index.indexed_version(), Some(1));
 }
