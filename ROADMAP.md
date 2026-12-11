@@ -80,6 +80,11 @@ memory sample with swap.
   a read before an entity existed answers 404 "Entity not found", as the Gateway does.
 - `radixd run` opens the index, follows the node's tip (about 0.1 s behind it) and serves the API
   from the same process, on loopback by default.
+- An empty index is seeded from the node's own database before following the tip (about 1 h 41 min
+  for mainnet instead of some 80 h from genesis through the Core API); `[index] start = "genesis"`
+  keeps the slow path, and `doctor` says beforehand which one will run.
+- Validators can build `radixd` without the index: 9.26 MB instead of 20.76 MB, and about 6 MiB
+  of memory at rest instead of 14 MiB.
 - Requests are read and refused as the mainnet Gateway (1.10.7) does, in one place: the same
   type conversions, error paths and texts, and cursors; keys given as programmatic JSON
   (`key_json`) are read and encoded as the Gateway and its toolkit do.

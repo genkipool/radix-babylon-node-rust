@@ -80,6 +80,11 @@ de memoria de 24 h contando el swap.
   una lectura de antes de que exista la entidad responde 404 «Entity not found», como el Gateway.
 - `radixd run` abre el índice, sigue la punta del nodo (unos 0,1 s por detrás) y sirve la API
   desde el mismo proceso, por defecto solo en loopback.
+- Un índice vacío se siembra desde la propia base de datos del nodo antes de seguir la punta
+  (unas 1 h 41 min en mainnet en vez de unas 80 h desde el génesis por la Core API);
+  `[index] start = "genesis"` conserva el camino lento, y `doctor` dice antes cuál se usará.
+- Los validadores pueden compilar `radixd` sin el índice: 9,26 MB en vez de 20,76 MB, y unos
+  6 MiB de memoria en reposo en vez de 14 MiB.
 - Las peticiones se leen y se rechazan como lo hace el Gateway de mainnet (1.10.7), en un solo
   sitio: las mismas conversiones de tipos, rutas y textos de error, y cursores; las claves dadas
   como JSON programático (`key_json`) se leen y codifican como el Gateway y su toolkit.
