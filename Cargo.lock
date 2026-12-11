@@ -1303,18 +1303,25 @@ checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
 name = "radix-babylon-node-rust"
 version = "0.0.1"
 dependencies = [
+ "axum",
+ "radix-common",
  "radixd-admin-core",
+ "radixd-api-compat",
  "radixd-config",
  "radixd-history-export",
  "radixd-i18n",
+ "radixd-index-store",
+ "radixd-indexer",
  "radixd-mcp",
  "radixd-supervisor",
+ "radixd-sync",
  "rustix",
  "serde",
  "serde_json",
  "sha2 0.11.3",
  "signal-hook",
  "tempfile",
+ "tokio",
  "ureq",
 ]
 

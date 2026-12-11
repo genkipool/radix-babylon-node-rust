@@ -56,15 +56,12 @@ pub(crate) fn run(
             };
         }
     };
+    // The node's `.config` names its API ports; unreadable, the node's defaults apply.
+    let node_config = (config.java.config_file.as_deref())
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .unwrap_or_default();
     let metrics: crate::metrics_server::SharedStatus = std::sync::Arc::default();
     if config.metrics_enabled() {
-        // The node's `.config` names its metrics port; unreadable, the node's defaults apply.
-        let node_config = config
-            .java
-            .config_file
-            .as_deref()
-            .and_then(|p| std::fs::read_to_string(p).ok())
-            .unwrap_or_default();
         let bind = config.metrics_bind();
         let url = radix_babylon_node_rust::node_metrics_url(&node_config);
         let id = match crate::metrics_server::start(bind, url, Arc::clone(&metrics)) {
@@ -74,6 +71,7 @@ pub(crate) fn run(
         };
         eprintln!("radixd: {}", catalog.text(id, &[("bind", Arg::Text(bind))]));
     }
+    let index = crate::index_service::start_reported(config, &node_config, catalog);
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(PROBE_TIMEOUT))
         .build()
@@ -82,9 +80,11 @@ pub(crate) fn run(
         stop_grace_ms: launch.stop_grace_ms,
         ..Policy::default()
     };
+    // Declared before the runner, so the index stops (when dropped) after the node.
     Runner {
         launch,
         catalog,
+        index: index.as_ref(),
         agent,
         supervisor: Supervisor::new(policy),
         child: None,
@@ -113,6 +113,7 @@ fn done() -> Outcome {
 struct Runner<'a> {
     launch: &'a Launch,
     catalog: &'a Catalog,
+    index: Option<&'a crate::index_service::IndexService>,
     agent: ureq::Agent,
     supervisor: Supervisor,
     child: Option<Child>,
@@ -174,6 +175,7 @@ impl Runner<'_> {
                 }
             }
             self.serve_admin(at);
+            self.index.inspect(|i| i.report(self.catalog));
             *self
                 .metrics
                 .lock()

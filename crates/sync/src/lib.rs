@@ -59,10 +59,20 @@ pub struct Progress {
     pub working: Duration,
 }
 
-fn post(agent: &ureq::Agent, url: &str, body: &str, source: &Source) -> Result<Vec<u8>, SyncError> {
+/// Posts `body`, trying again with backoff; a stop asked meanwhile ends the waits at once.
+fn post(
+    agent: &ureq::Agent,
+    url: &str,
+    body: &str,
+    source: &Source,
+    keep_going: &(dyn Fn() -> bool + Sync),
+) -> Result<Vec<u8>, SyncError> {
     let mut wait = Duration::from_secs(1);
     let mut last = String::new();
     for _ in 0..source.attempts.max(1) {
+        if !keep_going() {
+            break;
+        }
         match agent
             .post(url)
             .header("Content-Type", "application/json")
@@ -78,11 +88,17 @@ fn post(agent: &ureq::Agent, url: &str, body: &str, source: &Source) -> Result<V
             }
             Err(e) => last = e.to_string(),
         }
-        std::thread::sleep(wait);
+        let until = Instant::now() + wait;
+        while keep_going() && Instant::now() < until {
+            std::thread::sleep(STOP_CHECK.min(until.saturating_duration_since(Instant::now())));
+        }
         wait = (wait * 2).min(Duration::from_secs(30));
     }
     Err(SyncError::Http(last))
 }
+
+/// How often a wait between attempts looks whether to stop.
+const STOP_CHECK: Duration = Duration::from_millis(100);
 
 /// What the download thread hands the indexing thread.
 enum Fetched {
@@ -160,9 +176,13 @@ fn download(
         let page = cursor
             .request()
             .map_err(SyncError::Request)
-            .and_then(|body| post(&agent, &url, &body, source))
+            .and_then(|body| post(&agent, &url, &body, source, keep_going))
             .and_then(|bytes| cursor.accept(&bytes).map_err(SyncError::Page));
         let stop = page.is_err();
+        // A stop asked during the attempts is not the node's failure: end quietly.
+        if stop && !keep_going() {
+            return;
+        }
         let page = page.map(|p| {
             p.transactions
                 .into_iter()

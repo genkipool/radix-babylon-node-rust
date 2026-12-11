@@ -20,9 +20,9 @@ mod warnings;
 pub use edit::{Edited, set_key};
 pub use model::{
     AdminSection, ArchiveSection, Config, DEFAULT_ADMIN_SOCKET, DEFAULT_AUDIT_LOG,
-    DEFAULT_HEALTH_URL, DEFAULT_METRICS_BIND, DEFAULT_STOP_GRACE_SECONDS, Destination,
-    IndexSection, IrohSection, JavaSection, MetricsSection, Network, NodeType, RelaySection,
-    ServeMode, SnapshotsSection,
+    DEFAULT_HEALTH_URL, DEFAULT_INDEX_API_BIND, DEFAULT_INDEX_DIR, DEFAULT_METRICS_BIND,
+    DEFAULT_STOP_GRACE_SECONDS, Destination, IndexSection, IrohSection, JavaSection,
+    MetricsSection, Network, NodeType, RelaySection, ServeMode, SnapshotsSection,
 };
 pub use overrides::{ENV_PREFIX, Origin, Origins};
 pub use tiers::{OPERATION_KEYS, Tier, key_tier};
@@ -148,13 +148,18 @@ fn check_with(text: &str, env: &[(&str, &str)]) -> Result<Checked, ConfigError> 
             found: config.schema_version,
         });
     }
-    if !is_loopback_bind(config.metrics_bind()) {
-        let key = "metrics.bind".to_owned();
-        let origin = origins.get(&key).copied();
-        return Err(ConfigError::BadValue {
-            key: Some(key),
-            origin,
-        });
+    for (key, bind) in [
+        ("metrics.bind", config.metrics_bind()),
+        ("index.api_bind", config.index_api_bind()),
+    ] {
+        if !is_loopback_bind(bind) {
+            let key = key.to_owned();
+            let origin = origins.get(&key).copied();
+            return Err(ConfigError::BadValue {
+                key: Some(key),
+                origin,
+            });
+        }
     }
     let warnings = warnings::collect(&config);
     Ok(Checked {

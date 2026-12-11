@@ -156,3 +156,42 @@ fn following_the_tip_stops_on_a_refusal() {
         "{result:?}"
     );
 }
+
+#[test]
+fn a_stop_ends_the_waits_between_attempts() {
+    // A node that is down: every attempt fails and waits 1, 2, 4… s before the next.
+    let down = {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        format!("http://{}", listener.local_addr().unwrap())
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(Store::open(dir.path(), false).unwrap());
+    let mut pipeline = Pipeline::resume(store, 16).unwrap();
+    let source = Source {
+        core_api: down,
+        network: "mainnet".into(),
+        limit: 1000,
+        max_page_bytes: 1 << 20,
+        ahead: 2,
+        system_api: None,
+        attempts: 5,
+    };
+    let began = std::time::Instant::now();
+    let keep_going = || began.elapsed() < std::time::Duration::from_millis(300);
+    let result = follow_tip(
+        &mut pipeline,
+        &source,
+        std::time::Duration::from_millis(10),
+        &keep_going,
+        &|_| panic!("nothing was committed"),
+        |_| {},
+    );
+    // Stopping is not an error, even in the middle of the attempts.
+    assert_eq!(result.unwrap().pages, 0);
+    // Without the stop the five attempts would take 15 s.
+    assert!(
+        began.elapsed() < std::time::Duration::from_secs(1),
+        "{:?}",
+        began.elapsed()
+    );
+}

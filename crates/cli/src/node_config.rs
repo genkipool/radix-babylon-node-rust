@@ -20,8 +20,12 @@ pub(crate) struct NodeConfig {
     pub(crate) p2p_port: Option<u16>,
     /// `api.prometheus.port`.
     pub(crate) prometheus_port: Option<u16>,
+    /// `api.core.port`.
+    pub(crate) core_port: Option<u16>,
 }
 
+/// The node's default Core API port (`RadixNodeModule.java` at v1.4.0.0).
+const DEFAULT_CORE_PORT: u16 = 3333;
 /// The node's default System API port (`RadixNodeModule.java` at v1.4.0.0).
 const DEFAULT_SYSTEM_PORT: u16 = 3334;
 /// The node's default Prometheus API port (`RadixNodeModule.java` at v1.4.0.0).
@@ -62,10 +66,21 @@ pub(crate) fn read_properties(text: &str) -> NodeConfig {
             "api.system.port" => out.system_port = value.parse().ok(),
             "network.p2p.listen_port" => out.p2p_port = value.parse().ok(),
             "api.prometheus.port" => out.prometheus_port = value.parse().ok(),
+            "api.core.port" => out.core_port = value.parse().ok(),
             _ => {}
         }
     }
     out
+}
+
+/// The host to reach an API that listens on `bind`: loopback for every address (or none set).
+fn reach(bind: Option<&str>) -> String {
+    match bind {
+        None | Some("0.0.0.0" | "localhost") => "127.0.0.1".to_owned(),
+        Some("::" | "[::]") => "[::1]".to_owned(),
+        Some(h) if h.contains(':') && !h.starts_with('[') => format!("[{h}]"),
+        Some(h) => h.to_owned(),
+    }
 }
 
 impl NodeConfig {
@@ -82,14 +97,29 @@ impl NodeConfig {
     }
 
     fn system_url(&self, path: &str) -> String {
-        let host = match self.system_bind.as_deref() {
-            None | Some("0.0.0.0" | "localhost") => "127.0.0.1".to_owned(),
-            Some("::" | "[::]") => "[::1]".to_owned(),
-            Some(h) if h.contains(':') && !h.starts_with('[') => format!("[{h}]"),
-            Some(h) => h.to_owned(),
-        };
+        format!("{}/system/{path}", self.system_api())
+    }
+
+    /// The System API's base URL (`http://host:port`), on loopback when it listens on every
+    /// address.
+    #[must_use]
+    pub(crate) fn system_api(&self) -> String {
+        let host = reach(self.system_bind.as_deref());
         let port = self.system_port.unwrap_or(DEFAULT_SYSTEM_PORT);
-        format!("http://{host}:{port}/system/{path}")
+        format!("http://{host}:{port}")
+    }
+
+    /// The Core API's base URL (`http://host:port`), which the index follows, on loopback when it
+    /// listens on every address.
+    #[must_use]
+    pub(crate) fn core_api(&self) -> String {
+        let bind = self
+            .api_binds
+            .iter()
+            .find(|(api, _)| api == "core")
+            .map(|(_, a)| a.as_str());
+        let port = self.core_port.unwrap_or(DEFAULT_CORE_PORT);
+        format!("http://{}:{port}", reach(bind))
     }
 
     /// The node's metrics, on loopback when the API listens on every address.
@@ -100,12 +130,7 @@ impl NodeConfig {
             .iter()
             .find(|(api, _)| api == "prometheus")
             .map(|(_, a)| a.as_str());
-        let host = match bind {
-            None | Some("0.0.0.0" | "localhost") => "127.0.0.1".to_owned(),
-            Some("::" | "[::]") => "[::1]".to_owned(),
-            Some(h) if h.contains(':') && !h.starts_with('[') => format!("[{h}]"),
-            Some(h) => h.to_owned(),
-        };
+        let host = reach(bind);
         let port = self.prometheus_port.unwrap_or(DEFAULT_PROMETHEUS_PORT);
         format!("http://{host}:{port}/prometheus/metrics")
     }

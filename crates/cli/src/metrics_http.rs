@@ -76,6 +76,14 @@ pub fn node_metrics_url(node_config: &str) -> String {
     crate::node_config::read_properties(node_config).metrics_url()
 }
 
+/// The node's Core API and System API base URLs (`http://host:port`), from its `.config`'s text,
+/// for the index to follow.
+#[must_use]
+pub fn node_api_urls(node_config: &str) -> (String, String) {
+    let node = crate::node_config::read_properties(node_config);
+    (node.core_api(), node.system_api())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

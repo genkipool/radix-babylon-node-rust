@@ -114,6 +114,10 @@ status-restarts = Restarts: { $restarts } in { $minutes } min
 run-no-socket = Could not open the administration socket { $socket } (another radixd running, or no permission); not starting.
 run-metrics = Metrics at http://{ $bind }/metrics (radixd and the Java node).
 run-no-metrics = Could not listen for metrics on { $bind } (address in use, or no permission); the node runs without them.
+run-index = Index { $dir } at version { $version }, following the node at { $core }; Gateway-compatible API at http://{ $bind }.
+run-no-index-store = Could not open the index { $dir }: { $reason }. The node runs without its index and API.
+run-no-index-api = Could not listen for the API on { $bind } (address in use, or no permission: { $reason }); the node runs without its index and API.
+run-index-sync-error = The index stopped following the node: { $reason }. It starts again from where it stood in 5 s.
 systemd-absolute-path = { $path } is relative: give the configuration's absolute path, because systemd starts the service from /.
 export-usage = Usage: export run --core-api=URL --network=NAME --out=DIR [--max-segments=N] [--retries=N] | export verify --out=DIR [--core-api=URL --network=NAME [--allow-pruning=FILE]] [--sample=N]
 export-segment = Segment { $index }: { $rows } versions, { $mb } MB, { $seconds } s.

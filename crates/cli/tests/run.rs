@@ -27,7 +27,8 @@ fn radixd(dir: &std::path::Path, grace: u32) -> Child {
             "schema_version = 1\nnetwork = \"localnet\"\nnode_type = \"full\"\n[java]\n\
              dist_dir = \"{d}\"\nconfig_file = \"{d}/node.config\"\nenvironment_file = \"{e}\"\n\
              health_url = \"http://127.0.0.1:9/system/health\"\nstop_grace_seconds = {grace}\n\
-             [admin]\nsocket = \"{d}/admin.sock\"\n",
+             [admin]\nsocket = \"{d}/admin.sock\"\n\
+             [index]\ndir = \"{d}/index\"\napi_bind = \"127.0.0.1:0\"\n",
             d = dir.display(),
             e = env_file.display()
         ),
@@ -112,6 +113,12 @@ fn a_node_that_stops_when_asked_ends_the_run_cleanly() {
         err.contains("Stopping the Java node") && !err.contains("killed"),
         "{err}"
     );
+    // A full node keeps its index and serves the API from the same process.
+    assert!(
+        err.contains("Index ") && err.contains("Gateway-compatible API at http://127.0.0.1:"),
+        "{err}"
+    );
+    assert!(dir.path().join("index").is_dir(), "{err}");
 }
 
 #[test]
@@ -326,8 +333,8 @@ fn sighup_applies_hot_settings_lists_the_rest_and_keeps_a_broken_file_out() {
     let good = std::fs::read_to_string(&config).unwrap();
     std::fs::write(&config, "schema_version = ").unwrap();
     hup(&child);
-    let changed = good.replace("stop_grace_seconds = 5", "stop_grace_seconds = 7")
-        + "[index]\nenabled = false\n";
+    let changed =
+        good.replace("stop_grace_seconds = 5", "stop_grace_seconds = 7") + "enabled = false\n";
     std::fs::write(&config, changed).unwrap();
     hup(&child);
     let out = Command::new(env!("CARGO_BIN_EXE_radixd"))

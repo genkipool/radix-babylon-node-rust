@@ -1,5 +1,7 @@
 use crate::tests::{MINIMAL_FULL, err, ok};
-use crate::{ConfigError, DEFAULT_METRICS_BIND, Origin, check};
+use crate::{
+    ConfigError, DEFAULT_INDEX_API_BIND, DEFAULT_INDEX_DIR, DEFAULT_METRICS_BIND, Origin, check,
+};
 
 #[test]
 fn metrics_listen_on_this_machine_only() {
@@ -26,6 +28,38 @@ fn metrics_listen_on_this_machine_only() {
         from_env,
         ConfigError::BadValue {
             key: Some("metrics.bind".into()),
+            origin: Some(Origin::Env)
+        }
+    );
+}
+
+#[test]
+fn the_index_api_listens_on_this_machine_only() {
+    let c = ok(MINIMAL_FULL).config;
+    assert_eq!(c.index_api_bind(), DEFAULT_INDEX_API_BIND);
+    assert_eq!(c.index_dir(), DEFAULT_INDEX_DIR);
+    let file = format!("{MINIMAL_FULL}[index]\ndir = \"/srv/idx\"\napi_bind = \"[::1]:8080\"\n");
+    let c = ok(&file).config;
+    assert_eq!(
+        (c.index_dir(), c.index_api_bind()),
+        ("/srv/idx", "[::1]:8080")
+    );
+    for bind in ["0.0.0.0:5208", "192.0.2.10:5208", "localhost:5208", "5208"] {
+        let file = format!("{MINIMAL_FULL}[index]\napi_bind = \"{bind}\"\n");
+        assert_eq!(
+            err(&file),
+            ConfigError::BadValue {
+                key: Some("index.api_bind".into()),
+                origin: Some(Origin::File)
+            },
+            "{bind}"
+        );
+    }
+    let from_env = check(MINIMAL_FULL, [("RADIXD_INDEX__API_BIND", "0.0.0.0:1")]).unwrap_err();
+    assert_eq!(
+        from_env,
+        ConfigError::BadValue {
+            key: Some("index.api_bind".into()),
             origin: Some(Origin::Env)
         }
     );

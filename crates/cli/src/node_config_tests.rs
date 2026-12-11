@@ -19,6 +19,7 @@ fn the_values_radixd_needs_are_read_as_java_reads_them() {
             api_binds: vec![("system".into(), "192.0.2.44".into())],
             p2p_port: Some(30001),
             prometheus_port: None,
+            core_port: None,
         }
     );
     assert_eq!(c.network(), Some("mainnet"));
@@ -116,6 +117,26 @@ fn the_metrics_url_follows_the_prometheus_api() {
             "{bind}"
         );
     }
+}
+
+#[test]
+fn the_index_follows_the_core_and_system_apis() {
+    let c = read_properties("");
+    assert_eq!(
+        (c.core_api(), c.system_api()),
+        (
+            "http://127.0.0.1:3333".into(),
+            "http://127.0.0.1:3334".into()
+        )
+    );
+    let c = read_properties(
+        "api.core.bind_address=::\napi.core.port=4333\napi.system.bind_address=192.0.2.4\n\
+         api.system.port=4334\n",
+    );
+    assert_eq!(
+        (c.core_api(), c.system_api()),
+        ("http://[::1]:4333".into(), "http://192.0.2.4:4334".into())
+    );
 }
 
 #[test]
