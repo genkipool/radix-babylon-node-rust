@@ -1,0 +1,113 @@
+# Issues found in the official Gateway and node
+
+While building `radixd` we compare it, answer by answer, with the official Babylon Gateway
+(C#, v1.10.7, the one serving mainnet) and run the official node (`babylon-node` v1.4.0.0).
+This page lists the faults in those official components that we found along the way, and what
+`radixd` (or our node fork) does instead.
+
+**What counts as an entry.** Only faults that we reproduced against the live official
+service or with the official code, and whose cause we could trace or whose answer contradicts
+the official API's own rules. Where we do not know the cause, we say so. Anything we checked
+that turned out *not* to be a fault is in the last section, so nobody reports it again.
+
+Spanish version: [OFFICIAL-ISSUES.es.md](OFFICIAL-ISSUES.es.md).
+
+## Summary
+
+| # | Component | Fault | Status in `radixd` / fork |
+|---|---|---|---|
+| G1 | Gateway | `at_ledger_state` by `epoch` + `round` refuses every round except the first of the epoch | Answers every round |
+| G2 | Gateway | `account_address: null` gives 500 instead of 400 | 400, as for a missing field |
+| G3 | Gateway | The Package package at `state_version` 1 gives 500 | Not imitated (see entry) |
+| N1 | Node | `MemoryLeakDetector` throws `NullPointerException` on every GC with any collector other than G1 | Fixed in the node fork |
+
+---
+
+## G1 · Gateway: `at_ledger_state` by epoch and round only finds round 1
+
+**Seen:** 2026-12-11, public mainnet Gateway (v1.10.7).
+
+`/state/entity/details` for XRD with `"at_ledger_state": {"epoch": E, "round": R}`, in the
+current epoch `E` = 365981:
+
+| Round | Answer |
+|---|---|
+| 1 | 200 |
+| 2, 5, 566, 583 | 400 `Epoch 365981 round R is beyond the end of the known ledger or invalid` |
+| the round the Gateway itself reported in `ledger_state` a moment before | 400, same message |
+
+So the Gateway refuses a ledger state it has just reported.
+
+**Cause (in the code):** the lookup asks for the round's first transaction,
+`IndexInRound == 0` (`DbQueryExtensions.cs:122`), but ingestion only resets the counter at
+the start of an epoch, not at the start of a round
+(`LedgerTransactionProcessor.cs:184`: `data.NewEpochIndex.HasValue ? 0 : last.IndexInRound + 1`).
+Only the first round of each epoch has a transaction with index 0.
+
+**`radixd`:** answers the round's first transaction for any round (same request: 200 for
+rounds 1, 2 and the current one, each with its own `state_version`).
+
+## G2 · Gateway: `account_address: null` is a server error
+
+**Seen:** 2026-12-11, public mainnet Gateway, `/state/account/page/resource-preferences`
+and `/state/account/page/authorized-depositors`.
+
+| Body | Answer |
+|---|---|
+| `{}` | 400 `Required property 'account_address' not found in JSON.` |
+| `{"account_address": ""}` | 400 `'AccountAddress' must be a valid Bech32M-encoded RadixAddress.` |
+| `{"account_address": null}` | **500** `UnknownException` |
+
+A malformed request is a client error (400), as the first two rows show; the null case escapes
+validation and becomes an internal error.
+
+**`radixd`:** 400 `InvalidRequestError` with the missing-property message, like `{}`.
+
+## G3 · Gateway: the Package package at `state_version` 1 is a server error
+
+**Seen:** 2026-12-10 and again 2026-12-11 (three repetitions), public mainnet Gateway.
+
+`/state/entity/details` and `/state/package/page/blueprints` for
+`package_rdx1pkgxxxxxxxxxpackgexxxxxxxxx000726633226xxxxxxxxxpackge` with
+`"at_ledger_state": {"state_version": 1}` answer **500** `UnknownException`. The same package
+at versions 2, 100 and 1000 answers 200; other genesis entities at version 1 (XRD, the Account
+package, the faucet) answer 200. A request for an entity that does not exist yet answers 404
+elsewhere in the same Gateway, so 500 is not an intended answer.
+
+**Cause:** not known; we did not trace it in the code.
+
+**`radixd`:** does not imitate the 500. Today it answers 400 for this request because the
+index does not yet serve historical reads of entities that changed since; that limitation is
+ours and is tracked in the roadmap.
+
+## N1 · Node: `MemoryLeakDetector` crashes with any collector but G1
+
+**Seen:** on a Stokenet validator with 1 CPU, every minute.
+
+With one CPU (or little memory) the JVM picks the serial collector, whose old-generation pool
+is called `Tenured Gen`. `MemoryLeakDetector` (v1.4.0.0,
+`core/src/main/java/com/radixdlt/utils/MemoryLeakDetector.java`) only looks up `"G1 Old Gen"`:
+`getMemoryUsageBeforeGc().get(OLD_GEN_GC_NAME).getUsed()` gets `null` and throws a
+`NullPointerException` on every garbage collection, so the detector never works and the log
+fills with stack traces.
+
+**Fork:** looks for the old-generation pool of any collector (`G1 Old Gen`, `Tenured Gen`,
+`PS Old Gen`, `ZGC Old Generation`), with a unit test; commit `fcb7786e5b` on the
+`radixd-f1` branch of our `babylon-node` fork. Running on both of our test nodes.
+
+---
+
+## Checked and not counted as faults
+
+- **`NotSyncedUpError` while the network is quiet.** The Gateway refuses reads when its last
+  round is more than `ReadRequestAcceptableDbLedgerLagSeconds` (30 s by default) older than
+  the clock. On mainnet the network sometimes goes 25–45 s without committing (rounds that
+  time out), and an index at the very top is then refused. This is a design choice with a
+  configurable threshold, not a bug (we once saw the public Gateway answer 200 with a tip
+  30 s old; its configured threshold is not public). `radixd` keeps the clock rule but answers when the index holds everything the
+  node has and the node is level with the network (measured: 17 false refusals → 0 in 83 min).
+- **Open file descriptors.** A mainnet node used 42 058 of its 65 536 allowed descriptors,
+  36 448 of them for `transaction_receipts` SST files. This is a sizing risk of the default
+  RocksDB file size as the ledger grows, not a bug; it is on our roadmap (larger SST files).
+- **`/core/stream/transactions` refuses without the local transaction execution index.**
+  Documented behaviour, not a bug; `radixd` reads the ledger through its own stream instead.

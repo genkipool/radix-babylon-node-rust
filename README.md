@@ -1,6 +1,6 @@
 # radix-babylon-node-rust
 
-[Español](README.es.md) · [Roadmap](ROADMAP.md) · [Security](SECURITY.md)
+[Español](README.es.md) · [Roadmap](ROADMAP.md) · [Security](SECURITY.md) · [Issues found in the official Gateway and node](docs/OFFICIAL-ISSUES.md)
 
 A single Rust binary, `radixd`, for running a Radix Babylon node without the Babylon Gateway, and
 later without the JVM. The same binary, invoked as `radix-cli`, is the administration CLI.
