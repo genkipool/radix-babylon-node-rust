@@ -74,8 +74,12 @@ de memoria de 24 h contando el swap.
   `state/entity/page/{fungibles,fungible-vaults,non-fungibles,non-fungible-vaults,non-fungible-vault/ids}`,
   `state/non-fungible/{ids,data,location}`, `state/key-value-store/{keys,data}`,
   `state/entity/page/metadata`, `state/account/page/{resource-preferences,authorized-depositors}`,
-  `state/account-locker/page/vaults`, `state/account-lockers/touched-at`, `transaction/construction`
-  y lecturas en versiones anteriores del ledger, elegidas por versión, fecha, época o época y ronda.
+  `state/account-locker/page/vaults`, `state/account-lockers/touched-at`,
+  `state/package/page/{blueprints,codes}`, `transaction/construction`
+  y lecturas en versiones anteriores del ledger, elegidas por versión, fecha, época o época y ronda;
+  una lectura de antes de que exista la entidad responde 404 «Entity not found», como el Gateway.
+- `radixd run` abre el índice, sigue la punta del nodo (unos 0,1 s por detrás) y sirve la API
+  desde el mismo proceso, por defecto solo en loopback.
 - Las peticiones se leen y se rechazan como lo hace el Gateway de mainnet (1.10.7), en un solo
   sitio: las mismas conversiones de tipos, rutas y textos de error, y cursores; las claves dadas
   como JSON programático (`key_json`) se leen y codifican como el Gateway y su toolkit.
