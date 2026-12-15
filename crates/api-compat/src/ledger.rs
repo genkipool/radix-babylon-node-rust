@@ -139,7 +139,7 @@ fn civil_from_days(days: i64) -> (i64, i64, i64) {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used, clippy::print_stdout, reason = "tests")]
+    #![allow(clippy::unwrap_used, reason = "tests")]
 
     use super::iso_millis;
 
@@ -168,26 +168,23 @@ mod tests {
         secs * 1000 + millis
     }
 
-    /// Every timestamp in the recorded answers (`RADIXD_RECORDINGS`) comes out the same.
+    /// Every `proposer_round_timestamp` the mainnet Gateway wrote in the recorded answers
+    /// (1 206, with 0 to 3 digits of fraction; `proposer-timestamps.txt.zst`) comes out the same.
     #[test]
     fn recorded_timestamps_come_out_the_same() {
-        let Some(root) = std::env::var_os("RADIXD_RECORDINGS") else {
-            return;
-        };
-        let out = std::process::Command::new("sh")
-            .arg("-c")
-            .arg("zcat \"$0\"/*/*/*.jsonl.gz | grep -oE '\"proposer_round_timestamp\": ?\"[^\"]+\"' | cut -d'\"' -f4")
-            .arg(&root)
-            .output()
-            .unwrap();
-        let text = String::from_utf8(out.stdout).unwrap();
-        let mut checked = 0;
-        for stamp in text.lines() {
+        let stamps = radixd_testdata::read(
+            radixd_testdata::mainnet_dir().join("../gateway-mainnet/proposer-timestamps.txt.zst"),
+        )
+        .unwrap();
+        let stamps = String::from_utf8(stamps).unwrap();
+        let mut fractions = std::collections::BTreeSet::new();
+        for stamp in stamps.lines() {
             assert_eq!(iso_millis(parse(stamp)), stamp);
-            checked += 1;
+            fractions.insert(stamp.len());
         }
-        assert!(checked > 0, "no timestamp found");
-        println!("recorded timestamps equal: {checked}");
+        assert_eq!(stamps.lines().count(), 1206);
+        // "…:SSZ", "…:SS.fZ", "…:SS.ffZ", "…:SS.fffZ".
+        assert_eq!(fractions.into_iter().collect::<Vec<_>>(), [20, 22, 23, 24]);
     }
 
     #[test]

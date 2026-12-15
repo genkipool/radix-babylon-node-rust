@@ -23,3 +23,6 @@ a crate (`scripts/qa/anti-stubs.sh`).
 - `address-edges.jsonl.zst`: addresses the request validation lets through but that name no
   entity (HRP of another kind or of none, mismatched entity byte, upper case, 29 or 31 bytes)
   on every route with an address, and the Gateway's answer to each (2026-12-15).
+- `proposer-timestamps.txt.zst`: every distinct `proposer_round_timestamp` in the answers
+  recorded from the Gateway on 5–7 December 2026 (1 206, with 0 to 3 digits of fraction), as
+  it wrote them.
