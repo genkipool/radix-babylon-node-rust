@@ -3,12 +3,6 @@
 
 use super::*;
 
-/// The Gateway's `StateEntityDetailsMaxPageSize` and `ExplicitMetadataMaxItems`.
-const MAX_ADDRESSES: usize = 20;
-const MAX_EXPLICIT_KEYS: usize = 20;
-/// The longest explicit metadata key, in characters.
-const MAX_KEY_LENGTH: usize = 100;
-
 /// Explicit metadata keys: (name, its SBOR), each once in the order asked.
 pub(in crate::http) type Keys = Vec<(String, Vec<u8>)>;
 
@@ -24,39 +18,18 @@ pub(super) struct Asked {
     pub(super) details: DetailsOptIns,
 }
 
-/// `addresses`: 1 to 20, each a valid address of this network; those that name no entity (see
-/// [`decode_address`]) are left out, as the Gateway leaves them out of its answer.
-pub(super) fn parse_addresses(value: &Value, api: &ApiState) -> Result<Vec<NodeId>, Response> {
-    let empty = || invalid(one("Addresses", "'Addresses' must not be empty."));
-    let Some(list) = value.get("addresses").and_then(Value::as_array) else {
-        return Err(empty());
-    };
-    if list.is_empty() {
-        return Err(empty());
-    }
-    if list.len() > MAX_ADDRESSES {
-        return Err(invalid(one(
-            "Addresses.Count",
-            format!("'Addresses Count' must be less than or equal to '{MAX_ADDRESSES}'."),
-        )));
-    }
-    let mut errors = Vec::new();
-    let mut nodes = Vec::new();
-    for (i, address) in list.iter().enumerate() {
-        let path = format!("Addresses[{i}]");
-        match address.as_str() {
-            None => errors.push(ValidationError {
-                path,
-                errors: vec!["'Addresses' must not be empty.".into()],
-            }),
-            Some(text) => nodes.extend(decode_address(text, &api.network)),
-        }
-    }
-    if errors.is_empty() {
-        Ok(nodes)
-    } else {
-        Err(invalid(errors))
-    }
+/// `addresses`, as the request validation (see [`shapes`]) let them through: 1 to 20 valid
+/// addresses of this network. Those that name no entity (see [`decode_address`]) are left
+/// out, as the Gateway leaves them out of its answer.
+pub(super) fn parse_addresses(value: &Value, api: &ApiState) -> Vec<NodeId> {
+    value
+        .get("addresses")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter_map(|text| decode_address(text, &api.network))
+        .collect()
 }
 
 pub(super) fn opt_in(value: &Value, name: &str) -> bool {
@@ -67,53 +40,25 @@ pub(super) fn opt_in(value: &Value, name: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// `opt_ins.explicit_metadata`: at most 20 keys, none blank nor over 100 characters.
+/// `opt_ins.explicit_metadata`, as the request validation let it through (at most 20 keys,
+/// none blank nor over 100 characters): each key once, in the order asked, with its SBOR;
+/// `None` when none is asked.
 pub(in crate::http) fn parse_explicit(value: &Value) -> Result<Option<Keys>, Response> {
-    let Some(keys) = value
+    let keys = value
         .get("opt_ins")
         .and_then(|o| o.get("explicit_metadata"))
         .and_then(Value::as_array)
-    else {
-        return Ok(None);
-    };
-    if keys.len() > MAX_EXPLICIT_KEYS {
-        return Err(invalid(one(
-            "OptIns.ExplicitMetadata",
-            format!("Maximum {MAX_EXPLICIT_KEYS} explicit metadata properties are allowed."),
-        )));
-    }
-    let mut errors = Vec::new();
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str);
     let mut seen = HashSet::new();
     let mut out = Vec::new();
-    for (i, key) in keys.iter().enumerate() {
-        let path = format!("OptIns.ExplicitMetadata[{i}]");
-        let text = key.as_str().unwrap_or_default();
-        if text.trim().is_empty() {
-            errors.push(ValidationError {
-                path,
-                errors: vec!["'Explicit Metadata' must not be empty.".into()],
-            });
-            continue;
-        }
-        let length = text.encode_utf16().count();
-        if length > MAX_KEY_LENGTH {
-            errors.push(ValidationError {
-                path,
-                errors: vec![format!(
-                    "The length of 'Explicit Metadata' must be {MAX_KEY_LENGTH} characters or \
-                     fewer. You entered {length} characters."
-                )],
-            });
-            continue;
-        }
-        if seen.insert(text.to_owned()) {
+    for text in keys {
+        if seen.insert(text) {
             let sbor = scrypto_encode(&text.to_owned())
                 .map_err(|_| internal("a metadata key does not encode"))?;
             out.push((text.to_owned(), sbor));
         }
     }
-    if !errors.is_empty() {
-        return Err(invalid(errors));
-    }
-    Ok(if keys.is_empty() { None } else { Some(out) })
+    Ok((!out.is_empty()).then_some(out))
 }

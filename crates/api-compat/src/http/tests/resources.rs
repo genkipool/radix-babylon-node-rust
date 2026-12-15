@@ -69,6 +69,12 @@ fn an_earlier_version_reads_non_fungible_counts_from_history_but_not_ids() {
         assert_eq!(body["ledger_state"]["state_version"], 50);
         assert_eq!(body["items"][0]["amount"], 2);
         assert_eq!(body["items"][0]["last_updated_at_state_version"], 30);
+        // An empty cursor is no cursor: the same first page (the mainnet Gateway reads it,
+        // `request-answers.jsonl`).
+        assert_eq!(
+            post_to(base, route, &at(50, json!({"cursor": ""}))),
+            (status, body)
+        );
         let (status, body) = post_to(base, route, &at(51, json!({})));
         assert_eq!(status, 200, "{body}");
         assert_eq!(body["items"][0]["amount"], 5);

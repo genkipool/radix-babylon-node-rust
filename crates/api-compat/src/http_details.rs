@@ -24,8 +24,8 @@ use serde_json::Value;
 
 use super::kv::state_for;
 use super::{
-    ApiState, ValidationError, blocking, decode_address, internal, invalid, one, parse_at_version,
-    parse_body, parse_level, resolve_at, rows_at,
+    ApiState, blocking, decode_address, internal, parse_at_version, parse_body, parse_level,
+    resolve_at, rows_at,
 };
 use crate::details::{ancestors, explicit_metadata, pre_allocated_details};
 use crate::details_state::{DetailsOptIns, entity_details};
@@ -280,10 +280,7 @@ pub(super) async fn details(State(api): State<Arc<ApiState>>, body: Bytes) -> Re
         Ok(at) => at,
         Err(refusal) => return refusal,
     };
-    let nodes = match parse_addresses(&value, &api) {
-        Ok(nodes) => nodes,
-        Err(refusal) => return refusal,
-    };
+    let nodes = parse_addresses(&value, &api);
     let explicit = match parse_explicit(&value) {
         Ok(keys) => keys,
         Err(refusal) => return refusal,

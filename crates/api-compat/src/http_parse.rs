@@ -62,61 +62,34 @@ pub(super) fn decode_address(address: &str, network: &NetworkDefinition) -> Opti
     (canonical == address).then_some(node)
 }
 
-/// `at_ledger_state`: absent or null for the top, else the selector the request validation let
-/// through, taken in the Gateway's order (`LedgerStateQuerier.GetLedgerState`): a
-/// `state_version` above 0, an epoch and round, an epoch, or a timestamp. A version that is not
-/// a whole number, is 0 or below, or does not fit, is refused, never read as "the top".
+/// `at_ledger_state` as the request validation (see [`shapes`]) let it through: absent or null
+/// for the top, else exactly one selector, taken in the Gateway's order
+/// (`LedgerStateQuerier.GetLedgerState`): a `state_version` above 0, an epoch above 0 (with a
+/// round above 0), or a timestamp not in the future. The validation refuses every other
+/// selector first; one that still gets here is refused, never read as "the top".
 pub(super) fn parse_at_version(value: &Value) -> Result<Option<At>, Response> {
-    let selector = match value.get("at_ledger_state") {
-        None | Some(Value::Null) => return Ok(None),
-        Some(Value::Object(selector)) => selector,
-        Some(_) => {
-            return Err(invalid(one(
-                "at_ledger_state",
-                "The JSON value could not be converted to LedgerStateSelector.",
-            )));
-        }
+    let Some(selector) = value.get("at_ledger_state").filter(|v| !v.is_null()) else {
+        return Ok(None);
     };
-    let given = |k: &str| selector.get(k).filter(|v| !v.is_null());
-    let positive = |k: &str| given(k).and_then(Value::as_u64).filter(|&n| n > 0);
-    if given("state_version").is_none() {
-        match (positive("epoch"), positive("round"), given("timestamp")) {
-            (Some(epoch), Some(round), _) => return Ok(Some(At::EpochRound(epoch, round))),
-            (Some(epoch), None, _) => return Ok(Some(At::Epoch(epoch))),
-            (None, _, Some(Value::String(text))) => {
-                return match crate::newtonsoft::date_ms(text) {
-                    Some(ms) => Ok(Some(At::Timestamp(ms))),
-                    None => Err(invalid(one(
-                        "at_ledger_state.timestamp",
-                        "The JSON value could not be converted to System.Nullable`1[System.DateTime].",
-                    ))),
-                };
-            }
-            _ => {}
-        }
-    }
-    match selector.get("state_version") {
-        None | Some(Value::Null) => Err(invalid(one(
-            "AtLedgerState",
-            "The property was not either (A) missing; (B) with only a State Version; (C) with \
-             only a Timestamp; (D) with only an Epoch; or (E) with only an Epoch and Round",
-        ))),
-        Some(Value::Number(n)) => match n.as_i64() {
-            Some(v) if v > 0 => Ok(u64::try_from(v).ok().map(At::Version)),
-            Some(_) => Err(invalid(one(
-                "AtLedgerState.StateVersion",
-                "'State Version' must be greater than '0'.",
-            ))),
-            None => Err(invalid(one(
-                "at_ledger_state.state_version",
-                "The JSON value could not be converted to System.Int64.",
-            ))),
+    let positive = |k: &str| selector.get(k).and_then(Value::as_u64).filter(|&n| n > 0);
+    let timestamp = selector
+        .get("timestamp")
+        .and_then(Value::as_str)
+        .and_then(crate::newtonsoft::date_ms);
+    let at = match (
+        positive("state_version"),
+        positive("epoch"),
+        positive("round"),
+    ) {
+        (Some(version), _, _) => At::Version(version),
+        (None, Some(epoch), Some(round)) => At::EpochRound(epoch, round),
+        (None, Some(epoch), None) => At::Epoch(epoch),
+        (None, None, _) => match timestamp {
+            Some(ms) => At::Timestamp(ms),
+            None => return Err(internal("an unchecked at_ledger_state")),
         },
-        Some(_) => Err(invalid(one(
-            "at_ledger_state.state_version",
-            "The JSON value could not be converted to System.Int64.",
-        ))),
-    }
+    };
+    Ok(Some(at))
 }
 
 /// The version an `at_ledger_state` selector names (`None`: the top), read from the index's
@@ -142,32 +115,20 @@ pub(super) fn resolve_at(api: &ApiState, at: Option<At>) -> Result<Option<u64>, 
     }
 }
 
-/// `cursor` and `at_ledger_state.state_version`; the Gateway wants the version with a cursor.
+/// `cursor` and `at_ledger_state`, as the request validation let them through (a cursor is
+/// Base64 text and comes with a state version).
 ///
-/// `limit_per_page` is checked here too: every page route refuses one at 0 or below, though
-/// only the ids page reads it (the others hold 100 items whatever it asks, as the Gateway's).
+/// `limit_per_page` is read here too: every page route refuses one at 0 or below, though only
+/// the ids page reads it (the others hold 100 items whatever it asks, as the Gateway's).
 pub(super) fn parse_paging(value: &Value) -> Result<(Option<String>, Option<At>), Response> {
     parse_limit(value)?;
-    let cursor = match value.get("cursor") {
-        // An empty cursor is no cursor, as at the Gateway.
-        None | Some(Value::Null) => None,
-        Some(Value::String(c)) if c.is_empty() => None,
-        Some(Value::String(c)) => Some(c.clone()),
-        Some(_) => {
-            return Err(invalid(one(
-                "Cursor",
-                "'Cursor' must be Base64-encoded value.",
-            )));
-        }
-    };
-    let at_version = parse_at_version(value)?;
-    if cursor.is_some() && at_version.is_none() {
-        return Err(invalid(one(
-            "AtLedgerState",
-            "AtLedgerState.StateVersion is required if cursor is provided",
-        )));
-    }
-    Ok((cursor, at_version))
+    // An empty cursor needs no case here: every page reads one as its first page, as the
+    // Gateway does.
+    let cursor = value
+        .get("cursor")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    Ok((cursor, parse_at_version(value)?))
 }
 
 /// `aggregation_level`, as read and validated (its enum's number): `Vault` (2) or else `Global`

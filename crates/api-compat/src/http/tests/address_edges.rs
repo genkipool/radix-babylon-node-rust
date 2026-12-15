@@ -97,3 +97,41 @@ fn odd_bodies_are_refused_on_their_routes_as_the_gateway_refused_them() {
         );
     });
 }
+
+/// What the request validation refuses first never reaches the routes; a selector that still
+/// got to [`parse_at_version`] unchecked is a 500, never read as the top. Each kind it does let
+/// through is read as itself.
+#[test]
+fn an_unchecked_ledger_state_is_refused_and_each_checked_one_read_as_itself() {
+    use crate::at_ledger::At;
+    use crate::http::parse::parse_at_version;
+    use serde_json::json;
+    let at = |selector: Value| parse_at_version(&json!({ "at_ledger_state": selector }));
+    for odd in [
+        json!({}),
+        json!({"state_version": 0}),
+        json!({"timestamp": "x"}),
+        json!({"round": 3}),
+    ] {
+        let refusal = at(odd.clone()).expect_err(&odd.to_string());
+        assert_eq!(
+            refusal.status(),
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            "{odd}"
+        );
+    }
+    assert!(matches!(at(Value::Null), Ok(None)));
+    assert!(matches!(
+        at(json!({"state_version": 7})),
+        Ok(Some(At::Version(7)))
+    ));
+    assert!(matches!(
+        at(json!({"epoch": 4, "round": 2})),
+        Ok(Some(At::EpochRound(4, 2)))
+    ));
+    assert!(matches!(at(json!({"epoch": 4})), Ok(Some(At::Epoch(4)))));
+    assert!(matches!(
+        at(json!({"timestamp": "2023-09-27T00:00:00Z"})),
+        Ok(Some(At::Timestamp(1_695_772_800_000)))
+    ));
+}
