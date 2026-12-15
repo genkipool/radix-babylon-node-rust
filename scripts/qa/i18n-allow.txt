@@ -3,3 +3,4 @@ crates/mcp/src/lib.rs	MCP tool descriptions, server instructions and JSON-RPC er
 crates/admin-core/src/metrics.rs	Prometheus HELP texts are read by Prometheus and Grafana; the exposition format is English
 crates/cli/src/metrics_http.rs	Prometheus HELP texts and HTTP status lines are protocol text
 crates/cli/src/snapshot_shell.rs	bash pipelines run by the program, not text for a person
+crates/api-compat/src/	the Gateway-compatible HTTP API: error messages and validation texts are wire text that clients parse, English and byte-identical to the C# Gateway
