@@ -578,5 +578,5 @@ pub fn balance_changed_in(
 }
 
 #[cfg(test)]
-#[path = "rules_tests.rs"]
+#[path = "rules/tests/mod.rs"]
 mod tests;

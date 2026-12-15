@@ -23,6 +23,10 @@ use crate::fungibles::VaultRow;
 use crate::model::{LedgerState, NonFungibleItem};
 use crate::test_support::{gunzip_lines, walk};
 
+mod ids;
+mod pages;
+mod recorded;
+
 fn node(kind: EntityType, n: u32) -> NodeId {
     let mut bytes = [0u8; NodeId::LENGTH];
     bytes[0] = kind as u8;
@@ -55,149 +59,6 @@ fn put_ids(store: &Store, vault: &NodeId, ids: &[(u64, u32, bool, NonFungibleLoc
         );
     }
     store.seed(b.puts()).unwrap();
-}
-
-#[test]
-fn held_ids_page_newest_first_past_left_ones_and_the_cursor_walks_them_all_once() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path(), false).unwrap();
-    let vault = node(EntityType::InternalNonFungibleVault, 1);
-    // 700 entries over 350 versions, two per version (places 0 and 255 to cross a byte);
-    // every third one has left the vault.
-    let mut entries = Vec::new();
-    for i in 0..700u32 {
-        let first = 10 + u64::from(i / 2);
-        let place = if i % 2 == 0 { 0 } else { 255 };
-        entries.push((
-            first,
-            place,
-            i % 3 != 0,
-            NonFungibleLocalId::integer(u64::from(i)),
-        ));
-    }
-    put_ids(&store, &vault, &entries);
-    // Another vault's ids are not read.
-    put_ids(
-        &store,
-        &node(EntityType::InternalNonFungibleVault, 2),
-        &[(5, 0, true, NonFungibleLocalId::integer(9999))],
-    );
-    let mut expected: Vec<String> = entries
-        .iter()
-        .filter(|e| e.2)
-        .map(|e| e.3.to_string())
-        .collect();
-    expected.reverse();
-
-    let mut seen = Vec::new();
-    let mut from = None;
-    let mut pages = 0;
-    loop {
-        let (ids, next) = held_ids(&store, &vault, from, 100).unwrap();
-        pages += 1;
-        assert!(ids.len() <= 100);
-        seen.extend(ids);
-        match next {
-            Some(cursor) => from = Some(id_cursor_key(&vault, &cursor).unwrap()),
-            None => break,
-        }
-    }
-    assert_eq!(seen, expected);
-    assert_eq!(pages, expected.len().div_ceil(100));
-}
-
-#[test]
-fn global_items_count_ids_and_vault_items_carry_them_when_asked() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path(), false).unwrap();
-    let resource = node(EntityType::GlobalNonFungibleResourceManager, 1);
-    let (v1, v2) = (
-        node(EntityType::InternalNonFungibleVault, 1),
-        node(EntityType::InternalNonFungibleVault, 2),
-    );
-    let id = NonFungibleLocalId::integer;
-    put_ids(&store, &v1, &[(5, 0, true, id(1)), (6, 0, true, id(6))]);
-    let rows = vec![
-        VaultRow {
-            resource,
-            vault: v1,
-            created: (5, 0),
-            amount: Decimal::from(2),
-            last_updated: 6,
-        },
-        VaultRow {
-            resource,
-            vault: v2,
-            created: (7, 0),
-            amount: Decimal::ZERO,
-            last_updated: 8,
-        },
-    ];
-    let request = |per_vault, include_ids| NonFungiblesRequest {
-        address: "account",
-        per_vault,
-        include_ids,
-        cursor: None,
-    };
-    let global =
-        non_fungibles_page(&store, rows.clone(), &enc(), state(), &request(false, true)).unwrap();
-    let NonFungibleItem::Global {
-        amount,
-        last_updated_at_state_version,
-        ..
-    } = &global.items[0]
-    else {
-        panic!("global");
-    };
-    assert_eq!((*amount, *last_updated_at_state_version), (2, 8));
-    let per_vault = serde_json::to_value(
-        non_fungibles_page(&store, rows.clone(), &enc(), state(), &request(true, true)).unwrap(),
-    )
-    .unwrap();
-    let vaults = &per_vault["items"][0]["vaults"]["items"];
-    // Newest vault first; ids newest first; an empty vault is listed with no ids.
-    assert_eq!(vaults[0]["total_count"], 0);
-    assert_eq!(vaults[0]["items"], serde_json::json!([]));
-    assert_eq!(vaults[1]["total_count"], 2);
-    assert_eq!(vaults[1]["items"], serde_json::json!(["#6#", "#1#"]));
-    // Without the opt-in, no ids.
-    let bare = serde_json::to_value(
-        non_fungibles_page(&store, rows, &enc(), state(), &request(true, false)).unwrap(),
-    )
-    .unwrap();
-    assert!(
-        bare["items"][0]["vaults"]["items"][0]
-            .get("items")
-            .is_none()
-    );
-}
-
-/// The recorded non-fungibles answers that fit a page, rebuilt from their own vaults and ids.
-#[test]
-fn recorded_answers_come_out_the_same() {
-    let Some(root) = std::env::var_os("RADIXD_RECORDINGS") else {
-        return;
-    };
-    let mut checked = 0;
-    for file in walk(std::path::Path::new(&root)) {
-        let name = file.to_string_lossy().into_owned();
-        if !name.ends_with("state__entity__page__non-fungibles.jsonl.gz") {
-            continue;
-        }
-        let network = if name.contains("/mainnet/") {
-            NetworkDefinition::mainnet()
-        } else {
-            NetworkDefinition::stokenet()
-        };
-        for line in gunzip_lines(&file) {
-            let record: serde_json::Value = serde_json::from_str(&line).unwrap();
-            if rebuild_and_compare(&network, &record) {
-                checked += 1;
-            }
-        }
-    }
-    assert!(checked > 0, "no recorded page checked");
-    println!("recorded non-fungibles answers equal: {checked}");
 }
 
 fn rebuild_and_compare(network: &NetworkDefinition, record: &serde_json::Value) -> bool {
@@ -299,40 +160,6 @@ fn ledger_state_of(response: &serde_json::Value) -> LedgerState {
     serde_json::from_value::<LedgerStateIn>(response["ledger_state"].clone())
         .unwrap()
         .into()
-}
-
-/// The recorded `non-fungible-vaults` and `non-fungible-vault/ids` answers that fit a page,
-/// rebuilt from their own vaults and ids.
-#[test]
-fn recorded_vault_and_id_answers_come_out_the_same() {
-    let Some(root) = std::env::var_os("RADIXD_RECORDINGS") else {
-        return;
-    };
-    let (mut vaults, mut ids) = (0, 0);
-    for file in walk(std::path::Path::new(&root)) {
-        let name = file.to_string_lossy().into_owned();
-        let is_vaults = name.ends_with("state__entity__page__non-fungible-vaults.jsonl.gz");
-        let is_ids = name.ends_with("state__entity__page__non-fungible-vault__ids.jsonl.gz");
-        if !is_vaults && !is_ids {
-            continue;
-        }
-        let network = if name.contains("/mainnet/") {
-            NetworkDefinition::mainnet()
-        } else {
-            NetworkDefinition::stokenet()
-        };
-        for line in gunzip_lines(&file) {
-            let record: serde_json::Value = serde_json::from_str(&line).unwrap();
-            if is_vaults && rebuild_vaults(&network, &record) {
-                vaults += 1;
-            }
-            if is_ids && rebuild_ids(&network, &record) {
-                ids += 1;
-            }
-        }
-    }
-    assert!(vaults > 0 && ids > 0, "no recorded page checked");
-    println!("recorded non-fungible-vaults answers equal: {vaults}; vault ids: {ids}");
 }
 
 fn node_of(network: &NetworkDefinition, a: &serde_json::Value) -> NodeId {
@@ -437,73 +264,4 @@ fn rebuild_ids(network: &NetworkDefinition, record: &serde_json::Value) -> bool 
     .unwrap();
     assert_eq!(&serde_json::to_value(&ours).unwrap(), response);
     true
-}
-
-/// A vault's ids walked a page of 2 at a time come out once each, newest first, and a
-/// vault the entity does not hold reads empty.
-#[test]
-fn the_ids_page_walks_with_its_cursor_and_knows_only_the_entitys_vaults() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path(), false).unwrap();
-    let (owner, resource) = (
-        node(EntityType::GlobalAccount, 1),
-        node(EntityType::GlobalNonFungibleResourceManager, 2),
-    );
-    let vault = node(EntityType::InternalNonFungibleVault, 3);
-    let ids: Vec<_> = (1..=5u64)
-        .map(|n| (n * 10, 0, n != 3, NonFungibleLocalId::integer(n)))
-        .collect();
-    put_ids(&store, &vault, &ids);
-    let rows = vec![VaultRow {
-        resource,
-        vault,
-        created: (1, 0),
-        amount: Decimal::from(4),
-        last_updated: 50,
-    }];
-    let mut seen = Vec::new();
-    let mut cursor = None;
-    loop {
-        let page = ids_page(
-            &store,
-            &rows,
-            &enc(),
-            state(),
-            (&owner, &resource, &vault),
-            (cursor.as_deref(), 2),
-        )
-        .unwrap();
-        assert_eq!(page.total_count, 4);
-        assert!(page.items.len() <= 2);
-        seen.extend(page.items);
-        match page.next_cursor {
-            Some(next) => cursor = Some(next),
-            None => break,
-        }
-    }
-    assert_eq!(seen, ["#5#", "#4#", "#2#", "#1#"]);
-    let other = node(EntityType::InternalNonFungibleVault, 4);
-    let page = ids_page(
-        &store,
-        &rows,
-        &enc(),
-        state(),
-        (&owner, &resource, &other),
-        (None, 100),
-    )
-    .unwrap();
-    assert_eq!((page.total_count, page.items.len()), (0, 0));
-    // A cursor that is not one of this route's: the first page.
-    let ids = |cursor| {
-        ids_page(
-            &store,
-            &rows,
-            &enc(),
-            state(),
-            (&owner, &resource, &vault),
-            (cursor, 2),
-        )
-        .map(|page| page.items)
-    };
-    assert_eq!(ids(Some("zz")).unwrap(), ids(None).unwrap());
 }

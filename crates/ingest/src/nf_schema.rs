@@ -466,5 +466,5 @@ pub fn nf_data_type_writes(
 }
 
 #[cfg(test)]
-#[path = "nf_schema_tests.rs"]
+#[path = "nf_schema/tests/mod.rs"]
 mod tests;

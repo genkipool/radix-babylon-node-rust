@@ -434,5 +434,5 @@ fn decode_cursor(cursor: &str) -> Option<OrderKey> {
 }
 
 #[cfg(test)]
-#[path = "fungibles_tests.rs"]
+#[path = "fungibles/tests/mod.rs"]
 mod tests;

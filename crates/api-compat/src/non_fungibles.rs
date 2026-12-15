@@ -274,5 +274,5 @@ pub fn id_cursor_key(vault: &NodeId, cursor: &str) -> Option<Vec<u8>> {
 }
 
 #[cfg(test)]
-#[path = "non_fungibles_tests.rs"]
+#[path = "non_fungibles/tests/mod.rs"]
 mod tests;
