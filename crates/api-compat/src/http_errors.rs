@@ -1,0 +1,141 @@
+//! The Gateway-shaped error answers: invalid requests, not synced, missing or refused entities.
+
+use super::*;
+
+/// Distinct per answer, in the W3C trace-context shape the Gateway uses.
+pub(super) fn trace_id() -> String {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    let started = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    format!("00-{started:032x}-{n:016x}-00")
+}
+
+pub(super) fn invalid(errors: Vec<ValidationError>) -> Response {
+    let body = ErrorBody {
+        message: "One or more validation errors occurred".into(),
+        code: 400,
+        details: ErrorDetails {
+            kind: "InvalidRequestError",
+            validation_errors: errors,
+        },
+        trace_id: trace_id(),
+    };
+    (StatusCode::BAD_REQUEST, axum::Json(body)).into_response()
+}
+
+/// A refusal in the Gateway's `InvalidRequestException.FromOtherError` form: not a validation
+/// error, so another message and the path "?".
+pub(super) fn other_error(text: String) -> Response {
+    let body = ErrorBody {
+        message: "One or more errors occurred".into(),
+        code: 400,
+        details: ErrorDetails {
+            kind: "InvalidRequestError",
+            validation_errors: one("?", text),
+        },
+        trace_id: trace_id(),
+    };
+    (StatusCode::BAD_REQUEST, axum::Json(body)).into_response()
+}
+
+pub(super) fn one(path: &str, error: impl Into<String>) -> Vec<ValidationError> {
+    vec![ValidationError {
+        path: path.into(),
+        errors: vec![error.into()],
+    }]
+}
+
+pub(super) fn internal(what: &str) -> Response {
+    let body = ErrorBody {
+        message: format!("Internal server error: {what}"),
+        code: 500,
+        details: ErrorDetails {
+            kind: "InternalServerError",
+            validation_errors: Vec::new(),
+        },
+        trace_id: trace_id(),
+    };
+    (StatusCode::INTERNAL_SERVER_ERROR, axum::Json(body)).into_response()
+}
+
+pub(super) fn not_synced() -> Response {
+    let body = ErrorBody {
+        message: "The index has no ledger state yet".into(),
+        code: 503,
+        details: ErrorDetails {
+            kind: "NotSyncedUpError",
+            validation_errors: Vec::new(),
+        },
+        trace_id: trace_id(),
+    };
+    (StatusCode::SERVICE_UNAVAILABLE, axum::Json(body)).into_response()
+}
+
+/// ASP.NET's answer to an action that returns null (the Gateway's queriers do for an empty
+/// page of some collections): a bare 404 in the RFC 9457 problem form.
+pub(super) fn null_result() -> Response {
+    let body = serde_json::json!({
+        "type": "https://tools.ietf.org/html/rfc9110#section-15.5.5",
+        "title": "Not Found",
+        "status": 404,
+        "traceId": trace_id(),
+    });
+    (
+        StatusCode::NOT_FOUND,
+        [(
+            axum::http::header::CONTENT_TYPE,
+            "application/problem+json; charset=utf-8",
+        )],
+        body.to_string(),
+    )
+        .into_response()
+}
+
+pub(super) fn invalid_entity(address: &str) -> Response {
+    entity_refusal(
+        StatusCode::BAD_REQUEST,
+        "Invalid entity",
+        "InvalidEntityError",
+        address,
+    )
+}
+
+/// The Gateway's refusal of an address it holds no entity for.
+pub(super) fn entity_not_found(address: &str) -> Response {
+    entity_refusal(
+        StatusCode::NOT_FOUND,
+        "Entity not found",
+        "EntityNotFoundError",
+        address,
+    )
+}
+
+fn entity_refusal(
+    status: StatusCode,
+    message: &'static str,
+    kind: &'static str,
+    address: &str,
+) -> Response {
+    #[derive(Serialize)]
+    struct Details<'a> {
+        #[serde(rename = "type")]
+        kind: &'static str,
+        address: &'a str,
+    }
+    #[derive(Serialize)]
+    struct Body<'a> {
+        message: &'static str,
+        code: u16,
+        details: Details<'a>,
+        trace_id: String,
+    }
+    let body = Body {
+        message,
+        code: status.as_u16(),
+        details: Details { kind, address },
+        trace_id: trace_id(),
+    };
+    (status, axum::Json(body)).into_response()
+}
