@@ -1,0 +1,264 @@
+//! A seed end to end: a small database laid out like the node's, written by a "node" that keeps
+//! running, read through the secondary view into a fresh store, then resumed by the pipeline.
+#![allow(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "test helpers outside #[test] functions: a failure is the test failing"
+)]
+
+use std::path::Path;
+use std::sync::Arc;
+
+use radix_common::crypto::{Hash, hash};
+use radix_common::prelude::DatabaseUpdate;
+use radix_common::prelude::*;
+use radix_engine_interface::api::ModuleId;
+use radix_engine_interface::blueprints::consensus_manager::LeaderProposalHistory;
+use radix_engine_interface::types::{Emitter, EventTypeIdentifier};
+use radix_substate_store_impls::state_tree::put_at_next_version;
+use radix_substate_store_impls::state_tree::tree_store::{
+    SerializedInMemoryTreeStore, TreeNode, VersionedTreeNode,
+};
+use radix_substate_store_interface::interface::{
+    DatabaseUpdates, DbSortKey, PartitionDatabaseUpdates,
+};
+use radix_transactions::model::{
+    KindedTransactionHashesV2, LedgerTransactionHash, LedgerTransactionHashesV2,
+    RoundUpdateTransactionHash,
+};
+use radix_transactions::model::{LedgerTransaction, RoundUpdateTransactionV1, TransactionPayload};
+use radixd_index_store::{
+    CREATION_ORDER_UNKNOWN, Store, StoreError, Table, decode_vault_balance, entity_vault_value,
+    nf_location_value, nf_order_key, nf_order_value, vault_balance_value, vault_history_key,
+};
+use radixd_indexer::{Pipeline, ledger_round};
+use radixd_ledger_types::{
+    ApplicationEvent, ByPartition, BySubstate, CommittedTransactionIdentifiersV2, LedgerHashes,
+    LedgerStateChanges, LedgerTransactionOutcome, LedgerTransactionReceiptV1, RoundInfo,
+    SubstateChangeAction, VersionedCommittedTransactionIdentifiers,
+    VersionedLedgerTransactionReceipt,
+};
+use radixd_state_seed::node_db::{
+    ACCOUNT_CHANGES, ANCESTRY, IDENTIFIERS, NodeDb, RAW_TRANSACTIONS, RECEIPTS, SUBSTATES, TREE,
+};
+use radixd_state_seed::rules::{
+    AncestryRecordV1, SeedError, SubstateReference, VersionedAncestryRecord,
+};
+use radixd_state_seed::{SeedFailure, seed};
+use rocksdb::{DB, Options};
+
+mod builder;
+mod details;
+mod kv;
+mod metadata;
+mod mints;
+mod receipts;
+mod seed;
+
+use builder::*;
+
+/// The "node": versions 1..=5 (5 is the tip, 3 ends an epoch), one account owning a fungible
+/// vault directly and a non-fungible vault through a key-value store.
+fn write_node(path: &Path, epoch_end: Option<u64>) -> (DB, World) {
+    write_node_with(path, epoch_end, false, &[])
+}
+
+/// As [`write_node`]; with `wal_subdir` the log lives in `<db>/wal` (earlier fork builds), and
+/// `extra` substates are written too (into the substates and the tree, at version 2).
+fn write_node_with(
+    path: &Path,
+    epoch_end: Option<u64>,
+    wal_subdir: bool,
+    extra: &[(Vec<u8>, Vec<u8>)],
+) -> (DB, World) {
+    write_node_full(path, epoch_end, wal_subdir, extra, &History::default())
+}
+
+/// Which receipts change the main vault's balance, and the account change index (absent when
+/// `None`, as on a node without `db.account_change_index.enable`).
+#[derive(Default)]
+struct History {
+    vault_changed_at: Vec<u64>,
+    /// Receipts that change the main vault, but not its balance.
+    vault_touched_at: Vec<u64>,
+    account_changes: Option<Vec<u64>>,
+    /// Receipts below this version are gone, as on a pruned node.
+    pruned_below: u64,
+    /// Receipts that burn the badge's id #9 (its tombstone is in the substates when any).
+    burned_at: Vec<u64>,
+    /// Receipts that mint badge ids, in that order (their data entries created).
+    minted_at: Vec<(u64, Vec<u64>)>,
+    /// Receipts that create metadata entries (entity, key's SBOR), in that order.
+    metadata_created_at: Vec<MetadataCreated>,
+    /// Receipts that write the badge's id #1's data again (not a mint).
+    data_updated_at: Vec<u64>,
+}
+
+fn write_node_full(
+    path: &Path,
+    epoch_end: Option<u64>,
+    wal_subdir: bool,
+    extra: &[(Vec<u8>, Vec<u8>)],
+    history: &History,
+) -> (DB, World) {
+    let mut options = Options::default();
+    options.create_if_missing(true);
+    options.create_missing_column_families(true);
+    if wal_subdir {
+        options.set_wal_dir(path.join("wal"));
+    }
+    let mut families = vec![
+        SUBSTATES,
+        ANCESTRY,
+        IDENTIFIERS,
+        RECEIPTS,
+        TREE,
+        RAW_TRANSACTIONS,
+    ];
+    if history.account_changes.is_some() {
+        families.push(ACCOUNT_CHANGES);
+    }
+    let db = DB::open_cf(&options, path, families).unwrap();
+    let w = World {
+        account: node(EntityType::GlobalAccount, 3),
+        vault: node(EntityType::InternalFungibleVault, 7),
+        nf_vault: node(EntityType::InternalNonFungibleVault, 8),
+        xrd: node(EntityType::GlobalFungibleResourceManager, 1),
+        amount: Decimal::try_from("42.25").unwrap(),
+    };
+    let store = node(EntityType::InternalKeyValueStore, 4);
+    let badge = node(EntityType::GlobalNonFungibleResourceManager, 2);
+    let cf = |name| db.cf_handle(name).unwrap();
+    // Version 2 creates another vault before ours: ours is second in that receipt.
+    let other_vault = node(EntityType::InternalFungibleVault, 9);
+    for v in 1..=5u64 {
+        db.put_cf(cf(IDENTIFIERS), v.to_be_bytes(), identifiers(v))
+            .unwrap();
+        if v < history.pruned_below {
+            continue;
+        }
+        db.put_cf(cf(RAW_TRANSACTIONS), v.to_be_bytes(), raw_transaction(v))
+            .unwrap();
+        let created: &[NodeId] = if v == 2 {
+            &[other_vault, w.vault, w.nf_vault]
+        } else {
+            &[]
+        };
+        let changed: &[NodeId] = if history.vault_changed_at.contains(&v) {
+            &[w.vault]
+        } else {
+            &[]
+        };
+        let touched: &[NodeId] = if history.vault_touched_at.contains(&v) {
+            &[w.vault]
+        } else {
+            &[]
+        };
+        let receipt = receipt_changing(
+            Some(v) == epoch_end,
+            created,
+            changed,
+            touched,
+            history.burned_at.contains(&v).then_some(badge),
+            history
+                .minted_at
+                .iter()
+                .find(|(at, _)| *at == v)
+                .map(|(_, ids)| (badge, &ids[..])),
+            history.data_updated_at.contains(&v).then_some(badge),
+        );
+        db.put_cf(
+            cf(RECEIPTS),
+            v.to_be_bytes(),
+            creating_metadata(receipt, &history.metadata_created_at, v),
+        )
+        .unwrap();
+    }
+    let late = (db_key(&w.vault, 64, &[0]), balance_of(w.amount));
+    let mut substates = vec![
+        (db_key(&w.vault, 64, &[0]), balance_of(Decimal::ONE)),
+        (db_key(&w.vault, 0, &[0]), type_info_naming(w.xrd)),
+        (db_key(&w.nf_vault, 0, &[0]), type_info_naming(badge)),
+        (db_key(&w.nf_vault, 64, &[0]), balance_of(Decimal::from(2))),
+        (db_key(&w.account, 0, &[0]), b"not read".to_vec()),
+    ];
+    for n in NF_IDS {
+        let id = id_key(n);
+        let sort = [&hash(&id).0[..20], &id[..]].concat();
+        substates.push((db_key(&w.nf_vault, 65, &sort), unit()));
+    }
+    substates.push(live_data(badge));
+    if !history.burned_at.is_empty() {
+        let id = id_key(9);
+        let sort = [&hash(&id).0[..20], &id[..]].concat();
+        substates.push((db_key(&badge, 65, &sort), tombstone()));
+    }
+    substates.extend_from_slice(extra);
+    write_tree(&db, &substates, &late);
+    for (key, value) in substates.iter().skip(1).chain(std::iter::once(&late)) {
+        db.put_cf(cf(SUBSTATES), key, value).unwrap();
+    }
+    for (child, value) in [
+        (w.vault, ancestry(w.account, 64, w.account)),
+        (store, ancestry(w.account, 65, w.account)),
+        (w.nf_vault, ancestry(store, 64, w.account)),
+    ] {
+        db.put_cf(cf(ANCESTRY), child.as_bytes(), value).unwrap();
+    }
+    for v in history.account_changes.iter().flatten() {
+        let key = [w.account.as_bytes(), &v.to_be_bytes()[..]].concat();
+        db.put_cf(cf(ACCOUNT_CHANGES), key, []).unwrap();
+    }
+    db.flush_cf(cf(SUBSTATES)).unwrap();
+    (db, w)
+}
+
+/// Both ids are in the vault since 2, which their creating receipt confirms.
+fn assert_held_ids_located(store: &Store, w: &World, report: &radixd_state_seed::SeedReport) {
+    let badge = node(EntityType::GlobalNonFungibleResourceManager, 2);
+    for n in NF_IDS {
+        assert_eq!(
+            store.lookup(
+                Table::NfLocation,
+                &[badge.as_bytes(), &id_key(n)[..]].concat()
+            ),
+            Ok(Some(nf_location_value(2, Some(w.nf_vault.as_bytes()))))
+        );
+    }
+    assert_eq!(
+        (
+            report.location_versions_confirmed,
+            report.location_versions_corrected,
+            report.nf_burned
+        ),
+        (2, 0, 0)
+    );
+}
+
+/// A seeded `kv_entry` row: key, version, value, locked.
+type KvRow = (Vec<u8>, u64, Option<Vec<u8>>, bool);
+
+/// Every verification step is noted, in order, with the memory it ended at (Linux).
+fn assert_verify_steps(report: &radixd_state_seed::SeedReport) {
+    let steps: Vec<_> = report.verify_steps.iter().map(|s| s.name).collect();
+    assert_eq!(
+        steps,
+        [
+            "balance versions",
+            "location versions",
+            "mint and data versions",
+            "key-value versions",
+            "lockers",
+            "blueprint order",
+            "code order",
+            "mint order",
+            "history base"
+        ]
+    );
+    if cfg!(target_os = "linux") {
+        for step in &report.verify_steps {
+            let (rss, peak) = (step.rss_kib.unwrap(), step.peak_kib.unwrap());
+            assert!(rss > 0 && rss <= peak, "{step:?}");
+        }
+    }
+}

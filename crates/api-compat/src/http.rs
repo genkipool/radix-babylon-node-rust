@@ -1373,5 +1373,4 @@ fn not_readable(at: u64, current: &LedgerState) -> String {
 }
 
 #[cfg(test)]
-#[path = "http_tests.rs"]
 mod tests;

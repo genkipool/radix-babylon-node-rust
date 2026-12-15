@@ -1,0 +1,195 @@
+use super::*;
+
+/// The badge's #9 location after a seed whose tombstone leaf is at version 2.
+fn seeded_burn(history: &History) -> (Option<Vec<u8>>, radixd_state_seed::SeedReport) {
+    let dir = tempfile::tempdir().unwrap();
+    let (_primary, _) = write_node_full(&dir.path().join("node"), Some(3), false, &[], history);
+    let view = NodeDb::open_secondary(&dir.path().join("node"), &dir.path().join("sec")).unwrap();
+    let store = Store::open(&dir.path().join("index"), true).unwrap();
+    let report =
+        radixd_state_seed::seed_with(&view, &store, 100, radixd_state_seed::DEFAULT_REWRITE_SCAN)
+            .unwrap();
+    let badge = node(EntityType::GlobalNonFungibleResourceManager, 2);
+    let key = [badge.as_bytes(), &id_key(9)[..]].concat();
+    (store.lookup(Table::NfLocation, &key).unwrap(), report)
+}
+
+#[test]
+fn a_burn_is_located_at_its_receipt_or_read_back_to_it() {
+    let history = |burned_at: Vec<u64>, pruned_below| History {
+        vault_changed_at: Vec::new(),
+        vault_touched_at: Vec::new(),
+        account_changes: None,
+        pruned_below,
+        burned_at,
+        minted_at: Vec::new(),
+        metadata_created_at: Vec::new(),
+        data_updated_at: Vec::new(),
+    };
+    // The leaf (2) is the burn.
+    let (location, report) = seeded_burn(&history(vec![2], 0));
+    assert_eq!(location, Some(nf_location_value(2, None)));
+    assert_eq!(report.nf_burned, 1);
+    assert_eq!(report.location_versions_confirmed, 3);
+    // The leaf is a rewrite: the burn was at 1, found reading back.
+    let (location, report) = seeded_burn(&history(vec![1], 0));
+    assert_eq!(location, Some(nf_location_value(1, None)));
+    assert_eq!(report.location_versions_corrected, 1);
+    // Receipt 1 is pruned: the leaf's version stays, counted.
+    let (location, report) = seeded_burn(&history(vec![1], 2));
+    assert_eq!(location, Some(nf_location_value(2, None)));
+    assert_eq!(
+        (
+            report.location_versions_corrected,
+            report.location_versions_unverifiable
+        ),
+        (0, 1)
+    );
+}
+
+/// The badge's ids in mint order after a seed: (version, place, id #, minted so far).
+fn seeded_mints(history: &History) -> (Vec<(u64, u32, u64, u64)>, radixd_state_seed::SeedReport) {
+    let dir = tempfile::tempdir().unwrap();
+    let (_primary, _) = write_node_full(&dir.path().join("node"), Some(3), false, &[], history);
+    let view = NodeDb::open_secondary(&dir.path().join("node"), &dir.path().join("sec")).unwrap();
+    let store = Store::open(&dir.path().join("index"), true).unwrap();
+    let report =
+        radixd_state_seed::seed_with(&view, &store, 100, radixd_state_seed::DEFAULT_REWRITE_SCAN)
+            .unwrap();
+    let badge = node(EntityType::GlobalNonFungibleResourceManager, 2);
+    let order: Vec<(u64, u32, u64, u64)> = store
+        .scan_prefix(Table::NfMintOrder, badge.as_bytes())
+        .unwrap()
+        .into_iter()
+        .map(|(key, count)| {
+            let (_, version, place, id) =
+                radixd_index_store::decode_nf_mint_order_key(&key).unwrap();
+            let n = [1, 9].into_iter().find(|n| id_key(*n) == id).unwrap();
+            (
+                version,
+                place,
+                n,
+                u64::from_be_bytes(count.try_into().unwrap()),
+            )
+        })
+        .collect();
+    // Every minted id has its data as it stands, at its leaf's version: #1's value, #9 burned.
+    let data: Vec<(u64, u64, Option<Vec<u8>>)> = store
+        .scan_prefix(Table::NfData, badge.as_bytes())
+        .unwrap()
+        .into_iter()
+        .map(|(key, value)| {
+            let rest = &key[30..];
+            let (id, version) = rest.split_at(rest.len() - 8);
+            let n = [1, 9].into_iter().find(|n| id_key(*n) == id).unwrap();
+            let payload = radixd_index_store::decode_nf_data(&value).unwrap();
+            (
+                n,
+                u64::from_be_bytes(version.try_into().unwrap()),
+                payload.map(<[u8]>::to_vec),
+            )
+        })
+        .collect();
+    // #1's data is dated by its last write: the leaf (2) when that receipt writes it, else the
+    // last receipt that did read back (its mint at the latest), else the leaf's, unverified.
+    let writes_1 = |v: u64| {
+        v >= history.pruned_below
+            && (history.data_updated_at.contains(&v)
+                || history
+                    .minted_at
+                    .iter()
+                    .any(|(at, ids)| *at == v && ids.contains(&1)))
+    };
+    let written_1 = (1..=2).rev().find(|v| writes_1(*v)).unwrap_or(2);
+    let mut expected = vec![(1, written_1, Some(vec![0x5c, 0x07, 1]))];
+    if history.burned_at.contains(&2) {
+        expected.push((9, 2, None));
+    }
+    assert_eq!(data, expected);
+    // Every minted id has its nf_mint row, agreeing with its place in the order (an unknown
+    // place sorts by the id's hash there).
+    for (version, place, n, _) in &order {
+        let key = [badge.as_bytes(), &id_key(*n)[..]].concat();
+        let row = store.lookup(Table::NfMint, &key).unwrap().unwrap();
+        let (minted, known) = radixd_index_store::decode_nf_mint(&row).unwrap();
+        let unknown = radixd_index_store::MINT_PLACE_UNKNOWN;
+        assert_eq!(
+            (
+                minted,
+                radixd_ingest::storage_order_place(known, unknown, &id_key(*n))
+            ),
+            (*version, *place)
+        );
+    }
+    (order, report)
+}
+
+#[test]
+fn a_mint_is_dated_by_its_receipt_or_read_back_to_it_and_counted_in_order() {
+    let unknown = radixd_index_store::MINT_PLACE_UNKNOWN;
+    let history = |minted_at, burned_at, pruned_below| History {
+        pruned_below,
+        burned_at,
+        minted_at,
+        metadata_created_at: Vec::new(),
+        ..History::default()
+    };
+    // #1's leaf (2) is its mint, second of that receipt's.
+    let (order, report) = seeded_mints(&history(vec![(2, vec![3, 1])], vec![], 0));
+    assert_eq!(order, [(2, 1, 1, 1)]);
+    assert_eq!((report.nf_minted, report.mint_versions_confirmed), (1, 1));
+    assert_eq!(report.data_versions_confirmed, 1);
+    // The leaf is a later write: the mint at 1 is found reading back.
+    let (order, report) = seeded_mints(&history(vec![(1, vec![1])], vec![], 0));
+    assert_eq!(order, [(1, 0, 1, 1)]);
+    assert_eq!(report.mint_versions_corrected, 1);
+    // Its data too: the leaf only rewrote it, its last write is the mint.
+    assert_eq!(
+        (
+            report.data_versions_confirmed,
+            report.data_versions_corrected
+        ),
+        (0, 1)
+    );
+    // Written again at the leaf (2) after its mint at 1: the data is dated there, the mint
+    // read back.
+    let (order, report) = seeded_mints(&History {
+        minted_at: vec![(1, vec![1])],
+        data_updated_at: vec![2],
+        ..History::default()
+    });
+    assert_eq!(order, [(1, 0, 1, 1)]);
+    assert_eq!(
+        (
+            report.mint_versions_corrected,
+            report.data_versions_confirmed,
+            report.data_versions_corrected
+        ),
+        (1, 1, 0)
+    );
+    // Receipt 1 is pruned: the leaf's version stays, its place unknown (the order sorts it by
+    // its id's hash), counted.
+    let (order, report) = seeded_mints(&history(vec![(1, vec![1])], vec![], 2));
+    let by_hash = radixd_ingest::storage_order_place(unknown, unknown, &id_key(1));
+    assert_eq!(order, [(2, by_hash, 1, 1)]);
+    assert_eq!(
+        (
+            report.mint_versions_corrected,
+            report.mint_versions_unverifiable,
+            report.data_versions_corrected,
+            report.data_versions_unverifiable
+        ),
+        (0, 1, 0, 1)
+    );
+    // A burned id stays minted: #9 (its leaf the burn at 2) and #1, both minted at 1.
+    let (order, report) = seeded_mints(&history(vec![(1, vec![9, 1])], vec![2], 0));
+    assert_eq!(order, [(1, 0, 9, 1), (1, 1, 1, 2)]);
+    assert_eq!(
+        (
+            report.nf_minted,
+            report.nf_burned,
+            report.mint_versions_corrected
+        ),
+        (2, 1, 2)
+    );
+}
