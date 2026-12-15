@@ -20,6 +20,7 @@ Spanish version: [OFFICIAL-ISSUES.es.md](OFFICIAL-ISSUES.es.md).
 | G2 | Gateway | `account_address: null` gives 500 instead of 400 | 400, as for a missing field |
 | G3 | Gateway | The Package package at `state_version` 1 gives 500 | Not imitated (see entry) |
 | G4 | Gateway | An `account_` address whose data is not 30 bytes gives 500 (by the code, an `identity_` one too) | 404 `EntityNotFoundError`, as any address that names nothing |
+| G5 | Gateway | JSON nested 32 levels deep (or an error that deep) gives 500 unless another, shallower error comes with it | 400 with every error |
 | N1 | Node | `MemoryLeakDetector` throws `NullPointerException` on every GC with any collector other than G1 | Fixed in the node fork |
 
 ---
@@ -104,6 +105,36 @@ that lookup, so they answer 404.
 
 **`radixd`:** 404 `EntityNotFoundError` with the address given, as for every other address that
 names nothing; in `/state/entity/details` the address is left out of `items`.
+
+## G5 · Gateway: deeply nested JSON is a server error
+
+**Seen:** 2026-12-16, mainnet Gateway (v1.10.7), `/state/entity/page/fungibles` with an
+unknown property `x` holding nested lists or objects (about 40 requests).
+
+| Body | Answer |
+|---|---|
+| `x` nested 31 levels | 200 (the unknown property is skipped) |
+| `x` nested 32 levels or more | **500** `UnknownException` |
+| the same, with `"limit_per_page":"q"` before or after it | 400: the `limit_per_page` error **and** `The reader's MaxDepth of 32 has been exceeded. Path 'x[0]…[0]'` |
+| the same, without `address` | 400: `Required property 'address' not found` and the MaxDepth error |
+| a plain syntax error (`[1 2]`) inside `x` nested 30 levels (key of 31 segments) | 400 |
+| the same nested 31 levels (key of 32 segments), alone | **500** |
+| `limit_per_page:"q"` plus a syntax error 33 levels deep, past the MaxDepth error | **500** |
+
+So the Gateway can tell what is wrong (it lists the MaxDepth error when it answers 400) but
+answers a server error for a client's mistake.
+
+**Cause (deduced from ASP.NET Core's `ModelStateDictionary`, confirmed by the five
+predictions in the table's last rows):** the Gateway reads bodies with ASP.NET Core's Newtonsoft
+formatter, whose `MaxDepth` is 32. Each read error is stored in `ModelState` under its path,
+split at `.` and `[`. A key of 32 segments is stored but left out when `ModelState` decides
+whether it is valid; a key of more segments makes `ModelState` throw. With only such errors,
+`ModelState` counts as valid although no request object was built, and the controller fails
+(500); a throw is a 500 as well. With any shallower error, `ModelState` is invalid and the 400
+lists every error.
+
+**`radixd`:** 400 `InvalidRequestError` listing every error, the MaxDepth one included, as the
+Gateway does when another error comes with them. `MaxDepth` is 32, as at the Gateway.
 
 ## N1 · Node: `MemoryLeakDetector` crashes with any collector but G1
 

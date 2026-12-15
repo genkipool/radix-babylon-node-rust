@@ -20,6 +20,7 @@ Versión en inglés: [OFFICIAL-ISSUES.md](OFFICIAL-ISSUES.md).
 | G2 | Gateway | `account_address: null` da 500 en vez de 400 | 400, como si faltara el campo |
 | G3 | Gateway | El paquete Package en `state_version` 1 da 500 | No se imita (ver entrada) |
 | G4 | Gateway | Una dirección `account_` cuyos datos no miden 30 bytes da 500 (según el código, también una `identity_`) | 404 `EntityNotFoundError`, como cualquier dirección que no nombra nada |
+| G5 | Gateway | Un JSON anidado 32 niveles (o un error a esa profundidad) da 500 salvo que venga otro error menos profundo | 400 con todos los errores |
 | N1 | Nodo | `MemoryLeakDetector` lanza `NullPointerException` en cada recolección con cualquier recolector que no sea G1 | Corregido en el fork del nodo |
 
 ---
@@ -104,6 +105,36 @@ esa búsqueda y por eso responden 404.
 
 **`radixd`:** 404 `EntityNotFoundError` con la dirección dada, como para cualquier otra
 dirección que no nombra nada; en `/state/entity/details` la dirección se omite de `items`.
+
+## G5 · Gateway: un JSON muy anidado es un error del servidor
+
+**Visto:** 2026-12-16, Gateway de mainnet (v1.10.7), `/state/entity/page/fungibles` con una
+propiedad desconocida `x` que lleva listas u objetos anidados (unas 40 peticiones).
+
+| Cuerpo | Respuesta |
+|---|---|
+| `x` anidado 31 niveles | 200 (la propiedad desconocida se salta) |
+| `x` anidado 32 niveles o más | **500** `UnknownException` |
+| lo mismo, con `"limit_per_page":"q"` antes o después | 400: el error de `limit_per_page` **y** `The reader's MaxDepth of 32 has been exceeded. Path 'x[0]…[0]'` |
+| lo mismo, sin `address` | 400: `Required property 'address' not found` y el error de MaxDepth |
+| un error de sintaxis normal (`[1 2]`) dentro de `x` anidado 30 niveles (clave de 31 segmentos) | 400 |
+| lo mismo anidado 31 niveles (clave de 32 segmentos), solo | **500** |
+| `limit_per_page:"q"` más un error de sintaxis a 33 niveles, pasado el de MaxDepth | **500** |
+
+O sea, el Gateway sabe qué está mal (lista el error de MaxDepth cuando responde 400), pero
+responde con un error del servidor a una equivocación del cliente.
+
+**Causa (deducida del `ModelStateDictionary` de ASP.NET Core y confirmada con las cinco
+predicciones de las últimas filas de la tabla):** el Gateway lee los cuerpos con el formateador
+Newtonsoft de ASP.NET Core, cuyo `MaxDepth` es 32. Cada error de lectura se guarda en
+`ModelState` bajo su ruta, partida en cada `.` y `[`. Una clave de 32 segmentos se guarda, pero
+no cuenta cuando `ModelState` decide si es válido; una clave de más segmentos hace que
+`ModelState` lance una excepción. Con solo errores así, `ModelState` cuenta como válido aunque
+no se construyó la petición, y el controlador falla (500); la excepción también es un 500. Con
+cualquier otro error menos profundo, `ModelState` no es válido y el 400 lista todos los errores.
+
+**`radixd`:** 400 `InvalidRequestError` con todos los errores, también el de MaxDepth, como hace
+el Gateway cuando viene otro error con ellos. `MaxDepth` es 32, como en el Gateway.
 
 ## N1 · Nodo: `MemoryLeakDetector` falla con cualquier recolector que no sea G1
 
