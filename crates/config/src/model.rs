@@ -2,6 +2,13 @@
 
 use serde::{Deserialize, Serialize};
 
+mod defaults;
+
+pub use defaults::{
+    DEFAULT_ADMIN_SOCKET, DEFAULT_AUDIT_LOG, DEFAULT_HEALTH_URL, DEFAULT_INDEX_API_BIND,
+    DEFAULT_INDEX_DIR, DEFAULT_METRICS_BIND, DEFAULT_STOP_GRACE_SECONDS,
+};
+
 /// Which Radix network the node joins.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -188,28 +195,6 @@ pub struct MetricsSection {
     pub bind: Option<String>,
 }
 
-/// Default metrics address: this machine only, next to the node's own ports (3333 to 3336).
-pub const DEFAULT_METRICS_BIND: &str = "127.0.0.1:3338";
-
-/// Where the indices live by default.
-pub const DEFAULT_INDEX_DIR: &str = "/var/lib/radixd/index";
-
-/// Where the Gateway-compatible API listens by default: the Gateway API's own HTTP port in its
-/// development settings (`apps/GatewayApi/Properties/launchSettings.json`), on this machine only.
-pub const DEFAULT_INDEX_API_BIND: &str = "127.0.0.1:5208";
-
-/// Default administration socket.
-pub const DEFAULT_ADMIN_SOCKET: &str = "/run/radixd/admin.sock";
-
-/// Default audit record: in the unit's `StateDirectory`, which survives reboots.
-pub const DEFAULT_AUDIT_LOG: &str = "/var/lib/radixd/admin-audit.jsonl";
-
-/// Default System API health URL of a node on this machine: the node's own default System API
-/// address and port (`RadixNodeModule.java:119,125` at v1.4.0.0; 3336 is the Engine State API).
-pub const DEFAULT_HEALTH_URL: &str = "http://127.0.0.1:3334/system/health";
-/// Default stop grace.
-pub const DEFAULT_STOP_GRACE_SECONDS: u32 = 60;
-
 /// The whole file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -245,158 +230,6 @@ pub struct Config {
     /// `[metrics]`.
     #[serde(default)]
     pub metrics: MetricsSection,
-}
-
-impl Config {
-    /// Whether the node keeps its own indices, after the node type's default.
-    #[must_use]
-    pub fn index_enabled(&self) -> bool {
-        self.index
-            .enabled
-            .unwrap_or(matches!(self.node_type, NodeType::Full))
-    }
-
-    /// Where the indices live, after the default.
-    #[must_use]
-    pub fn index_dir(&self) -> &str {
-        self.index.dir.as_deref().unwrap_or(DEFAULT_INDEX_DIR)
-    }
-
-    /// Where the Gateway-compatible API listens, after the default.
-    #[must_use]
-    pub fn index_api_bind(&self) -> &str {
-        self.index
-            .api_bind
-            .as_deref()
-            .unwrap_or(DEFAULT_INDEX_API_BIND)
-    }
-
-    /// How an empty index is filled, after the default.
-    #[must_use]
-    pub fn index_start(&self) -> IndexStart {
-        self.index.start.unwrap_or(IndexStart::Seed)
-    }
-
-    /// Who the iroh endpoint answers, after the default.
-    #[must_use]
-    pub fn serve_mode(&self) -> ServeMode {
-        self.iroh.serve.unwrap_or(ServeMode::Private)
-    }
-
-    /// Whether automatic snapshots are taken, after the default.
-    #[must_use]
-    pub fn snapshots_enabled(&self) -> bool {
-        self.snapshots.enabled.unwrap_or(self.archive.enabled)
-    }
-
-    /// The Java node's health URL, after the default.
-    #[must_use]
-    pub fn health_url(&self) -> &str {
-        self.java
-            .health_url
-            .as_deref()
-            .unwrap_or(DEFAULT_HEALTH_URL)
-    }
-
-    /// The administration socket, after the default.
-    #[must_use]
-    pub fn admin_socket(&self) -> &str {
-        self.admin.socket.as_deref().unwrap_or(DEFAULT_ADMIN_SOCKET)
-    }
-
-    /// The audit record of administration actions, after the default.
-    #[must_use]
-    pub fn audit_log(&self) -> &str {
-        self.admin.audit_log.as_deref().unwrap_or(DEFAULT_AUDIT_LOG)
-    }
-
-    /// Whether the metrics endpoint is served, after the default.
-    #[must_use]
-    pub fn metrics_enabled(&self) -> bool {
-        self.metrics.enabled.unwrap_or(true)
-    }
-
-    /// The metrics endpoint's address, after the default.
-    #[must_use]
-    pub fn metrics_bind(&self) -> &str {
-        self.metrics.bind.as_deref().unwrap_or(DEFAULT_METRICS_BIND)
-    }
-
-    /// The Java node's stop grace, after the default.
-    #[must_use]
-    pub fn stop_grace_seconds(&self) -> u32 {
-        self.java
-            .stop_grace_seconds
-            .unwrap_or(DEFAULT_STOP_GRACE_SECONDS)
-    }
-
-    /// The same configuration with every default written out, so every key has a value.
-    #[must_use]
-    pub fn resolved(&self) -> Self {
-        let mut out = self.clone();
-        out.index.enabled = Some(self.index_enabled());
-        out.index.dir = Some(self.index_dir().to_owned());
-        out.index.api_bind = Some(self.index_api_bind().to_owned());
-        out.index.start = Some(self.index_start());
-        out.iroh.serve = Some(self.serve_mode());
-        out.snapshots.enabled = Some(self.snapshots_enabled());
-        out.java.health_url = Some(self.health_url().to_owned());
-        out.java.stop_grace_seconds = Some(self.stop_grace_seconds());
-        out.admin.socket = Some(self.admin_socket().to_owned());
-        out.admin.audit_log = Some(self.audit_log().to_owned());
-        out.metrics.enabled = Some(self.metrics_enabled());
-        out.metrics.bind = Some(self.metrics_bind().to_owned());
-        out
-    }
-
-    /// A configuration with every key present. Written as a struct literal without `..`, so a new
-    /// field does not compile until it is given a value here; a test refuses an `Option` left at
-    /// `None`, which would drop its key.
-    pub(crate) fn every_key() -> Self {
-        Self {
-            schema_version: crate::SCHEMA_VERSION,
-            network: Network::Localnet,
-            node_type: NodeType::Full,
-            public_http: false,
-            index: IndexSection {
-                enabled: Some(true),
-                dir: Some(String::new()),
-                api_bind: Some(String::new()),
-                start: Some(IndexStart::Genesis),
-            },
-            iroh: IrohSection {
-                serve: Some(ServeMode::Off),
-                relay: RelaySection { enabled: false },
-            },
-            archive: ArchiveSection {
-                enabled: false,
-                destinations: vec![Destination::Local],
-            },
-            snapshots: SnapshotsSection {
-                enabled: Some(false),
-            },
-            java: JavaSection {
-                dist_dir: Some(String::new()),
-                config_file: Some(String::new()),
-                environment_file: Some(String::new()),
-                health_url: Some(String::new()),
-                stop_grace_seconds: Some(0),
-                class_data_archive: Some(String::new()),
-                working_dir: Some(String::new()),
-                keystore_password_credential: Some(String::new()),
-                keystore_password_file: Some(false),
-                keystore_password_prompt: Some(false),
-            },
-            admin: AdminSection {
-                socket: Some(String::new()),
-                audit_log: Some(String::new()),
-            },
-            metrics: MetricsSection {
-                enabled: Some(true),
-                bind: Some(String::new()),
-            },
-        }
-    }
 }
 
 #[cfg(test)]
