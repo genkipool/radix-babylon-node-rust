@@ -19,6 +19,7 @@ Versión en inglés: [OFFICIAL-ISSUES.md](OFFICIAL-ISSUES.md).
 | G1 | Gateway | `at_ledger_state` por `epoch` + `round` rechaza todas las rondas salvo la primera de la época | Responde cualquier ronda |
 | G2 | Gateway | `account_address: null` da 500 en vez de 400 | 400, como si faltara el campo |
 | G3 | Gateway | El paquete Package en `state_version` 1 da 500 | No se imita (ver entrada) |
+| G4 | Gateway | Una dirección `account_` cuyos datos no miden 30 bytes da 500 (según el código, también una `identity_`) | 404 `EntityNotFoundError`, como cualquier dirección que no nombra nada |
 | N1 | Nodo | `MemoryLeakDetector` lanza `NullPointerException` en cada recolección con cualquier recolector que no sea G1 | Corregido en el fork del nodo |
 
 ---
@@ -79,6 +80,30 @@ partes del mismo Gateway, así que el 500 no es una respuesta prevista.
 **`radixd`:** no imita el 500. Hoy responde 400 a esta petición porque el índice aún no sirve
 lecturas históricas de entidades que han cambiado desde entonces; esa limitación es nuestra y
 está en la hoja de ruta.
+
+## G4 · Gateway: una dirección de cuenta de longitud errónea es un error del servidor
+
+**Visto:** 2026-12-15, Gateway público de mainnet (v1.10.7), todas las rutas con un campo de
+dirección (198 peticiones, 9 clases de dirección que pasan la validación pero no nombran nada).
+
+| Dirección (Bech32m válida, sufijo `_rdx`) | Respuesta |
+|---|---|
+| HRP de otro tipo de entidad, sin tipo, o byte de entidad que no casa con el HRP | 404 `EntityNotFoundError` |
+| la dirección de una cuenta real en mayúsculas | 404 `EntityNotFoundError` (se busca por el texto exacto) |
+| `account_rdx…` con 29 o 31 bytes | **500** `UnknownException` en todas las rutas salvo las de *key-value store* |
+| lo mismo en `/state/key-value-store/keys` y `/data` | 404 `EntityNotFoundError` |
+
+En todos los demás casos una dirección que no nombra ninguna entidad es «no encontrada», así
+que el 500 es la única respuesta que no encaja.
+
+**Causa (en el código):** cuando una dirección no está en la base de datos, `EntityQuerier`
+prueba si es una cuenta o identidad preasignada (`EntityQuerier.cs:217`, `address.Decode()`), y
+`RadixAddressCodec.DecodeEntityAddress` lanza `AddressException` si los datos no miden 30 bytes
+(`RadixAddressCodec.cs:80-82`). Nadie la captura. Las rutas de *key-value store* no pasan por
+esa búsqueda y por eso responden 404.
+
+**`radixd`:** 404 `EntityNotFoundError` con la dirección dada, como para cualquier otra
+dirección que no nombra nada; en `/state/entity/details` la dirección se omite de `items`.
 
 ## N1 · Nodo: `MemoryLeakDetector` falla con cualquier recolector que no sea G1
 

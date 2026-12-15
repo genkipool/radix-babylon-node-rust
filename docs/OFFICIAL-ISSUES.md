@@ -19,6 +19,7 @@ Spanish version: [OFFICIAL-ISSUES.es.md](OFFICIAL-ISSUES.es.md).
 | G1 | Gateway | `at_ledger_state` by `epoch` + `round` refuses every round except the first of the epoch | Answers every round |
 | G2 | Gateway | `account_address: null` gives 500 instead of 400 | 400, as for a missing field |
 | G3 | Gateway | The Package package at `state_version` 1 gives 500 | Not imitated (see entry) |
+| G4 | Gateway | An `account_` address whose data is not 30 bytes gives 500 (by the code, an `identity_` one too) | 404 `EntityNotFoundError`, as any address that names nothing |
 | N1 | Node | `MemoryLeakDetector` throws `NullPointerException` on every GC with any collector other than G1 | Fixed in the node fork |
 
 ---
@@ -79,6 +80,30 @@ elsewhere in the same Gateway, so 500 is not an intended answer.
 **`radixd`:** does not imitate the 500. Today it answers 400 for this request because the
 index does not yet serve historical reads of entities that changed since; that limitation is
 ours and is tracked in the roadmap.
+
+## G4 · Gateway: an account address of the wrong length is a server error
+
+**Seen:** 2026-12-15, public mainnet Gateway (v1.10.7), every route with an address field
+(198 requests, 9 kinds of address that pass the request validation but name nothing).
+
+| Address (valid Bech32m, `_rdx` suffix) | Answer |
+|---|---|
+| HRP of another entity kind, of none, or an entity byte that does not match the HRP | 404 `EntityNotFoundError` |
+| a real account's address in upper case | 404 `EntityNotFoundError` (the lookup is by the exact text) |
+| `account_rdx…` holding 29 or 31 bytes | **500** `UnknownException` on every route but the key-value store ones |
+| the same on `/state/key-value-store/keys` and `/data` | 404 `EntityNotFoundError` |
+
+An address that names no entity is "not found" everywhere else, so the 500 is the only answer
+that differs.
+
+**Cause (in the code):** when an address is not in the database, `EntityQuerier` tries it as a
+pre-allocated account or identity (`EntityQuerier.cs:217`, `address.Decode()`), and
+`RadixAddressCodec.DecodeEntityAddress` throws `AddressException` when the data is not 30 bytes
+(`RadixAddressCodec.cs:80-82`). Nothing catches it. The key-value store routes do not go through
+that lookup, so they answer 404.
+
+**`radixd`:** 404 `EntityNotFoundError` with the address given, as for every other address that
+names nothing; in `/state/entity/details` the address is left out of `items`.
 
 ## N1 · Node: `MemoryLeakDetector` crashes with any collector but G1
 
