@@ -2,7 +2,8 @@
 
 use radix_common::network::NetworkDefinition;
 use radix_common::prelude::{
-    BlueprintId, PackageAddress, ScryptoEncode, index_map_new, index_set_new,
+    BlueprintId, Own, PackageAddress, Reference, ScryptoCustomValueKind, ScryptoEncode, ValueKind,
+    index_map_new, index_set_new,
 };
 use radix_engine_interface::blueprints::package::{BlueprintVersion, StaticRoleDefinition};
 use radix_engine_interface::blueprints::resource::{OwnerRoleUpdater, RoleKey, RoleList};
@@ -376,4 +377,75 @@ fn a_royalty_vault_is_found_where_its_entity_keeps_it() {
     assert_eq!(royalty_vault(&store, &component, 5).unwrap(), Some(v1));
     assert_eq!(royalty_vault(&store, &package, 5).unwrap(), Some(v2));
     assert_eq!(royalty_vault(&store, &component, 1).unwrap(), None);
+}
+
+#[test]
+fn a_pool_s_state_is_the_gateway_s() {
+    // Real pools of each kind, their state built from the vaults and resources the Gateway
+    // gave for them, read back as the Gateway's JSON.
+    let recorded: Value =
+        serde_json::from_str(&radixd_testdata::text("gateway-mainnet/pool-states.json").unwrap())
+            .unwrap();
+    let network = NetworkDefinition::mainnet();
+    let enc = AddressBech32Encoder::new(&network);
+    let dec = radix_common::address::AddressBech32Decoder::new(&network);
+    let id = |address: &Value| {
+        let (_, bytes) = dec.validate_and_decode(address.as_str().unwrap()).unwrap();
+        NodeId(bytes.try_into().unwrap())
+    };
+    let reference = |address: &Value| ScryptoValue::Custom {
+        value: ScryptoCustomValue::Reference(Reference(id(address))),
+    };
+    // `Vault(Own)` and `ResourceManager(ResourceAddress)`: newtypes, one-field tuples.
+    let vault = |reference: &Value| ScryptoValue::Tuple {
+        fields: vec![ScryptoValue::Custom {
+            value: ScryptoCustomValue::Own(Own(id(&reference["entity_address"]))),
+        }],
+    };
+    let manager = |address: &Value| ScryptoValue::Tuple {
+        fields: vec![reference(address)],
+    };
+    let items = recorded["items"].as_array().unwrap();
+    assert_eq!(items.len(), 3);
+    for item in items {
+        let name = item["blueprint_name"].as_str().unwrap();
+        let state = &item["state"];
+        let vaults = match name {
+            "OneResourcePool" => vault(&state["vault"]),
+            "TwoResourcePool" => ScryptoValue::Array {
+                element_value_kind: ValueKind::Tuple,
+                elements: state["vaults"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|v| ScryptoValue::Tuple {
+                        fields: vec![reference(&v["resource_address"]), vault(&v["vault"])],
+                    })
+                    .collect(),
+            },
+            _ => ScryptoValue::Map {
+                key_value_kind: ValueKind::Custom(ScryptoCustomValueKind::Reference),
+                value_value_kind: ValueKind::Tuple,
+                entries: state["vaults"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|v| (reference(&v["resource_address"]), vault(&v["vault"])))
+                    .collect(),
+            },
+        };
+        let substate = ScryptoValue::Tuple {
+            fields: vec![vaults, manager(&state["pool_unit_resource_address"])],
+        };
+        let ours = native_state(&enc, POOL_PACKAGE, name, &field_row(&substate)).unwrap();
+        assert_eq!(ours.as_ref(), Some(state), "{name}");
+        // A state of another shape is refused, not guessed at.
+        let wrong = ScryptoValue::Tuple {
+            fields: vec![manager(&state["pool_unit_resource_address"])],
+        };
+        assert!(matches!(
+            native_state(&enc, POOL_PACKAGE, name, &field_row(&wrong)),
+            Err(DataError::Malformed)
+        ));
+    }
 }

@@ -11,3 +11,5 @@ a crate (`scripts/qa/anti-stubs.sh`).
 - `package-blueprints.jsonl.zst`, `package-codes.jsonl.zst`: `/state/package/page/blueprints` and
   `/state/package/page/codes` for every package genesis publishes, at version 9, and pages of the
   resource package (request, status, answer without its trace id).
+- `pool-states.json`: the `state` of one `OneResourcePool`, one `TwoResourcePool` and one
+  `MultiResourcePool` in `/state/entity/details` (2026-12-15).
