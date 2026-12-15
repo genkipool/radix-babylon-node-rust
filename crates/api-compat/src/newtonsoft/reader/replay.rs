@@ -17,11 +17,11 @@ impl Reader {
         };
         replay.next += 1;
         match next.token {
-            Token::StartObject | Token::StartArray => {
+            Token::StartObject | Token::StartArray | Token::StartConstructor => {
                 replay.open.push((next.line, next.position));
                 (replay.line, replay.position) = (next.line, next.position);
             }
-            Token::EndObject | Token::EndArray => {
+            Token::EndObject | Token::EndArray | Token::EndConstructor => {
                 (replay.line, replay.position) = replay.open.pop().unwrap_or_default();
             }
             _ => (replay.line, replay.position) = (next.line, next.position),

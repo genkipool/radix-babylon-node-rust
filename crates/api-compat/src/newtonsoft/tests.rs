@@ -199,3 +199,37 @@ fn a_date_reads_to_the_millisecond_with_its_offset() {
     assert_eq!(date_ms("2025-12-08T22:56:07.8x"), None);
     assert_eq!(date_ms("2025-02-29"), None);
 }
+
+/// Where the Gateway answers 500 (docs/OFFICIAL-ISSUES.md: a key 32 segments deep is left out
+/// of ModelState's validity and one deeper throws), radixd answers 400 with every error, as the
+/// Gateway does when another error comes with them.
+#[test]
+fn nesting_past_max_depth_is_a_400_with_every_error() {
+    let deep = |n: usize, inner: &str| format!("{}{inner}{}", "[".repeat(n), "]".repeat(n));
+    let only = read::<shapes::StateEntityFungiblesPageRequest>(&format!(
+        r#"{{"address":"{ACCOUNT}","x":{}}}"#,
+        deep(33, "")
+    ))
+    .unwrap_err();
+    let key = format!("x{}", "[0]".repeat(31));
+    assert_eq!(only.len(), 1);
+    assert_eq!(only[0].0, key);
+    assert!(only[0].1[0].starts_with("The reader's MaxDepth of 32 has been exceeded."));
+    // An error deeper than the limit, after it: both listed (the Gateway's 500 again).
+    let more = read::<shapes::StateEntityFungiblesPageRequest>(&format!(
+        r#"{{"address":"{ACCOUNT}","x":{}}}"#,
+        deep(33, "1 2")
+    ))
+    .unwrap_err();
+    assert_eq!(more.len(), 2, "{more:?}");
+    assert_eq!(more[0].0, key);
+    assert!(more[1].0.starts_with(&key) && more[1].0.len() > key.len());
+    // One level less reads, as the Gateway reads it.
+    assert!(
+        read::<shapes::StateEntityFungiblesPageRequest>(&format!(
+            r#"{{"address":"{ACCOUNT}","x":{}}}"#,
+            deep(31, "")
+        ))
+        .is_ok()
+    );
+}

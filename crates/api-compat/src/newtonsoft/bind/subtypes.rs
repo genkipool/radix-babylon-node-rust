@@ -203,6 +203,10 @@ enum Node {
         at: (usize, usize),
         items: Vec<Node>,
     },
+    Constructor {
+        at: (usize, usize),
+        items: Vec<Node>,
+    },
     Primitive(Replayed),
 }
 
@@ -229,6 +233,13 @@ impl Node {
                     item.flatten(out);
                 }
                 out.push(token(Token::EndArray, Val::Null, at));
+            }
+            Self::Constructor { at, items } => {
+                out.push(token(Token::StartConstructor, Val::Null, at));
+                for item in items {
+                    item.flatten(out);
+                }
+                out.push(token(Token::EndConstructor, Val::Null, at));
             }
             Self::Primitive(replayed) => out.push(replayed),
         }
@@ -297,6 +308,7 @@ impl Binder {
                 let (token, (line, position)) = match node {
                     Node::Object { at, .. } => (Token::StartObject, *at),
                     Node::Array { at, .. } => (Token::StartArray, *at),
+                    Node::Constructor { at, .. } => (Token::StartConstructor, *at),
                     Node::Primitive(_) => unreachable!("matched above"),
                 };
                 let message = format_message(
@@ -356,6 +368,21 @@ impl Binder {
                     }
                     match self.reader.token {
                         Token::EndArray => return Ok(Node::Array { at, items }),
+                        Token::Comment => {}
+                        _ => items.push(self.load()?),
+                    }
+                }
+            }
+            Token::StartConstructor => {
+                let mut items = Vec::new();
+                loop {
+                    if !self.reader.read()? {
+                        return Err(self.reader.reader_error(
+                            "Unexpected end of content while loading JConstructor.",
+                        ));
+                    }
+                    match self.reader.token {
+                        Token::EndConstructor => return Ok(Node::Constructor { at, items }),
                         Token::Comment => {}
                         _ => items.push(self.load()?),
                     }

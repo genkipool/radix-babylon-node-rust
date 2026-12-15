@@ -225,7 +225,7 @@ impl Reader {
         }
     }
 
-    /// `n`: `null`, or a `new X()` constructor, which is not read here.
+    /// `n`: `null`, or a `new X(…)` constructor.
     fn parse_value_n(&mut self) -> R<()> {
         if !self.ensure(1) {
             self.pos += 1;
@@ -235,8 +235,49 @@ impl Reader {
             next if next == u16::from(b'u') => {
                 self.parse_literal("null", Token::Null, Val::Null, "Error parsing null value.")
             }
+            next if next == u16::from(b'e') => self.parse_constructor(),
             _ => Err(self.unexpected(self.ch(self.pos))),
         }
+    }
+
+    /// `ParseConstructor`: `new`, the name (letters and digits), then `(`. The name is not
+    /// kept: no answer of the Gateway shows it.
+    fn parse_constructor(&mut self) -> R<()> {
+        if !self.match_value_with_trailing_separator("new")? {
+            return Err(self.reader_error("Unexpected content while parsing JSON."));
+        }
+        self.eat_whitespace();
+        loop {
+            let c = self.ch(self.pos);
+            if c == 0 && self.at_end(self.pos) {
+                return Err(self.reader_error("Unexpected end while parsing constructor."));
+            }
+            match c {
+                13 => self.process_carriage_return(),
+                10 => self.process_line_feed(),
+                _ if c == u16::from(b'(') => break,
+                _ if is_letter_or_digit(c) => {
+                    self.pos += 1;
+                    continue;
+                }
+                _ if c == 0 || is_white_space(c) => self.pos += 1,
+                _ => return Err(self.not_a_constructor(c)),
+            }
+            break;
+        }
+        self.eat_whitespace();
+        if self.ch(self.pos) != u16::from(b'(') {
+            return Err(self.not_a_constructor(self.ch(self.pos)));
+        }
+        self.pos += 1;
+        self.set(Token::StartConstructor)
+    }
+
+    fn not_a_constructor(&self, c: u16) -> Fail {
+        self.reader_error(&format!(
+            "Unexpected character while parsing constructor: {}.",
+            unit(c)
+        ))
     }
 
     pub(super) fn process_line_feed(&mut self) {
@@ -342,7 +383,7 @@ impl Reader {
         match char::from_u32(u32::from(c)).unwrap_or('\u{fffd}') {
             '}' | ']' | ',' | ' ' | '\t' | '\n' | '\r' | '\0' => true,
             '/' => self.ensure(1) && matches!(self.ch(self.pos + 1), 42 | 47),
-            ')' => self.state == State::Constructor,
+            ')' => matches!(self.state, State::Constructor | State::ConstructorStart),
             _ => is_white_space(c),
         }
     }

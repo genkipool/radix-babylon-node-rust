@@ -16,6 +16,7 @@ pub(super) enum Token {
     None,
     StartObject,
     StartArray,
+    StartConstructor,
     PropertyName,
     Comment,
     Integer,
@@ -32,7 +33,10 @@ pub(super) enum Token {
 
 impl Token {
     pub(super) fn is_start(self) -> bool {
-        matches!(self, Self::StartObject | Self::StartArray)
+        matches!(
+            self,
+            Self::StartObject | Self::StartArray | Self::StartConstructor
+        )
     }
 }
 
@@ -51,6 +55,7 @@ pub(super) enum State {
     ArrayStart,
     Array,
     PostValue,
+    ConstructorStart,
     Constructor,
     Finished,
 }
@@ -171,7 +176,8 @@ pub(super) enum ReadType {
     DateTime,
 }
 
-const MAX_DEPTH: usize = 64;
+/// ASP.NET Core's `MaxDepth` for its Newtonsoft input formatter (Newtonsoft's own is 64).
+const MAX_DEPTH: usize = 32;
 
 #[derive(Debug)]
 pub(super) struct Reader {
@@ -288,7 +294,10 @@ impl Reader {
         if self.current.kind == Container::None {
             return String::new();
         }
-        let inside = !matches!(self.state, State::ArrayStart | State::ObjectStart);
+        let inside = !matches!(
+            self.state,
+            State::ArrayStart | State::ObjectStart | State::ConstructorStart
+        );
         let mut out = String::new();
         for p in &self.stack {
             p.write(&mut out);
@@ -351,7 +360,7 @@ impl Reader {
             self.stack.push(outer);
             if self.depth() + 1 > MAX_DEPTH && !self.exceeded {
                 self.exceeded = true;
-                return Err(self.reader_error("The reader's MaxDepth of 64 has been exceeded."));
+                return Err(self.reader_error("The reader's MaxDepth of 32 has been exceeded."));
             }
         }
         Ok(())

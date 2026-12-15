@@ -20,6 +20,10 @@ impl Reader {
                 self.state = State::ArrayStart;
                 self.push(Container::Array)?;
             }
+            Token::StartConstructor => {
+                self.state = State::ConstructorStart;
+                self.push(Container::Constructor)?;
+            }
             Token::EndObject => self.validate_end(Container::Object, token)?,
             Token::EndArray => self.validate_end(Container::Array, token)?,
             Token::EndConstructor => self.validate_end(Container::Constructor, token)?,
@@ -117,6 +121,7 @@ impl Reader {
                 | State::Property
                 | State::Array
                 | State::ArrayStart
+                | State::ConstructorStart
                 | State::Constructor => return self.parse_value(),
                 State::Object | State::ObjectStart => return self.parse_object(),
                 State::PostValue => {
@@ -124,22 +129,9 @@ impl Reader {
                         return Ok(true);
                     }
                 }
+                // The binder never reads past the root value: the Gateway's input formatter does
+                // not look for text after it (`CheckAdditionalContent` is off).
                 State::Finished => {
-                    if self.ensure(0) {
-                        self.eat_whitespace();
-                        if self.at_end(self.pos) {
-                            self.set(Token::None)?;
-                            return Ok(false);
-                        }
-                        if self.ch(self.pos) == u16::from(b'/') {
-                            self.parse_comment(true)?;
-                            return Ok(true);
-                        }
-                        return Err(self.reader_error(&format!(
-                            "Additional text encountered after finished reading JSON content: {}.",
-                            unit(self.ch(self.pos))
-                        )));
-                    }
                     self.set(Token::None)?;
                     return Ok(false);
                 }
@@ -160,7 +152,7 @@ impl Reader {
                 }
                 self.read_as_value(kind)
             }
-            State::Finished => self.read_finished(),
+            State::Finished => self.set(Token::None),
             State::Object | State::ObjectStart => {
                 Err(self.reader_error(&format!("Unexpected state: {:?}.", self.state)))
             }
@@ -358,23 +350,5 @@ impl Reader {
         }
         self.pos = self.chars.len();
         Err(self.unexpected_end())
-    }
-
-    fn read_finished(&mut self) -> R<()> {
-        if self.ensure(0) {
-            self.eat_whitespace();
-            if self.at_end(self.pos) {
-                return Ok(());
-            }
-            if self.ch(self.pos) == u16::from(b'/') {
-                self.parse_comment(false)?;
-            } else {
-                return Err(self.reader_error(&format!(
-                    "Additional text encountered after finished reading JSON content: {}.",
-                    unit(self.ch(self.pos))
-                )));
-            }
-        }
-        self.set(Token::None)
     }
 }

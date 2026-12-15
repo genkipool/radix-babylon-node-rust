@@ -129,7 +129,8 @@ impl Reader {
         let mut at = start;
         loop {
             let c = self.ch(at);
-            if c == 0 && self.at_end(at) {
+            // `ReadNumberIntoBuffer`: a NUL ends the number, at the end of the text or inside it.
+            if c == 0 {
                 self.pos = at;
                 break;
             }
