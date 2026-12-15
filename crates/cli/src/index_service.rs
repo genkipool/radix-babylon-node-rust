@@ -26,6 +26,7 @@ use radixd_api_compat::http::{ApiState, MAX_LAG, NodeTip, router, system_now_ms}
 use radixd_config::{IndexStart, Network};
 use radixd_i18n::{Arg, Catalog};
 use radixd_index_store::Store;
+use seed::{Seed, fill};
 
 /// How often the follower asks the node again once caught up (measured: 0.1 s from the node's
 /// commit to the index's, `registro-mediciones.md`, "Retraso del índice respecto a la punta").
@@ -194,56 +195,6 @@ fn serve(listener: std::net::TcpListener, state: Arc<ApiState>, stop: Arc<Atomic
     });
 }
 
-/// Where an empty index is seeded from, and the scratch directory of the node's secondary view.
-struct Seed {
-    node_db: String,
-    secondary: String,
-}
-
-/// Seeds an empty index; whether following may start.
-fn fill(store: &Store, seed: Option<&Seed>, events: &Mutex<Vec<Event>>) -> bool {
-    let say = |e: Event| {
-        events
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(e);
-    };
-    let Some(seed) = seed else {
-        say(Event::NoNodeDb);
-        return false;
-    };
-    say(Event::Seeding {
-        node_db: seed.node_db.clone(),
-    });
-    let started = Instant::now();
-    let result = radixd_state_seed::node_db::NodeDb::open_secondary(
-        Path::new(&seed.node_db),
-        Path::new(&seed.secondary),
-    )
-    .map_err(|e| e.to_string())
-    .and_then(|view| {
-        radixd_state_seed::seed(&view, store, SEED_EPOCH_SEARCH).map_err(|e| format!("{e:?}"))
-    });
-    // The secondary's scratch files are of no use once the seed is over, whichever way.
-    let _ = std::fs::remove_dir_all(&seed.secondary);
-    match result {
-        Ok(report) => {
-            say(Event::Seeded {
-                version: report.tip,
-                seconds: started.elapsed().as_secs(),
-            });
-            true
-        }
-        Err(reason) => {
-            say(Event::SeedError {
-                node_db: seed.node_db.clone(),
-                reason,
-            });
-            false
-        }
-    }
-}
-
 /// Follows the tip until `stop`, starting again from the index's cursor after each error.
 fn follow(
     store: &Arc<Store>,
@@ -395,6 +346,9 @@ pub(crate) fn start_reported(
         }
     }
 }
+
+#[path = "index_seed.rs"]
+mod seed;
 
 #[cfg(test)]
 #[path = "index_service_tests.rs"]
