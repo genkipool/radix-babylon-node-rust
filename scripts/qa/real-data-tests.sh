@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs the tests on data saved from a real node with the larger data set: those ignored by default
-# (genesis, indexer) and those that otherwise run on the small corpus in testdata/mainnet.
+# (genesis, indexer), those that otherwise run on the small corpus in testdata/mainnet, and the
+# comparisons with every answer recorded from the mainnet Gateway.
 #
 # DATA_DIR layout (all files saved from a mainnet node, in the forms the tests document):
 #   n10a-575632398.b64.json   one N10a page starting at version 575632398
@@ -20,6 +21,9 @@ if [ ! -d "$D" ]; then
     exit 1
 fi
 D=$(cd "$D" && pwd) || exit 1
+# Answers recorded from the mainnet Gateway (`RADIXD_RECORDINGS`, default ../gateway-recordings):
+# only the api-compat tests read them, and the CLI refuses unknown RADIXD_* variables.
+REC=${RADIXD_RECORDINGS:-../gateway-recordings}
 unset RADIXD_RECORDINGS
 list() { ls "$@" 2>/dev/null | sort -V | paste -sd,; }
 fail=0
@@ -73,4 +77,11 @@ run "fees and vault balances match the node" RADIXD_N10A_PAGES="$n" RADIXD_OFFIC
 run "balance changes match the node" \
     RADIXD_N10A_PAGES="$n" RADIXD_BALANCE_PAGES="$b" RADIXD_VAULT_SEED="$D/fee2/seed.json" \
     cargo test -q -p radixd-ingest -- --include-ignored entity_changes_match
+if [ -d "$REC" ]; then
+    run "answers recorded from the mainnet Gateway come out the same" \
+        RADIXD_RECORDINGS="$(cd "$REC" && pwd)" cargo test -q -p radixd-api-compat -- recorded the_gateway_status_names_radixd
+else
+    fail=1
+    echo "NOT RUN: no recorded Gateway answers (set RADIXD_RECORDINGS to their directory)"
+fi
 exit $fail
