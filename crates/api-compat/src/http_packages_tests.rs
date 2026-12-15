@@ -230,3 +230,101 @@ fn before_a_package_exists_answers_entity_not_found() {
 
 #[path = "http_created_tests.rs"]
 mod created;
+
+/// `/state/entity/details` at the end of genesis for a sample of what genesis creates (the
+/// faucet and genesis helper, the consensus manager, the transaction tracker, packages,
+/// resources, validators and accounts), every opt-in on, at both aggregation levels, as the
+/// mainnet Gateway answered (`entity-details-genesis.jsonl.zst`, `details_genesis_probe.py`).
+#[test]
+fn genesis_entity_details_answer_as_the_mainnet_gateway() {
+    let recorded = radixd_testdata::read(
+        radixd_testdata::mainnet_dir().join("../gateway-mainnet/entity-details-genesis.jsonl.zst"),
+    )
+    .unwrap();
+    let cases: Vec<Value> = String::from_utf8(recorded)
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    let dir = tempfile::tempdir().unwrap();
+    let store = genesis_index(dir.path());
+    let (sender, seen) = std::sync::mpsc::channel();
+    with_mainnet_server(store, move |base| {
+        let (mut items, mut differences) = (0, Vec::new());
+        for case in &cases {
+            let (status, mut got) = post_to(base, "/state/entity/details", &case["request"]);
+            let mut want = case["answer"].clone();
+            assert_eq!(u64::from(status), case["status"].as_u64().unwrap());
+            for body in [&mut got, &mut want] {
+                if let Some(o) = body.as_object_mut() {
+                    o.remove("trace_id");
+                    o.remove("ledger_state");
+                }
+            }
+            let (got, want) = (&got["items"], &want["items"]);
+            for (ours, theirs) in got.as_array().unwrap().iter().zip(want.as_array().unwrap()) {
+                let level = case["request"]["aggregation_level"].as_str().unwrap();
+                let at = format!("{level} {}", theirs["address"].as_str().unwrap());
+                json_differences(&at, ours, theirs, &mut differences);
+                items += 1;
+            }
+            assert_eq!(
+                got.as_array().unwrap().len(),
+                want.as_array().unwrap().len()
+            );
+        }
+        sender.send((cases.len(), items, differences)).unwrap();
+    });
+    let (cases, items, differences) = seen.recv().unwrap();
+    assert_eq!((cases, items), (6, 94));
+    // Not served yet (listed in the F2 log as pending): packages' code, schemas and blueprints,
+    // resources' native details and supply counters, the consensus manager's and transaction
+    // tracker's details. Pinned by field and count: anything else, or more of these, fails;
+    // serving one of them means removing it here.
+    let pending = |d: &&String| {
+        let field = d.split(": ").next().unwrap();
+        let field = &field[field.find('.').unwrap()..];
+        [
+            ".details.vm_type",
+            ".details.schemas",
+            ".details.codes",
+            ".details.code_hex",
+            ".details.code_hash_hex",
+            ".details.blueprints",
+            ".details.native_resource_details",
+            ".details.total_supply",
+            ".details.total_minted",
+            ".details.total_burned",
+        ]
+        .contains(&field)
+            || (field == ".details"
+                && (d.contains(" consensusmanager_rdx1") || d.contains(" transactiontracker_rdx1")))
+    };
+    let other: Vec<&String> = differences.iter().filter(|d| !pending(d)).collect();
+    assert_eq!(other, Vec::<&String>::new());
+    assert_eq!(differences.len(), 232);
+}
+
+/// Where two JSON values differ, one line per path (an object's keys in either, an array's
+/// items by index).
+fn json_differences(path: &str, ours: &Value, theirs: &Value, out: &mut Vec<String>) {
+    match (ours, theirs) {
+        (Value::Object(a), Value::Object(b)) => {
+            let keys: std::collections::BTreeSet<&String> = a.keys().chain(b.keys()).collect();
+            for k in keys {
+                let (x, y) = (a.get(k), b.get(k));
+                match (x, y) {
+                    (Some(x), Some(y)) => json_differences(&format!("{path}.{k}"), x, y, out),
+                    _ => out.push(format!("{path}.{k}: ours {x:?}, gateway {y:?}")),
+                }
+            }
+        }
+        (Value::Array(a), Value::Array(b)) if a.len() == b.len() => {
+            for (i, (x, y)) in a.iter().zip(b).enumerate() {
+                json_differences(&format!("{path}[{i}]"), x, y, out);
+            }
+        }
+        _ if ours != theirs => out.push(format!("{path}: ours {ours}, gateway {theirs}")),
+        _ => {}
+    }
+}

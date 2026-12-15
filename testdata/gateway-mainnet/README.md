@@ -13,3 +13,6 @@ a crate (`scripts/qa/anti-stubs.sh`).
   resource package (request, status, answer without its trace id).
 - `pool-states.json`: the `state` of one `OneResourcePool`, one `TwoResourcePool` and one
   `MultiResourcePool` in `/state/entity/details` (2026-12-15).
+- `entity-details-genesis.jsonl.zst`: `/state/entity/details` at version 9 (end of genesis) for 47
+  entities genesis creates, every opt-in on, at both aggregation levels (request, status, answer
+  without its trace id; 2026-12-15).
