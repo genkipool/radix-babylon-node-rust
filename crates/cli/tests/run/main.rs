@@ -9,6 +9,7 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
+mod probe;
 mod service;
 
 fn fake_node(dir: &std::path::Path, script: &str) {
@@ -25,6 +26,11 @@ fn radixd(dir: &std::path::Path, grace: u32) -> Child {
 
 /// `radixd run` on a fake node; `index` is added to the `[index]` table.
 fn radixd_with_index(dir: &std::path::Path, grace: u32, index: &str) -> Child {
+    radixd_with(dir, grace, index, "http://127.0.0.1:9/system/health")
+}
+
+/// The same, probing the node's health at `health_url`.
+fn radixd_with(dir: &std::path::Path, grace: u32, index: &str, health_url: &str) -> Child {
     let env_file = dir.join("environment");
     std::fs::write(&env_file, "# fake\nFAKE_FLAG=\"on\"\n").unwrap();
     let config = dir.join("radixd.toml");
@@ -33,7 +39,7 @@ fn radixd_with_index(dir: &std::path::Path, grace: u32, index: &str) -> Child {
         format!(
             "schema_version = 1\nnetwork = \"localnet\"\nnode_type = \"full\"\n[java]\n\
              dist_dir = \"{d}\"\nconfig_file = \"{d}/node.config\"\nenvironment_file = \"{e}\"\n\
-             health_url = \"http://127.0.0.1:9/system/health\"\nstop_grace_seconds = {grace}\n\
+             health_url = \"{health_url}\"\nstop_grace_seconds = {grace}\n\
              [admin]\nsocket = \"{d}/admin.sock\"\n\
              [index]\ndir = \"{d}/index\"\napi_bind = \"127.0.0.1:0\"\n{index}",
             d = dir.display(),

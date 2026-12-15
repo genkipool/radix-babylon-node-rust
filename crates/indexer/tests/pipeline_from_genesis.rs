@@ -11,6 +11,14 @@ use radixd_index_store::{Store, Table};
 use radixd_indexer::Pipeline;
 use radixd_ledger_source::Transaction;
 
+/// Mainnet's genesis (versions 1 to 9) from the corpus every `cargo test` has.
+fn genesis() -> Vec<Transaction> {
+    let body = radixd_testdata::read(radixd_testdata::mainnet("genesis-1")).unwrap();
+    radixd_ledger_source::parse_page(&body, 1, 1000, 1 << 30)
+        .unwrap()
+        .transactions
+}
+
 fn transactions() -> Vec<Transaction> {
     let mut out = Vec::new();
     for path in std::env::var("RADIXD_N10A_PAGES")
@@ -99,4 +107,61 @@ fn verified_indexing_survives_a_restart() {
         took.as_secs_f64(),
         txs.len() as f64 / took.as_secs_f64()
     );
+}
+
+/// Genesis indexed in one page and in pages of 4 with a reopen between them: the same tables;
+/// a page given again writes nothing; a transaction changed by one byte is refused.
+#[test]
+fn genesis_is_verified_and_indexed_the_same_in_any_pages() {
+    let txs = genesis();
+    assert_eq!(txs.len(), 9);
+    let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let whole = Arc::new(Store::open(a.path(), false).unwrap());
+    let mut pipeline = Pipeline::resume(whole.clone(), 16).unwrap();
+    assert_eq!(pipeline.wanted_from(), 1);
+    let fed = pipeline.take_page(&txs).unwrap();
+    assert_eq!((fed.verified, fed.written), (9, 9));
+    assert_eq!(whole.cursor().unwrap(), Some(9));
+    assert_eq!(
+        pipeline.links_in_memory().0,
+        0,
+        "nothing held once committed"
+    );
+    // No epoch ends in genesis: a reopen verifies again from before it.
+    assert_eq!(
+        whole.lookup(Table::Checkpoint, b"epoch_start").unwrap(),
+        None
+    );
+
+    let store = Arc::new(Store::open(b.path(), false).unwrap());
+    let mut first = Pipeline::resume(store.clone(), 16).unwrap();
+    assert_eq!(first.take_page(&txs[..4]).unwrap().written, 4);
+    drop(first);
+    let mut reopened = Pipeline::resume(store.clone(), 16).unwrap();
+    assert_eq!(reopened.wanted_from(), 1);
+    let fed = reopened.take_page(&txs).unwrap();
+    assert_eq!((fed.verified, fed.written), (9, 5));
+    assert_eq!(dump(&whole), dump(&store));
+
+    // A page already in the tables: verified again, nothing written.
+    let before = dump(&whole);
+    let fed = Pipeline::resume(whole.clone(), 16)
+        .unwrap()
+        .take_page(&txs)
+        .unwrap();
+    assert_eq!((fed.verified, fed.written), (9, 0));
+    assert_eq!(dump(&whole), before);
+
+    // One byte changed in the next transaction's payload: refused, nothing written.
+    let c = tempfile::tempdir().unwrap();
+    let empty = Arc::new(Store::open(c.path(), false).unwrap());
+    let mut bad = txs[..2].to_vec();
+    let last = bad[1].raw.len() - 1;
+    bad[1].raw[last] ^= 1;
+    let refused = Pipeline::resume(empty.clone(), 16).unwrap().take_page(&bad);
+    assert!(
+        matches!(refused, Err(radixd_indexer::PipelineError::Verify(_))),
+        "{refused:?}"
+    );
+    assert_eq!(empty.cursor().unwrap(), None);
 }
