@@ -176,9 +176,9 @@ pub(super) async fn touched_at(State(api): State<Arc<ApiState>>, body: Bytes) ->
             let Some(address) = item.get(json).and_then(Value::as_str) else {
                 return invalid(one(&path, "must not be empty"));
             };
-            match decode_address(address, &path, &api.network) {
-                Ok(node) => one_pair.push((node, address.to_owned())),
-                Err(refusal) => return refusal,
+            match decode_address(address, &api.network) {
+                Some(node) => one_pair.push((node, address.to_owned())),
+                None => return entity_not_found(address),
             }
         }
         asked.push(one_pair);

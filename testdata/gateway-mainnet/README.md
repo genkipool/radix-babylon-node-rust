@@ -16,3 +16,9 @@ a crate (`scripts/qa/anti-stubs.sh`).
 - `entity-details-genesis.jsonl.zst`: `/state/entity/details` at version 9 (end of genesis) for 47
   entities genesis creates, every opt-in on, at both aggregation levels (request, status, answer
   without its trace id; 2026-12-15).
+- `sbor-roundtrip.jsonl.zst`: 317 real SBOR values (keys and values of key-value stores,
+  non-fungible data) with the `programmatic_json` and `raw_hex` the Gateway wrote for each
+  (2026-12-15).
+- `address-edges.jsonl.zst`: addresses the request validation lets through but that name no
+  entity (HRP of another kind or of none, mismatched entity byte, upper case, 29 or 31 bytes)
+  on every route with an address, and the Gateway's answer to each (2026-12-15).

@@ -24,7 +24,8 @@ pub(super) struct Asked {
     pub(super) details: DetailsOptIns,
 }
 
-/// `addresses`: 1 to 20, each a valid address of this network.
+/// `addresses`: 1 to 20, each a valid address of this network; those that name no entity (see
+/// [`decode_address`]) are left out, as the Gateway leaves them out of its answer.
 pub(super) fn parse_addresses(value: &Value, api: &ApiState) -> Result<Vec<NodeId>, Response> {
     let empty = || invalid(one("Addresses", "'Addresses' must not be empty."));
     let Some(list) = value.get("addresses").and_then(Value::as_array) else {
@@ -48,7 +49,7 @@ pub(super) fn parse_addresses(value: &Value, api: &ApiState) -> Result<Vec<NodeI
                 path,
                 errors: vec!["'Addresses' must not be empty.".into()],
             }),
-            Some(text) => nodes.push(decode_address(text, &path, &api.network)?),
+            Some(text) => nodes.extend(decode_address(text, &api.network)),
         }
     }
     if errors.is_empty() {

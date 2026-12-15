@@ -20,6 +20,7 @@ use serde_json::{Value, json};
 
 use super::{ApiState, router};
 
+mod address_edges;
 mod details;
 mod ids;
 mod kv;
@@ -144,6 +145,33 @@ fn with_server_at(
     node_tip: Option<Arc<super::NodeTip>>,
     client: impl FnOnce(&str) + Send + 'static,
 ) {
+    serve(
+        store,
+        NetworkDefinition::stokenet(),
+        max_lag,
+        now_ms,
+        node_tip,
+        client,
+    );
+}
+
+/// [`with_server`] on `network`.
+fn with_server_on(
+    store: Store,
+    network: NetworkDefinition,
+    client: impl FnOnce(&str) + Send + 'static,
+) {
+    serve(store, network, None, || 0, None, client);
+}
+
+fn serve(
+    store: Store,
+    network: NetworkDefinition,
+    max_lag: Option<std::time::Duration>,
+    now_ms: fn() -> i64,
+    node_tip: Option<Arc<super::NodeTip>>,
+    client: impl FnOnce(&str) + Send + 'static,
+) {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -153,7 +181,7 @@ fn with_server_at(
         let base = format!("http://{}", listener.local_addr().unwrap());
         let app = router(Arc::new(ApiState {
             store: Arc::new(store),
-            network: NetworkDefinition::stokenet(),
+            network,
             max_lag,
             now_ms,
             node_tip,

@@ -33,72 +33,33 @@ pub(super) const RESOURCE_ADDRESS: AddressField =
 
 pub(super) const VAULT_ADDRESS: AddressField = ("vault_address", "VaultAddress", "Vault Address");
 
-/// A required address field, refused as the Gateway's validators refuse it: null or blank is
-/// "empty" (blank is also not an address), an address of another network says so.
+/// A required address field, already checked by the request validation (see [`shapes`]): its
+/// entity, or the Gateway's 404 where the text is no entity's address (see [`decode_address`]).
 pub(super) fn parse_address(
     value: &Value,
-    (field, path, words): AddressField,
+    (field, _, _): AddressField,
     network: &NetworkDefinition,
 ) -> Result<(NodeId, String), Response> {
-    let Some(address) = value.get(field) else {
-        return Err(invalid(one(
-            field,
-            format!("Required property '{field}' not found in JSON."),
-        )));
-    };
-    let empty = format!("'{words}' must not be empty.");
-    let not_bech32 = format!("'{path}' must be a valid Bech32M-encoded RadixAddress.");
-    let address = match address {
-        Value::String(text) if text.trim().is_empty() => {
-            return Err(invalid(vec![ValidationError {
-                path: path.into(),
-                errors: vec![empty, not_bech32],
-            }]));
-        }
-        Value::String(text) => text,
-        // The shape check lets only strings and null through.
-        _ => return Err(invalid(one(path, empty))),
-    };
-    Ok((decode_address(address, path, network)?, address.to_owned()))
+    let address = value.get(field).and_then(Value::as_str).unwrap_or_default();
+    decode_address(address, network)
+        .map(|node| (node, address.to_owned()))
+        .ok_or_else(|| entity_not_found(address))
 }
 
-/// An address's node, refused as the Gateway's `RadixAddressValidator` refuses it (`path` both
-/// where and what in its messages).
-pub(super) fn decode_address(
-    address: &str,
-    path: &str,
-    network: &NetworkDefinition,
-) -> Result<NodeId, Response> {
-    let not_bech32 = format!("'{path}' must be a valid Bech32M-encoded RadixAddress.");
-    let Ok((_, bytes)) = AddressBech32Decoder::new(network).validate_and_decode(address) else {
-        let elsewhere = [
-            NetworkDefinition::mainnet(),
-            NetworkDefinition::stokenet(),
-            NetworkDefinition::simulator(),
-        ]
-        .iter()
-        .any(|n| {
-            AddressBech32Decoder::new(n)
-                .validate_and_decode(address)
-                .is_ok()
-        });
-        let message = if elsewhere {
-            format!(
-                "'{path}' doesn't belong to this network. Expected network Hrp suffix: {}",
-                network.hrp_suffix
-            )
-        } else {
-            not_bech32
-        };
-        return Err(invalid(one(path, message)));
-    };
-    let bad = || {
-        invalid(one(
-            path,
-            format!("'{path}' must be a valid Bech32M-encoded RadixAddress."),
-        ))
-    };
-    Ok(NodeId(bytes.try_into().map_err(|_| bad())?))
+/// The entity an address names. The Gateway finds an entity by its address's exact text, so
+/// what the request validation lets through (Bech32m with this network's HRP suffix) but is
+/// not an entity's canonical address names nothing: an HRP of another kind or of none, an
+/// entity byte of another kind, upper case. Data that is not 30 bytes names nothing either (the
+/// Gateway fails with a 500 there; see docs/OFFICIAL-ISSUES.md).
+pub(super) fn decode_address(address: &str, network: &NetworkDefinition) -> Option<NodeId> {
+    let (_, bytes) = AddressBech32Decoder::new(network)
+        .validate_and_decode(address)
+        .ok()?;
+    let node = NodeId(bytes.try_into().ok()?);
+    let canonical = AddressBech32Encoder::new(network)
+        .encode(node.as_bytes())
+        .ok()?;
+    (canonical == address).then_some(node)
 }
 
 /// `at_ledger_state`: absent or null for the top, else the selector the request validation let
