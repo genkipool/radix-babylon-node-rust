@@ -1,0 +1,297 @@
+use super::*;
+
+/// A global entity's row, when `key` is its `TypeInfo`: dated by that leaf (its creation).
+fn global_row(
+    node: &NodeDb,
+    tip: u64,
+    key: &[u8],
+    out: &mut Chunked<'_>,
+    report: &mut SeedReport,
+) -> Result<(), SeedFailure> {
+    if let Some(entity) = global_entity(key)? {
+        report.global_entities += 1;
+        let created = node.upsert_version(tip, creation_leaf(&entity))?;
+        out.push((
+            Table::GlobalEntity,
+            entity.as_bytes().to_vec(),
+            created.to_be_bytes().to_vec(),
+        ))?;
+    }
+    Ok(())
+}
+
+/// The rows of a global entity's substates: its creation, and the substates details read.
+pub(super) fn entity_rows(
+    node: &NodeDb,
+    tip: u64,
+    substate: (&[u8], &[u8]),
+    out: &mut Chunked<'_>,
+    report: &mut SeedReport,
+) -> Result<(), SeedFailure> {
+    global_row(node, tip, substate.0, out, report)?;
+    details_row(node, tip, substate, out, report)
+}
+
+/// A substate entity details read, when `key` is one: as stored, at its leaf's version.
+fn details_row(
+    node: &NodeDb,
+    tip: u64,
+    (key, value): (&[u8], &[u8]),
+    out: &mut Chunked<'_>,
+    report: &mut SeedReport,
+) -> Result<(), SeedFailure> {
+    if let Some((entity, partition, kept, sort)) = details_substate(key)? {
+        report.details_substates += 1;
+        let written = node.upsert_version(tip, (node_key(&entity), partition, sort))?;
+        out.push((
+            Table::Substate,
+            substate_key(entity.as_bytes(), partition, &kept, written),
+            value.to_vec(),
+        ))?;
+    }
+    Ok(())
+}
+
+/// The passes over the written tables: versions checked against the receipts, then the rows
+/// derived from them (mint order, history base, vault creation order).
+pub(super) fn check_and_derive(
+    node: &NodeDb,
+    store: &Store,
+    rewrite_scan: u64,
+    first_sighting_scan: u64,
+    threads: usize,
+    report: &mut SeedReport,
+) -> Result<(), SeedFailure> {
+    let started = Instant::now();
+    verify_step(report, "balance versions", |r| {
+        verify_balance_versions(node, store, rewrite_scan, r)
+    })?;
+    verify_step(report, "location versions", |r| {
+        verify_location_versions(node, store, rewrite_scan, r)
+    })?;
+    verify_step(report, "mint and data versions", |r| {
+        verify_mint_versions(node, store, rewrite_scan, r)
+    })?;
+    verify_step(report, "key-value versions", |r| {
+        kv_seed::verify_versions(node, store, first_sighting_scan, scan_threads(threads), r)
+    })?;
+    verify_step(report, "lockers", |r| lockers_seed::write_lockers(store, r))?;
+    verify_step(report, "blueprint order", |r| {
+        blueprints_seed::write_blueprint_touches(node, store, r)
+    })?;
+    verify_step(report, "code order", |r| {
+        codes_seed::write_code_touches(node, store, r)
+    })?;
+    verify_step(report, "mint order", |_| write_mint_order(store))?;
+    verify_step(report, "history base", |_| write_history_base(store))?;
+    report.verify_time = started.elapsed();
+
+    let started = Instant::now();
+    fill_creation_order(node, store, report)?;
+    report.creation_order_time = started.elapsed();
+    Ok(())
+}
+
+/// An id's entry in its resource's data: its `nf_mint` row, at the leaf's version (the mint's,
+/// unless the entry was written since: a data update, a burn; checked against the receipts
+/// later), pushed here; and for a burned id its `nf_location` row, given back.
+/// The rows of a schema, of a blueprint's named types, or of a resource's data type.
+pub(super) fn type_rows(
+    fact: VaultFact,
+    out: &mut Chunked<'_>,
+    report: &mut SeedReport,
+) -> Result<(), SeedFailure> {
+    let row = match fact {
+        VaultFact::Schema { node, hash, schema } => {
+            report.schemas += 1;
+            (
+                Table::Schema,
+                [node.as_bytes(), &hash.0.0[..]].concat(),
+                schema,
+            )
+        }
+        VaultFact::BlueprintTypes {
+            package,
+            blueprint,
+            types,
+        } => {
+            for (name, ScopedTypeId(hash, type_id)) in types {
+                report.blueprint_types += 1;
+                out.push((
+                    Table::BlueprintType,
+                    blueprint_type_key(package.as_bytes(), &blueprint, &name),
+                    [&hash.0.0[..], &scrypto_encode(&type_id).unwrap_or_default()].concat(),
+                ))?;
+            }
+            return Ok(());
+        }
+        VaultFact::DataType {
+            resource,
+            data_type,
+        } => {
+            report.nf_data_types += 1;
+            (
+                Table::NfDataType,
+                resource.as_bytes().to_vec(),
+                scrypto_encode(&data_type).unwrap_or_default(),
+            )
+        }
+        VaultFact::IdType { resource, id_type } => (
+            Table::NfIdType,
+            resource.as_bytes().to_vec(),
+            scrypto_encode(&id_type).unwrap_or_default(),
+        ),
+        VaultFact::KvType { store, types } => {
+            report.kv_types += 1;
+            (
+                Table::KvType,
+                store.as_bytes().to_vec(),
+                scrypto_encode(&types).unwrap_or_default(),
+            )
+        }
+        _ => return Ok(()),
+    };
+    out.push(row)?;
+    Ok(())
+}
+
+pub(super) fn data_rows(
+    node: &NodeDb,
+    tip: u64,
+    DataEntry {
+        resource,
+        id,
+        sort,
+        burned,
+        payload,
+    }: DataEntry,
+    out: &mut Chunked<'_>,
+    report: &mut SeedReport,
+) -> Result<(), SeedFailure> {
+    let leaf = node.upsert_version(tip, (node_key(&resource), NF_DATA_PARTITION, sort))?;
+    let key = [resource.as_bytes(), &id[..]].concat();
+    // The data as it stands, at its leaf's version until the mint check dates its last real
+    // write; earlier values are not in the node's state.
+    out.push((
+        Table::NfData,
+        nf_data_key(resource.as_bytes(), &id, leaf),
+        nf_data_value(payload.as_deref()),
+    ))?;
+    report.nf_minted += 1;
+    out.push((
+        Table::NfMint,
+        key.clone(),
+        nf_mint_value(leaf, MINT_PLACE_UNKNOWN),
+    ))?;
+    if burned {
+        report.nf_burned += 1;
+        out.push((Table::NfLocation, key, nf_location_value(leaf, None)))?;
+    }
+    Ok(())
+}
+
+/// Writes one vault's ids, each first seen at its leaf's version; ids sharing a version are
+/// ordered as that receipt lists them entering the vault.
+/// Adds an id to the vault being gathered; when it is another vault's, starts that vault and
+/// gives back the finished one.
+pub(super) fn gather_id(
+    ids: &mut Option<VaultIds>,
+    last_resource: Option<(NodeId, NodeId)>,
+    vault: NodeId,
+    id: (Vec<u8>, Vec<u8>),
+) -> Option<VaultIds> {
+    match ids {
+        Some((current, _, held)) if *current == vault => {
+            held.push(id);
+            None
+        }
+        _ => {
+            let resource = last_resource.and_then(|(v, r)| (v == vault).then_some(r));
+            ids.replace((vault, resource, vec![id]))
+        }
+    }
+}
+
+pub(super) fn write_vault_ids(
+    node: &NodeDb,
+    tip: u64,
+    (vault, resource, held): VaultIds,
+    out: &mut Chunked<'_>,
+    report: &mut SeedReport,
+) -> Result<(), SeedFailure> {
+    let key = node_key(&vault);
+    let mut by_version: BTreeMap<u64, Vec<Vec<u8>>> = BTreeMap::new();
+    for (id, sort) in held {
+        let version = node.upsert_version(tip, (key.clone(), ID_INDEX_PARTITION, sort))?;
+        by_version.entry(version).or_default().push(id);
+    }
+    for (version, mut group) in by_version {
+        let placed: Vec<(Vec<u8>, u32)> = if group.len() == 1 {
+            group.into_iter().map(|id| (id, 0)).collect()
+        } else {
+            match id_order(node, version, &vault)? {
+                Some(order) if group.iter().all(|id| order.contains_key(id)) => {
+                    report.nf_id_ties_ordered += group.len() as u64;
+                    group
+                        .into_iter()
+                        .map(|id| {
+                            let place = order.get(&id).copied().unwrap_or(UNKNOWN_ID_PLACE);
+                            (id, place)
+                        })
+                        .collect()
+                }
+                _ => {
+                    report.nf_id_ties_unknown += group.len() as u64;
+                    group.sort();
+                    (UNKNOWN_ID_PLACE..)
+                        .zip(group)
+                        .map(|(p, id)| (id, p))
+                        .collect()
+                }
+            }
+        };
+        for (id, place) in placed {
+            report.nf_ids += 1;
+            out.push((
+                Table::NfEntry,
+                [vault.as_bytes(), &id[..]].concat(),
+                nf_entry_value(version, place, true),
+            ))?;
+            out.push((
+                Table::NfOrder,
+                nf_order_key(vault.as_bytes(), version, place),
+                nf_order_value(true, &id),
+            ))?;
+            match resource {
+                Some(resource) => out.push((
+                    Table::NfLocation,
+                    [resource.as_bytes(), &id[..]].concat(),
+                    nf_location_value(version, Some(vault.as_bytes())),
+                ))?,
+                None => report.nf_ids_without_resource += 1,
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The ids entering `vault` at `version`, each with its place in the receipt's order; `None`
+/// when the receipt is pruned.
+fn id_order(
+    node: &NodeDb,
+    version: u64,
+    vault: &NodeId,
+) -> Result<Option<std::collections::HashMap<Vec<u8>, u32>>, SeedFailure> {
+    let Some(receipt) = decoded_receipt(node, version)? else {
+        return Ok(None);
+    };
+    let changes = vault_id_changes(&receipt)
+        .map_err(|e| SeedFailure::Rule(SeedError::Receipt(format!("{version}: {e:?}"))))?;
+    Ok(Some(
+        (0u32..)
+            .zip(changes.into_iter().filter(|c| c.deposited))
+            .filter(|(_, c)| c.vault == *vault)
+            .map(|(place, c)| (c.key, place))
+            .collect(),
+    ))
+}
