@@ -113,16 +113,17 @@ pub(super) fn double_to_int64(value: f64) -> Option<i64> {
 }
 
 /// `double.ToString()` in .NET Core 3+: the shortest text that reads back, in scientific
-/// notation when the exponent is below -5 or 15 and above.
+/// notation when the exponent is below -5 or 15 and above. The Gateway runs with the invariant
+/// culture, so infinities are `Infinity` and `-Infinity`, not `∞` (recorded on mainnet).
 pub(super) fn double_to_string(value: f64) -> String {
     if value.is_nan() {
         return "NaN".into();
     }
     if value.is_infinite() {
         return if value > 0.0 {
-            "∞".into()
+            "Infinity".into()
         } else {
-            "-∞".into()
+            "-Infinity".into()
         };
     }
     if value == 0.0 {

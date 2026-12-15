@@ -14,8 +14,9 @@ fn read<T: Shape>(body: &str) -> Result<Value, ModelErrors> {
 }
 
 /// The Gateway's answers (mainnet, 1.10.7) to odd bodies on every route, recorded with
-/// `newtonsoft_probe.py` (`key_json` cases with `keyjson_probe.py`): the errors it listed (in
-/// its order), or null where it read the body.
+/// `newtonsoft_probe.py` (`key_json` cases with `keyjson_probe.py`; escapes, numbers, literals,
+/// comments and nesting, labelled `reader …`, with `reader_probe.py` on 2026-12-15): the errors it
+/// listed (in its order), or null where it read the body.
 static GATEWAY_ANSWERS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
     radixd_testdata::text("gateway-mainnet/request-answers.jsonl").unwrap()
 });

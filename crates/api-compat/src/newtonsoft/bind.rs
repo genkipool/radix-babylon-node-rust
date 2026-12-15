@@ -149,7 +149,11 @@ impl Binder {
 
     /// The input formatter's `ErrorHandler`: the key is the error's path, with the member (a
     /// property name) added for a `JsonSerializationException` unless the path already ends
-    /// with it.
+    /// with it. An error already listed under the same key with the same text (the same failure
+    /// met again while the error passes up, or a reader stuck at one place) is not listed again:
+    /// in the 1 262 keys recorded from the Gateway none repeats a message, and `["a" "b"]` as
+    /// strings lists its reader error once though Newtonsoft meets it twice before "Infinite loop
+    /// detected" (recorded on mainnet, `reader nest …` cases).
     fn record(&mut self, member: Option<&str>, fail: Fail) {
         let mut path = self.reader.path();
         if let Some(member) = member.filter(|_| fail.serialization) {
@@ -170,7 +174,13 @@ impl Binder {
                 };
             }
         }
-        self.errors.push((path, fail.message));
+        if !self
+            .errors
+            .iter()
+            .any(|(p, m)| *p == path && *m == fail.message)
+        {
+            self.errors.push((path, fail.message));
+        }
     }
 
     /// `HandleError`: past the value that failed, back to `depth`.
