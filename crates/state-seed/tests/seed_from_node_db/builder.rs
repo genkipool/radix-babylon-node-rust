@@ -278,20 +278,6 @@ pub(crate) fn raw_transaction(version: u64) -> Vec<u8> {
     }
 }
 
-pub(crate) fn identifiers(version: u64) -> Vec<u8> {
-    let ids = CommittedTransactionIdentifiersV2 {
-        transaction_hashes: LedgerTransactionHashesV2 {
-            ledger_transaction_hash: LedgerTransactionHash(Hash([9; 32])),
-            kinded: KindedTransactionHashesV2::RoundUpdateV1 {
-                round_update_hash: RoundUpdateTransactionHash(Hash([8; 32])),
-            },
-        },
-        resultant_ledger_hashes: roots(u8::try_from(version).unwrap()),
-        proposer_timestamp_ms: 0,
-    };
-    scrypto_encode(&VersionedCommittedTransactionIdentifiers::from(ids)).unwrap()
-}
-
 pub(crate) fn ancestry(parent: NodeId, partition: u8, root: NodeId) -> Vec<u8> {
     let record = AncestryRecordV1 {
         parent: SubstateReference(parent, PartitionNumber(partition), SubstateKey::Field(0)),
