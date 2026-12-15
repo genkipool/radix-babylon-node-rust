@@ -94,7 +94,7 @@ fn entries_touches_definitions_and_balances() {
         vec![
             (
                 Table::LockerEntry,
-                key.clone(),
+                key.to_vec(),
                 [&10u64.to_be_bytes()[..], kv.as_bytes()].concat(),
             ),
             def(10, 0, &v1),

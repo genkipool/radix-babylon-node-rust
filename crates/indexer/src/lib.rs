@@ -3,6 +3,7 @@
 
 mod account_rules;
 mod lockers;
+pub use lockers::{Pair as LockerPair, locker_pair};
 mod metadata;
 mod pipeline;
 

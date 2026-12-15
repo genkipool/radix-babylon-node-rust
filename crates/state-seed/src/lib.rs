@@ -12,7 +12,7 @@ pub mod rules;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::{Duration, Instant};
 
-use radix_common::prelude::{EntityType, NodeId, ScopedTypeId, scrypto_encode};
+use radix_common::prelude::{NodeId, ScopedTypeId, scrypto_encode};
 
 use radixd_index_store::{
     MINT_PLACE_UNKNOWN, Store, StoreError, Table, blueprint_type_key, decode_entity_vault,
@@ -22,7 +22,7 @@ use radixd_index_store::{
 };
 use radixd_indexer::seed_end;
 use radixd_ingest::{
-    burned_ids, minted_ids, nf_data_writes, storage_order_place, vault_creation_order,
+    burned_ids, is_account, minted_ids, nf_data_writes, storage_order_place, vault_creation_order,
     vault_id_changes,
 };
 use radixd_ledger_types::{LedgerHashes, RoundInfo, round_update};
@@ -905,17 +905,6 @@ fn global_root(store: &Store, node: &NodeId) -> Result<Option<NodeId>, SeedFailu
         current = NodeId(parent);
     }
     Ok(None)
-}
-
-fn is_account(node: &NodeId) -> bool {
-    matches!(
-        node.entity_type(),
-        Some(
-            EntityType::GlobalAccount
-                | EntityType::GlobalPreallocatedSecp256k1Account
-                | EntityType::GlobalPreallocatedEd25519Account
-        )
-    )
 }
 
 pub(crate) fn decoded_receipt(

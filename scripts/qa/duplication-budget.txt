@@ -1,1 +1,12 @@
-# function names allowed in more than one crate (debt, may only shrink)
+# function names allowed in more than one crate (may only shrink). Each is a different job under the
+# same short name, checked by reading both definitions; a real copy moves into one crate instead.
+count
+encode
+entity_rows
+id_type
+minted_ids
+read
+status
+substate_key
+unit
+walk

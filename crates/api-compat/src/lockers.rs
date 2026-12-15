@@ -23,11 +23,8 @@ use serde_json::Value;
 use crate::account_rules::dotnet_base64;
 use crate::model::LedgerState;
 
-/// A locker entry's key: locker ‖ account.
-#[must_use]
-pub fn pair(locker: &NodeId, account: &NodeId) -> Vec<u8> {
-    [locker.as_bytes(), account.as_bytes()].concat()
-}
+/// A locker entry's key: locker ‖ account, as the indexer writes it.
+pub use radixd_indexer::locker_pair as pair;
 
 /// Whether the entry was defined (its account's first claim) at or before `version`.
 ///

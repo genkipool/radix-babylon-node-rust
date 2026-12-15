@@ -14,9 +14,11 @@ use super::IndexError;
 use radixd_index_store::Batch;
 
 /// A locker entry's key: locker (30) ‖ account (30).
-pub(super) type Pair = [u8; 2 * NodeId::LENGTH];
+pub type Pair = [u8; 2 * NodeId::LENGTH];
 
-fn pair(locker: &NodeId, account: &NodeId) -> Pair {
+/// The index reads entries back by this same key (`radixd-api-compat`).
+#[must_use]
+pub fn locker_pair(locker: &NodeId, account: &NodeId) -> Pair {
     let mut out = [0; 2 * NodeId::LENGTH];
     out[..NodeId::LENGTH].copy_from_slice(locker.as_bytes());
     out[NodeId::LENGTH..].copy_from_slice(account.as_bytes());
@@ -87,7 +89,7 @@ pub(super) fn index_lockers(
 ) -> Result<(), IndexError> {
     // The claims first: a new entry's store is written in the same transaction.
     for claim in locker_claims(receipt).map_err(|e| IndexError::Changes(version, e))? {
-        let key = pair(&claim.locker, &claim.account);
+        let key = locker_pair(&claim.locker, &claim.account);
         // The Gateway keeps the first definition; a claim is not rewritten in practice.
         if !seen.entry_known(store, &key, version)? {
             batch.put(
