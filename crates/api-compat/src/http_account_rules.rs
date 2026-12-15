@@ -58,10 +58,7 @@ async fn rules_route<T: Serialize + Send + 'static>(
         Ok(parsed) => parsed,
         Err(refusal) => return refusal,
     };
-    let limit = match parse_limit(value) {
-        Ok(limit) => i32::try_from(limit).unwrap_or(i32::MAX),
-        Err(refusal) => return refusal,
-    };
+    let limit = i32::try_from(parse_limit(value)).unwrap_or(i32::MAX);
     let (cursor, at_version) = match parse_paging(value) {
         Ok(paging) => paging,
         Err(refusal) => return refusal,

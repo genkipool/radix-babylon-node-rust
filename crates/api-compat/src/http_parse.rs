@@ -121,7 +121,6 @@ pub(super) fn resolve_at(api: &ApiState, at: Option<At>) -> Result<Option<u64>, 
 /// `limit_per_page` is read here too: every page route refuses one at 0 or below, though only
 /// the ids page reads it (the others hold 100 items whatever it asks, as the Gateway's).
 pub(super) fn parse_paging(value: &Value) -> Result<(Option<String>, Option<At>), Response> {
-    parse_limit(value)?;
     // An empty cursor needs no case here: every page reads one as its first page, as the
     // Gateway does.
     let cursor = value

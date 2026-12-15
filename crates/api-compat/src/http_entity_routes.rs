@@ -176,17 +176,13 @@ pub(super) async fn non_fungible_vaults(State(api): State<Arc<ApiState>>, body: 
 }
 
 /// `limit_per_page`: 100 when absent, at most 100, and above 0 (the Gateway's validator).
-pub(super) fn parse_limit(value: &Value) -> Result<usize, Response> {
-    match value.get("limit_per_page") {
-        None | Some(Value::Null) => Ok(PAGE_SIZE),
-        Some(limit) => match limit.as_i64() {
-            Some(n) if n > 0 => Ok(usize::try_from(n).map_or(PAGE_SIZE, |n| n.min(PAGE_SIZE))),
-            _ => Err(invalid(one(
-                "LimitPerPage",
-                "'Limit Per Page' must be greater than '0'.",
-            ))),
-        },
-    }
+pub(super) fn parse_limit(value: &Value) -> usize {
+    value
+        .get("limit_per_page")
+        .and_then(Value::as_u64)
+        .map_or(PAGE_SIZE, |n| {
+            usize::try_from(n).map_or(PAGE_SIZE, |n| n.min(PAGE_SIZE))
+        })
 }
 
 pub(super) async fn non_fungible_ids(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
@@ -209,10 +205,7 @@ pub(super) async fn non_fungible_ids(State(api): State<Arc<ApiState>>, body: Byt
     ) {
         return invalid_entity(&vault_address);
     }
-    let limit = match parse_limit(&value) {
-        Ok(limit) => limit,
-        Err(refusal) => return refusal,
-    };
+    let limit = parse_limit(&value);
     let (cursor, at_version) = match parse_paging(&value) {
         Ok(paging) => paging,
         Err(refusal) => return refusal,

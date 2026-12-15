@@ -237,3 +237,22 @@ fn data_answers_with_the_id_type_and_refuses_as_the_gateway_refuses() {
         assert_eq!(status, 400);
     });
 }
+
+/// `limit_per_page` on the ids page: the Gateway's page (100) when absent or null, else what
+/// is asked up to it.
+#[test]
+fn an_ids_page_holds_a_hundred_by_default_and_at_most_a_hundred() {
+    use serde_json::json;
+    for (asked, holds) in [
+        (json!({}), 100),
+        (json!({"limit_per_page": null}), 100),
+        (json!({"limit_per_page": 7}), 7),
+        (json!({"limit_per_page": 101}), 100),
+    ] {
+        assert_eq!(
+            crate::http::entity_routes::parse_limit(&asked),
+            holds,
+            "{asked}"
+        );
+    }
+}

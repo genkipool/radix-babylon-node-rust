@@ -328,3 +328,20 @@ fn json_differences(path: &str, ours: &Value, theirs: &Value, out: &mut Vec<Stri
         _ => {}
     }
 }
+
+/// `ResolveHeavyPageSize`: 10 when `limit_per_page` is absent or null, else what is asked up
+/// to 20 (genesis has no package with more than 10 blueprints to show it on a page).
+#[test]
+fn a_heavy_page_holds_ten_by_default_and_at_most_twenty() {
+    use serde_json::json;
+    for (asked, holds) in [
+        (json!({}), 10),
+        (json!({"limit_per_page": null}), 10),
+        (json!({"limit_per_page": 3}), 3),
+        (json!({"limit_per_page": 20}), 20),
+        (json!({"limit_per_page": 21}), 20),
+        (json!({"limit_per_page": 500}), 20),
+    ] {
+        assert_eq!(super::heavy_limit(&asked), holds, "{asked}");
+    }
+}

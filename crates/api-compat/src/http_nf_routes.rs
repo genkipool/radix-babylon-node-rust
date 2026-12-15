@@ -17,10 +17,7 @@ pub(super) async fn non_fungible_location(
     if resource.entity_type() != Some(EntityType::GlobalNonFungibleResourceManager) {
         return invalid_entity(&resource_address);
     }
-    let ids = match parse_ids(&value) {
-        Ok(ids) => ids,
-        Err(refusal) => return refusal,
-    };
+    let ids = parse_ids(&value);
     let at_version = match parse_at_version(&value) {
         Ok(at) => at,
         Err(refusal) => return refusal,
@@ -92,10 +89,7 @@ pub(super) async fn non_fungible_data(State(api): State<Arc<ApiState>>, body: By
     if resource.entity_type() != Some(EntityType::GlobalNonFungibleResourceManager) {
         return invalid_entity(&resource_address);
     }
-    let ids = match parse_ids(&value) {
-        Ok(ids) => ids,
-        Err(refusal) => return refusal,
-    };
+    let ids = parse_ids(&value);
     let at_version = match parse_at_version(&value) {
         Ok(at) => at,
         Err(refusal) => return refusal,
@@ -170,10 +164,7 @@ pub(super) async fn minted_ids(State(api): State<Arc<ApiState>>, body: Bytes) ->
     if resource.entity_type() != Some(EntityType::GlobalNonFungibleResourceManager) {
         return invalid_entity(&resource_address);
     }
-    let limit = match parse_limit(&value) {
-        Ok(limit) => limit,
-        Err(refusal) => return refusal,
-    };
+    let limit = parse_limit(&value);
     let (cursor, at_version) = match parse_paging(&value) {
         Ok(paging) => paging,
         Err(refusal) => return refusal,

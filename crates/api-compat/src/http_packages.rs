@@ -34,12 +34,11 @@ const HEAVY_MAX: i32 = 20;
 
 /// `limit_per_page` as `ResolveHeavyPageSize` takes it: the default when absent, else at most
 /// the maximum (above 0, which the validator checks).
-fn heavy_limit(value: &Value) -> Result<i32, Response> {
-    let asked = parse_limit(value)?;
-    Ok(match value.get("limit_per_page") {
+fn heavy_limit(value: &Value) -> i32 {
+    match value.get("limit_per_page") {
         None | Some(Value::Null) => HEAVY_DEFAULT,
-        Some(_) => i32::try_from(asked).map_or(HEAVY_MAX, |n| n.min(HEAVY_MAX)),
-    })
+        Some(_) => i32::try_from(parse_limit(value)).map_or(HEAVY_MAX, |n| n.min(HEAVY_MAX)),
+    }
 }
 
 /// A page of a package: the request checked (`R`, its validator), the package looked up at the
@@ -66,10 +65,7 @@ where
         Ok(parsed) => parsed,
         Err(refusal) => return refusal,
     };
-    let limit = match heavy_limit(&value) {
-        Ok(limit) => limit,
-        Err(refusal) => return refusal,
-    };
+    let limit = heavy_limit(&value);
     let (cursor, at_version) = match parse_paging(&value) {
         Ok(paging) => paging,
         Err(refusal) => return refusal,

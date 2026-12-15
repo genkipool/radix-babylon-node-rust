@@ -48,10 +48,7 @@ pub(super) async fn vaults(State(api): State<Arc<ApiState>>, body: Bytes) -> Res
         Ok(parsed) => parsed,
         Err(refusal) => return refusal,
     };
-    let limit = match parse_limit(&value) {
-        Ok(limit) => limit,
-        Err(refusal) => return refusal,
-    };
+    let limit = parse_limit(&value);
     let (cursor, at_version) = match parse_paging(&value) {
         Ok(paging) => paging,
         Err(refusal) => return refusal,

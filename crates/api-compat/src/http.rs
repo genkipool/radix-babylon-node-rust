@@ -218,47 +218,16 @@ fn check_lag(api: &ApiState, request_type: &'static str) -> Result<(), Response>
     Err((StatusCode::INTERNAL_SERVER_ERROR, axum::Json(body)).into_response())
 }
 
-/// `non_fungible_ids`: 1 to 100 non-empty strings (the Gateway's `MaxPageSize`).
-fn parse_ids(value: &Value) -> Result<Vec<String>, Response> {
-    let Some(ids) = value.get("non_fungible_ids") else {
-        return Err(invalid(one(
-            "non_fungible_ids",
-            "Required property 'non_fungible_ids' not found in JSON.",
-        )));
-    };
-    if ids.is_null() {
-        return Err(invalid(one(
-            "NonFungibleIds",
-            "'Non Fungible Ids' must not be empty.",
-        )));
-    }
-    let Some(ids) = ids.as_array() else {
-        return Err(invalid(one(
-            "non_fungible_ids",
-            "The JSON value could not be converted to a list of strings.",
-        )));
-    };
-    if ids.is_empty() {
-        return Err(invalid(one(
-            "NonFungibleIds",
-            "'Non Fungible Ids' must not be empty.",
-        )));
-    }
-    if ids.len() > PAGE_SIZE {
-        return Err(invalid(one(
-            "NonFungibleIds.Count",
-            format!("'Non Fungible Ids Count' must be less than or equal to '{PAGE_SIZE}'."),
-        )));
-    }
-    ids.iter()
-        .enumerate()
-        .map(|(i, id)| match id.as_str() {
-            Some(text) if !text.is_empty() => Ok(text.to_owned()),
-            _ => Err(invalid(one(
-                &format!("NonFungibleIds[{i}]"),
-                "'Non Fungible Ids' must not be empty.",
-            ))),
-        })
+/// `non_fungible_ids`, as the request validation (see [`shapes`]) let them through: 1 to 100
+/// strings, none blank.
+fn parse_ids(value: &Value) -> Vec<String> {
+    value
+        .get("non_fungible_ids")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::to_owned)
         .collect()
 }
 

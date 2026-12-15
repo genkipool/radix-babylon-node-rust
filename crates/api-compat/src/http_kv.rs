@@ -13,9 +13,9 @@ use radix_common::types::{EntityType, NodeId};
 use serde_json::Value;
 
 use super::{
-    AddressField, ApiState, PAGE_SIZE, ValidationError, blocking, check_lag, entity_not_found,
-    internal, invalid, invalid_entity, ledger_state, ledger_state_at, not_readable, not_synced,
-    one, parse_address, parse_at_version, parse_body, parse_limit, parse_paging, resolve_at,
+    AddressField, ApiState, blocking, check_lag, entity_not_found, internal, invalid,
+    invalid_entity, ledger_state, ledger_state_at, not_readable, not_synced, one, parse_address,
+    parse_at_version, parse_body, parse_limit, parse_paging, resolve_at,
 };
 use crate::kv::{KvError, keys_page, kv_known, read_entries};
 use crate::metadata::{Lookup, lookup};
@@ -107,48 +107,25 @@ fn check_known(api: &ApiState, kv: &NodeId, address: &str) -> Result<(), Respons
     }
 }
 
-/// `keys`: 1 to 100 items, each with `key_hex` (hex of whole bytes) or `key_json` (programmatic
-/// JSON as the Gateway's SDK reads it, encoded to SBOR as its toolkit does).
-fn parse_keys(value: &Value) -> Result<Vec<Vec<u8>>, Response> {
-    let empty = || invalid(one("Keys", "'Keys' must not be empty."));
-    let keys = match value.get("keys") {
-        None | Some(Value::Null) => return Err(empty()),
-        Some(Value::Array(keys)) if keys.is_empty() => return Err(empty()),
-        Some(Value::Array(keys)) => keys,
-        // The shape check lets only arrays and null through.
-        Some(_) => return Err(empty()),
-    };
-    if keys.len() > PAGE_SIZE {
-        return Err(invalid(one(
-            "Keys.Count",
-            format!("'Keys Count' must be less than or equal to '{PAGE_SIZE}'."),
-        )));
-    }
-    let mut out = Vec::with_capacity(keys.len());
-    for (i, item) in keys.iter().enumerate() {
-        let given = |field: &str| item.get(field).filter(|v| !v.is_null());
-        let at = |path: &str, message: &str| {
-            invalid(vec![ValidationError {
-                path: format!("Keys[{i}]{path}"),
-                errors: vec![message.to_owned()],
-            }])
-        };
-        if item.is_null() {
-            return Err(at("", "'Keys' must not be empty."));
-        }
-        match (given("key_hex").and_then(Value::as_str), given("key_json")) {
-            (Some(text), _) => match hex::decode(text) {
-                Ok(bytes) => out.push(bytes),
-                Err(_) => return Err(at(".KeyHex", "'Key Hex' must be HEX-encoded value.")),
+/// `keys`, as the request validation (see [`shapes`]) let them through: 1 to 100 items, each
+/// with `key_hex` (hex of whole bytes) or `key_json` (programmatic JSON as the Gateway's SDK
+/// reads it, encoded to SBOR as its toolkit does). As at the Gateway, a `key_json` the toolkit
+/// cannot encode is left out, unreported.
+fn parse_keys(value: &Value) -> Vec<Vec<u8>> {
+    let given = |item: &Value, field: &str| item.get(field).filter(|v| !v.is_null()).cloned();
+    value
+        .get("keys")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(
+            |item| match (given(item, "key_hex"), given(item, "key_json")) {
+                (Some(Value::String(text)), _) => hex::decode(text).ok(),
+                (None, Some(model)) => crate::sbor_json::encode_programmatic(&model),
+                _ => None,
             },
-            // As the Gateway: a `key_json` the toolkit cannot encode is left out, unreported.
-            (None, Some(model)) => out.extend(crate::sbor_json::encode_programmatic(model)),
-            (None, None) => {
-                return Err(at("", "Either key_hex or key_json must be not empty."));
-            }
-        }
-    }
-    Ok(out)
+        )
+        .collect()
 }
 
 /// A key-value store's keys, newest first sighting first, a page at a time.
@@ -161,10 +138,7 @@ pub(super) async fn kv_keys(State(api): State<Arc<ApiState>>, body: Bytes) -> Re
         Ok(parsed) => parsed,
         Err(refusal) => return refusal,
     };
-    let limit = match parse_limit(&value) {
-        Ok(limit) => limit,
-        Err(refusal) => return refusal,
-    };
+    let limit = parse_limit(&value);
     let (cursor, at_version) = match parse_paging(&value) {
         Ok(paging) => paging,
         Err(refusal) => return refusal,
@@ -215,10 +189,7 @@ pub(super) async fn kv_data(State(api): State<Arc<ApiState>>, body: Bytes) -> Re
         Ok(parsed) => parsed,
         Err(refusal) => return refusal,
     };
-    let keys = match parse_keys(&value) {
-        Ok(keys) => keys,
-        Err(refusal) => return refusal,
-    };
+    let keys = parse_keys(&value);
     let at_version = match parse_at_version(&value) {
         Ok(at) => at,
         Err(refusal) => return refusal,
