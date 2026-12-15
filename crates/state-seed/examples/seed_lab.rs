@@ -6,6 +6,9 @@
 //! has, at most 8).
 //! `SEED_FIRST_SIGHTING_SCAN` reads at most that many receipts back (default: all) for
 //! key-value entries', metadata's and accounts' rules' first sightings.
+//! `SEED_LINGER_SECS` then drops the node's view, as `radixd run` does after a seed, and prints
+//! the process's anonymous and file-backed RSS once a minute for that long (memory kept after
+//! a seed).
 #![allow(clippy::print_stdout, reason = "a lab tool reports on stdout")]
 
 use std::path::Path;
@@ -15,15 +18,19 @@ use radixd_index_store::{Store, Table};
 use radixd_state_seed::node_db::NodeDb;
 use radixd_state_seed::{DEFAULT_FIRST_SIGHTING_SCAN, DEFAULT_REWRITE_SCAN, seed_with_scans};
 
-fn peak_rss_kib() -> u64 {
+fn status_kib(field: &str) -> u64 {
     std::fs::read_to_string("/proc/self/status")
         .ok()
         .and_then(|s| {
             s.lines()
-                .find(|l| l.starts_with("VmHWM:"))
+                .find(|l| l.starts_with(field))
                 .and_then(|l| l.split_whitespace().nth(1)?.parse().ok())
         })
         .unwrap_or(0)
+}
+
+fn peak_rss_kib() -> u64 {
+    status_kib("VmHWM:")
 }
 
 fn main() -> Result<(), String> {
@@ -83,6 +90,28 @@ fn main() -> Result<(), String> {
             "{:<15} keys~{keys:>10} sst {sst:>12} B mem {mem:>10} B",
             table.cf_name()
         );
+    }
+    let linger = std::env::var("SEED_LINGER_SECS")
+        .ok()
+        .map(|n| n.parse::<u64>())
+        .transpose()
+        .map_err(|e| format!("SEED_LINGER_SECS: {e}"))?
+        .unwrap_or(0);
+    if linger > 0 {
+        drop(view);
+        let since = Instant::now();
+        loop {
+            println!(
+                "linger {:>5} s RssAnon {} MiB RssFile {} MiB",
+                since.elapsed().as_secs(),
+                status_kib("RssAnon:") / 1024,
+                status_kib("RssFile:") / 1024
+            );
+            if since.elapsed().as_secs() >= linger {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_secs(60));
+        }
     }
     Ok(())
 }
