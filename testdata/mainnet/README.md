@@ -11,6 +11,12 @@ every `cargo test` (crate `radixd-testdata`), so they are not only run by hand.
 - `vault-seed.json.zst`: the vaults made before those versions (Engine State API).
 - `n10a-recent.json.zst`: 120 transactions from version 575 632 398, for the decoding tests.
 - `epoch-proofs.json.zst`: epoch proofs from `/stream/proofs`.
+- `epoch-<i>.json.zst`: N10a pages from the first epoch proof through the next two (versions
+  278 729 926 to 278 735 925).
+- `epoch-vault-seed.json.zst`: the 219 vaults those pages touch without making them, with their
+  owner chain and resource, recorded from the mainnet Gateway with
+  `scripts/testdata/epoch-vault-seed.py` (the vaults to record are listed by an ignored test in
+  `crates/indexer/tests/epoch_pages_from_mainnet.rs`).
 
 Made with `scripts/testdata/mainnet-corpus.py DATA_DIR` from the larger data that
 `scripts/qa/real-data-tests.sh` reads; set the variables the tests document to run them on that
