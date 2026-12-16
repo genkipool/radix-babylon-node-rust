@@ -244,30 +244,7 @@ impl IndexService {
     /// Says, in the operator's language, what happened since the last call.
     pub(crate) fn report(&self, catalog: &Catalog) {
         for event in self.take_events() {
-            let text = match event {
-                Event::SyncError(reason) => {
-                    catalog.text("run-index-sync-error", &[("reason", Arg::Text(&reason))])
-                }
-                Event::Seeding { node_db } => {
-                    catalog.text("run-index-seeding", &[("node", Arg::Text(&node_db))])
-                }
-                Event::Seeded { version, seconds } => catalog.text(
-                    "run-index-seeded",
-                    &[
-                        ("version", Arg::Text(&version.to_string())),
-                        ("minutes", Arg::Text(&seconds.div_ceil(60).to_string())),
-                    ],
-                ),
-                Event::SeedError { node_db, reason } => catalog.text(
-                    "run-index-seed-error",
-                    &[
-                        ("node", Arg::Text(&node_db)),
-                        ("reason", Arg::Text(&reason)),
-                    ],
-                ),
-                Event::NoNodeDb => catalog.text("run-index-no-node-db", &[]),
-            };
-            eprintln!("radixd: {text}");
+            eprintln!("radixd: {}", describe(event, catalog));
         }
     }
 
@@ -292,6 +269,33 @@ impl Drop for IndexService {
                 std::thread::sleep(Duration::from_millis(50));
             }
         }
+    }
+}
+
+/// What `event` means, in the catalog's language.
+fn describe(event: Event, catalog: &Catalog) -> String {
+    match event {
+        Event::SyncError(reason) => {
+            catalog.text("run-index-sync-error", &[("reason", Arg::Text(&reason))])
+        }
+        Event::Seeding { node_db } => {
+            catalog.text("run-index-seeding", &[("node", Arg::Text(&node_db))])
+        }
+        Event::Seeded { version, seconds } => catalog.text(
+            "run-index-seeded",
+            &[
+                ("version", Arg::Text(&version.to_string())),
+                ("minutes", Arg::Text(&seconds.div_ceil(60).to_string())),
+            ],
+        ),
+        Event::SeedError { node_db, reason } => catalog.text(
+            "run-index-seed-error",
+            &[
+                ("node", Arg::Text(&node_db)),
+                ("reason", Arg::Text(&reason)),
+            ],
+        ),
+        Event::NoNodeDb => catalog.text("run-index-no-node-db", &[]),
     }
 }
 

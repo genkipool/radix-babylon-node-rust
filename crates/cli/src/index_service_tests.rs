@@ -164,3 +164,52 @@ fn an_index_with_a_cursor_is_followed_not_seeded_again() {
     );
     assert_eq!(index.indexed_version(), Some(1));
 }
+
+/// Every event reads in each language with its values in place: no message missing, no
+/// variable left unfilled, and a seed's seconds rounded up to whole minutes.
+#[test]
+fn every_event_is_told_in_each_language() {
+    for lang in radixd_i18n::Lang::ALL {
+        let catalog = Catalog::new(lang).unwrap();
+        let told = |event: Event, ids: &[&str]| {
+            let text = describe(event, &catalog);
+            assert!(!text.starts_with("run-index-"), "{lang:?}: {text}");
+            assert!(
+                !text.contains("{$") && !text.contains("{ $"),
+                "{lang:?}: {text}"
+            );
+            for id in ids {
+                assert!(text.contains(id), "{lang:?}: {id} not in {text}");
+            }
+        };
+        told(Event::SyncError("refused".into()), &["refused"]);
+        told(
+            Event::Seeding {
+                node_db: "/db/x".into(),
+            },
+            &["/db/x"],
+        );
+        told(
+            Event::Seeded {
+                version: 575_632_398,
+                seconds: 61,
+            },
+            &["575632398", "2 min"],
+        );
+        told(
+            Event::Seeded {
+                version: 7,
+                seconds: 120,
+            },
+            &["7", "2 min"],
+        );
+        told(
+            Event::SeedError {
+                node_db: "/db/y".into(),
+                reason: "locked".into(),
+            },
+            &["/db/y", "locked"],
+        );
+        told(Event::NoNodeDb, &["db.location"]);
+    }
+}
