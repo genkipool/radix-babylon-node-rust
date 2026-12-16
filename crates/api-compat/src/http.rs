@@ -231,27 +231,25 @@ fn parse_ids(value: &Value) -> Vec<String> {
         .collect()
 }
 
-async fn construction(State(api): State<Arc<ApiState>>) -> Response {
-    blocking(move || {
-        if let Err(refusal) = check_lag(&api, "Construction") {
-            return refusal;
-        }
+async fn construction(State(api): State<Arc<ApiState>>) -> Answer {
+    blocking(move || -> Answer {
+        check_lag(&api, "Construction")?;
         match ledger_state(&api.store, &api.network.logical_name) {
             Ok(Some(state)) => {
                 #[derive(Serialize)]
                 struct Body {
                     ledger_state: LedgerState,
                 }
-                (
+                Ok((
                     StatusCode::OK,
                     axum::Json(Body {
                         ledger_state: state,
                     }),
                 )
-                    .into_response()
+                    .into_response())
             }
-            Ok(None) => not_synced(),
-            Err(_) => internal("the ledger state does not read"),
+            Ok(None) => Err(not_synced()),
+            Err(_) => Err(internal("the ledger state does not read")),
         }
     })
     .await
@@ -322,7 +320,7 @@ struct ErrorBody {
     trace_id: String,
 }
 
-async fn status(State(api): State<Arc<ApiState>>) -> Response {
+async fn status(State(api): State<Arc<ApiState>>) -> Answer {
     blocking(
         move || match ledger_state(&api.store, &api.network.logical_name) {
             Ok(Some(state)) => (StatusCode::OK, axum::Json(gateway_status(state))).into_response(),
@@ -333,11 +331,10 @@ async fn status(State(api): State<Arc<ApiState>>) -> Response {
     .await
 }
 
-async fn configuration(State(api): State<Arc<ApiState>>) -> Response {
-    match network_configuration(&api.network) {
-        Ok(config) => (StatusCode::OK, axum::Json(config)).into_response(),
-        Err(_) => internal("a well-known address does not encode"),
-    }
+async fn configuration(State(api): State<Arc<ApiState>>) -> Answer {
+    let config = network_configuration(&api.network)
+        .map_err(|_| internal("a well-known address does not encode"))?;
+    Ok((StatusCode::OK, axum::Json(config)).into_response())
 }
 
 fn not_readable(at: u64, current: &LedgerState) -> String {

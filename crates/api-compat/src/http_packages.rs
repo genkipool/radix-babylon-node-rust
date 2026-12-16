@@ -8,15 +8,15 @@ use std::sync::Arc;
 use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
+use axum::response::IntoResponse;
 use radix_common::address::AddressBech32Encoder;
 use radix_common::types::{EntityType, NodeId};
 use serde_json::Value;
 
 use super::kv::state_for_entities;
 use super::{
-    AddressField, ApiState, bad_cursor, blocking, entity_not_found, internal, invalid_entity,
-    null_result, parse_address, parse_body, parse_limit, parse_paging, resolve_at,
+    AddressField, Answer, ApiState, bad_cursor, blocking, entity_not_found, internal,
+    invalid_entity, null_result, parse_address, parse_body, parse_limit, parse_paging, resolve_at,
 };
 use crate::account_rules::read_offset;
 use crate::blueprints::blueprints_page;
@@ -44,7 +44,7 @@ fn heavy_limit(value: &Value) -> i32 {
 /// A page of a package: the request checked (`R`, its validator), the package looked up at the
 /// asked version, then `read` with the store, the package and its address, the state and the
 /// (offset, limit); its `None` is the Gateway's null result.
-async fn package_page<R, P, F>(api: Arc<ApiState>, body: Bytes, read: F) -> Response
+async fn package_page<R, P, F>(api: Arc<ApiState>, body: Bytes, read: F) -> Answer
 where
     R: shapes::Shape,
     P: serde::Serialize,
@@ -57,50 +57,35 @@ where
         + Send
         + 'static,
 {
-    let value = match parse_body::<R>(&body, &api.network) {
-        Ok(value) => value,
-        Err(refusal) => return refusal,
-    };
-    let (package, address) = match parse_address(&value, PACKAGE_ADDRESS, &api.network) {
-        Ok(parsed) => parsed,
-        Err(refusal) => return refusal,
-    };
+    let value = parse_body::<R>(&body, &api.network)?;
+    let (package, address) = parse_address(&value, PACKAGE_ADDRESS, &api.network)?;
     let limit = heavy_limit(&value);
-    let (cursor, at_version) = match parse_paging(&value) {
-        Ok(paging) => paging,
-        Err(refusal) => return refusal,
-    };
+    let (cursor, at_version) = parse_paging(&value)?;
     let Some(offset) = read_offset(cursor.as_deref()) else {
-        return bad_cursor();
+        return Err(bad_cursor());
     };
-    blocking(move || {
-        let at_version = match resolve_at(&api, at_version) {
-            Ok(at) => at,
-            Err(refusal) => return refusal,
-        };
-        let state = match state_for_entities(&api, at_version, &[(&package, &address)]) {
-            Ok(state) => state,
-            Err(refusal) => return refusal,
-        };
+    blocking(move || -> Answer {
+        let at_version = resolve_at(&api, at_version)?;
+        let state = state_for_entities(&api, at_version, &[(&package, &address)])?;
         match lookup(&api.store, &package, state.state_version) {
             Ok(Lookup::Exists | Lookup::PreAllocated) => {}
-            Ok(Lookup::NotFound) => return entity_not_found(&address),
-            Err(_) => return internal("the index does not read"),
+            Ok(Lookup::NotFound) => return Err(entity_not_found(&address)),
+            Err(_) => return Err(internal("the index does not read")),
         }
         if package.entity_type() != Some(EntityType::GlobalPackage) {
-            return invalid_entity(&address);
+            return Err(invalid_entity(&address));
         }
         match read(&api, (&package, address), state, (offset, limit)) {
-            Ok(Some(page)) => (StatusCode::OK, axum::Json(page)).into_response(),
-            Ok(None) => null_result(),
-            Err(_) => internal("the index does not read"),
+            Ok(Some(page)) => Ok((StatusCode::OK, axum::Json(page)).into_response()),
+            Ok(None) => Ok(null_result()),
+            Err(_) => Err(internal("the index does not read")),
         }
     })
     .await
 }
 
 /// A package's blueprints, last written first, a page at a time.
-pub(super) async fn blueprints(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
+pub(super) async fn blueprints(State(api): State<Arc<ApiState>>, body: Bytes) -> Answer {
     package_page::<shapes::StatePackageBlueprintPageRequest, _, _>(
         api,
         body,
@@ -113,7 +98,7 @@ pub(super) async fn blueprints(State(api): State<Arc<ApiState>>, body: Bytes) ->
 }
 
 /// A package's codes, last written first, a page at a time.
-pub(super) async fn codes(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
+pub(super) async fn codes(State(api): State<Arc<ApiState>>, body: Bytes) -> Answer {
     package_page::<shapes::StatePackageCodePageRequest, _, _>(
         api,
         body,

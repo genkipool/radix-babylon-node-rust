@@ -19,9 +19,9 @@ use serde_json::Value;
 
 use super::kv::state_for_entities;
 use super::{
-    AddressField, ApiState, bad_cursor, blocking, decode_address, entity_not_found, internal,
-    invalid, invalid_entity, not_readable, one, parse_address, parse_at_version, parse_body,
-    parse_limit, parse_paging, resolve_at, trace_id,
+    AddressField, Answer, ApiState, bad_cursor, blocking, decode_address, entity_not_found,
+    internal, invalid, invalid_entity, not_readable, one, parse_address, parse_at_version,
+    parse_body, parse_limit, parse_paging, resolve_at, trace_id,
 };
 use crate::lockers::{
     TouchedAtItem, TouchedAtPage, VaultItem, VaultsPage, balance_at, bound_cursor,
@@ -34,60 +34,36 @@ const LOCKER_ADDRESS: AddressField = ("locker_address", "LockerAddress", "Locker
 const ACCOUNT_ADDRESS: AddressField = ("account_address", "AccountAddress", "Account Address");
 
 /// An entry's vaults, newest first, a page at a time.
-pub(super) async fn vaults(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
-    let value = match parse_body::<shapes::StateAccountLockerPageVaultsRequest>(&body, &api.network)
-    {
-        Ok(value) => value,
-        Err(refusal) => return refusal,
-    };
-    let (locker, locker_address) = match parse_address(&value, LOCKER_ADDRESS, &api.network) {
-        Ok(parsed) => parsed,
-        Err(refusal) => return refusal,
-    };
-    let (account, account_address) = match parse_address(&value, ACCOUNT_ADDRESS, &api.network) {
-        Ok(parsed) => parsed,
-        Err(refusal) => return refusal,
-    };
+pub(super) async fn vaults(State(api): State<Arc<ApiState>>, body: Bytes) -> Answer {
+    let value = parse_body::<shapes::StateAccountLockerPageVaultsRequest>(&body, &api.network)?;
+    let (locker, locker_address) = parse_address(&value, LOCKER_ADDRESS, &api.network)?;
+    let (account, account_address) = parse_address(&value, ACCOUNT_ADDRESS, &api.network)?;
     let limit = parse_limit(&value);
-    let (cursor, at_version) = match parse_paging(&value) {
-        Ok(paging) => paging,
-        Err(refusal) => return refusal,
-    };
+    let (cursor, at_version) = parse_paging(&value)?;
     let Some(bound) = read_bound(cursor.as_deref()) else {
-        return bad_cursor();
+        return Err(bad_cursor());
     };
-    blocking(move || {
-        let at_version = match resolve_at(&api, at_version) {
-            Ok(at) => at,
-            Err(refusal) => return refusal,
-        };
+    blocking(move || -> Answer {
+        let at_version = resolve_at(&api, at_version)?;
         let entities = [
             (&locker, locker_address.as_str()),
             (&account, account_address.as_str()),
         ];
-        let state = match state_for_entities(&api, at_version, &entities) {
-            Ok(state) => state,
-            Err(refusal) => return refusal,
-        };
+        let state = state_for_entities(&api, at_version, &entities)?;
         let v = state.state_version;
         // GetEntity<GlobalAccountLockerEntity>, then GetEntity<GlobalAccountEntity>.
-        if let Err(refusal) = typed_entity(&api.store, (&locker, &locker_address), v, |n| {
+        typed_entity(&api.store, (&locker, &locker_address), v, |n| {
             n.entity_type() == Some(EntityType::GlobalAccountLocker)
-        }) {
-            return refusal;
-        }
-        if let Err(refusal) = typed_entity(&api.store, (&account, &account_address), v, is_account)
-        {
-            return refusal;
-        }
+        })?;
+        typed_entity(&api.store, (&account, &account_address), v, is_account)?;
         let key = pair(&locker, &account);
         match entry_defined(&api.store, &key, v) {
             Ok(true) => {}
-            Ok(false) => return locker_not_found(&locker_address, &account_address),
-            Err(_) => return internal("the index does not read"),
+            Ok(false) => return Err(locker_not_found(&locker_address, &account_address)),
+            Err(_) => return Err(internal("the index does not read")),
         }
         let Ok(found) = definitions(&api.store, &key, v, bound, limit.saturating_add(1)) else {
-            return internal("the index does not read");
+            return Err(internal("the index does not read"));
         };
         let enc = AddressBech32Encoder::new(&api.network);
         let encode = |n: &NodeId| enc.encode(n.as_bytes()).ok();
@@ -96,20 +72,20 @@ pub(super) async fn vaults(State(api): State<Arc<ApiState>>, body: Bytes) -> Res
             let then = match balance_at(&api.store, &d.vault, v) {
                 Ok(Some(then)) => then,
                 Ok(None) => {
-                    return invalid(one("AtLedgerState", not_readable(v, &state)));
+                    return Err(invalid(one("AtLedgerState", not_readable(v, &state))));
                 }
-                Err(_) => return internal("the index does not read"),
+                Err(_) => return Err(internal("the index does not read")),
             };
             let (Some(resource_address), Some(vault_address)) =
                 (encode(&d.resource), encode(&d.vault))
             else {
-                return internal("an address does not encode");
+                return Err(internal("an address does not encode"));
             };
             let (amount, last_updated_at_state_version) = then;
             items.push(match d.resource.entity_type() {
                 Some(EntityType::GlobalNonFungibleResourceManager) => {
                     let Ok(total_count) = amount.to_string().parse::<i64>() else {
-                        return internal("a non-fungible vault's count is not whole");
+                        return Err(internal("a non-fungible vault's count is not whole"));
                     };
                     VaultItem::NonFungible {
                         total_count,
@@ -131,7 +107,7 @@ pub(super) async fn vaults(State(api): State<Arc<ApiState>>, body: Bytes) -> Res
             .flatten();
         let (Some(locker_address), Some(account_address)) = (encode(&locker), encode(&account))
         else {
-            return internal("an address does not encode");
+            return Err(internal("an address does not encode"));
         };
         let page = VaultsPage {
             ledger_state: state,
@@ -140,22 +116,15 @@ pub(super) async fn vaults(State(api): State<Arc<ApiState>>, body: Bytes) -> Res
             locker_address,
             account_address,
         };
-        (StatusCode::OK, axum::Json(page)).into_response()
+        Ok((StatusCode::OK, axum::Json(page)).into_response())
     })
     .await
 }
 
 /// Each (locker, account) asked whose entry was touched by the version, with its last touch.
-pub(super) async fn touched_at(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
-    let value = match parse_body::<shapes::StateAccountLockersTouchedAtRequest>(&body, &api.network)
-    {
-        Ok(value) => value,
-        Err(refusal) => return refusal,
-    };
-    let at_version = match parse_at_version(&value) {
-        Ok(at) => at,
-        Err(refusal) => return refusal,
-    };
+pub(super) async fn touched_at(State(api): State<Arc<ApiState>>, body: Bytes) -> Answer {
+    let value = parse_body::<shapes::StateAccountLockersTouchedAtRequest>(&body, &api.network)?;
+    let at_version = parse_at_version(&value)?;
     let mut asked = Vec::new();
     for (i, item) in value
         .get("account_lockers")
@@ -171,54 +140,48 @@ pub(super) async fn touched_at(State(api): State<Arc<ApiState>>, body: Bytes) ->
         ] {
             let path = format!("AccountLockers[{i}].{path}");
             let Some(address) = item.get(json).and_then(Value::as_str) else {
-                return invalid(one(&path, "must not be empty"));
+                return Err(invalid(one(&path, "must not be empty")));
             };
             match decode_address(address, &api.network) {
                 Some(node) => one_pair.push((node, address.to_owned())),
-                None => return entity_not_found(address),
+                None => return Err(entity_not_found(address)),
             }
         }
         asked.push(one_pair);
     }
-    blocking(move || {
-        let at_version = match resolve_at(&api, at_version) {
-            Ok(at) => at,
-            Err(refusal) => return refusal,
-        };
+    blocking(move || -> Answer {
+        let at_version = resolve_at(&api, at_version)?;
         let entities: Vec<(&NodeId, &str)> = asked
             .iter()
             .flatten()
             .map(|(node, address)| (node, address.as_str()))
             .collect();
-        let state = match state_for_entities(&api, at_version, &entities) {
-            Ok(state) => state,
-            Err(refusal) => return refusal,
-        };
+        let state = state_for_entities(&api, at_version, &entities)?;
         let v = state.state_version;
         // GetEntities: an address the index holds no entity for (nor pre-allocated) is
         // refused, the first in the request's order; no entity type is checked.
         for (node, address) in asked.iter().flatten() {
             match lookup(&api.store, node, v) {
                 Ok(Lookup::Exists | Lookup::PreAllocated) => {}
-                Ok(Lookup::NotFound) => return entity_not_found(address),
-                Err(_) => return internal("the index does not read"),
+                Ok(Lookup::NotFound) => return Err(entity_not_found(address)),
+                Err(_) => return Err(internal("the index does not read")),
             }
         }
         let enc = AddressBech32Encoder::new(&api.network);
         let mut items = Vec::new();
         for one_pair in &asked {
             let [(locker, _), (account, _)] = one_pair.as_slice() else {
-                return internal("a locker pair is not whole");
+                return Err(internal("a locker pair is not whole"));
             };
             let key = pair(locker, account);
             let defined = match entry_defined_at(&api.store, &key) {
                 Ok(Some(defined)) if defined <= v => defined,
                 Ok(_) => continue,
-                Err(_) => return internal("the index does not read"),
+                Err(_) => return Err(internal("the index does not read")),
             };
             let Some(last_touched_at_state_version) = (match last_touch(&api.store, &key, v) {
                 Ok(touched) => touched,
-                Err(_) => return internal("the index does not read"),
+                Err(_) => return Err(internal("the index does not read")),
             }) else {
                 continue;
             };
@@ -226,7 +189,7 @@ pub(super) async fn touched_at(State(api): State<Arc<ApiState>>, body: Bytes) ->
                 enc.encode(locker.as_bytes()),
                 enc.encode(account.as_bytes()),
             ) else {
-                return internal("an address does not encode");
+                return Err(internal("an address does not encode"));
             };
             items.push((
                 definition_order(defined, locker, account),
@@ -244,7 +207,7 @@ pub(super) async fn touched_at(State(api): State<Arc<ApiState>>, body: Bytes) ->
             ledger_state: state,
             items,
         };
-        (StatusCode::OK, axum::Json(page)).into_response()
+        Ok((StatusCode::OK, axum::Json(page)).into_response())
     })
     .await
 }

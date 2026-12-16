@@ -13,7 +13,7 @@ use radix_common::types::{EntityType, NodeId};
 use serde_json::Value;
 
 use super::{
-    AddressField, ApiState, blocking, check_lag, entity_not_found, internal, invalid,
+    AddressField, Answer, ApiState, blocking, check_lag, entity_not_found, internal, invalid,
     invalid_entity, ledger_state, ledger_state_at, not_readable, not_synced, one, parse_address,
     parse_at_version, parse_body, parse_limit, parse_paging, resolve_at,
 };
@@ -129,32 +129,15 @@ fn parse_keys(value: &Value) -> Vec<Vec<u8>> {
 }
 
 /// A key-value store's keys, newest first sighting first, a page at a time.
-pub(super) async fn kv_keys(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
-    let value = match parse_body::<shapes::StateKeyValueStoreKeysRequest>(&body, &api.network) {
-        Ok(value) => value,
-        Err(refusal) => return refusal,
-    };
-    let (kv, address) = match parse_store(&value, &api) {
-        Ok(parsed) => parsed,
-        Err(refusal) => return refusal,
-    };
+pub(super) async fn kv_keys(State(api): State<Arc<ApiState>>, body: Bytes) -> Answer {
+    let value = parse_body::<shapes::StateKeyValueStoreKeysRequest>(&body, &api.network)?;
+    let (kv, address) = parse_store(&value, &api)?;
     let limit = parse_limit(&value);
-    let (cursor, at_version) = match parse_paging(&value) {
-        Ok(paging) => paging,
-        Err(refusal) => return refusal,
-    };
-    blocking(move || {
-        let at_version = match resolve_at(&api, at_version) {
-            Ok(at) => at,
-            Err(refusal) => return refusal,
-        };
-        let state = match state_for(&api, at_version) {
-            Ok(state) => state,
-            Err(refusal) => return refusal,
-        };
-        if let Err(refusal) = check_known(&api, &kv, &address) {
-            return refusal;
-        }
+    let (cursor, at_version) = parse_paging(&value)?;
+    blocking(move || -> Answer {
+        let at_version = resolve_at(&api, at_version)?;
+        let state = state_for(&api, at_version)?;
+        check_known(&api, &kv, &address)?;
         let enc = AddressBech32Encoder::new(&api.network);
         match keys_page(
             &api.store,
@@ -171,41 +154,24 @@ pub(super) async fn kv_keys(State(api): State<Arc<ApiState>>, body: Bytes) -> Re
                     next_cursor,
                     items,
                 };
-                (StatusCode::OK, axum::Json(page)).into_response()
+                Ok((StatusCode::OK, axum::Json(page)).into_response())
             }
-            Err(KvError::Data(_)) => internal("the index does not read"),
+            Err(KvError::Data(_)) => Err(internal("the index does not read")),
         }
     })
     .await
 }
 
 /// The asked keys' entries in a key-value store.
-pub(super) async fn kv_data(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
-    let value = match parse_body::<shapes::StateKeyValueStoreDataRequest>(&body, &api.network) {
-        Ok(value) => value,
-        Err(refusal) => return refusal,
-    };
-    let (kv, address) = match parse_store(&value, &api) {
-        Ok(parsed) => parsed,
-        Err(refusal) => return refusal,
-    };
+pub(super) async fn kv_data(State(api): State<Arc<ApiState>>, body: Bytes) -> Answer {
+    let value = parse_body::<shapes::StateKeyValueStoreDataRequest>(&body, &api.network)?;
+    let (kv, address) = parse_store(&value, &api)?;
     let keys = parse_keys(&value);
-    let at_version = match parse_at_version(&value) {
-        Ok(at) => at,
-        Err(refusal) => return refusal,
-    };
-    blocking(move || {
-        let at_version = match resolve_at(&api, at_version) {
-            Ok(at) => at,
-            Err(refusal) => return refusal,
-        };
-        let state = match state_for(&api, at_version) {
-            Ok(state) => state,
-            Err(refusal) => return refusal,
-        };
-        if let Err(refusal) = check_known(&api, &kv, &address) {
-            return refusal;
-        }
+    let at_version = parse_at_version(&value)?;
+    blocking(move || -> Answer {
+        let at_version = resolve_at(&api, at_version)?;
+        let state = state_for(&api, at_version)?;
+        check_known(&api, &kv, &address)?;
         let enc = AddressBech32Encoder::new(&api.network);
         match read_entries(&api.store, &enc, &kv, &keys, state.state_version) {
             Ok(entries) => {
@@ -214,9 +180,9 @@ pub(super) async fn kv_data(State(api): State<Arc<ApiState>>, body: Bytes) -> Re
                     key_value_store_address: address,
                     entries,
                 };
-                (StatusCode::OK, axum::Json(answer)).into_response()
+                Ok((StatusCode::OK, axum::Json(answer)).into_response())
             }
-            Err(_) => internal("the index does not read"),
+            Err(_) => Err(internal("the index does not read")),
         }
     })
     .await

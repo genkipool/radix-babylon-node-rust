@@ -124,9 +124,16 @@ pub(super) fn bad_cursor() -> Response {
     invalid(one("Cursor", "'Cursor' must be Base64-encoded value."))
 }
 
+/// What a route answers: its page, or the refusal or failure that stopped it (axum writes
+/// either one as it is).
+pub(super) type Answer = Result<Response, Response>;
+
 /// Runs a read off the async threads.
-pub(super) async fn blocking(read: impl FnOnce() -> Response + Send + 'static) -> Response {
+pub(super) async fn blocking<R: IntoResponse + Send + 'static>(
+    read: impl FnOnce() -> R + Send + 'static,
+) -> Answer {
     tokio::task::spawn_blocking(read)
         .await
-        .unwrap_or_else(|_| internal("the read stopped"))
+        .map(IntoResponse::into_response)
+        .map_err(|_| internal("the read stopped"))
 }

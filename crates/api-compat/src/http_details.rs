@@ -24,8 +24,8 @@ use serde_json::Value;
 
 use super::kv::state_for;
 use super::{
-    ApiState, blocking, decode_address, internal, parse_at_version, parse_body, parse_level,
-    resolve_at, rows_at,
+    Answer, ApiState, blocking, decode_address, internal, parse_at_version, parse_body,
+    parse_level, resolve_at, rows_at,
 };
 use crate::details::{ancestors, explicit_metadata, pre_allocated_details};
 use crate::details_state::{DetailsOptIns, entity_details};
@@ -271,20 +271,11 @@ fn item(
 }
 
 /// The details of up to 20 entities at a version.
-pub(super) async fn details(State(api): State<Arc<ApiState>>, body: Bytes) -> Response {
-    let value = match parse_body::<shapes::StateEntityDetailsRequest>(&body, &api.network) {
-        Ok(value) => value,
-        Err(refusal) => return refusal,
-    };
-    let at_version = match parse_at_version(&value) {
-        Ok(at) => at,
-        Err(refusal) => return refusal,
-    };
+pub(super) async fn details(State(api): State<Arc<ApiState>>, body: Bytes) -> Answer {
+    let value = parse_body::<shapes::StateEntityDetailsRequest>(&body, &api.network)?;
+    let at_version = parse_at_version(&value)?;
     let nodes = parse_addresses(&value, &api);
-    let explicit = match parse_explicit(&value) {
-        Ok(keys) => keys,
-        Err(refusal) => return refusal,
-    };
+    let explicit = parse_explicit(&value)?;
     let per_vault = parse_level(&value);
     let asked = Asked {
         per_vault,
@@ -297,25 +288,16 @@ pub(super) async fn details(State(api): State<Arc<ApiState>>, body: Bytes) -> Re
             package_royalty_vault_balance: opt_in(&value, "package_royalty_vault_balance"),
         },
     };
-    blocking(move || {
-        let at_version = match resolve_at(&api, at_version) {
-            Ok(at) => at,
-            Err(refusal) => return refusal,
-        };
-        let state = match state_for(&api, at_version) {
-            Ok(state) => state,
-            Err(refusal) => return refusal,
-        };
+    blocking(move || -> Answer {
+        let at_version = resolve_at(&api, at_version)?;
+        let state = state_for(&api, at_version)?;
         let current = match ledger_state(&api.store, &api.network.logical_name) {
             Ok(Some(current)) => current,
-            _ => return internal("the ledger state does not read"),
+            _ => return Err(internal("the ledger state does not read")),
         };
         let enc = AddressBech32Encoder::new(&api.network);
         let dec = AddressBech32Decoder::new(&api.network);
-        let found = match entities(&api, &enc, &nodes, state.state_version) {
-            Ok(found) => found,
-            Err(refusal) => return refusal,
-        };
+        let found = entities(&api, &enc, &nodes, state.state_version)?;
         let mut items = Vec::with_capacity(found.len());
         for (node, address, pre_allocated) in found {
             match item(
@@ -326,14 +308,14 @@ pub(super) async fn details(State(api): State<Arc<ApiState>>, body: Bytes) -> Re
                 &asked,
             ) {
                 Ok(item) => items.push(item),
-                Err(refusal) => return refusal,
+                Err(refusal) => return Err(refusal),
             }
         }
         let answer = StateEntityDetailsResponse {
             ledger_state: state,
             items,
         };
-        (StatusCode::OK, axum::Json(answer)).into_response()
+        Ok((StatusCode::OK, axum::Json(answer)).into_response())
     })
     .await
 }
