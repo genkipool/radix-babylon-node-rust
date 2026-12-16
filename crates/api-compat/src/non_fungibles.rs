@@ -229,25 +229,20 @@ pub fn held_ids(
         for (key, value) in rows {
             let bad = || FungiblesError::BadRow(hex::encode(&key));
             let (held, id) = decode_nf_order_value(&value).ok_or_else(bad)?;
-            if !held {
-                continue;
+            if held {
+                if ids.len() == n {
+                    let place = key.get(prefix.len()..).ok_or_else(bad)?;
+                    return Ok((ids, Some(crate::fungibles::cursor_text(place))));
+                }
+                let id: NonFungibleLocalId = scrypto_decode(id).map_err(|_| bad())?;
+                ids.push(id.to_string());
             }
-            if ids.len() == n {
-                let place = key.get(prefix.len()..).ok_or_else(bad)?;
-                return Ok((ids, Some(crate::fungibles::cursor_text(place))));
-            }
-            let id: NonFungibleLocalId = scrypto_decode(id).map_err(|_| bad())?;
-            ids.push(id.to_string());
+            // Every key read, held or not: a read of only ids that left goes on below them.
             start = Some(key);
         }
-        if read < ID_READ {
-            return Ok((ids, None));
-        }
-        // Go on below the last key read: the scan's start is inclusive.
-        let Some(last) = start.as_mut() else {
-            return Ok((ids, None));
-        };
-        if !step_back(last) {
+        // Go on below the last key read (the scan's start is inclusive); a full read read one.
+        let more = read == ID_READ && start.as_mut().is_some_and(|last| step_back(last));
+        if !more {
             return Ok((ids, None));
         }
     }
