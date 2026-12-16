@@ -25,6 +25,7 @@ fn a_burn_is_located_at_its_receipt_or_read_back_to_it() {
         minted_at: Vec::new(),
         metadata_created_at: Vec::new(),
         data_updated_at: Vec::new(),
+        vault_owned_by_component: false,
     };
     // The leaf (2) is the burn.
     let (location, report) = seeded_burn(&history(vec![2], 0));

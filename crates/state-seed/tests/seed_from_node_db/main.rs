@@ -93,6 +93,8 @@ struct History {
     metadata_created_at: Vec<MetadataCreated>,
     /// Receipts that write the badge's id #1's data again (not a mint).
     data_updated_at: Vec<u64>,
+    /// The main vault hangs from a component, not from the account: no change index covers it.
+    vault_owned_by_component: bool,
 }
 
 fn write_node_full(
@@ -199,8 +201,14 @@ fn write_node_full(
     for (key, value) in substates.iter().skip(1).chain(std::iter::once(&late)) {
         db.put_cf(cf(SUBSTATES), key, value).unwrap();
     }
+    let vault_ancestry = if history.vault_owned_by_component {
+        let component = node(EntityType::GlobalGenericComponent, 12);
+        ancestry(component, 64, component)
+    } else {
+        ancestry(w.account, 64, w.account)
+    };
     for (child, value) in [
-        (w.vault, ancestry(w.account, 64, w.account)),
+        (w.vault, vault_ancestry),
         (store, ancestry(w.account, 65, w.account)),
         (w.nf_vault, ancestry(store, 64, w.account)),
     ] {

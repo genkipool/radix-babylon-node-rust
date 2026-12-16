@@ -31,6 +31,7 @@ fn a_leaf_version_the_receipt_confirms_is_kept() {
         minted_at: Vec::new(),
         metadata_created_at: Vec::new(),
         data_updated_at: Vec::new(),
+        vault_owned_by_component: false,
     });
     assert_eq!(version, 4);
     // The non-fungible vault's count, written when its receipt created it, is confirmed too.
@@ -49,6 +50,7 @@ fn a_rewrite_without_change_moves_back_to_the_last_real_change() {
         minted_at: Vec::new(),
         metadata_created_at: Vec::new(),
         data_updated_at: Vec::new(),
+        vault_owned_by_component: false,
     });
     assert_eq!(version, 2);
     assert_eq!(
@@ -73,6 +75,7 @@ fn a_change_index_pointing_at_a_pruned_receipt_leaves_the_leaf_version() {
         minted_at: Vec::new(),
         metadata_created_at: Vec::new(),
         data_updated_at: Vec::new(),
+        vault_owned_by_component: false,
     });
     assert_eq!(version, 4);
     assert_eq!(
@@ -97,6 +100,7 @@ fn a_receipt_missing_between_the_leaf_and_the_change_stops_the_walk() {
         minted_at: Vec::new(),
         metadata_created_at: Vec::new(),
         data_updated_at: Vec::new(),
+        vault_owned_by_component: false,
     };
     let dir = tempfile::tempdir().unwrap();
     let (primary, w) = write_node_full(&dir.path().join("node"), Some(4), false, &[], &history);
@@ -126,6 +130,7 @@ fn without_an_account_change_index_the_receipts_are_read_back_to_the_last_real_c
         minted_at: Vec::new(),
         metadata_created_at: Vec::new(),
         data_updated_at: Vec::new(),
+        vault_owned_by_component: false,
     };
     let (version, report) = seeded_balance_version(&history);
     assert_eq!(version, 2);
@@ -155,6 +160,7 @@ fn the_scan_stops_at_a_pruned_receipt_and_leaves_the_leaf_version() {
         minted_at: Vec::new(),
         metadata_created_at: Vec::new(),
         data_updated_at: Vec::new(),
+        vault_owned_by_component: false,
     });
     assert_eq!(version, 4);
     // The non-fungible vault, created at the pruned 2, cannot be checked either.
@@ -348,5 +354,28 @@ fn reading_receipts_back_in_threads_sees_what_one_thread_sees() {
     assert_eq!(
         serial(&gapped, COUNT, u64::MAX, None, None).1,
         Ok(COUNT - 200_124)
+    );
+}
+
+#[test]
+fn a_rewritten_vault_no_account_owns_is_read_back_past_the_change_index() {
+    // The index lists the account's changes, but the vault hangs from a component: the
+    // receipts are read back instead, passing over 3 (a change, not to the balance).
+    let history = History {
+        vault_changed_at: vec![2],
+        vault_touched_at: vec![3],
+        account_changes: Some(vec![1, 2, 3]),
+        vault_owned_by_component: true,
+        ..History::default()
+    };
+    let (version, report) = seeded_balance_version(&history);
+    assert_eq!(version, 2);
+    assert_eq!(
+        (
+            report.balance_versions_found_by_scan,
+            report.balance_versions_unverifiable,
+            report.rewrite_scan_versions
+        ),
+        (1, 0, 2)
     );
 }
