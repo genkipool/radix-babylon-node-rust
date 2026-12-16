@@ -20,6 +20,10 @@ a crate (`scripts/qa/anti-stubs.sh`).
   without its trace id).
 - `vault-details.jsonl.zst`: the current `/state/entity/details` (aggregation `Vault`, ids
   included) of 228 non-fungible vaults and 42 fungible ones (2026-12-16).
+- `metadata-values.jsonl.zst`: up to three distinct metadata item values of each of the 32
+  types (`raw_hex`, `programmatic_json`, `typed`) from the metadata pages recorded on 5 December
+  2026 on mainnet and, for the types mainnet pages did not show, on Stokenet (`network` says
+  which).
 - `sbor-roundtrip.jsonl.zst`: 317 real SBOR values (keys and values of key-value stores,
   non-fungible data) with the `programmatic_json` and `raw_hex` the Gateway wrote for each
   (2026-12-15).

@@ -163,6 +163,33 @@ fn what_is_not_a_metadata_value_does_not_read() {
     assert!(metadata_item_value(&[], &enc).is_none());
 }
 
+/// Up to three distinct values of each type the mainnet and Stokenet Gateways wrote in metadata
+/// pages recorded on 5 December 2026 (`metadata-values.jsonl.zst`), every type among them, come
+/// out the same: `raw_hex`, `programmatic_json` and `typed`.
+#[test]
+fn kept_values_of_every_type_come_out_the_same() {
+    let kept = radixd_testdata::read(
+        radixd_testdata::mainnet_dir().join("../gateway-mainnet/metadata-values.jsonl.zst"),
+    )
+    .unwrap();
+    let mut types = std::collections::BTreeSet::new();
+    for line in String::from_utf8(kept).unwrap().lines() {
+        let record: serde_json::Value = serde_json::from_str(line).unwrap();
+        let network = match record["network"].as_str() {
+            Some("mainnet") => NetworkDefinition::mainnet(),
+            _ => NetworkDefinition::stokenet(),
+        };
+        let want = &record["value"];
+        let raw = hex::decode(want["raw_hex"].as_str().unwrap()).unwrap();
+        let ours = metadata_item_value(&raw, &AddressBech32Encoder::new(&network))
+            .map(|v| serde_json::to_value(v).unwrap());
+        assert_eq!(ours.as_ref(), Some(want));
+        types.insert(want["typed"]["type"].as_str().unwrap().to_owned());
+    }
+    // Every variant of `MetadataValue`: 16 scalars and their 16 arrays.
+    assert_eq!(types.len(), 32, "{types:?}");
+}
+
 /// Every item value in the recorded metadata pages (`RADIXD_RECORDINGS`) comes out the same:
 /// `raw_hex`, `programmatic_json` and `typed`.
 #[test]
