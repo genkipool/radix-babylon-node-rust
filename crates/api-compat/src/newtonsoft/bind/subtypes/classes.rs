@@ -29,25 +29,31 @@ pub(super) const KINDS: [(&str, i64); 22] = [
     ("NonFungibleLocalId", 22),
 ];
 
-const fn opt(name: &'static str, ty: Ty) -> Field {
-    Field {
-        name,
-        ty,
-        required: false,
-    }
+/// An optional property.
+macro_rules! opt {
+    ($name:literal, $ty:expr) => {
+        Field {
+            name: $name,
+            ty: $ty,
+            required: false,
+        }
+    };
 }
 
-const fn req(name: &'static str, ty: Ty) -> Field {
-    Field {
-        name,
-        ty,
-        required: true,
-    }
+/// A required property.
+macro_rules! req {
+    ($name:literal, $ty:expr) => {
+        Field {
+            name: $name,
+            ty: $ty,
+            required: true,
+        }
+    };
 }
 
-const KIND: Field = req("kind", Ty::Kind);
-const TYPE_NAME: Field = opt("type_name", Ty::Str);
-const FIELD_NAME: Field = opt("field_name", Ty::Str);
+const KIND: Field = req!("kind", Ty::Kind);
+const TYPE_NAME: Field = opt!("type_name", Ty::Str);
+const FIELD_NAME: Field = opt!("field_name", Ty::Str);
 const VALUES: Ty = Ty::List(&Ty::Sbor);
 
 pub(super) const BASE: Class = Class {
@@ -62,7 +68,7 @@ macro_rules! text_value {
         Class {
             name: $name,
             creator: false,
-            fields: &[req("value", Ty::Str), KIND, TYPE_NAME, FIELD_NAME],
+            fields: &[req!("value", Ty::Str), KIND, TYPE_NAME, FIELD_NAME],
         }
     };
 }
@@ -70,7 +76,7 @@ macro_rules! text_value {
 const MAP_ENTRY: Class = Class {
     name: "ProgrammaticScryptoSborValueMapEntry",
     creator: false,
-    fields: &[req("key", Ty::Sbor), req("value", Ty::Sbor)],
+    fields: &[req!("key", Ty::Sbor), req!("value", Ty::Sbor)],
 };
 
 /// The subtypes, by the `kind` that names each.
@@ -81,9 +87,9 @@ pub(super) const SUBTYPES: [(&str, Class); 22] = [
             name: "ProgrammaticScryptoSborValueArray",
             creator: false,
             fields: &[
-                req("element_kind", Ty::Kind),
-                opt("element_type_name", Ty::Str),
-                req("elements", VALUES),
+                req!("element_kind", Ty::Kind),
+                opt!("element_type_name", Ty::Str),
+                req!("elements", VALUES),
                 KIND,
                 TYPE_NAME,
                 FIELD_NAME,
@@ -95,7 +101,7 @@ pub(super) const SUBTYPES: [(&str, Class); 22] = [
         Class {
             name: "ProgrammaticScryptoSborValueBool",
             creator: false,
-            fields: &[req("value", Ty::Bool), KIND, TYPE_NAME, FIELD_NAME],
+            fields: &[req!("value", Ty::Bool), KIND, TYPE_NAME, FIELD_NAME],
         },
     ),
     (
@@ -104,9 +110,9 @@ pub(super) const SUBTYPES: [(&str, Class); 22] = [
             name: "ProgrammaticScryptoSborValueBytes",
             creator: false,
             fields: &[
-                req("element_kind", Ty::Kind),
-                opt("element_type_name", Ty::Str),
-                req("hex", Ty::Str),
+                req!("element_kind", Ty::Kind),
+                opt!("element_type_name", Ty::Str),
+                req!("hex", Ty::Str),
                 KIND,
                 TYPE_NAME,
                 FIELD_NAME,
@@ -123,9 +129,9 @@ pub(super) const SUBTYPES: [(&str, Class); 22] = [
             name: "ProgrammaticScryptoSborValueEnum",
             creator: false,
             fields: &[
-                req("variant_id", Ty::Str),
-                opt("variant_name", Ty::Str),
-                req("fields", VALUES),
+                req!("variant_id", Ty::Str),
+                opt!("variant_name", Ty::Str),
+                req!("fields", VALUES),
                 KIND,
                 TYPE_NAME,
                 FIELD_NAME,
@@ -143,11 +149,11 @@ pub(super) const SUBTYPES: [(&str, Class); 22] = [
             name: "ProgrammaticScryptoSborValueMap",
             creator: false,
             fields: &[
-                req("key_kind", Ty::Kind),
-                req("value_kind", Ty::Kind),
-                opt("key_type_name", Ty::Str),
-                opt("value_type_name", Ty::Str),
-                req("entries", Ty::List(&Ty::Obj(&MAP_ENTRY))),
+                req!("key_kind", Ty::Kind),
+                req!("value_kind", Ty::Kind),
+                opt!("key_type_name", Ty::Str),
+                opt!("value_type_name", Ty::Str),
+                req!("entries", Ty::List(&Ty::Obj(&MAP_ENTRY))),
                 KIND,
                 TYPE_NAME,
                 FIELD_NAME,
@@ -173,7 +179,7 @@ pub(super) const SUBTYPES: [(&str, Class); 22] = [
         Class {
             name: "ProgrammaticScryptoSborValueTuple",
             creator: false,
-            fields: &[req("fields", VALUES), KIND, TYPE_NAME, FIELD_NAME],
+            fields: &[req!("fields", VALUES), KIND, TYPE_NAME, FIELD_NAME],
         },
     ),
     ("U128", text_value!("ProgrammaticScryptoSborValueU128")),
