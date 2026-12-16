@@ -52,6 +52,7 @@ mod builder;
 mod details;
 mod kv;
 mod layout;
+mod lockers;
 mod metadata;
 mod mints;
 mod receipts;
