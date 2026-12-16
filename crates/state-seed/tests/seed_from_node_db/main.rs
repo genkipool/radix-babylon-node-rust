@@ -47,6 +47,7 @@ use radixd_state_seed::rules::{
 use radixd_state_seed::{SeedFailure, seed};
 use rocksdb::{DB, Options};
 
+mod account_rules;
 mod builder;
 mod details;
 mod kv;
