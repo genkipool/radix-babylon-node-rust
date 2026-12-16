@@ -297,3 +297,47 @@ fn a_view_with_an_index_cache_seeds_the_same_rows() {
     };
     assert_eq!(rows(None, "plain"), rows(Some(1 << 20), "cached"));
 }
+
+#[test]
+fn entries_created_before_their_leaf_are_read_back_to_their_creation() {
+    let (_, [account, xrd, component]) = metadata_substates();
+    let key = |name: &str| scrypto_encode(name).unwrap();
+    // The resource's and the component's entries are created at 1; the receipt at their leaf
+    // (2) does not write them: the scan back finds their creation and moves them there.
+    let history = History {
+        metadata_created_at: vec![
+            (1, vec![(xrd, key("symbol")), (component, key("old"))]),
+            (2, vec![(account, key("gone")), (account, key("name"))]),
+        ],
+        ..History::default()
+    };
+    let (store, report, _dir) = seed_metadata(&history);
+    let m = &report.metadata;
+    assert_eq!(
+        (
+            m.versions_confirmed,
+            m.versions_corrected,
+            m.versions_unverifiable
+        ),
+        (2, 2, 0)
+    );
+    assert_eq!((m.first_seen_known, m.first_seen_unknown), (4, 0));
+    assert_eq!(m.scan_versions, 1);
+    let first = |entity: &NodeId, name: &str| {
+        store
+            .lookup(
+                Table::MetadataKey,
+                &[entity.as_bytes(), &key(name)[..]].concat(),
+            )
+            .unwrap()
+            .and_then(|v| radixd_index_store::decode_nf_mint(&v))
+    };
+    assert_eq!(first(&xrd, "symbol"), Some((1, 0)));
+    assert_eq!(first(&component, "old"), Some((1, 1)));
+    assert_eq!(first(&account, "name"), Some((2, 1)));
+    let version_of = |entity: &NodeId| -> Vec<u64> {
+        metadata_rows(&store, entity).iter().map(|r| r.1).collect()
+    };
+    assert_eq!(version_of(&xrd), [1]);
+    assert_eq!(version_of(&account), [2, 2]);
+}

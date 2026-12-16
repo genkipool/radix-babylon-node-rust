@@ -188,3 +188,44 @@ fn a_substate_the_tree_does_not_hold_stops_the_seed() {
     ));
     assert_eq!(store.cursor(), Ok(None));
 }
+
+#[test]
+fn a_pruned_receipt_or_transaction_ends_the_search_back_before_any_cursor() {
+    let refused = |epoch_end: u64, pruned_below: u64| {
+        let dir = tempfile::tempdir().unwrap();
+        let history = History {
+            pruned_below,
+            ..History::default()
+        };
+        let _node = write_node_full(
+            &dir.path().join("node"),
+            Some(epoch_end),
+            false,
+            &[],
+            &history,
+        );
+        let view =
+            NodeDb::open_secondary(&dir.path().join("node"), &dir.path().join("sec")).unwrap();
+        let store = Store::open(&dir.path().join("index"), true).unwrap();
+        let failure = seed(&view, &store, 100).unwrap_err();
+        assert_eq!(store.cursor(), Ok(None));
+        failure
+    };
+    // The epoch ends at 3, but its receipt is pruned: the search stops at 3, two read.
+    assert!(matches!(
+        refused(3, 4),
+        SeedFailure::NoEpochStart {
+            tip: 5,
+            searched: 2
+        }
+    ));
+    // The epoch ends at 5; the round updates at 3 and 4 are pruned: the search for the last
+    // round stops at 4, one read.
+    assert!(matches!(
+        refused(5, 5),
+        SeedFailure::NoRoundUpdate {
+            tip: 5,
+            searched: 1
+        }
+    ));
+}
