@@ -32,6 +32,7 @@ pub mod status;
 #[cfg(test)]
 mod test_support;
 pub mod validation;
+pub mod vault_details;
 
 pub use fungibles::{FungiblesError, FungiblesRequest, fungibles_page, page_from_rows};
 pub use ledger::{LedgerStateError, iso_millis, ledger_state, ledger_state_at};

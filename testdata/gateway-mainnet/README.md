@@ -15,8 +15,11 @@ a crate (`scripts/qa/anti-stubs.sh`).
 - `pool-states.json`: the `state` of one `OneResourcePool`, one `TwoResourcePool` and one
   `MultiResourcePool` in `/state/entity/details` (2026-12-15).
 - `entity-details-genesis.jsonl.zst`: `/state/entity/details` at version 9 (end of genesis) for 47
-  entities genesis creates, every opt-in on, at both aggregation levels (request, status, answer
-  without its trace id; 2026-12-15).
+  global entities genesis creates (2026-12-15) and 44 internal ones (42 vaults, 2 key-value
+  stores; 2026-12-16), every opt-in on, at both aggregation levels (request, status, answer
+  without its trace id).
+- `vault-details.jsonl.zst`: the current `/state/entity/details` (aggregation `Vault`, ids
+  included) of 228 non-fungible vaults and 42 fungible ones (2026-12-16).
 - `sbor-roundtrip.jsonl.zst`: 317 real SBOR values (keys and values of key-value stores,
   non-fungible data) with the `programmatic_json` and `raw_hex` the Gateway wrote for each
   (2026-12-15).

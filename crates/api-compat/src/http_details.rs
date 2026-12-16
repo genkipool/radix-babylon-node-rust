@@ -38,6 +38,7 @@ use crate::model::{
 };
 use crate::non_fungibles::{NonFungiblesRequest, non_fungibles_page};
 use crate::shapes;
+use crate::vault_details::vault_details;
 
 #[path = "http_details_request.rs"]
 mod request;
@@ -253,7 +254,8 @@ fn item(
         entity_details(&api.store, enc, node, at, asked.details)
             .map_err(|_| internal("the index does not read"))?
     } else {
-        None
+        vault_details(&api.store, enc, node, at, asked.include_ids)
+            .map_err(|_| internal("the index does not read"))?
     };
     Ok(StateEntityDetailsItem {
         address,

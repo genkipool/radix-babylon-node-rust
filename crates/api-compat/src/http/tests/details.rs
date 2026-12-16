@@ -151,3 +151,59 @@ fn the_details_route_refuses_as_the_gateway() {
         assert_eq!(body["details"]["validation_errors"][0]["path"], "addresses");
     });
 }
+
+/// An internal vault's details: its resource, count of ids and, only when asked, its ids
+/// newest first; its parent, owner and global ancestor are the account holding it.
+#[test]
+fn an_internal_vault_answers_its_details_and_ancestors() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, account) = index(dir.path());
+    let (holder, nft) = (
+        node(EntityType::GlobalAccount, 1),
+        node(EntityType::GlobalNonFungibleResourceManager, 5),
+    );
+    let nf_vault = node(EntityType::InternalNonFungibleVault, 6);
+    let mut rows = Batch::new(51, 51);
+    rows.put(
+        Table::Parent,
+        nf_vault.as_bytes().to_vec(),
+        [holder.as_bytes(), &[64u8][..]].concat(),
+    );
+    rows.put(
+        Table::VaultResource,
+        nf_vault.as_bytes().to_vec(),
+        nft.as_bytes().to_vec(),
+    );
+    store.commit(&rows).unwrap();
+    let enc = radix_common::address::AddressBech32Encoder::new(&NetworkDefinition::stokenet());
+    let (vault, nft) = (
+        enc.encode(nf_vault.as_bytes()).unwrap(),
+        enc.encode(nft.as_bytes()).unwrap(),
+    );
+    with_server(store, move |base| {
+        for ids in [true, false] {
+            let (status, body) = post_to(
+                base,
+                "/state/entity/details",
+                &json!({"addresses": [vault],
+                        "opt_ins": {"non_fungible_include_nfids": ids, "ancestor_identities": true}}),
+            );
+            assert_eq!(status, 200, "{body}");
+            let item = &body["items"][0];
+            let mut balance = json!({"total_count": 2, "vault_address": vault,
+                                     "last_updated_at_state_version": 30});
+            if ids {
+                balance["items"] = json!(["#6#", "#1#"]);
+            }
+            assert_eq!(
+                item["details"],
+                json!({"resource_address": nft, "balance": balance, "type": "NonFungibleVault"})
+            );
+            assert_eq!(
+                item["ancestor_identities"],
+                json!({"parent_address": account, "owner_address": account,
+                       "global_address": account})
+            );
+        }
+    });
+}
