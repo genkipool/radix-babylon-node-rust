@@ -90,14 +90,11 @@ fn last_real_change(
     if !is_account(&owner) {
         return Ok(None);
     }
+    // A missing receipt stops the walk with nothing found: what it held cannot be told.
     let mut found = None;
-    let mut gap = false;
     node.account_changes_before(owner.as_bytes(), before, |version| {
         match decoded_receipt(node, version)? {
-            None => {
-                gap = true;
-                Ok(true)
-            }
+            None => Ok(true),
             Some(receipt) if balance_changed_in(&receipt, vault) => {
                 found = Some(version);
                 Ok(true)
@@ -105,7 +102,7 @@ fn last_real_change(
             Some(_) => Ok(false),
         }
     })?;
-    Ok(if gap { None } else { found })
+    Ok(found)
 }
 
 /// Checks every seeded balance version against the receipt at that version (each receipt read

@@ -61,6 +61,60 @@ fn a_rewrite_without_change_moves_back_to_the_last_real_change() {
 }
 
 #[test]
+fn a_change_index_pointing_at_a_pruned_receipt_leaves_the_leaf_version() {
+    // The index lists 3 (no change) then 2, whose receipt is pruned: nothing can tell, and the
+    // scan stops at the same pruned receipt.
+    let (version, report) = seeded_balance_version(&History {
+        vault_changed_at: vec![2],
+        vault_touched_at: Vec::new(),
+        account_changes: Some(vec![1, 2, 3]),
+        pruned_below: 3,
+        burned_at: Vec::new(),
+        minted_at: Vec::new(),
+        metadata_created_at: Vec::new(),
+        data_updated_at: Vec::new(),
+    });
+    assert_eq!(version, 4);
+    assert_eq!(
+        (
+            report.balance_versions_corrected,
+            report.balance_versions_found_by_scan
+        ),
+        (0, 0)
+    );
+}
+
+#[test]
+fn a_receipt_missing_between_the_leaf_and_the_change_stops_the_walk() {
+    // Simulated: receipt 3 alone is gone (pruning only takes the oldest). The index lists 3
+    // then 2; what 3 held cannot be told, so 2 is not taken and the leaf version stays.
+    let history = History {
+        vault_changed_at: vec![2],
+        vault_touched_at: Vec::new(),
+        account_changes: Some(vec![1, 2, 3]),
+        pruned_below: 0,
+        burned_at: Vec::new(),
+        minted_at: Vec::new(),
+        metadata_created_at: Vec::new(),
+        data_updated_at: Vec::new(),
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let (primary, w) = write_node_full(&dir.path().join("node"), Some(4), false, &[], &history);
+    let receipts = primary.cf_handle(RECEIPTS).unwrap();
+    primary.delete_cf(receipts, 3u64.to_be_bytes()).unwrap();
+    primary.flush_cf(receipts).unwrap();
+    let view = NodeDb::open_secondary(&dir.path().join("node"), &dir.path().join("sec")).unwrap();
+    let store = Store::open(&dir.path().join("index"), true).unwrap();
+    let report = radixd_state_seed::seed_with(&view, &store, 100, 10).unwrap();
+    let value = store
+        .lookup(Table::VaultBalance, w.vault.as_bytes())
+        .unwrap()
+        .unwrap();
+    assert_eq!(decode_vault_balance(&value).unwrap().1, 4);
+    assert_eq!(report.balance_versions_corrected, 0);
+}
+
+#[test]
 fn without_an_account_change_index_the_receipts_are_read_back_to_the_last_real_change() {
     // Version 3 changes the vault, but not its balance: it is passed over.
     let history = History {
