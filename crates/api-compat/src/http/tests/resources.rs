@@ -227,3 +227,97 @@ fn the_resource_pages_refuse_explicit_metadata_as_the_gateway() {
         }
     });
 }
+
+/// The base index's address, its non-fungible resource and that resource's vault in it.
+fn nf_names(address: &str) -> (String, String, String, String) {
+    use radix_common::address::AddressBech32Encoder;
+    let enc = AddressBech32Encoder::new(&NetworkDefinition::stokenet());
+    let named = |kind, n| enc.encode(node(kind, n).as_bytes()).unwrap();
+    (
+        address.to_owned(),
+        named(EntityType::GlobalNonFungibleResourceManager, 5),
+        named(EntityType::GlobalFungibleResourceManager, 2),
+        named(EntityType::InternalNonFungibleVault, 6),
+    )
+}
+
+/// `post_to` with `base` plus the fields of `extra` (which replace those of `base`).
+fn post_with(url: &str, route: &str, base: &Value, extra: &Value) -> (u16, Value) {
+    let mut body = base.clone();
+    for (k, v) in extra.as_object().unwrap() {
+        body[k] = v.clone();
+    }
+    post_to(url, route, &body)
+}
+
+#[test]
+fn the_non_fungible_vaults_route_pages_an_entity_s_vaults_of_a_resource() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, address) = index(dir.path());
+    let (address, nft, fungible, vault) = nf_names(&address);
+    with_server(store, move |base| {
+        let route = "/state/entity/page/non-fungible-vaults";
+        let asked = json!({"address": address, "resource_address": nft});
+        let ask = |extra: Value| post_with(base, route, &asked, &extra);
+        let (status, body) = ask(json!({}));
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body["ledger_state"]["state_version"], 50);
+        assert_eq!(body["address"], address.as_str());
+        assert_eq!(body["resource_address"], nft.as_str());
+        assert_eq!(body["total_count"], 1);
+        assert_eq!(
+            body["items"][0],
+            json!({"total_count": 2, "vault_address": vault,
+                   "last_updated_at_state_version": 30})
+        );
+        // With the ids, newest first, as the non-fungibles route lists them.
+        let (status, body) = ask(json!({"opt_ins": {"non_fungible_include_nfids": true}}));
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body["items"][0]["items"], json!(["#6#", "#1#"]));
+        // A fungible resource is not one this route reads.
+        let (status, body) = ask(json!({"resource_address": fungible}));
+        assert_eq!(status, 400, "{body}");
+        assert_eq!(body["details"]["type"], "InvalidEntityError");
+    });
+}
+
+#[test]
+fn the_vault_ids_route_pages_a_vault_s_ids_with_the_gateway_s_cursor_rule() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, address) = index(dir.path());
+    let (address, nft, _, vault) = nf_names(&address);
+    with_server(store, move |base| {
+        let route = "/state/entity/page/non-fungible-vault/ids";
+        let asked = json!({"address": address, "resource_address": nft, "vault_address": vault});
+        let ask = |extra: Value| post_with(base, route, &asked, &extra);
+        let (status, body) = ask(json!({}));
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body["total_count"], 2);
+        assert_eq!(body["items"], json!(["#6#", "#1#"]));
+        assert_eq!(body["address"], address.as_str());
+        // One a page: the cursor walks on to the older id.
+        let (_, first) = ask(json!({"limit_per_page": 1}));
+        assert_eq!(first["items"], json!(["#6#"]));
+        let cursor = first["next_cursor"].clone();
+        assert!(cursor.is_string(), "{first}");
+        // As the Gateway: a cursor needs the version of the page it came from.
+        let (status, refused) = ask(json!({"limit_per_page": 1, "cursor": cursor}));
+        assert_eq!(status, 400, "{refused}");
+        assert_eq!(
+            refused["details"]["validation_errors"][0]["path"],
+            "AtLedgerState"
+        );
+        let (status, second) = ask(json!({"limit_per_page": 1, "cursor": cursor,
+                                           "at_ledger_state": {"state_version": 50}}));
+        assert_eq!(status, 200, "{second}");
+        assert_eq!(second["items"], json!(["#1#"]));
+        assert!(
+            second.get("next_cursor").is_none_or(Value::is_null),
+            "{second}"
+        );
+        // A vault address that names no vault is refused.
+        let (status, body) = ask(json!({"vault_address": nft}));
+        assert_eq!(status, 400, "{body}");
+        assert_eq!(body["details"]["type"], "InvalidEntityError");
+    });
+}
