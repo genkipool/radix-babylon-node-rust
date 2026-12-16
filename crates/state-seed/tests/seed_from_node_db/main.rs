@@ -50,6 +50,7 @@ use rocksdb::{DB, Options};
 mod builder;
 mod details;
 mod kv;
+mod layout;
 mod metadata;
 mod mints;
 mod receipts;
