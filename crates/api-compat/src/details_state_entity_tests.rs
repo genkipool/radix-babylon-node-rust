@@ -186,3 +186,75 @@ fn a_pool_s_state_is_the_gateway_s() {
         ));
     }
 }
+
+/// A royalty amount as the Gateway writes it (`null`: free).
+fn royalty_amount(amount: &Value) -> RoyaltyAmount {
+    let decimal = || Decimal::try_from(amount["amount"].as_str().unwrap()).unwrap();
+    match amount["unit"].as_str() {
+        None => RoyaltyAmount::Free,
+        Some("XRD") => RoyaltyAmount::Xrd(decimal()),
+        _ => RoyaltyAmount::Usd(decimal()),
+    }
+}
+
+/// The method royalties of 12 components as the mainnet and Stokenet Gateways listed them
+/// (`component-royalty-configs.jsonl.zst`, recorded on 5 December 2026), stored as the node
+/// keeps them, come out the same, in the same order (free methods included). Most rules were
+/// written once, by one transaction; for the one component whose rules were rewritten later,
+/// the record holds every write its receipts made (from the Gateway's stream): the latest
+/// written lead.
+#[test]
+fn kept_component_royalty_configs_come_out_the_same() {
+    let kept = radixd_testdata::read(
+        radixd_testdata::mainnet_dir()
+            .join("../gateway-mainnet/component-royalty-configs.jsonl.zst"),
+    )
+    .unwrap();
+    let enc = AddressBech32Encoder::new(&NetworkDefinition::mainnet());
+    let package = PackageAddress::new_or_panic(node(EntityType::GlobalPackage, 9).0);
+    let opt_ins = DetailsOptIns {
+        royalty_config: true,
+        ..DetailsOptIns::default()
+    };
+    let (mut checked, mut rewritten) = (0, 0);
+    for (n, line) in String::from_utf8(kept).unwrap().lines().enumerate() {
+        let record: Value = serde_json::from_str(line).unwrap();
+        let want = &record["royalty_config"];
+        let component = node(EntityType::GlobalGenericComponent, u8::try_from(n).unwrap());
+        let writes: Vec<(u64, &Value)> = match record["writes"].as_array() {
+            Some(writes) => {
+                rewritten += 1;
+                writes
+                    .iter()
+                    .map(|w| (w["state_version"].as_u64().unwrap(), w))
+                    .collect()
+            }
+            None => want["method_rules"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|rule| (2, rule))
+                .collect(),
+        };
+        let mut rows = vec![row(&component, 0, &[0], 1, type_info_row(package, "Bp"))];
+        for (version, write) in writes {
+            let method = write["method_name"].as_str().unwrap();
+            rows.push(row(
+                &component,
+                ROYALTY_CONFIG,
+                &scrypto_encode(method).unwrap(),
+                version,
+                entry_row(&royalty_amount(&write["royalty_amount"])),
+            ));
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path(), false).unwrap();
+        store.seed(&rows).unwrap();
+        let details = entity_details(&store, &enc, &component, u64::MAX, opt_ins)
+            .unwrap()
+            .unwrap();
+        assert_eq!(&details["royalty_config"], want, "record {n}");
+        checked += 1;
+    }
+    assert_eq!((checked, rewritten), (12, 1));
+}

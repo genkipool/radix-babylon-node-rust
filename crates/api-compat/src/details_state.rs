@@ -111,6 +111,8 @@ pub fn substate_at(
 
 /// A map entry: its key and the substate stored under it.
 pub type MapEntry = (Vec<u8>, Vec<u8>);
+/// A [`MapEntry`] with the version of its last write.
+type DatedEntry = (Vec<u8>, u64, Vec<u8>);
 
 /// A map partition's entries at `at`, each key's last write then (deleted ones left out), in
 /// key order.
@@ -123,8 +125,21 @@ pub fn map_at(
     partition: u8,
     at: u64,
 ) -> Result<Vec<MapEntry>, DataError> {
+    Ok(dated_map_at(store, node, partition, at)?
+        .into_iter()
+        .map(|(key, _, value)| (key, value))
+        .collect())
+}
+
+/// [`map_at`] with the version of each key's last write.
+fn dated_map_at(
+    store: &Store,
+    node: &NodeId,
+    partition: u8,
+    at: u64,
+) -> Result<Vec<DatedEntry>, DataError> {
     let prefix = [node.as_bytes(), &[partition][..]].concat();
-    let mut out: Vec<MapEntry> = Vec::new();
+    let mut out: Vec<DatedEntry> = Vec::new();
     for (row_key, value) in store.scan_prefix(Table::Substate, &prefix)? {
         let rest = &row_key[prefix.len()..];
         let (key, version) = rest
@@ -136,11 +151,11 @@ pub fn map_at(
         }
         // A key's rows come oldest first: a later one replaces the earlier.
         match out.last_mut() {
-            Some((last, v)) if last == key => *v = value,
-            _ => out.push((key.to_vec(), value)),
+            Some((last, written, v)) if last == key => (*written, *v) = (version, value),
+            _ => out.push((key.to_vec(), version, value)),
         }
     }
-    out.retain(|(_, v)| !v.is_empty());
+    out.retain(|(_, _, v)| !v.is_empty());
     Ok(out)
 }
 
@@ -317,11 +332,12 @@ fn component_details(
     }
     if opt_ins.royalty_config {
         let mut rules = Vec::new();
-        // The Gateway lists them as the node's receipt wrote them first (by the hash of each
-        // key, which leads its sort key), latest first: by that hash, descending.
-        let mut config = map_at(store, node, ROYALTY_CONFIG, at)?;
-        config.sort_by_cached_key(|(key, _)| std::cmp::Reverse(hash(key).0));
-        for (key, value) in config {
+        // The Gateway puts each rule first as a receipt writes it, so the latest written lead;
+        // one receipt writes a node's entries by the hash of each key (which leads its sort
+        // key): within a version, by that hash, descending.
+        let mut config = dated_map_at(store, node, ROYALTY_CONFIG, at)?;
+        config.sort_by_cached_key(|(key, written, _)| std::cmp::Reverse((*written, hash(key).0)));
+        for (key, _, value) in config {
             let method: String = scrypto_decode(&key).map_err(|_| DataError::Malformed)?;
             let Some(amount) = entry::<RoyaltyAmount>(&value) else {
                 continue;
