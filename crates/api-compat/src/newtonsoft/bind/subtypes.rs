@@ -77,7 +77,7 @@ impl Binder {
         match self.reader.token {
             Token::Null => Ok(Value::Null),
             Token::StartObject => {
-                let Node::Object { at, properties } = self.load()? else {
+                let Node::Object { at, properties } = self.load(true)? else {
                     unreachable!("an object loads as one");
                 };
                 let class = self.subtype(&properties);
@@ -151,28 +151,35 @@ impl Binder {
 
     /// `JObject.Load` (`JArray.Load`, a value): the value at the reader, whole, each token with
     /// its line information, comments left out and a repeated property replaced.
-    fn load(&mut self) -> R<Node> {
+    /// `JContainer.ReadTokenFrom`: the root's first read failing is its own error; past it,
+    /// the body ending anywhere inside is the end of content while loading the root, a
+    /// `JObject` however deep the end falls. Comments are left out (`CommentHandling.Ignore`).
+    fn load(&mut self, root: bool) -> R<Node> {
         let at = (self.reader.line_number(), self.reader.line_position());
         match self.reader.token {
             Token::StartObject => {
                 let mut properties: Vec<(String, (usize, usize), Node)> = Vec::new();
+                let mut first = root;
                 loop {
-                    if !self.reader.read()? {
-                        return Err(self
-                            .reader
-                            .reader_error("Unexpected end of content while loading JObject."));
+                    if std::mem::take(&mut first) {
+                        if !self.reader.read()? {
+                            return Err(self
+                                .reader
+                                .reader_error("Error reading JObject from JsonReader."));
+                        }
+                    } else {
+                        self.advance()?;
                     }
                     match self.reader.token {
                         Token::EndObject => return Ok(Node::Object { at, properties }),
                         Token::PropertyName => {
                             let name = self.reader.text_of_property();
                             let name_at = (self.reader.line_number(), self.reader.line_position());
-                            if !self.reader.read()? {
-                                return Err(self.reader.reader_error(
-                                    "Unexpected end of content while loading JObject.",
-                                ));
+                            self.advance()?;
+                            while self.reader.token == Token::Comment {
+                                self.advance()?;
                             }
-                            let value = self.load()?;
+                            let value = self.load(false)?;
                             match properties.iter_mut().find(|(n, ..)| *n == name) {
                                 Some(existing) => *existing = (name, name_at, value),
                                 None => properties.push((name, name_at, value)),
@@ -185,30 +192,22 @@ impl Binder {
             Token::StartArray => {
                 let mut items = Vec::new();
                 loop {
-                    if !self.reader.read()? {
-                        return Err(self
-                            .reader
-                            .reader_error("Unexpected end of content while loading JArray."));
-                    }
+                    self.advance()?;
                     match self.reader.token {
                         Token::EndArray => return Ok(Node::Array { at, items }),
                         Token::Comment => {}
-                        _ => items.push(self.load()?),
+                        _ => items.push(self.load(false)?),
                     }
                 }
             }
             Token::StartConstructor => {
                 let mut items = Vec::new();
                 loop {
-                    if !self.reader.read()? {
-                        return Err(self.reader.reader_error(
-                            "Unexpected end of content while loading JConstructor.",
-                        ));
-                    }
+                    self.advance()?;
                     match self.reader.token {
                         Token::EndConstructor => return Ok(Node::Constructor { at, items }),
                         Token::Comment => {}
-                        _ => items.push(self.load()?),
+                        _ => items.push(self.load(false)?),
                     }
                 }
             }
@@ -218,6 +217,17 @@ impl Binder {
                 line: at.0,
                 position: at.1,
             })),
+        }
+    }
+
+    /// The next token of the loaded object; the body ending there ends the load.
+    fn advance(&mut self) -> R<()> {
+        if self.reader.read()? {
+            Ok(())
+        } else {
+            Err(self
+                .reader
+                .reader_error("Unexpected end of content while loading JObject."))
         }
     }
 
