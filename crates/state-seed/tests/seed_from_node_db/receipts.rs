@@ -379,3 +379,81 @@ fn a_rewritten_vault_no_account_owns_is_read_back_past_the_change_index() {
         (1, 0, 2)
     );
 }
+
+/// The seed of the usual node, with the receipt at `corrupt` (if any) overwritten by bytes that
+/// are not a receipt and `leftover` rows already in the index (a seed cut short).
+fn seed_result(corrupt: Option<u64>, leftover: &[(Table, Vec<u8>, Vec<u8>)]) -> String {
+    let dir = tempfile::tempdir().unwrap();
+    let history = History {
+        vault_changed_at: vec![2],
+        account_changes: Some(vec![1, 2, 3]),
+        ..History::default()
+    };
+    let (primary, _w) = write_node_full(&dir.path().join("node"), Some(3), false, &[], &history);
+    if let Some(v) = corrupt {
+        let receipts = primary.cf_handle(RECEIPTS).unwrap();
+        primary
+            .put_cf(receipts, v.to_be_bytes(), [0xff, 1, 2])
+            .unwrap();
+    }
+    drop(primary);
+    let view = NodeDb::open_secondary(&dir.path().join("node"), &dir.path().join("sec")).unwrap();
+    let store = Store::open(&dir.path().join("index"), true).unwrap();
+    store.seed(leftover).unwrap();
+    format!(
+        "{:?}",
+        radixd_state_seed::seed_with(&view, &store, 100, 100).map(|_| ())
+    )
+}
+
+#[test]
+fn a_receipt_that_does_not_decode_stops_the_seed_naming_its_version() {
+    assert_eq!(seed_result(None, &[]), "Ok(())");
+    // Read to date the vault's balance: a receipt error naming the version.
+    let at_two = seed_result(Some(2), &[]);
+    assert!(at_two.starts_with("Err(Rule(Receipt(\"2: "), "{at_two}");
+    // Read first while looking for the epoch start, from the tip down.
+    for v in 3..=5 {
+        let found = seed_result(Some(v), &[]);
+        assert!(
+            found.starts_with("Err(Rule(Epoch(\"Receipt("),
+            "{v}: {found}"
+        );
+    }
+}
+
+#[test]
+fn malformed_rows_left_in_the_index_are_refused_not_dated() {
+    let vault = node(EntityType::InternalFungibleVault, 50)
+        .as_bytes()
+        .to_vec();
+    let resource = node(EntityType::GlobalNonFungibleResourceManager, 51)
+        .as_bytes()
+        .to_vec();
+    let id = [resource.clone(), id_key(1)].concat();
+    let cases = [
+        (
+            Table::VaultBalance,
+            vault[..29].to_vec(),
+            vec![0; 32],
+            "a vault_balance key is not a node id",
+        ),
+        (
+            Table::VaultBalance,
+            vault.clone(),
+            vec![1, 2],
+            "a malformed vault_balance value",
+        ),
+        (
+            Table::NfLocation,
+            id.clone(),
+            vec![1, 2],
+            "a malformed nf_location value",
+        ),
+        (Table::NfMint, id, vec![1, 2], "a malformed nf_mint value"),
+    ];
+    for (table, key, value, refusal) in cases {
+        let found = seed_result(None, &[(table, key, value)]);
+        assert!(found.contains(refusal), "{table:?}: {found}");
+    }
+}
