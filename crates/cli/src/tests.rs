@@ -262,3 +262,66 @@ fn program_name_strips_the_directory() {
 pub(crate) fn argv(words: &[&str]) -> Vec<OsString> {
     words.iter().map(OsString::from).collect()
 }
+
+#[test]
+fn each_short_form_reaches_its_command() {
+    let missing = "Could not read /etc/radixd/radixd.toml";
+    let snapshot_usage = "Usage: ledger snapshot create";
+    for (argv, code, starts) in [
+        // Without a file, the commands that read the configuration read the default one.
+        (&["r", "doctor"][..], exit::CRITICAL, missing),
+        (&["r", "key", "info"], exit::CRITICAL, missing),
+        (&["r", "update", "check"], exit::CRITICAL, missing),
+        (&["r", "api"], exit::CRITICAL, missing),
+        (
+            &["r", "api", "set", "core", "127.0.0.1:3333"],
+            exit::CRITICAL,
+            missing,
+        ),
+        (
+            &["r", "systemd", "start"],
+            exit::CRITICAL,
+            "This step failed: systemctl daemon-reload",
+        ),
+        (
+            &["r", "systemd", "stop", "--type=full"],
+            exit::CRITICAL,
+            "This machine has no full node",
+        ),
+        (
+            &["r", "systemd", "stop", "full"],
+            exit::USAGE,
+            "Usage: r <command>",
+        ),
+        (&["r", "init"], exit::USAGE, "Usage: r <command>"),
+        (
+            &["r", "update", "apply"],
+            exit::USAGE,
+            "Usage: update check [file] | update apply",
+        ),
+        (
+            &["r", "ledger", "snapshot", "create"],
+            exit::USAGE,
+            snapshot_usage,
+        ),
+        (
+            &["r", "ledger", "snapshot", "fetch"],
+            exit::USAGE,
+            snapshot_usage,
+        ),
+        (
+            &["r", "ledger", "snapshot", "verify", "/m.json"],
+            exit::CRITICAL,
+            "Could not read /m.json",
+        ),
+    ] {
+        let out = invoke(Lang::En, argv, &[]);
+        assert_eq!(
+            (out.code, out.stdout.as_str()),
+            (code, ""),
+            "{argv:?}: {}",
+            out.stderr
+        );
+        assert!(out.stderr.starts_with(starts), "{argv:?}: {}", out.stderr);
+    }
+}
