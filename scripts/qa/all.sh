@@ -4,8 +4,8 @@
 #
 # Gates whose subject does not exist yet (no recorded cases, no benchmarks, no ported unit) say so
 # and are reported with "applicable":false: present and wired, never silently green.
-# Mutation testing runs before each phase gate and on a schedule (scripts/qa/mutants.sh); miri,
-# sanitizers, long fuzzing and Quint join it with the phases that need them. The tests on real
+# Mutation testing runs before each phase gate and on a schedule (scripts/qa/mutants.sh), as do
+# fuzzing (fuzz.sh) and Miri (miri.sh); sanitizers and Quint join them in Block B. The tests on real
 # node data need RADIXD_REAL_DATA (or ../radixd-lab/real-data): without it that gate fails.
 set -uo pipefail
 export LC_ALL=C

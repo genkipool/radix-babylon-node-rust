@@ -1,5 +1,5 @@
 # Heavy QA gates that do not belong on every push (docs/CI-BUDGET.md):
-# mutation testing today; Miri, sanitizers, long fuzzing, Kani and Quint join in later phases.
+# mutation testing, fuzzing (cargo-fuzz), Miri and Kani; sanitizers, long P2P fuzzing and Quint join in Block B.
 name: monthly-heavy
 on:
   schedule:
@@ -52,3 +52,67 @@ jobs:
           name: mutants-report
           path: target/mutants
           retention-days: 14
+
+  # Coverage-guided fuzzing of what radixd decodes from the node (plan SEC-2): receipts and
+  # identifiers, each substate's bytes, stream pages; seeded from testdata/mainnet.
+  fuzz:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      FUZZ_TOOLCHAIN: nightly-2026-08-21
+      FUZZ_SECONDS: "600"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Cache cargo-fuzz
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin/cargo-fuzz
+          key: heavy-tools-${{ runner.os }}-fuzz0.13.2
+      - name: Nightly toolchain and cargo-fuzz
+        run: |
+          rustup toolchain install "$FUZZ_TOOLCHAIN" --profile minimal
+          command -v cargo-fuzz >/dev/null || cargo install --locked cargo-fuzz@0.13.2
+      - name: Fuzz each target
+        run: ./scripts/qa/fuzz.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: fuzz-crashes
+          path: fuzz/artifacts
+          retention-days: 30
+
+  # Undefined behaviour under Miri (balances and decoders in ingest) and Kani's model checks of
+  # the vault balance arithmetic.
+  miri-kani:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    env:
+      MIRI_TOOLCHAIN: nightly-2026-08-21
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Cache Kani
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/bin/cargo-kani
+            ~/.cargo/bin/kani
+            ~/.kani
+          key: heavy-tools-${{ runner.os }}-kani0.68.0
+      - name: Miri
+        run: |
+          rustup toolchain install "$MIRI_TOOLCHAIN" --profile minimal --component miri,rust-src
+          cargo "+$MIRI_TOOLCHAIN" miri setup
+          ./scripts/qa/miri.sh
+      - name: Kani
+        run: |
+          command -v cargo-kani >/dev/null || cargo install --locked kani-verifier@0.68.0
+          cargo kani setup
+          ./scripts/qa/kani.sh

@@ -239,6 +239,7 @@ fn no_payment_no_tip_and_a_missing_deposit_is_an_error() {
 /// `/stream/transactions` (`RADIXD_OFFICIAL_PAGES`): the derived fee must equal the node's own
 /// fee summary (execution + finalization + royalty + storage + tip) for every transaction.
 #[test]
+#[cfg_attr(miri, ignore = "reads the zstd-packed corpus: C code Miri cannot run")]
 fn derived_fees_match_the_node_s_own() {
     let env = radixd_testdata::var_or_mainnet;
     let mut official = std::collections::HashMap::new();

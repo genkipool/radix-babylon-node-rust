@@ -1,7 +1,7 @@
 # The same gates as scripts/qa/all.sh.
 # Docs-only changes skip this workflow and are checked by hygiene.yml (~20 s).
 # Budget (docs/CI-BUDGET.md): one run per code push/PR plus a daily advisory pass;
-# heavier checks (mutants, and later miri/fuzzing/kani) live in monthly-heavy.yml.
+# heavier checks (mutants, fuzzing, Miri, Kani) live in monthly-heavy.yml.
 name: qa
 on:
   push:

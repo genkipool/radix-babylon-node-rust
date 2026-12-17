@@ -100,6 +100,7 @@ fn a_vault_balance_that_does_not_decode_is_an_error() {
 /// with a gap between them start a new window). Without the variables, the corpus in
 /// `testdata/mainnet`.
 #[test]
+#[cfg_attr(miri, ignore = "reads the zstd-packed corpus: C code Miri cannot run")]
 fn vault_balances_match_the_node_s_substates() {
     use radix_common::address::AddressBech32Encoder;
     let env = radixd_testdata::var_or_mainnet;

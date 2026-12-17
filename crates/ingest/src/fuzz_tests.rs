@@ -146,6 +146,7 @@ fn real_user_receipts() -> Vec<Vec<u8>> {
 
 /// Real receipts, mutated: every derivation must still return, whatever the bytes.
 #[test]
+#[cfg_attr(miri, ignore = "reads the zstd-packed corpus: C code Miri cannot run")]
 fn mutated_real_receipts_never_panic() {
     let seeds = real_user_receipts();
     assert!(

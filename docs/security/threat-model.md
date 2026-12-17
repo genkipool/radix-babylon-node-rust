@@ -54,6 +54,16 @@ not a gate in F1. It is added, as a scheduled job beside the mutation tests, wit
 of bytes that are larger and binary: the SBOR decoding of the N10a stream in F2 (`ingest`), where
 deterministic mutation reaches less of the input space.
 
+**F2, done:** `fuzz/` holds three libFuzzer targets, run monthly in CI for 10 min each and by hand
+with `scripts/qa/fuzz.sh`: `receipt` (a receipt's or identifiers' SBOR, then every fact `ingest`
+takes out of it and every byte decoder on each substate it writes), `substate` (one substate's
+bytes straight into those decoders) and `page` (a `/stream/ledger-transactions` page). Each corpus
+is seeded from the real mainnet pages in `testdata/mainnet` (18 pages, 23 100 receipts,
+identifiers and transactions). First run (2026-12-17, 60 s each): 270 000 receipts, 4 million
+substates and 2 900 pages, no finding; a panic planted in `fungible_vault_amount` was found within
+the minute. `ingest` also runs under Miri (`scripts/qa/miri.sh`, no undefined behaviour in its 56
+tests that do not read the zstd corpus) and its balance arithmetic under Kani.
+
 In F2 the same deterministic tests cover the N10a pages (`ledger-source`), the receipts and the
 substates and events inside them (`ingest`), and the request bodies of the Gateway-compatible API
 (`api-compat`, 1 000 000 cases checked in 33 s). The coverage-guided job for the SBOR decoding is

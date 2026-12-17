@@ -155,6 +155,7 @@ fn official_non_fungible(paths: &str) -> HashMap<u64, NonFungibleSide> {
 /// parent, root and resource, from the Engine State API), standing in for the state an indexer
 /// carries from genesis; everything else comes from the signed receipts.
 #[test]
+#[cfg_attr(miri, ignore = "reads the zstd-packed corpus: C code Miri cannot run")]
 fn entity_changes_match_the_node_s_balance_changes() {
     let env = radixd_testdata::var_or_mainnet;
     let net = NetworkDefinition::mainnet();

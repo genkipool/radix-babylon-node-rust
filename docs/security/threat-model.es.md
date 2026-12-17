@@ -57,6 +57,17 @@ lo que no es puerta bloqueante en F1. Se añade como tarea programada junto a la
 mutación con el primer analizador de bytes binarios más grandes: la decodificación SBOR del *stream*
 N10a en F2 (`ingest`), donde la mutación determinista cubre menos del espacio de entrada.
 
+**F2, hecho:** `fuzz/` tiene tres objetivos de libFuzzer, que corren cada mes en CI 10 min cada
+uno y a mano con `scripts/qa/fuzz.sh`: `receipt` (el SBOR de un recibo o de sus identificadores, y
+luego cada dato que `ingest` saca de él y cada decodificador de bytes sobre cada *substate* que
+escribe), `substate` (los bytes de un *substate* directamente a esos decodificadores) y `page` (una
+página de `/stream/ledger-transactions`). Cada corpus empieza con las páginas reales de mainnet de
+`testdata/mainnet` (18 páginas, 23 100 recibos, identificadores y transacciones). Primera pasada
+(2026-12-17, 60 s cada uno): 270 000 recibos, 4 millones de *substates* y 2 900 páginas, sin
+hallazgos; un `panic!` puesto a propósito en `fungible_vault_amount` se encontró antes del minuto.
+`ingest` también corre bajo Miri (`scripts/qa/miri.sh`, sin comportamiento indefinido en sus 56
+pruebas que no leen el corpus zstd) y su aritmética de saldos bajo Kani.
+
 En F2 las mismas pruebas deterministas cubren las páginas N10a (`ledger-source`), los recibos y
 los *substates* y eventos que contienen (`ingest`) y los cuerpos de petición de la API compatible
 con el Gateway (`api-compat`, 1 000 000 de casos comprobados en 33 s). El trabajo guiado por

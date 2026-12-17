@@ -156,6 +156,7 @@ fn entries_give_the_code_and_the_vm_type() {
 /// Mainnet's genesis: every package it creates has its code named, with a VM type and an
 /// original code whose hash is the key's.
 #[test]
+#[cfg_attr(miri, ignore = "reads the zstd-packed corpus: C code Miri cannot run")]
 fn genesis_codes_are_keyed_by_their_hash() {
     let body = radixd_testdata::read(radixd_testdata::mainnet("genesis-1")).unwrap();
     let page = radixd_ledger_source::parse_page(&body, 1, 1000, 1 << 30).unwrap();
