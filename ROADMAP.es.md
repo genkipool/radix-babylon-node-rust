@@ -58,8 +58,8 @@ Una fase solo se cierra con la QA completa (`scripts/qa/all.sh`) en verde .
   ~2,6–2,9 GiB frente a 9,5 GiB con el montón de serie de 16 GB; `radixd` en sí, ~12 MiB.
 - Socket de administración y métricas acotados frente a clientes lentos o abusivos.
 - Mensajes en español e inglés.
-- QA: formato, clippy, pruebas, cobertura, mutantes, fugas, cadena de suministro, secretos, datos
-  personales y presupuesto de memoria.
+- QA: formato, clippy, pruebas, cobertura (100 % del código nuevo o cambiado), mutantes, fugas,
+  cadena de suministro, secretos, datos personales y presupuesto de memoria.
 
 Pendiente de F1: las pruebas de resistencia de 7 días con límites de 8 GB y 4,5 GB, y un muestreo
 de memoria de 24 h contando el swap.

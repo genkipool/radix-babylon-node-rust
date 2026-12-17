@@ -1,0 +1,3 @@
+# New or changed lines allowed to stay uncovered: path<TAB>source line (trimmed)<TAB>reason.
+# Only for what a test cannot reach honestly (an operating-system failure, a check a later step
+# repeats); every entry needs its reason, and one that no longer matches fails the check.

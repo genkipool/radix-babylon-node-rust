@@ -58,8 +58,8 @@ Every phase closes only when the full QA (`scripts/qa/all.sh`) is green.
   9.5 GiB with the stock 16 GB heap; `radixd` itself ~12 MiB.
 - Admin socket and metrics bounded against slow or abusive clients.
 - Spanish and English messages.
-- QA: formatting, clippy, tests, coverage, mutation testing, leak checks, supply chain, secrets,
-  personal data and memory budget gates.
+- QA: formatting, clippy, tests, coverage (100 % of new or changed code), mutation testing,
+  leak checks, supply chain, secrets, personal data and memory budget gates.
 
 Still open in F1: the 7-day endurance runs with an 8 GB and a 4.5 GB memory limit, and a 24 h
 memory sample with swap.

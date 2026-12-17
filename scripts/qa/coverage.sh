@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Line coverage: 100 % in the pure decision crates, a floor that only rises elsewhere.
+# Line coverage: 100 % in the pure decision crates, a floor that only rises elsewhere, and 100 %
+# of the lines added or changed since scripts/qa/coverage-base.txt (new_code_coverage.py).
 # The process shells (main.rs) are left out: they only read the world and print.
 set -uo pipefail
 export LC_ALL=C
@@ -19,6 +20,8 @@ loopback() {
 loopback cargo llvm-cov --workspace --all-features --ignore-filename-regex '(main|tests)\.rs$' \
     --summary-only --json --output-path "$OUT/coverage.json" >/dev/null 2>&1 || { echo "coverage run failed" >&2; exit 1; }
 cargo llvm-cov report --ignore-filename-regex '(main|tests)\.rs$' --summary-only | tee "$OUT/summary.txt"
+cargo llvm-cov report --ignore-filename-regex '(main|tests)\.rs$' --lcov --output-path "$OUT/lcov.info" \
+    >/dev/null 2>&1 || { echo "lcov report failed" >&2; exit 1; }
 fail=0
 for c in "${PURE[@]}"; do
     pct=$(jq -r --arg c "/crates/$c/" '[.data[0].files[] | select(.filename | contains($c)) | .summary.lines]
@@ -29,4 +32,5 @@ done
 total=$(jq -r '.data[0].totals.lines.percent' "$OUT/coverage.json")
 printf '  total    %6.2f %% lines (floor %d)\n' "$total" "$GLOBAL_MIN"
 awk -v p="$total" -v m="$GLOBAL_MIN" 'BEGIN { exit !(p < m) }' && fail=1
+python3 scripts/qa/new_code_coverage.py "$OUT/lcov.info" || fail=1
 exit $fail
