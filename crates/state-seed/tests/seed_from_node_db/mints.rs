@@ -174,6 +174,17 @@ fn a_mint_is_dated_by_its_receipt_or_read_back_to_it_and_counted_in_order() {
         ),
         (0, 1, 0, 1)
     );
+    // Reading back to #1's mint at 1 passes another id that receipt minted (#3, not in the
+    // index): only #1 is dated there.
+    let (order, report) = seeded_mints(&history(vec![(1, vec![3, 1])], vec![], 0));
+    assert_eq!(order, [(1, 1, 1, 1)]);
+    assert_eq!(
+        (
+            report.mint_versions_corrected,
+            report.data_versions_corrected
+        ),
+        (1, 1)
+    );
     // A burned id stays minted: #9 (its leaf the burn at 2) and #1, both minted at 1.
     let (order, report) = seeded_mints(&history(vec![(1, vec![9, 1])], vec![2], 0));
     assert_eq!(order, [(1, 0, 9, 1), (1, 1, 1, 2)]);
@@ -185,4 +196,27 @@ fn a_mint_is_dated_by_its_receipt_or_read_back_to_it_and_counted_in_order() {
         ),
         (2, 1, 2)
     );
+}
+
+#[test]
+fn a_receipt_that_does_not_decode_while_reading_a_mint_back_stops_the_seed_naming_it() {
+    // #1's leaf (2) only rewrote it: its mint at 1 is read back, and receipt 1 is not a receipt.
+    let dir = tempfile::tempdir().unwrap();
+    let history = History {
+        minted_at: vec![(1, vec![1])],
+        ..History::default()
+    };
+    let (primary, _w) = write_node_full(&dir.path().join("node"), Some(3), false, &[], &history);
+    let receipts = primary.cf_handle(RECEIPTS).unwrap();
+    primary
+        .put_cf(receipts, 1u64.to_be_bytes(), [0xff, 1, 2])
+        .unwrap();
+    drop(primary);
+    let view = NodeDb::open_secondary(&dir.path().join("node"), &dir.path().join("sec")).unwrap();
+    let store = Store::open(&dir.path().join("index"), true).unwrap();
+    let found = format!(
+        "{:?}",
+        radixd_state_seed::seed_with(&view, &store, 100, 100).map(|_| ())
+    );
+    assert!(found.starts_with("Err(Rule(Receipt(\"1: "), "{found}");
 }

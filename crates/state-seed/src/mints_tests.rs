@@ -20,3 +20,38 @@ fn data_moves_are_applied_a_chunk_at_a_time_and_the_rest_on_flush() {
     moves.flush().unwrap();
     assert_eq!((at(3, 0), at(3, 1)), (None, Some(vec![3])));
 }
+
+#[test]
+fn a_field_key_where_an_id_belongs_is_a_receipt_error_naming_its_version() {
+    use radix_common::prelude::*;
+    use radixd_ledger_types::{
+        ByPartition, BySubstate, LedgerStateChanges, LedgerTransactionOutcome,
+        LedgerTransactionReceipt, SubstateChangeAction,
+    };
+    let mut bytes = [7u8; NodeId::LENGTH];
+    bytes[0] = EntityType::GlobalNonFungibleResourceManager as u8;
+    let resource = NodeId(bytes);
+    let mut entries = index_map_new();
+    entries.insert(
+        SubstateKey::Field(0),
+        SubstateChangeAction::Create { new: vec![0x5c, 0] },
+    );
+    let mut partitions = index_map_new();
+    partitions.insert(PartitionNumber(65), entries);
+    let mut by_node_id = index_map_new();
+    by_node_id.insert(resource, partitions);
+    let receipt = LedgerTransactionReceipt {
+        outcome: LedgerTransactionOutcome::Failure,
+        state_changes: LedgerStateChanges {
+            partition_level_changes: ByPartition {
+                by_node_id: index_map_new(),
+            },
+            substate_level_changes: BySubstate { by_node_id },
+        },
+        application_events: vec![],
+    };
+    let mint = format!("{:?}", mint_events(&receipt, 7));
+    assert!(mint.starts_with("Err(Rule(Receipt(\"7: "), "{mint}");
+    let data = format!("{:?}", data_events(&receipt, 7));
+    assert!(data.starts_with("Err(Rule(Receipt(\"7: "), "{data}");
+}

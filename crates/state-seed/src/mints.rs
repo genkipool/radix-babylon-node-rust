@@ -136,10 +136,11 @@ pub(super) fn verify_mint_versions(
             }
             if !data_pending.is_empty() {
                 for key in data_events(&receipt, version)? {
-                    let Some(leaf) = data_pending.update(&key, |leaf| *leaf)? else {
-                        continue;
-                    };
-                    if leaf > version {
+                    // A write at or after the leaf would contradict it: only a pending id
+                    // written before its leaf is moved back.
+                    let leaf =
+                        data_pending.update(&key, |leaf| (*leaf > version).then_some(*leaf))?;
+                    if let Some(Some(leaf)) = leaf {
                         data_pending.remove(&key)?;
                         report.data_versions_corrected += 1;
                         moves.push(data_move(&key, leaf, version))?;
