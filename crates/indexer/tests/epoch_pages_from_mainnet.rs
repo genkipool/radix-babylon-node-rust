@@ -18,7 +18,7 @@ use radix_common::crypto::Hash;
 use radix_common::network::NetworkDefinition;
 use radix_common::types::NodeId;
 use radixd_index_store::{Applied, Store, Table};
-use radixd_indexer::{Pipeline, round_at, seed_end};
+use radixd_indexer::{Pipeline, restore_ancestry, round_at, seed_end, stretch_batch};
 use radixd_ledger_source::Transaction;
 use radixd_ledger_types::{LedgerHashes, RoundInfo, round_update};
 
@@ -208,6 +208,117 @@ fn from_a_seed_s_end_the_pipeline_crosses_real_epoch_changes_and_survives_a_rest
         proofs[2].0,
         proofs[1].0 + 1
     );
+}
+
+/// The receipts of the corpus, decoded.
+fn receipts(txs: &[Transaction]) -> Vec<(u64, radixd_ledger_types::LedgerTransactionReceipt)> {
+    txs.iter()
+        .map(|t| {
+            (
+                t.state_version,
+                radixd_ledger_types::decode_receipt(&t.receipt).unwrap(),
+            )
+        })
+        .collect()
+}
+
+/// Indexes `receipts` in stretches of 1000, with the ancestry read back from the tables alone.
+fn index_from_tables(
+    store: &Store,
+    receipts: &[(u64, radixd_ledger_types::LedgerTransactionReceipt)],
+) {
+    let mut ancestry = restore_ancestry(store).unwrap();
+    for chunk in receipts.chunks(1000) {
+        let batch = stretch_batch(chunk, &mut ancestry, Some(store)).unwrap();
+        assert_eq!(store.commit(&batch).unwrap(), Applied::Written);
+    }
+}
+
+#[test]
+fn the_ancestry_restored_from_the_tables_carries_a_restart_across_real_epochs() {
+    let receipts = receipts(&transactions());
+    let half = receipts.len() / 2;
+    let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    // Without the seeded links the first vault the pages touch has no known owner.
+    {
+        let empty = tempfile::tempdir().unwrap();
+        let store = Store::open(empty.path(), false).unwrap();
+        let mut ancestry = restore_ancestry(&store).unwrap();
+        assert!(stretch_batch(&receipts, &mut ancestry, Some(&store)).is_err());
+    }
+    let continuous = seeded(a.path());
+    index_from_tables(&continuous, &receipts);
+    let store = seeded(b.path());
+    index_from_tables(&store, &receipts[..half]);
+    drop(store);
+    // A new process: the seed's links and those the first half wrote, nothing in memory.
+    let store = Store::open(b.path(), false).unwrap();
+    assert_eq!(store.cursor().unwrap(), Some(receipts[half - 1].0));
+    index_from_tables(&store, &receipts[half..]);
+    assert_eq!(dump(&continuous), dump(&store));
+    for (table, rows) in
+        [Table::Parent, Table::VaultResource].map(|t| (t, store.scan_prefix(t, b"").unwrap().len()))
+    {
+        assert!(rows > 219, "{table:?}: {rows} rows");
+    }
+}
+
+#[test]
+fn a_malformed_ancestry_row_is_refused_not_guessed() {
+    let any = radix_common::constants::CONSENSUS_MANAGER.into_node_id();
+    let good_parent = [any.as_bytes(), &[MAIN]].concat();
+    let cases = [
+        (
+            Table::Parent,
+            any.as_bytes()[..29].to_vec(),
+            good_parent.clone(),
+        ),
+        (Table::Parent, any.as_bytes().to_vec(), vec![]),
+        (
+            Table::Parent,
+            any.as_bytes().to_vec(),
+            good_parent[1..].to_vec(),
+        ),
+        (
+            Table::VaultResource,
+            any.as_bytes()[..29].to_vec(),
+            any.as_bytes().to_vec(),
+        ),
+        (
+            Table::VaultResource,
+            any.as_bytes().to_vec(),
+            any.as_bytes()[1..].to_vec(),
+        ),
+    ];
+    for (table, key, value) in cases {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path(), false).unwrap();
+        let mut batch = radixd_index_store::Batch::new(1, 1);
+        // A well-formed row of each kind first: only the bad one is refused.
+        batch.put(
+            Table::Parent,
+            radix_common::constants::XRD
+                .into_node_id()
+                .as_bytes()
+                .to_vec(),
+            good_parent.clone(),
+        );
+        batch.put(
+            Table::VaultResource,
+            radix_common::constants::XRD
+                .into_node_id()
+                .as_bytes()
+                .to_vec(),
+            any.as_bytes().to_vec(),
+        );
+        batch.put(table, key.clone(), value.clone());
+        store.commit(&batch).unwrap();
+        let err = restore_ancestry(&store).unwrap_err();
+        assert!(
+            format!("{err:?}").contains("malformed ancestry row"),
+            "{table:?} {key:?} {value:?}: {err:?}"
+        );
+    }
 }
 
 /// Lists the vaults the epoch pages touch without making them (`VAULT <address>` lines), for
