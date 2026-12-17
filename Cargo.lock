@@ -1641,6 +1641,7 @@ dependencies = [
  "radixd-index-store",
  "radixd-indexer",
  "radixd-ledger-source",
+ "radixd-testdata",
  "serde_json",
  "tempfile",
  "tokio",

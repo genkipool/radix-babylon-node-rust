@@ -17,6 +17,7 @@ ureq = { version = "3.6.0", default-features = false }
 
 [dev-dependencies]
 tempfile = "3"
+radixd-testdata = { version = "0.0.1", path = "../testdata" }
 # For the soak lab, which follows the tip and serves the API from one index in one process.
 radixd-api-compat = { version = "0.0.1", path = "../api-compat" }
 radix-common = { version = "=1.4.0", git = "https://github.com/radixdlt/radixdlt-scrypto", rev = "25e5fff46a7037d460f4f135647a8233e2360195" }

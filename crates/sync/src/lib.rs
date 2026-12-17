@@ -257,6 +257,10 @@ fn run(
         ..Progress::default()
     };
     std::thread::scope(|scope| {
+        // Owned here so it is dropped when this closure returns, before the scope joins the
+        // downloader: a downloader blocked sending into a full channel then sees the receiver
+        // gone and ends, instead of waiting forever after a pipeline error.
+        let receive = receive;
         let source = source.clone();
         scope.spawn(move || download(&source, from, until, poll, keep_going, &send));
         loop {
