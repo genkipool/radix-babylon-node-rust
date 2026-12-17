@@ -255,6 +255,13 @@ async fn construction(State(api): State<Arc<ApiState>>) -> Answer {
     .await
 }
 
+/// The answer to every request while the index is not open yet (a seed runs in another
+/// process): `NotSyncedUpError`, as for an index without ledger state.
+#[must_use]
+pub fn waiting_for_index() -> Response {
+    not_synced()
+}
+
 /// The routes this adapter serves.
 pub fn router(state: Arc<ApiState>) -> Router {
     Router::new()

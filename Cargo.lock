@@ -1323,6 +1323,7 @@ dependencies = [
  "signal-hook",
  "tempfile",
  "tokio",
+ "tower",
  "ureq",
 ]
 

@@ -125,6 +125,7 @@ run-index-seeded = Index seeded at version { $version } in { $minutes } min; now
 run-index-seed-error = Could not seed the index from { $node }: { $reason }. The index does not follow the node; fix it and start again (whatever this seed wrote is deleted first), or set [index] start = "genesis".
 run-index-cleared-leftovers = The index held rows from an earlier seed that did not finish; they were deleted so that nothing from that older state stays.
 run-index-clear-error = Could not delete the rows an earlier seed that did not finish left in the index: { $reason }. The index does not follow the node; fix it and start again.
+run-index-reopen-error = The seed is in, but the index does not open again: { $reason }. The index does not follow the node until the next start.
 run-index-no-node-db = The index is empty and [index] start = "seed", but the node's .config sets no db.location: there is nothing to seed from. The index does not follow the node; set db.location, or [index] start = "genesis".
 systemd-absolute-path = { $path } is relative: give the configuration's absolute path, because systemd starts the service from /.
 export-usage = Usage: export run --core-api=URL --network=NAME --out=DIR [--max-segments=N] [--retries=N] | export verify --out=DIR [--core-api=URL --network=NAME [--allow-pruning=FILE]] [--sample=N]
@@ -305,8 +306,8 @@ snapshot-no-room = { $path } has no room for it: about { $gb } GB are needed. No
 snapshot-no-tip = The node does not answer on its Core and System APIs, so the snapshot's version and state root cannot be recorded. Start it and try again; nothing was changed.
 snapshot-create-needs-yes = A coherent copy needs the node stopped while it is packed (minutes on a small ledger, hours on mainnet). Nothing was changed; repeat with --yes.
 snapshot-pack-failed = Packing the database failed (a full disk, say); the partial archive was removed and the node started again.
-snapshot-wal-conflict = Nothing was packed: a write-ahead log is both in { $path }/state_manager/wal and in { $path }/state_manager, and only you can tell which copy is current. Move the stale one away and try again.
 snapshot-wal-in-use = Nothing was packed: another process still has the node database in { $path }/state_manager open (its LOCK is held), so the stopped service is not the only user of it. Stop that process and try again.
+snapshot-wal-conflict = Nothing was packed: a write-ahead log is both in { $path }/state_manager/wal and in { $path }/state_manager, and only you can tell which copy is current. Move the stale one away and try again.
 snapshot-write-failed = The archive is ready, but its manifest could not be written to { $path }.
 snapshot-created = Snapshot of version { $version } ready: { $path } ({ $gb } GB packed). The node was stopped { $seconds } s.
 snapshot-bad-manifest = { $value } is not a snapshot manifest this radix-cli reads. Nothing was changed.

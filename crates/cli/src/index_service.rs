@@ -3,9 +3,11 @@
 //!
 //! An empty index is filled first, as `[index] start` says: by default seeded from the node's own
 //! database at its current version (read-only, as a RocksDB secondary; measured on mainnet:
-//! 1 h 41 min, 2.2 GiB peak), or from genesis through the Core API (days on mainnet). A seed that
-//! fails or is cut short leaves no cursor, so the next start seeds again; it is never followed by
-//! a silent start from genesis.
+//! 1 h 41 min, 2.2 GiB peak) in a child process, so that memory leaves with it (see
+//! `index_seed.rs`), or from genesis through the Core API (days on mainnet). Until the seed is
+//! in, the API answers `NotSyncedUpError`. A seed that fails or is cut short leaves no cursor,
+//! so the next start deletes its rows and seeds again; it is never followed by a silent start
+//! from genesis.
 //!
 //! The follower keeps up with [`radixd_sync::follow_tip`] and tells the API the node's top from
 //! the System API, so a quiet network is not mistaken for an index that is behind. A sync error
@@ -16,17 +18,23 @@
 use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use radix_common::network::NetworkDefinition;
 use radixd_api_compat::guard::{GuardedListener, LIMITS};
-use radixd_api_compat::http::{ApiState, MAX_LAG, NodeTip, router, system_now_ms};
+use radixd_api_compat::http::{
+    ApiState, MAX_LAG, NodeTip, router, system_now_ms, waiting_for_index,
+};
 use radixd_config::{IndexStart, Network};
 use radixd_i18n::{Arg, Catalog};
 use radixd_index_store::Store;
+use report::describe;
+pub(crate) use report::start_reported;
+pub(crate) use seed::{SEED_COMMAND, Seeder, child_main as seed_child};
 use seed::{Seed, fill};
+use tower::ServiceExt as _;
 
 /// How often the follower asks the node again once caught up (measured: 0.1 s from the node's
 /// commit to the index's, `registro-mediciones.md`, "Retraso del índice respecto a la punta").
@@ -59,6 +67,8 @@ pub(crate) struct Settings {
     pub(crate) start: IndexStart,
     /// The node's database (`db.location/state_manager`), if its `.config` names one.
     pub(crate) node_db: Option<String>,
+    /// The program a seed runs in.
+    pub(crate) seeder: Seeder,
 }
 
 /// Why the index did not start; the node runs without it.
@@ -89,6 +99,8 @@ pub(crate) enum Event {
     ClearError(String),
     /// The index is empty, a seed was asked for and the node's `.config` names no database.
     NoNodeDb,
+    /// The seed is in but the index does not open again; not followed until the next start.
+    ReopenError(String),
 }
 
 /// The running index; dropping it stops it.
@@ -96,7 +108,9 @@ pub(crate) struct IndexService {
     stop: Arc<AtomicBool>,
     events: Arc<Mutex<Vec<Event>>>,
     follower: Option<JoinHandle<()>>,
-    store: Arc<Store>,
+    server: Option<JoinHandle<()>>,
+    /// Open from the start, or once a seed in another process is in.
+    store: Arc<OnceLock<Arc<Store>>>,
     api_addr: SocketAddr,
 }
 
@@ -128,17 +142,15 @@ pub(crate) fn start(settings: &Settings) -> Result<IndexService, StartError> {
     let (definition, network) = definition(settings.network);
     let stop = Arc::new(AtomicBool::new(false));
     let tip = Arc::new(NodeTip::new());
-    let state = Arc::new(ApiState {
-        store: Arc::clone(&store),
+    let api = Api {
+        ready: Arc::new(OnceLock::new()),
         network: definition,
-        max_lag: Some(MAX_LAG),
-        now_ms: system_now_ms,
-        node_tip: Some(Arc::clone(&tip)),
-    });
-    {
-        let stop = Arc::clone(&stop);
-        std::thread::spawn(move || serve(listener, state, stop));
-    }
+        tip: Arc::clone(&tip),
+    };
+    let server = {
+        let (ready, stop) = (Arc::clone(&api.ready), Arc::clone(&stop));
+        std::thread::spawn(move || serve(listener, &ready, &stop))
+    };
     let events = Arc::new(Mutex::new(Vec::new()));
     let source = radixd_sync::Source {
         core_api: settings.core_api.clone(),
@@ -156,17 +168,42 @@ pub(crate) fn start(settings: &Settings) -> Result<IndexService, StartError> {
         })),
         _ => None,
     };
+    let opened = Arc::new(OnceLock::new());
+    if !matches!(seed, Some(Some(_))) {
+        api.open(&opened, store.clone());
+    }
     let follower = {
-        let (store, stop, events) = (Arc::clone(&store), Arc::clone(&stop), Arc::clone(&events));
+        let (opened, stop, events) = (Arc::clone(&opened), Arc::clone(&stop), Arc::clone(&events));
+        let (dir, seeder) = (settings.dir.clone(), settings.seeder.clone());
         std::thread::spawn(move || {
             if !clear_leftovers(&store, &events) {
                 return;
             }
-            if let Some(seed) = seed
-                && !fill(&store, seed.as_ref(), &events)
-            {
-                return;
-            }
+            let store = match seed {
+                None => store,
+                Some(None) => {
+                    say(&events, Event::NoNodeDb);
+                    return;
+                }
+                Some(Some(seed)) => {
+                    // The child takes the index's lock: this process lets go of it first.
+                    drop(store);
+                    let Some(seconds) = fill(&dir, &seed, &seeder, &stop, &events) else {
+                        return;
+                    };
+                    let store = match Store::open(Path::new(&dir), false) {
+                        Ok(store) => Arc::new(store),
+                        Err(e) => {
+                            say(&events, Event::ReopenError(format!("{e:?}")));
+                            return;
+                        }
+                    };
+                    let version = store.cursor().ok().flatten().unwrap_or(0);
+                    api.open(&opened, Arc::clone(&store));
+                    say(&events, Event::Seeded { version, seconds });
+                    store
+                }
+            };
             follow(&store, &source, &tip, &stop, &events);
         })
     };
@@ -174,13 +211,47 @@ pub(crate) fn start(settings: &Settings) -> Result<IndexService, StartError> {
         stop,
         events,
         follower: Some(follower),
-        store,
+        server: Some(server),
+        store: opened,
         api_addr,
     })
 }
 
-/// Serves the API until `stop`.
-fn serve(listener: std::net::TcpListener, state: Arc<ApiState>, stop: Arc<AtomicBool>) {
+/// What the API needs to serve once the index is open.
+struct Api {
+    ready: Arc<OnceLock<axum::Router>>,
+    network: NetworkDefinition,
+    tip: Arc<NodeTip>,
+}
+
+impl Api {
+    /// Serves from `store` from now on, and keeps it where the service can read it.
+    fn open(&self, opened: &OnceLock<Arc<Store>>, store: Arc<Store>) {
+        let state = Arc::new(ApiState {
+            store: Arc::clone(&store),
+            network: self.network.clone(),
+            max_lag: Some(MAX_LAG),
+            now_ms: system_now_ms,
+            node_tip: Some(Arc::clone(&self.tip)),
+        });
+        let _ = opened.set(store);
+        let _ = self.ready.set(router(state));
+    }
+}
+
+fn say(events: &Mutex<Vec<Event>>, event: Event) {
+    events
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push(event);
+}
+
+/// Serves the API until `stop`: from the index once `ready`, `NotSyncedUpError` before.
+fn serve(
+    listener: std::net::TcpListener,
+    ready: &Arc<OnceLock<axum::Router>>,
+    stop: &Arc<AtomicBool>,
+) {
     let Ok(runtime) = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
@@ -188,6 +259,7 @@ fn serve(listener: std::net::TcpListener, state: Arc<ApiState>, stop: Arc<Atomic
     else {
         return;
     };
+    let (ready, stop) = (Arc::clone(ready), Arc::clone(stop));
     runtime.block_on(async move {
         let Ok(listener) = tokio::net::TcpListener::from_std(listener) else {
             return;
@@ -197,8 +269,20 @@ fn serve(listener: std::net::TcpListener, state: Arc<ApiState>, stop: Arc<Atomic
                 tokio::time::sleep(Duration::from_millis(200)).await;
             }
         };
+        let app = axum::Router::new().fallback(move |request: axum::extract::Request| {
+            let ready = Arc::clone(&ready);
+            async move {
+                match ready.get() {
+                    Some(routes) => match routes.clone().oneshot(request).await {
+                        Ok(answer) => answer,
+                        Err(never) => match never {},
+                    },
+                    None => waiting_for_index(),
+                }
+            }
+        });
         let guarded = GuardedListener::new(listener, LIMITS);
-        let _ = axum::serve(guarded, router(state))
+        let _ = axum::serve(guarded, app)
             .with_graceful_shutdown(stopped)
             .await;
     });
@@ -212,10 +296,7 @@ fn clear_leftovers(store: &Store, events: &Mutex<Vec<Event>>) -> bool {
         Err(e) => Event::ClearError(format!("{e:?}")),
     };
     let go_on = event == Event::ClearedLeftovers;
-    events
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .push(event);
+    say(events, event);
     go_on
 }
 
@@ -240,10 +321,7 @@ fn follow(
             if !keep_going() {
                 return;
             }
-            events
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .push(Event::SyncError(error));
+            say(events, Event::SyncError(error));
         }
         pause(RETRY, stop);
     }
@@ -279,105 +357,32 @@ impl IndexService {
 
     /// The last version committed to the index, if any.
     pub(crate) fn indexed_version(&self) -> Option<u64> {
-        self.store.cursor().ok().flatten()
+        self.store.get()?.cursor().ok().flatten()
     }
 }
 
 impl Drop for IndexService {
-    /// Stops following and serving; waits at most [`STOP_WAIT`] for the page in hand.
+    /// Stops following, seeding and serving; waits at most [`STOP_WAIT`] in all for the page
+    /// in hand and the requests being answered.
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
-        if let Some(follower) = self.follower.take() {
-            let until = Instant::now() + STOP_WAIT;
-            while !follower.is_finished() && Instant::now() < until {
+        let until = Instant::now() + STOP_WAIT;
+        for thread in [self.follower.take(), self.server.take()]
+            .into_iter()
+            .flatten()
+        {
+            while !thread.is_finished() && Instant::now() < until {
                 std::thread::sleep(Duration::from_millis(50));
+            }
+            if thread.is_finished() {
+                let _ = thread.join();
             }
         }
     }
 }
 
-/// What `event` means, in the catalog's language.
-fn describe(event: Event, catalog: &Catalog) -> String {
-    match event {
-        Event::SyncError(reason) => {
-            catalog.text("run-index-sync-error", &[("reason", Arg::Text(&reason))])
-        }
-        Event::Seeding { node_db } => {
-            catalog.text("run-index-seeding", &[("node", Arg::Text(&node_db))])
-        }
-        Event::Seeded { version, seconds } => catalog.text(
-            "run-index-seeded",
-            &[
-                ("version", Arg::Text(&version.to_string())),
-                ("minutes", Arg::Text(&seconds.div_ceil(60).to_string())),
-            ],
-        ),
-        Event::SeedError { node_db, reason } => catalog.text(
-            "run-index-seed-error",
-            &[
-                ("node", Arg::Text(&node_db)),
-                ("reason", Arg::Text(&reason)),
-            ],
-        ),
-        Event::NoNodeDb => catalog.text("run-index-no-node-db", &[]),
-        Event::ClearedLeftovers => catalog.text("run-index-cleared-leftovers", &[]),
-        Event::ClearError(reason) => {
-            catalog.text("run-index-clear-error", &[("reason", Arg::Text(&reason))])
-        }
-    }
-}
-
-/// Starts the index and its API when `[index] enabled`; on failure says why and the node runs
-/// without them.
-pub(crate) fn start_reported(
-    config: &radixd_config::Config,
-    node_config: &str,
-    catalog: &Catalog,
-) -> Option<IndexService> {
-    if !config.index_enabled() {
-        return None;
-    }
-    let (core_api, system_api) = radix_babylon_node_rust::node_api_urls(node_config);
-    let settings = Settings {
-        network: config.network,
-        dir: config.index_dir().to_owned(),
-        api_bind: config.index_api_bind().to_owned(),
-        core_api,
-        system_api,
-        start: config.index_start(),
-        node_db: radix_babylon_node_rust::node_db_dir(node_config),
-    };
-    let dir = Arg::Text(&settings.dir);
-    match start(&settings) {
-        Ok(index) => {
-            let bind = index.api_addr().to_string();
-            let version = index
-                .indexed_version()
-                .map_or_else(|| "0".to_owned(), |v| v.to_string());
-            let args = [
-                ("dir", dir),
-                ("bind", Arg::Text(&bind)),
-                ("version", Arg::Text(&version)),
-                ("core", Arg::Text(&settings.core_api)),
-            ];
-            eprintln!("radixd: {}", catalog.text("run-index", &args));
-            Some(index)
-        }
-        Err(e) => {
-            let (id, reason) = match e {
-                StartError::Store(r) => ("run-no-index-store", r),
-                StartError::Listen(r) => ("run-no-index-api", r.to_string()),
-            };
-            let args = [
-                ("dir", dir),
-                ("bind", Arg::Text(&settings.api_bind)),
-                ("reason", Arg::Text(&reason)),
-            ];
-            eprintln!("radixd: {}", catalog.text(id, &args));
-            None
-        }
-    }
-}
+#[path = "index_report.rs"]
+mod report;
 
 #[path = "index_seed.rs"]
 mod seed;

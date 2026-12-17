@@ -125,6 +125,7 @@ run-index-seeded = Índice sembrado en la versión { $version } en { $minutes } 
 run-index-seed-error = No se pudo sembrar el índice desde { $node }: { $reason }. El índice no sigue al nodo; arréglalo y vuelve a arrancar (antes se borra lo que escribió esta siembra), o pon [index] start = "genesis".
 run-index-cleared-leftovers = El índice tenía filas de una siembra anterior que no terminó; se han borrado para que no quede nada de aquel estado viejo.
 run-index-clear-error = No se pudieron borrar las filas que dejó en el índice una siembra anterior que no terminó: { $reason }. El índice no sigue al nodo; arréglalo y vuelve a arrancar.
+run-index-reopen-error = La siembra terminó, pero el índice no se vuelve a abrir: { $reason }. El índice no sigue al nodo hasta el próximo arranque.
 run-index-no-node-db = El índice está vacío y [index] start = "seed", pero el .config del nodo no dice db.location: no hay de dónde sembrar. El índice no sigue al nodo; pon db.location, o [index] start = "genesis".
 systemd-absolute-path = { $path } es una ruta relativa: indica la ruta absoluta de la configuración, porque systemd arranca el servicio desde /.
 export-usage = Uso: export run --core-api=URL --network=RED --out=DIR [--max-segments=N] [--retries=N] | export verify --out=DIR [--core-api=URL --network=RED [--allow-pruning=FICHERO]] [--sample=N]
@@ -305,8 +306,8 @@ snapshot-no-room = En { $path } no cabe: hacen falta unos { $gb } GB. No se ha c
 snapshot-no-tip = El nodo no responde en sus API Core y System, así que no se pueden anotar la versión y la raíz de estado del snapshot. Arráncalo y vuelve a probar; no se ha cambiado nada.
 snapshot-create-needs-yes = Una copia coherente necesita el nodo parado mientras se empaqueta (minutos con un ledger pequeño, horas en mainnet). No se ha cambiado nada; repite con --yes.
 snapshot-pack-failed = Ha fallado el empaquetado de la base (por ejemplo, disco lleno); se ha borrado el archivo a medias y el nodo ha vuelto a arrancar.
-snapshot-wal-conflict = No se ha empaquetado nada: un fichero del registro de escritura está a la vez en { $path }/state_manager/wal y en { $path }/state_manager, y solo tú puedes saber cuál es el actual. Aparta el antiguo y vuelve a intentarlo.
 snapshot-wal-in-use = No se ha empaquetado nada: otro proceso sigue teniendo abierta la base del nodo en { $path }/state_manager (su LOCK está tomado), así que el servicio parado no es el único que la usa. Para ese proceso y vuelve a intentarlo.
+snapshot-wal-conflict = No se ha empaquetado nada: un fichero del registro de escritura está a la vez en { $path }/state_manager/wal y en { $path }/state_manager, y solo tú puedes saber cuál es el actual. Aparta el antiguo y vuelve a intentarlo.
 snapshot-write-failed = El archivo está listo, pero su manifiesto no se ha podido escribir en { $path }.
 snapshot-created = Snapshot de la versión { $version } listo: { $path } ({ $gb } GB empaquetado). El nodo estuvo parado { $seconds } s.
 snapshot-bad-manifest = { $value } no es un manifiesto de snapshot que lea este radix-cli. No se ha cambiado nada.
