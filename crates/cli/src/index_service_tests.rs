@@ -9,6 +9,7 @@ fn settings(dir: &str, api_bind: &str, node: &str) -> Settings {
         network: Network::Stokenet,
         dir: dir.to_owned(),
         api_bind: api_bind.to_owned(),
+        api_hosts: Vec::new(),
         core_api: node.to_owned(),
         system_api: node.to_owned(),
         start: IndexStart::Genesis,
@@ -319,3 +320,41 @@ fn every_event_is_told_in_each_language() {
 
 #[path = "index_seed_tests.rs"]
 mod seed_tests;
+
+/// The status line of a raw request to the API naming `host` (none: no `Host` header).
+fn status_for_host(index: &IndexService, host: Option<&str>) -> String {
+    let mut stream = std::net::TcpStream::connect(index.api_addr()).unwrap();
+    let host = host.map_or_else(String::new, |h| format!("Host: {h}\r\n"));
+    write!(
+        stream,
+        "POST /status/network-configuration HTTP/1.1\r\n{host}Content-Type: application/json\r\n\
+         Content-Length: 2\r\nConnection: close\r\n\r\n{{}}"
+    )
+    .unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).unwrap();
+    answer.lines().next().unwrap_or_default().to_owned()
+}
+
+/// Against DNS rebinding: a request naming another host is refused before any route, while
+/// the index is open or not; this machine's names and the operator's are answered.
+#[test]
+fn a_request_naming_another_host_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = settings(dir.path().to_str().unwrap(), "127.0.0.1:0", &broken_node());
+    s.api_hosts = vec!["radix.lan".into()];
+    let index = start(&s).unwrap();
+    for host in ["attacker.example", "attacker.example:80", "192.0.2.10"] {
+        let line = status_for_host(&index, Some(host));
+        assert!(line.contains(" 403 "), "{host}: {line}");
+    }
+    for host in [
+        Some("localhost"),
+        Some("127.0.0.1:1"),
+        Some("radix.lan"),
+        None,
+    ] {
+        let line = status_for_host(&index, host);
+        assert!(line.contains(" 200 "), "{host:?}: {line}");
+    }
+}

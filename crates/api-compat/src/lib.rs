@@ -14,6 +14,7 @@ pub mod details;
 pub mod details_state;
 pub mod fungibles;
 pub mod guard;
+pub mod host;
 pub mod http;
 pub mod kv;
 pub mod ledger;

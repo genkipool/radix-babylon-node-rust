@@ -161,12 +161,31 @@ fn check_with(text: &str, env: &[(&str, &str)]) -> Result<Checked, ConfigError> 
             });
         }
     }
+    if !config.index_api_hosts().iter().all(|h| is_host_name(h)) {
+        let key = "index.api_hosts".to_owned();
+        let origin = origins.get(&key).copied();
+        return Err(ConfigError::BadValue {
+            key: Some(key),
+            origin,
+        });
+    }
     let warnings = warnings::collect(&config);
     Ok(Checked {
         config,
         origins,
         warnings,
     })
+}
+
+/// Whether `name` is `"*"`, or a host name or IP address as a `Host` header carries it (no
+/// port, no scheme, no path).
+fn is_host_name(name: &str) -> bool {
+    name == "*"
+        || name.parse::<std::net::IpAddr>().is_ok()
+        || (!name.is_empty()
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.'))
 }
 
 /// Whether `bind` is an `IP:port` on this machine only.

@@ -51,6 +51,7 @@ pub(crate) fn start_reported(
         network: config.network,
         dir: config.index_dir().to_owned(),
         api_bind: config.index_api_bind().to_owned(),
+        api_hosts: config.index_api_hosts().to_vec(),
         core_api,
         system_api,
         start: config.index_start(),

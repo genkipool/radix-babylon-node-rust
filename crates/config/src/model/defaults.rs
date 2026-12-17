@@ -42,6 +42,12 @@ impl Config {
         self.index.dir.as_deref().unwrap_or(DEFAULT_INDEX_DIR)
     }
 
+    /// The `Host` names the API answers besides this machine's own.
+    #[must_use]
+    pub fn index_api_hosts(&self) -> &[String] {
+        self.index.api_hosts.as_deref().unwrap_or_default()
+    }
+
     /// Where the Gateway-compatible API listens, after the default.
     #[must_use]
     pub fn index_api_bind(&self) -> &str {
@@ -142,6 +148,7 @@ impl Config {
                 enabled: Some(true),
                 dir: Some(String::new()),
                 api_bind: Some(String::new()),
+                api_hosts: Some(Vec::new()),
                 start: Some(IndexStart::Genesis),
             },
             iroh: IrohSection {

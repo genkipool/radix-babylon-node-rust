@@ -23,7 +23,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use radix_common::network::NetworkDefinition;
-use radixd_api_compat::guard::{GuardedListener, LIMITS};
+use radixd_api_compat::host::HostRule;
 use radixd_api_compat::http::{
     ApiState, MAX_LAG, NodeTip, router, system_now_ms, waiting_for_index,
 };
@@ -60,6 +60,8 @@ pub(crate) struct Settings {
     pub(crate) network: Network,
     pub(crate) dir: String,
     pub(crate) api_bind: String,
+    /// `[index] api_hosts`: the `Host` names answered besides this machine's own.
+    pub(crate) api_hosts: Vec<String>,
     /// The node's Core API and System API, `http://host:port`.
     pub(crate) core_api: String,
     pub(crate) system_api: String,
@@ -149,7 +151,8 @@ pub(crate) fn start(settings: &Settings) -> Result<IndexService, StartError> {
     };
     let server = {
         let (ready, stop) = (Arc::clone(&api.ready), Arc::clone(&stop));
-        std::thread::spawn(move || serve(listener, &ready, &stop))
+        let hosts = HostRule::new(&settings.api_hosts);
+        std::thread::spawn(move || serve(listener, &ready, &stop, hosts))
     };
     let events = Arc::new(Mutex::new(Vec::new()));
     let source = radixd_sync::Source {
@@ -244,48 +247,6 @@ fn say(events: &Mutex<Vec<Event>>, event: Event) {
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .push(event);
-}
-
-/// Serves the API until `stop`: from the index once `ready`, `NotSyncedUpError` before.
-fn serve(
-    listener: std::net::TcpListener,
-    ready: &Arc<OnceLock<axum::Router>>,
-    stop: &Arc<AtomicBool>,
-) {
-    let Ok(runtime) = tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(2)
-        .enable_all()
-        .build()
-    else {
-        return;
-    };
-    let (ready, stop) = (Arc::clone(ready), Arc::clone(stop));
-    runtime.block_on(async move {
-        let Ok(listener) = tokio::net::TcpListener::from_std(listener) else {
-            return;
-        };
-        let stopped = async move {
-            while !stop.load(Ordering::Relaxed) {
-                tokio::time::sleep(Duration::from_millis(200)).await;
-            }
-        };
-        let app = axum::Router::new().fallback(move |request: axum::extract::Request| {
-            let ready = Arc::clone(&ready);
-            async move {
-                match ready.get() {
-                    Some(routes) => match routes.clone().oneshot(request).await {
-                        Ok(answer) => answer,
-                        Err(never) => match never {},
-                    },
-                    None => waiting_for_index(),
-                }
-            }
-        });
-        let guarded = GuardedListener::new(listener, LIMITS);
-        let _ = axum::serve(guarded, app)
-            .with_graceful_shutdown(stopped)
-            .await;
-    });
 }
 
 /// Deletes the rows of an index that has no cursor; whether seeding or following may start.
@@ -386,6 +347,10 @@ impl Drop for IndexService {
 
 #[path = "index_report.rs"]
 mod report;
+
+#[path = "index_serve.rs"]
+mod serving;
+use serving::serve;
 
 #[path = "index_seed.rs"]
 mod seed;

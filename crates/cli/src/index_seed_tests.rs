@@ -86,7 +86,7 @@ fn a_child_whose_parent_is_not_the_one_named_does_not_seed() {
     let index = start(&seeding(root.path(), stub_seeder("orphan"))).unwrap();
     let events = events_until(&index, |e| e.len() >= 2);
     assert!(
-        matches!(events.as_slice(), [Event::Seeding { .. }, Event::SeedError { reason, .. }] if reason.ends_with("is gone")),
+        matches!(events.as_slice(), [Event::Seeding { .. }, Event::SeedError { reason, .. }] if reason.starts_with("ParentGone(")),
         "{events:?}"
     );
 }

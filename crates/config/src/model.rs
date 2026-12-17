@@ -93,6 +93,9 @@ pub struct IndexSection {
     /// Where the Gateway-compatible API listens, `IP:port` on this machine only (`public_http`
     /// is what opens it to others). Unset means [`DEFAULT_INDEX_API_BIND`].
     pub api_bind: Option<String>,
+    /// `Host` names the API answers besides this machine's own (against DNS rebinding);
+    /// `"*"` answers any. Unset means none.
+    pub api_hosts: Option<Vec<String>>,
     /// How an empty index is filled. Unset means [`IndexStart::Seed`].
     pub start: Option<IndexStart>,
 }

@@ -177,7 +177,7 @@ pub(super) fn seed_here(args: &[OsString]) -> Result<(), String> {
     let alive =
         rustix::process::getppid().is_some_and(|p| p.as_raw_nonzero().to_string() == parent);
     if !alive {
-        return Err(format!("the parent process {parent} is gone"));
+        return Err(format!("ParentGone({parent})"));
     }
     let store = Store::open(Path::new(dir), false).map_err(|e| format!("{e:?}"))?;
     let view = radixd_state_seed::node_db::NodeDb::open_secondary(
