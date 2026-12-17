@@ -365,7 +365,8 @@ impl Runner<'_> {
     }
 
     /// Moves write-ahead logs an earlier fork build left in `state_manager/wal` back to where
-    /// every build replays them (see `wal_layout`). False, said, when a log is in both places.
+    /// every build replays them (see `wal_layout`). False, said, when a log is in both places
+    /// or another process has the database open.
     fn stock_wal_layout(&self) -> bool {
         let Some(ledger) = self
             .current
@@ -383,8 +384,13 @@ impl Runner<'_> {
                 self.say("run-wal-moved", &[("count", Arg::Count(n as u64))]);
                 true
             }
-            Err(_) => {
-                self.say("run-wal-conflict", &[("path", Arg::Text(&ledger))]);
+            Err(e) => {
+                let id = if e.kind() == std::io::ErrorKind::ResourceBusy {
+                    "run-wal-in-use"
+                } else {
+                    "run-wal-conflict"
+                };
+                self.say(id, &[("path", Arg::Text(&ledger))]);
                 false
             }
         }

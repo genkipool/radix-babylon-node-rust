@@ -78,3 +78,25 @@ fn a_log_in_both_places_keeps_the_node_stopped() {
     assert!(err.contains("was not started"), "{err}");
     assert_eq!(std::fs::read(wal.join("000009.log")).unwrap(), b"a");
 }
+
+/// Another process (here, this test) holds the database open: its logs stay where it writes
+/// them and the node is not started over it.
+#[test]
+fn a_database_another_process_has_open_keeps_its_logs_and_the_node_stopped() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("ledger/state_manager");
+    std::fs::create_dir_all(db.join("wal")).unwrap();
+    std::fs::write(db.join("wal/000009.log"), b"live").unwrap();
+    let lock = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(db.join("LOCK"))
+        .unwrap();
+    rustix::fs::fcntl_lock(&lock, rustix::fs::FlockOperation::LockExclusive).unwrap();
+    let (err, started) = run_briefly(dir.path());
+    assert!(!started, "{err}");
+    assert!(err.contains("LOCK is held"), "{err}");
+    assert_eq!(std::fs::read(db.join("wal/000009.log")).unwrap(), b"live");
+}

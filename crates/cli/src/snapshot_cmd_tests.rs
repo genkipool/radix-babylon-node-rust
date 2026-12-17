@@ -274,6 +274,38 @@ fn a_log_in_both_places_packs_nothing_says_why_and_starts_the_node_again() {
     );
 }
 
+/// A node that did not really stop (another process still holds the database) keeps its logs:
+/// moving them under it would break its next log.
+#[test]
+fn a_database_still_open_packs_nothing_says_why_and_starts_the_node_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let ledger = dir.path().display().to_string();
+    let db = dir.path().join("state_manager");
+    std::fs::create_dir_all(db.join("wal")).unwrap();
+    std::fs::write(db.join("wal/000001.log"), b"a").unwrap();
+    std::fs::write(db.join("LOCK"), b"").unwrap();
+    let mut holder = crate::wal_layout::tests::hold_lock(&db.join("LOCK"));
+    let h = host();
+    h.files
+        .borrow_mut()
+        .insert("/n.config".into(), Ok(format!("db.location={ledger}\n")));
+    h.commands
+        .borrow_mut()
+        .insert(format!("du -sb {ledger}/state_manager"), "3000\tx\n".into());
+    let out = create_with(&h, &["/out/", "--yes"]);
+    holder.kill().unwrap();
+    holder.wait().unwrap();
+    assert_eq!(out.code, exit::CRITICAL, "{out:?}");
+    assert!(out.stderr.contains("LOCK is held"), "{out:?}");
+    assert!(db.join("wal/000001.log").exists());
+    let ran = h.ran.borrow();
+    assert!(!ran.iter().any(|r| r.contains("tar --sort")), "{ran:?}");
+    assert!(
+        ran.iter().any(|r| r == "systemctl enable --now radixd"),
+        "{ran:?}"
+    );
+}
+
 #[test]
 fn exactly_enough_room_is_enough() {
     let just = host();

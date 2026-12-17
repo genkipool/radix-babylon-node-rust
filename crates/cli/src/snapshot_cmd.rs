@@ -150,16 +150,26 @@ pub(crate) fn snapshot_create(
     let started = host.now_unix();
     let stopped = systemd_action(name, "stop", kind, vars.clone(), catalog, host);
     // An archive restored on an official node must carry the log where that build replays it.
-    let layout_ok = stopped.code == exit::OK
-        && crate::wal_layout::stock_wal_layout(std::path::Path::new(&t.ledger)).is_ok();
+    let layout = (stopped.code == exit::OK)
+        .then(|| crate::wal_layout::stock_wal_layout(std::path::Path::new(&t.ledger)));
+    let layout_ok = matches!(layout, Some(Ok(_)));
     let packed = layout_ok
         .then(|| pack(host, &t.ledger, &archive_path))
         .flatten();
     let back = systemd_action(name, "start", kind, vars, catalog, host);
     let down = host.now_unix().saturating_sub(started);
-    if stopped.code == exit::OK && !layout_ok {
-        let args = [("path", Arg::Text(&t.ledger))];
-        return fail(exit::CRITICAL, catalog, "snapshot-wal-conflict", &args);
+    if let Some(Err(e)) = layout {
+        let id = if e.kind() == std::io::ErrorKind::ResourceBusy {
+            "snapshot-wal-in-use"
+        } else {
+            "snapshot-wal-conflict"
+        };
+        return fail(
+            exit::CRITICAL,
+            catalog,
+            id,
+            &[("path", Arg::Text(&t.ledger))],
+        );
     }
     let Some((sha, archive_bytes)) = packed else {
         let _ = host.command("rm", &["-f", &archive_path]);
