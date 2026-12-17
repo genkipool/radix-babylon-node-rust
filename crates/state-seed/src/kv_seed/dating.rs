@@ -381,3 +381,7 @@ pub(super) fn date_from_creations(
     })?;
     Ok(found)
 }
+
+#[cfg(test)]
+#[path = "dating_tests.rs"]
+mod tests;

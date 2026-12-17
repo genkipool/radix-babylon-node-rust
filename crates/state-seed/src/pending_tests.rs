@@ -92,6 +92,27 @@ fn entries_past_the_budget_wait_on_disk_and_come_back_in_key_order() {
 }
 
 #[test]
+fn a_walk_over_disk_stops_at_the_next_maps_rows() {
+    let (store, _dir) = store();
+    let budget = Budget::new(0);
+    let mut first = Pending::<u64>::new(&store, &budget, 3).unwrap();
+    let mut next = Pending::<u64>::new(&store, &budget, 4).unwrap();
+    first.insert(vec![1], 1).unwrap();
+    next.insert(vec![1], 9).unwrap();
+    next.insert(vec![2], 8).unwrap();
+    // Both on disk, the next map's rows right after this one's in the same piece.
+    let _ = next.update(&[1], |v| *v).unwrap();
+    let mut seen = Vec::new();
+    first
+        .for_each(|key, value| {
+            seen.push((key.to_vec(), *value));
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(seen, [(vec![1], 1)]);
+}
+
+#[test]
 fn a_map_opens_without_what_a_cut_short_seed_left_under_its_tag() {
     let (store, _dir) = store();
     let left = |tag: u8| (Table::SeedPending, vec![tag, 1], 9u64.to_bytes());

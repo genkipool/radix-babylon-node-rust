@@ -9,3 +9,6 @@ crates/cli/src/index_seed.rs	Ok(())	the same successful real seed as above
 crates/cli/src/index_serve.rs	return;	tokio failing to build its runtime or to adopt a bound socket: an operating-system failure
 crates/cli/src/index_service.rs	Err(e) => Event::ClearError(format!("{e:?}")),	RocksDB failing to delete rows of an index it opened: a disk failure
 crates/cli/src/wal_layout.rs	Err(e) => Err(e.into()),	fcntl failing with other than EAGAIN/EACCES on a file we opened: an operating-system failure
+crates/state-seed/src/kv_seed/dating.rs	SeedFailure::NodeLayout(format!("a {:?} row went missing", of.key))	the row was read from this same index moments before and nothing else writes it during a seed: only a disk failure removes it
+crates/state-seed/src/kv_seed/dating.rs	unreachable!("one dating per collection")	the four collections are pushed just above, one dating each
+crates/state-seed/src/versions.rs	)?;	the error branch of writing a seed row: a RocksDB write failure (a cursor cannot appear mid-seed)

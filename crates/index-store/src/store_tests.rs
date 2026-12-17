@@ -158,6 +158,42 @@ fn seed_rows_go_in_before_the_cursor_and_never_after() {
 }
 
 #[test]
+fn seed_scratch_rows_are_deleted_and_cleared_only_before_the_cursor() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Store::open(dir.path(), false).unwrap();
+    let rows = vec![
+        (Table::SeedPending, b"\x01a".to_vec(), b"1".to_vec()),
+        (Table::SeedPending, b"\x01b".to_vec(), b"2".to_vec()),
+        (Table::SeedPending, b"\x02a".to_vec(), b"3".to_vec()),
+    ];
+    s.seed(&rows).unwrap();
+    assert_eq!(
+        s.seed_delete(&[(Table::SeedPending, b"\x01a".to_vec())]),
+        Ok(())
+    );
+    assert_eq!(s.lookup(Table::SeedPending, b"\x01a"), Ok(None));
+    assert_eq!(s.seed_clear(Table::SeedPending, b"\x01"), Ok(()));
+    assert_eq!(s.lookup(Table::SeedPending, b"\x01b"), Ok(None));
+    assert_eq!(
+        s.lookup(Table::SeedPending, b"\x02a"),
+        Ok(Some(b"3".to_vec()))
+    );
+    s.commit(&batch(40, 40, &[])).unwrap();
+    assert_eq!(
+        s.seed_delete(&[(Table::SeedPending, b"\x02a".to_vec())]),
+        Err(StoreError::AlreadyFollowing { cursor: 40 })
+    );
+    assert_eq!(
+        s.seed_clear(Table::SeedPending, b"\x02"),
+        Err(StoreError::AlreadyFollowing { cursor: 40 })
+    );
+    assert_eq!(
+        s.lookup(Table::SeedPending, b"\x02a"),
+        Ok(Some(b"3".to_vec()))
+    );
+}
+
+#[test]
 fn seed_moves_take_a_row_to_its_new_key_once_and_never_after_the_cursor() {
     let dir = tempfile::tempdir().unwrap();
     let s = Store::open(dir.path(), false).unwrap();

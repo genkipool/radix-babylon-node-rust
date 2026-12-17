@@ -41,12 +41,14 @@ use crate::rules::{
 pub use kv_seed::Dated;
 
 mod history;
+mod mints;
 mod pending;
 pub use pending::DEFAULT_PENDING_BUDGET;
 mod report;
 mod rows;
 mod versions;
 use history::*;
+use mints::*;
 use report::*;
 pub use report::{SeedFailure, SeedReport, VerifyStep};
 use rows::*;
