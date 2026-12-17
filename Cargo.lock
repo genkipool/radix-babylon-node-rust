@@ -1316,6 +1316,7 @@ dependencies = [
  "radixd-state-seed",
  "radixd-supervisor",
  "radixd-sync",
+ "rocksdb",
  "rustix",
  "serde",
  "serde_json",

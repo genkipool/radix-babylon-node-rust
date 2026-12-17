@@ -47,6 +47,6 @@ pub(super) fn serve(
             }
         });
         let guarded = GuardedListener::new(listener, LIMITS);
-        radixd_api_compat::serve::serve(guarded, app, stopped).await;
+        radixd_api_compat::serve::serve_guarded(guarded, app, stopped).await;
     });
 }

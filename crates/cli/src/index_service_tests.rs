@@ -248,6 +248,38 @@ fn rows_left_by_a_seed_cut_short_are_deleted_before_anything_starts() {
     assert_eq!(index.indexed_version(), None);
 }
 
+/// A node that takes each connection and never answers.
+fn silent_node() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        let mut held = Vec::new();
+        for stream in listener.incoming().flatten() {
+            held.push(stream);
+        }
+    });
+    url
+}
+
+#[test]
+fn a_follower_stuck_on_a_silent_node_holds_the_stop_for_no_more_than_the_wait() {
+    let dir = tempfile::tempdir().unwrap();
+    let index = start(&settings(
+        dir.path().to_str().unwrap(),
+        "127.0.0.1:0",
+        &silent_node(),
+    ))
+    .unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    let asked = Instant::now();
+    drop(index);
+    let took = asked.elapsed();
+    assert!(
+        took >= STOP_WAIT && took < STOP_WAIT + Duration::from_secs(1),
+        "{took:?}"
+    );
+}
+
 #[test]
 fn an_index_with_a_cursor_is_followed_not_seeded_again() {
     let dir = tempfile::tempdir().unwrap();
@@ -264,6 +296,9 @@ fn an_index_with_a_cursor_is_followed_not_seeded_again() {
         "{events:?}"
     );
     assert_eq!(index.indexed_version(), Some(1));
+    // The follower tries again after `RETRY`, meets the same refusal and does not tell it again.
+    std::thread::sleep(RETRY + Duration::from_secs(1));
+    assert_eq!(index.take_events(), []);
 }
 
 /// Every event reads in each language with its values in place: no message missing, no

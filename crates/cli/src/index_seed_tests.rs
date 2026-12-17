@@ -145,3 +145,54 @@ fn the_seed_command_wants_its_four_words() {
         Err("expected 4 arguments, got 0".to_owned())
     );
 }
+
+#[test]
+fn the_seed_command_is_told_apart_and_a_failed_seed_exits_with_failure() {
+    let words = |w: &[&str]| w.iter().map(std::ffi::OsString::from).collect::<Vec<_>>();
+    assert!(seed::seed_child(words(&["radixd", "run"])).is_none());
+    assert!(seed::seed_child(words(&["radixd"])).is_none());
+    // Wrong arguments: the child says why and fails.
+    let code = seed::seed_child(words(&["radixd", "index-seed", "only-one"]));
+    assert_eq!(
+        format!("{code:?}"),
+        format!("{:?}", Some(std::process::ExitCode::FAILURE))
+    );
+}
+
+#[test]
+fn a_real_seed_from_a_folder_that_is_no_node_database_is_reported() {
+    let root = tempfile::tempdir().unwrap();
+    let index = start(&seeding(root.path(), stub_seeder(""))).unwrap();
+    let events = events_until(&index, |e| e.len() >= 2);
+    assert!(
+        matches!(events.as_slice(), [Event::Seeding { .. }, Event::SeedError { reason, .. }] if reason.contains("node/CURRENT")),
+        "{events:?}"
+    );
+    assert_eq!(index.indexed_version(), None);
+}
+
+#[test]
+fn a_real_seed_from_an_empty_node_database_is_reported() {
+    let root = tempfile::tempdir().unwrap();
+    let settings = seeding(root.path(), stub_seeder(""));
+    // The node's families, all empty: the database opens, the seed finds no ledger.
+    let mut options = rocksdb::Options::default();
+    options.create_if_missing(true);
+    options.create_missing_column_families(true);
+    let families = [
+        radixd_state_seed::node_db::SUBSTATES,
+        radixd_state_seed::node_db::ANCESTRY,
+        radixd_state_seed::node_db::IDENTIFIERS,
+        radixd_state_seed::node_db::RECEIPTS,
+        radixd_state_seed::node_db::TREE,
+        radixd_state_seed::node_db::RAW_TRANSACTIONS,
+    ];
+    drop(rocksdb::DB::open_cf(&options, root.path().join("node"), families).unwrap());
+    let index = start(&settings).unwrap();
+    let events = events_until(&index, |e| e.len() >= 2);
+    assert!(
+        matches!(events.as_slice(), [Event::Seeding { .. }, Event::SeedError { reason, .. }] if reason == "EmptyNode"),
+        "{events:?}"
+    );
+    assert_eq!(index.indexed_version(), None);
+}

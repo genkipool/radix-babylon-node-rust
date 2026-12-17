@@ -51,7 +51,8 @@ fn main() -> Result<(), String> {
             listener,
             radixd_api_compat::guard::LIMITS,
         );
-        radixd_api_compat::serve::serve(guarded, router(state), std::future::pending()).await;
+        radixd_api_compat::serve::serve_guarded(guarded, router(state), std::future::pending())
+            .await;
         Ok(())
     })
 }

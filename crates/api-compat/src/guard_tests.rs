@@ -19,7 +19,11 @@ async fn server(limits: Limits) -> String {
     // Reads the whole body before answering, as the real routes do.
     let app = Router::new().route("/", post(|_body: axum::body::Bytes| async { "ok" }));
     let guarded = GuardedListener::new(listener, limits);
-    tokio::spawn(crate::serve::serve(guarded, app, std::future::pending()));
+    tokio::spawn(crate::serve::serve_guarded(
+        guarded,
+        app,
+        std::future::pending(),
+    ));
     addr
 }
 

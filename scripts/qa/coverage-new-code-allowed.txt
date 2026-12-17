@@ -1,3 +1,11 @@
 # New or changed lines allowed to stay uncovered: path<TAB>source line (trimmed)<TAB>reason.
 # Only for what a test cannot reach honestly (an operating-system failure, a check a later step
 # repeats); every entry needs its reason, and one that no longer matches fails the check.
+crates/cli/src/index_seed.rs	Some(Err(e)) => Err(Some(e.to_string())),	waitpid on our own child failing: an operating-system failure
+crates/cli/src/index_seed.rs	Err(e) => return Some(Err(e)),	waitpid on our own child failing: an operating-system failure
+crates/cli/src/index_seed.rs	.map_err(|e| e.to_string())?;	prctl(PR_SET_PDEATHSIG) refused: an operating-system failure
+crates/cli/src/index_seed.rs	Ok(()) => ExitCode::SUCCESS,	a real seed that succeeds needs a whole consistent node database; seed() is tested on one in state-seed/tests/seed_from_node_db, and this child ran end to end on mainnet (P-1, 2026-12-17)
+crates/cli/src/index_seed.rs	Ok(())	the same successful real seed as above
+crates/cli/src/index_serve.rs	return;	tokio failing to build its runtime or to adopt a bound socket: an operating-system failure
+crates/cli/src/index_service.rs	Err(e) => Event::ClearError(format!("{e:?}")),	RocksDB failing to delete rows of an index it opened: a disk failure
+crates/cli/src/wal_layout.rs	Err(e) => Err(e.into()),	fcntl failing with other than EAGAIN/EACCES on a file we opened: an operating-system failure

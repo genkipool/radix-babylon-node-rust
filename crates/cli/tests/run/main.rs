@@ -41,9 +41,15 @@ fn radixd_with(dir: &std::path::Path, grace: u32, index: &str, health_url: &str)
              dist_dir = \"{d}\"\nconfig_file = \"{d}/node.config\"\nenvironment_file = \"{e}\"\n\
              health_url = \"{health_url}\"\nstop_grace_seconds = {grace}\n\
              [admin]\nsocket = \"{d}/admin.sock\"\n\
-             [index]\ndir = \"{d}/index\"\napi_bind = \"127.0.0.1:0\"\n{index}",
+             [index]\ndir = \"{d}/index\"\n{bind}{index}",
             d = dir.display(),
-            e = env_file.display()
+            e = env_file.display(),
+            // A free port unless the test names its own.
+            bind = if index.contains("api_bind") {
+                ""
+            } else {
+                "api_bind = \"127.0.0.1:0\"\n"
+            },
         ),
     )
     .unwrap();
@@ -144,6 +150,30 @@ fn a_node_that_stops_when_asked_ends_the_run_cleanly() {
         );
         assert!(!dir.path().join("index").exists(), "{err}");
     }
+}
+
+/// The API's port taken by another program: the node runs on without its index and API.
+#[cfg(feature = "index")]
+#[test]
+fn a_taken_api_port_leaves_the_node_running_without_its_index() {
+    let dir = tempfile::tempdir().unwrap();
+    fake_node(
+        dir.path(),
+        "trap 'exit 0' TERM; n=0; while kill -0 $PPID 2>/dev/null && [ $n -lt 6000 ]; do n=$((n+1)); sleep 0.1; done",
+    );
+    let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let bind = taken.local_addr().unwrap().to_string();
+    let child = radixd_with_index(dir.path(), 5, &format!("api_bind = \"{bind}\"\n"));
+    std::thread::sleep(Duration::from_millis(800));
+    term(&child);
+    let (code, err) = finish(child, Duration::from_secs(5));
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        err.contains(&format!("Could not listen for the API on {bind}"))
+            && !err.contains("Gateway-compatible API at"),
+        "{err}"
+    );
+    assert!(err.contains("Stopping the Java node"), "{err}");
 }
 
 #[test]

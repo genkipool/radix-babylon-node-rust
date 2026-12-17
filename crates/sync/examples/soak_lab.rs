@@ -92,8 +92,12 @@ fn serve(store: Arc<Store>, network: NetworkDefinition, port: u16, node_tip: Opt
         match tokio::net::TcpListener::bind(("127.0.0.1", port)).await {
             Ok(listener) => {
                 let guarded = GuardedListener::new(listener, LIMITS);
-                radixd_api_compat::serve::serve(guarded, router(state), std::future::pending())
-                    .await;
+                radixd_api_compat::serve::serve_guarded(
+                    guarded,
+                    router(state),
+                    std::future::pending(),
+                )
+                .await;
             }
             Err(e) => eprintln!("port {port}: {e}"),
         }

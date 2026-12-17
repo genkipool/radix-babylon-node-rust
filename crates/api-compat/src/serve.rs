@@ -23,11 +23,15 @@ use crate::guard::GuardedListener;
 pub const HEAD_TIME: Duration = Duration::from_secs(30);
 
 /// Answers `app` on `listener` until `shutdown` ends, then lets open requests finish.
-pub async fn serve(listener: GuardedListener, app: Router, shutdown: impl Future<Output = ()>) {
+pub async fn serve_guarded(
+    listener: GuardedListener,
+    app: Router,
+    shutdown: impl Future<Output = ()>,
+) {
     serve_for(listener, app, shutdown, HEAD_TIME).await;
 }
 
-/// [`serve`], with `head_time` for a request head.
+/// [`serve_guarded`], with `head_time` for a request head.
 async fn serve_for(
     mut listener: GuardedListener,
     app: Router,
