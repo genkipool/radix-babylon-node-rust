@@ -4,11 +4,7 @@ use super::*;
 fn seeded_burn(history: &History) -> (Option<Vec<u8>>, radixd_state_seed::SeedReport) {
     let dir = tempfile::tempdir().unwrap();
     let (_primary, _) = write_node_full(&dir.path().join("node"), Some(3), false, &[], history);
-    let view = NodeDb::open_secondary(&dir.path().join("node"), &dir.path().join("sec")).unwrap();
-    let store = Store::open(&dir.path().join("index"), true).unwrap();
-    let report =
-        radixd_state_seed::seed_with(&view, &store, 100, radixd_state_seed::DEFAULT_REWRITE_SCAN)
-            .unwrap();
+    let (store, report) = seed_both_ways(dir.path(), radixd_state_seed::DEFAULT_REWRITE_SCAN);
     let badge = node(EntityType::GlobalNonFungibleResourceManager, 2);
     let key = [badge.as_bytes(), &id_key(9)[..]].concat();
     (store.lookup(Table::NfLocation, &key).unwrap(), report)
@@ -52,11 +48,7 @@ fn a_burn_is_located_at_its_receipt_or_read_back_to_it() {
 fn seeded_mints(history: &History) -> (Vec<(u64, u32, u64, u64)>, radixd_state_seed::SeedReport) {
     let dir = tempfile::tempdir().unwrap();
     let (_primary, _) = write_node_full(&dir.path().join("node"), Some(3), false, &[], history);
-    let view = NodeDb::open_secondary(&dir.path().join("node"), &dir.path().join("sec")).unwrap();
-    let store = Store::open(&dir.path().join("index"), true).unwrap();
-    let report =
-        radixd_state_seed::seed_with(&view, &store, 100, radixd_state_seed::DEFAULT_REWRITE_SCAN)
-            .unwrap();
+    let (store, report) = seed_both_ways(dir.path(), radixd_state_seed::DEFAULT_REWRITE_SCAN);
     let badge = node(EntityType::GlobalNonFungibleResourceManager, 2);
     let order: Vec<(u64, u32, u64, u64)> = store
         .scan_prefix(Table::NfMintOrder, badge.as_bytes())

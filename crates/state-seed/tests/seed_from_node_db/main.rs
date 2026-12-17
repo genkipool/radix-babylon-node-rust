@@ -288,3 +288,43 @@ pub(crate) fn identifiers(version: u64) -> Vec<u8> {
     };
     scrypto_encode(&VersionedCommittedTransactionIdentifiers::from(ids)).unwrap()
 }
+
+/// Seeds an index from the node in `dir/node` (into `dir/index`), and a second one that has no
+/// memory for the entries its checks wait on, so every one of them waits on disk: both must
+/// hold the same rows and report the same counts, and leave nothing in `seed_pending`. Gives
+/// the first.
+pub(crate) fn seed_both_ways(dir: &Path, rewrite: u64) -> (Store, radixd_state_seed::SeedReport) {
+    let mut seeded = [("sec", "index", usize::MAX), ("sec-disk", "index-disk", 0)].map(
+        |(sec, index, pending_budget)| {
+            let view = NodeDb::open_secondary(&dir.join("node"), &dir.join(sec)).unwrap();
+            let store = Store::open(&dir.join(index), true).unwrap();
+            let limits = radixd_state_seed::SeedLimits {
+                rewrite,
+                pending_budget,
+                ..radixd_state_seed::SeedLimits::default()
+            };
+            let report = radixd_state_seed::seed_with_limits(&view, &store, 100, limits).unwrap();
+            assert_eq!(store.scan_prefix(Table::SeedPending, &[]).unwrap(), []);
+            let rows: Vec<_> = Table::ALL
+                .iter()
+                .map(|t| store.scan_prefix(*t, &[]).unwrap())
+                .collect();
+            (store, report, rows)
+        },
+    );
+    let counts = |r: &radixd_state_seed::SeedReport| {
+        let mut r = r.clone();
+        r.substates_time = std::time::Duration::ZERO;
+        r.ancestry_time = std::time::Duration::ZERO;
+        r.verify_time = std::time::Duration::ZERO;
+        r.creation_order_time = std::time::Duration::ZERO;
+        r.leaf_time = std::time::Duration::ZERO;
+        r.verify_steps.clear();
+        format!("{r:?}")
+    };
+    let [memory, disk] = &mut seeded;
+    assert_eq!(memory.2, disk.2, "the same rows, in memory or on disk");
+    assert_eq!(counts(&memory.1), counts(&disk.1));
+    let [(store, report, _), _] = seeded;
+    (store, report)
+}

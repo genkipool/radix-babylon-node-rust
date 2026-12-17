@@ -6,6 +6,8 @@
 //! has, at most 8).
 //! `SEED_FIRST_SIGHTING_SCAN` reads at most that many receipts back (default: all) for
 //! key-value entries', metadata's and accounts' rules' first sightings.
+//! `SEED_PENDING_BUDGET` gives the bytes of pending entries each check step keeps in memory
+//! (default `DEFAULT_PENDING_BUDGET`; 0 keeps them all on disk).
 //! `SEED_LINGER_SECS` then drops the node's view, as `radixd run` does after a seed, and prints
 //! the process's anonymous and file-backed RSS once a minute for that long (memory kept after
 //! a seed).
@@ -16,7 +18,10 @@ use std::time::Instant;
 
 use radixd_index_store::{Store, Table};
 use radixd_state_seed::node_db::NodeDb;
-use radixd_state_seed::{DEFAULT_FIRST_SIGHTING_SCAN, DEFAULT_REWRITE_SCAN, seed_with_scans};
+use radixd_state_seed::{
+    DEFAULT_FIRST_SIGHTING_SCAN, DEFAULT_PENDING_BUDGET, DEFAULT_REWRITE_SCAN, SeedLimits,
+    seed_with_limits,
+};
 
 fn status_kib(field: &str) -> u64 {
     std::fs::read_to_string("/proc/self/status")
@@ -75,8 +80,19 @@ fn main() -> Result<(), String> {
         .transpose()
         .map_err(|e| format!("SEED_SCAN_THREADS: {e}"))?
         .unwrap_or(0);
-    let report = seed_with_scans(&view, &store, search, scan, first_sighting, threads)
-        .map_err(|e| format!("{e:?}"))?;
+    let pending_budget = std::env::var("SEED_PENDING_BUDGET")
+        .ok()
+        .map(|n| n.parse::<usize>())
+        .transpose()
+        .map_err(|e| format!("SEED_PENDING_BUDGET: {e}"))?
+        .unwrap_or(DEFAULT_PENDING_BUDGET);
+    let limits = SeedLimits {
+        rewrite: scan,
+        first_sighting,
+        threads,
+        pending_budget,
+    };
+    let report = seed_with_limits(&view, &store, search, limits).map_err(|e| format!("{e:?}"))?;
     let total = started.elapsed();
     println!("opened secondary in {opened:?}");
     println!("{report:#?}");

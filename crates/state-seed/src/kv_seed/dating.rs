@@ -34,13 +34,16 @@ pub(super) fn depositor_receipt_writes(r: &LedgerTransactionReceipt) -> Writes {
     rule_writes(r, AUTHORIZED_DEPOSITORS_PARTITION)
 }
 
+/// Node ‖ key → its place among a receipt's creating writes (`None`: not a creation).
+type ReceiptWrites = HashMap<Vec<u8>, Option<u32>>;
+
 /// One receipt's writes to `of`, node ‖ key → the write's place among the receipt's creating
 /// writes (`None`: not a creation).
 pub(super) fn receipt_writes(
     of: &Collection,
     receipt: &LedgerTransactionReceipt,
     version: u64,
-) -> Result<HashMap<Vec<u8>, Option<u32>>, SeedFailure> {
+) -> Result<ReceiptWrites, SeedFailure> {
     let writes = (of.writes)(receipt)
         .map_err(|e| SeedFailure::Rule(SeedError::Receipt(format!("{version}: {e:?}"))))?;
     let mut place = 0u32;
@@ -71,10 +74,53 @@ pub(super) fn apply(dating: &mut Dating, version: u64, created: Option<u32>) {
     }
 }
 
+impl Spill for Dating {
+    /// leaf (8) ‖ last: 0, or 1 ‖ version (8) ‖ first: 0, or 1 ‖ version (8) ‖ place (4).
+    fn to_bytes(&self) -> Vec<u8> {
+        let mut out = self.leaf.to_be_bytes().to_vec();
+        match self.last {
+            Some(last) => out.extend([&[1][..], &last.to_be_bytes()].concat()),
+            None => out.push(0),
+        }
+        match self.first {
+            Some((version, place)) => {
+                out.extend([&[1][..], &version.to_be_bytes(), &place.to_be_bytes()].concat());
+            }
+            None => out.push(0),
+        }
+        out
+    }
+
+    fn from_bytes(bytes: &[u8]) -> Option<Self> {
+        let u64_at = |b: &[u8]| b.get(..8)?.try_into().ok().map(u64::from_be_bytes);
+        let leaf = u64_at(bytes)?;
+        let (last, rest) = match bytes.get(8)? {
+            0 => (None, bytes.get(9..)?),
+            1 => (Some(u64_at(bytes.get(9..)?)?), bytes.get(17..)?),
+            _ => return None,
+        };
+        let first = match rest {
+            [0] => None,
+            [1, version @ .., p0, p1, p2, p3] if version.len() == 8 => {
+                Some((u64_at(version)?, u32::from_be_bytes([*p0, *p1, *p2, *p3])))
+            }
+            _ => return None,
+        };
+        Some(Self { leaf, last, first })
+    }
+}
+
+/// Tags of the dating step's pending maps in `seed_pending`: one per collection, then the
+/// creations looked up for entries still undated.
+const DATING_TAG: u8 = 10;
+const BY_CREATION_TAG: u8 = 20;
+
 /// One collection's entries still being dated, and what the seed did with it.
-struct Dating1<'c> {
+struct Dating1<'c, 's> {
     of: &'c Collection,
-    pending: HashMap<Vec<u8>, Dating>,
+    pending: Pending<'s, Dating>,
+    /// The newest pending leaf: where the scan back starts.
+    top: Option<u64>,
     tally: Dated,
 }
 
@@ -84,32 +130,40 @@ struct Dating1<'c> {
 pub(crate) fn verify_versions(
     node: &NodeDb,
     store: &Store,
-    rewrite_scan: u64,
-    threads: usize,
+    (rewrite_scan, threads): (u64, usize),
+    budget: &Budget,
     report: &mut SeedReport,
 ) -> Result<(), SeedFailure> {
     let mut out = Chunked::new(store);
-    let mut all = [
-        settle_at_leaves(node, store, &KV, &mut out)?,
-        settle_at_leaves(node, store, &METADATA, &mut out)?,
-        settle_at_leaves(node, store, &RESOURCE_PREFERENCES, &mut out)?,
-        settle_at_leaves(node, store, &AUTHORIZED_DEPOSITORS, &mut out)?,
+    let collections = [
+        &KV,
+        &METADATA,
+        &RESOURCE_PREFERENCES,
+        &AUTHORIZED_DEPOSITORS,
     ];
+    let mut all = Vec::with_capacity(collections.len());
+    for (tag, of) in (DATING_TAG..).zip(collections) {
+        let pending = Pending::new(store, budget, tag)?;
+        all.push(settle_at_leaves(node, store, of, pending, &mut out)?);
+    }
     let read = scan_back(node, rewrite_scan, threads, &mut all)?;
     for one in &mut all {
         one.tally.scan_versions = read;
         if one.of.metadata_rules {
-            date_at_creation(node, store, one)?;
+            date_at_creation(node, store, budget, one)?;
         }
-        for (key, dating) in std::mem::take(&mut one.pending) {
-            let value = store.lookup(one.of.key, &key)?.ok_or_else(|| {
-                SeedFailure::NodeLayout(format!("a {:?} row went missing", one.of.key))
+        let (of, tally) = (one.of, &mut one.tally);
+        one.pending.drain(|key, dating| {
+            let value = store.lookup(of.key, &key)?.ok_or_else(|| {
+                SeedFailure::NodeLayout(format!("a {:?} row went missing", of.key))
             })?;
-            write_entry(one.of, &key, &value, dating, &mut out, &mut one.tally)?;
-        }
+            write_entry(of, &key, &value, dating, &mut out, tally)
+        })?;
     }
+    let Ok([kv, metadata, preferences, depositors]) = <[_; 4]>::try_from(all) else {
+        unreachable!("one dating per collection")
+    };
     out.flush()?;
-    let [kv, metadata, preferences, depositors] = all;
     report.kv_versions_confirmed += kv.tally.versions_confirmed;
     report.kv_versions_corrected += kv.tally.versions_corrected;
     report.kv_versions_unverifiable += kv.tally.versions_unverifiable;
@@ -138,15 +192,17 @@ pub(crate) fn verify_versions(
 /// Each seeded entry of `of` checked against the receipt at its leaf's version: settled there
 /// (its rows written), left to the scan back, or, when that receipt is gone, written as is (the
 /// node prunes receipts from the oldest up: none older is left either).
-fn settle_at_leaves<'c>(
+fn settle_at_leaves<'c, 's>(
     node: &NodeDb,
     store: &Store,
     of: &'c Collection,
+    pending: Pending<'s, Dating>,
     out: &mut Chunked<'_>,
-) -> Result<Dating1<'c>, SeedFailure> {
+) -> Result<Dating1<'c, 's>, SeedFailure> {
     let mut one = Dating1 {
         of,
-        pending: HashMap::new(),
+        pending,
+        top: None,
         tally: Dated::default(),
     };
     for piece in pieces(store, of.key) {
@@ -177,7 +233,8 @@ fn settle_at_leaves<'c>(
                 if settled || writes.is_none() {
                     write_entry(of, &key, &value, dating, out, &mut one.tally)?;
                 } else {
-                    one.pending.insert(key, dating);
+                    one.top = one.top.max(Some(leaf));
+                    one.pending.insert(key, dating)?;
                 }
             }
         }
@@ -195,16 +252,13 @@ fn scan_back(
     node: &NodeDb,
     rewrite_scan: u64,
     threads: usize,
-    all: &mut [Dating1<'_>],
+    all: &mut [Dating1<'_, '_>],
 ) -> Result<u64, SeedFailure> {
-    let top = all
-        .iter()
-        .flat_map(|one| one.pending.values().map(|d| d.leaf))
-        .max();
+    let top = all.iter().filter_map(|one| one.top).max();
     let Some(top) = top.filter(|_| rewrite_scan > 0) else {
         return Ok(0);
     };
-    let mut open: usize = all.iter().map(|one| one.pending.len()).sum();
+    let mut open: u64 = all.iter().map(|one| one.pending.len()).sum();
     let collections: Vec<&Collection> = all.iter().map(|one| one.of).collect();
     node.receipts().back_parallel(
         top,
@@ -225,12 +279,13 @@ fn scan_back(
                     continue;
                 }
                 for (key, created) in writes {
-                    if let Some(dating) = one.pending.get_mut(&key) {
+                    let closed = one.pending.update(&key, |dating| {
                         let was_open = dating.first.is_none();
                         apply(dating, version, created);
-                        if was_open && dating.first.is_some() {
-                            open -= 1;
-                        }
+                        was_open && dating.first.is_some()
+                    })?;
+                    if closed == Some(true) {
+                        open -= 1;
                     }
                 }
             }
@@ -244,11 +299,13 @@ fn scan_back(
 fn date_at_creation(
     node: &NodeDb,
     store: &Store,
-    one: &mut Dating1<'_>,
+    budget: &Budget,
+    one: &mut Dating1<'_, '_>,
 ) -> Result<(), SeedFailure> {
     let found = date_from_creations(
         one.of,
         &mut one.pending,
+        Pending::new(store, budget, BY_CREATION_TAG)?,
         |entity| {
             store
                 .lookup(Table::GlobalEntity, entity)?
@@ -270,39 +327,57 @@ fn date_at_creation(
 /// Gives each pending entry without a first sighting the one its entity's creation receipt
 /// holds, when that receipt (still kept, at or below the entry's leaf) creates the key: its
 /// version and place. `created` gives an entity's creation version (the first 30 bytes of a
-/// key), `receipt` a version's receipt; each receipt is read once. Gives how many were found.
+/// key), `receipt` a version's receipt. The entries to look up wait in `by_creation`, keyed by
+/// creation version ‖ key, so the receipts are read in order and each at most twice (once for
+/// the ones held in memory, once for the ones on disk). Gives how many were found.
 pub(super) fn date_from_creations(
     of: &Collection,
-    pending: &mut HashMap<Vec<u8>, Dating>,
+    pending: &mut Pending<'_, Dating>,
+    mut by_creation: Pending<'_, ()>,
     mut created: impl FnMut(&[u8]) -> Result<Option<u64>, SeedFailure>,
     mut receipt: impl FnMut(u64) -> Result<Option<LedgerTransactionReceipt>, SeedFailure>,
 ) -> Result<u64, SeedFailure> {
-    let mut by_creation: BTreeMap<u64, Vec<Vec<u8>>> = BTreeMap::new();
-    for (key, dating) in pending.iter() {
+    pending.for_each(|key, dating| {
         if dating.first.is_some() {
-            continue;
+            return Ok(());
         }
         let Some(entity) = key.get(..30) else {
-            continue;
+            return Ok(());
         };
-        if let Some(version) = created(entity)? {
-            by_creation.entry(version).or_default().push(key.clone());
+        match created(entity)? {
+            Some(version) => by_creation.insert([&version.to_be_bytes()[..], key].concat(), ()),
+            None => Ok(()),
         }
-    }
+    })?;
     let mut found = 0u64;
-    for (version, keys) in by_creation {
-        let Some(receipt) = receipt(version)? else {
-            continue;
-        };
-        let writes = receipt_writes(of, &receipt, version)?;
-        for key in keys {
-            if let (Some(Some(place)), Some(dating)) = (writes.get(&key), pending.get_mut(&key))
-                && version <= dating.leaf
-            {
-                dating.first = Some((version, *place));
+    // The last receipt read (its version, and its writes unless it is pruned).
+    let mut writes: Option<(u64, Option<ReceiptWrites>)> = None;
+    by_creation.drain(|row, ()| {
+        let (version, key) = row.split_at(8);
+        let version = u64::from_be_bytes(version.try_into().unwrap_or_default());
+        if writes.as_ref().is_none_or(|(at, _)| *at != version) {
+            let read = match receipt(version)? {
+                Some(r) => Some(receipt_writes(of, &r, version)?),
+                None => None,
+            };
+            writes = Some((version, read));
+        }
+        let place = writes
+            .as_ref()
+            .and_then(|(_, w)| w.as_ref()?.get(key).copied().flatten());
+        if let Some(place) = place {
+            let dated = pending.update(key, |dating| {
+                let dates = version <= dating.leaf;
+                if dates {
+                    dating.first = Some((version, place));
+                }
+                dates
+            })?;
+            if dated == Some(true) {
                 found += 1;
             }
         }
-    }
+        Ok(())
+    })?;
     Ok(found)
 }

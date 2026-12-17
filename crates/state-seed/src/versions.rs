@@ -1,4 +1,5 @@
 use super::*;
+use crate::pending::{Budget, Pending, Spill};
 
 /// The last round update at or before `tip`, searching back at most `search` versions (an
 /// epoch start is a round update too, so the epoch search bounds this one).
@@ -111,9 +112,11 @@ pub(super) fn verify_balance_versions(
     node: &NodeDb,
     store: &Store,
     rewrite_scan: u64,
+    budget: &Budget,
     report: &mut SeedReport,
 ) -> Result<(), SeedFailure> {
-    let mut unindexed = HashMap::new();
+    let mut unindexed = Pending::new(store, budget, BALANCE_TAG)?;
+    let mut top = None;
     let mut out = Chunked::new(store);
     for piece in pieces(store, Table::VaultBalance) {
         let piece = piece?;
@@ -146,30 +149,73 @@ pub(super) fn verify_balance_versions(
                         ))?;
                     }
                     None => {
-                        unindexed.insert(vault, (version, attos));
+                        top = top.max(Some(version));
+                        unindexed.insert(vault.as_bytes().to_vec(), (version, attos))?;
                     }
                 }
             }
         }
     }
-    let (found, read) = scan_for_changes(node, &mut unindexed, rewrite_scan)?;
+    let mut found = 0u64;
+    let read = scan_for_changes(
+        node,
+        &mut unindexed,
+        (top, rewrite_scan),
+        |vault, (real, attos)| {
+            found += 1;
+            out.push((
+                Table::VaultBalance,
+                vault.as_bytes().to_vec(),
+                vault_balance_value(attos, real),
+            ))?;
+            Ok(())
+        },
+    )?;
     report.rewrite_scan_versions = read;
-    report.balance_versions_found_by_scan = found.len() as u64;
-    report.balance_versions_corrected += found.len() as u64;
-    report.balance_versions_unverifiable += unindexed.len() as u64;
-    for (vault, (real, attos)) in found {
-        out.push((
-            Table::VaultBalance,
-            vault.as_bytes().to_vec(),
-            vault_balance_value(attos, real),
-        ))?;
-    }
+    report.balance_versions_found_by_scan = found;
+    report.balance_versions_corrected += found;
+    report.balance_versions_unverifiable += unindexed.len();
+    unindexed.clear()?;
     out.flush()?;
     Ok(())
 }
 
 /// A location row being checked: its key and the vault it names (`None`: burned).
 type Location = (Vec<u8>, Option<[u8; 30]>);
+
+/// A location row waiting for the receipt that put its id there: the version it was seeded at
+/// and the row.
+struct LocationPending(u64, Location);
+
+impl Spill for LocationPending {
+    /// version (8) ‖ 0, or 1 ‖ vault (30) ‖ the row's key.
+    fn to_bytes(&self) -> Vec<u8> {
+        let Self(version, (key, vault)) = self;
+        let vault = match vault {
+            Some(vault) => [&[1][..], vault].concat(),
+            None => vec![0],
+        };
+        [&version.to_be_bytes()[..], &vault, key].concat()
+    }
+
+    fn from_bytes(bytes: &[u8]) -> Option<Self> {
+        let version = u64::from_be_bytes(bytes.get(..8)?.try_into().ok()?);
+        let (vault, key) = match bytes.get(8)? {
+            0 => (None, bytes.get(9..)?),
+            1 => (Some(bytes.get(9..39)?.try_into().ok()?), bytes.get(39..)?),
+            _ => return None,
+        };
+        Some(Self(version, (key.to_vec(), vault)))
+    }
+}
+
+/// Tags of these steps' pending maps in `seed_pending`.
+const BALANCE_TAG: u8 = 4;
+const LOCATION_TAG: u8 = 1;
+const MINT_TAG: u8 = 2;
+const DATA_TAG: u8 = 3;
+/// Data moves applied per atomic write.
+const MOVE_CHUNK: usize = 1_000;
 
 /// What a receipt does to ids' locations, one key per event: `D` ‖ vault ‖ id for an id
 /// deposited into a vault, `B` ‖ resource ‖ id for a burn.
@@ -196,9 +242,11 @@ pub(super) fn verify_location_versions(
     node: &NodeDb,
     store: &Store,
     rewrite_scan: u64,
+    budget: &Budget,
     report: &mut SeedReport,
 ) -> Result<(), SeedFailure> {
-    let mut pending: HashMap<Vec<u8>, (u64, Location)> = HashMap::new();
+    let mut pending = Pending::new(store, budget, LOCATION_TAG)?;
+    let mut top = None;
     let mut out = Chunked::new(store);
     for piece in pieces(store, Table::NfLocation) {
         let piece = piece?;
@@ -228,12 +276,12 @@ pub(super) fn verify_location_versions(
                 if events.contains(&event) {
                     report.location_versions_confirmed += 1;
                 } else {
-                    pending.insert(event, (version, location));
+                    top = top.max(Some(version));
+                    pending.insert(event, LocationPending(version, location))?;
                 }
             }
         }
     }
-    let top = pending.values().map(|(v, _)| *v).max();
     let mut read = 0u64;
     if let Some(top) = top.filter(|_| rewrite_scan > 0) {
         node.receipts_back(top, |version, bytes| {
@@ -242,9 +290,11 @@ pub(super) fn verify_location_versions(
             read += 1;
             for event in location_events(&receipt, version)? {
                 let found = pending
-                    .get(&event)
-                    .is_some_and(|(rewrite, _)| *rewrite > version);
-                if let Some((_, (key, vault))) = found.then(|| pending.remove(&event)).flatten() {
+                    .update(&event, |LocationPending(rewrite, _)| *rewrite > version)?
+                    .unwrap_or(false);
+                if let Some(LocationPending(_, (key, vault))) =
+                    found.then(|| pending.remove(&event)).transpose()?.flatten()
+                {
                     report.location_versions_corrected += 1;
                     let vault = vault.as_ref().map(|v| &v[..]);
                     out.push((Table::NfLocation, key, nf_location_value(version, vault)))?;
@@ -254,7 +304,8 @@ pub(super) fn verify_location_versions(
         })?;
     }
     report.location_scan_versions = read;
-    report.location_versions_unverifiable += pending.len() as u64;
+    report.location_versions_unverifiable += pending.len();
+    pending.clear()?;
     out.flush()?;
     Ok(())
 }
@@ -295,10 +346,12 @@ pub(super) fn verify_mint_versions(
     node: &NodeDb,
     store: &Store,
     rewrite_scan: u64,
+    budget: &Budget,
     report: &mut SeedReport,
 ) -> Result<(), SeedFailure> {
-    let mut pending: HashMap<Vec<u8>, u64> = HashMap::new();
-    let mut data_pending: HashMap<Vec<u8>, u64> = HashMap::new();
+    let mut pending = Pending::new(store, budget, MINT_TAG)?;
+    let mut data_pending = Pending::new(store, budget, DATA_TAG)?;
+    let mut top = None;
     let mut out = Chunked::new(store);
     for piece in pieces(store, Table::NfMint) {
         let mut by_version: BTreeMap<u64, Vec<Vec<u8>>> = BTreeMap::new();
@@ -319,7 +372,8 @@ pub(super) fn verify_mint_versions(
                 if data.contains(&key) {
                     report.data_versions_confirmed += 1;
                 } else {
-                    data_pending.insert(key.clone(), version);
+                    top = top.max(Some(version));
+                    data_pending.insert(key.clone(), version)?;
                 }
                 match events.get(&key) {
                     Some(place) => {
@@ -327,13 +381,13 @@ pub(super) fn verify_mint_versions(
                         out.push((Table::NfMint, key, nf_mint_value(version, *place)))?;
                     }
                     None => {
-                        pending.insert(key, version);
+                        top = top.max(Some(version));
+                        pending.insert(key, version)?;
                     }
                 }
             }
         }
     }
-    let top = pending.values().chain(data_pending.values()).max().copied();
     let mut read = 0u64;
     let mut moves = Vec::new();
     if let Some(top) = top.filter(|_| rewrite_scan > 0) {
@@ -342,20 +396,24 @@ pub(super) fn verify_mint_versions(
                 .map_err(|e| SeedFailure::Rule(SeedError::Receipt(format!("{version}: {e:?}"))))?;
             read += 1;
             for (key, place) in mint_events(&receipt, version)? {
-                if pending.get(&key).is_some_and(|leaf| *leaf > version) {
-                    pending.remove(&key);
+                if pending.update(&key, |leaf| *leaf > version)? == Some(true) {
+                    pending.remove(&key)?;
                     report.mint_versions_corrected += 1;
                     out.push((Table::NfMint, key, nf_mint_value(version, place)))?;
                 }
             }
             if !data_pending.is_empty() {
                 for key in data_events(&receipt, version)? {
-                    if let Some(leaf) = data_pending.remove(&key) {
-                        if leaf > version {
-                            report.data_versions_corrected += 1;
-                            moves.push(data_move(&key, leaf, version));
-                        } else {
-                            data_pending.insert(key, leaf);
+                    let Some(leaf) = data_pending.update(&key, |leaf| *leaf)? else {
+                        continue;
+                    };
+                    if leaf > version {
+                        data_pending.remove(&key)?;
+                        report.data_versions_corrected += 1;
+                        moves.push(data_move(&key, leaf, version));
+                        if moves.len() >= MOVE_CHUNK {
+                            store.seed_moves(&moves)?;
+                            moves.clear();
                         }
                     }
                 }
@@ -364,12 +422,12 @@ pub(super) fn verify_mint_versions(
         })?;
     }
     report.mint_scan_versions = read;
-    report.mint_versions_unverifiable += pending.len() as u64;
-    report.data_versions_unverifiable += data_pending.len() as u64;
+    report.mint_versions_unverifiable += pending.len();
+    report.data_versions_unverifiable += data_pending.len();
+    pending.clear()?;
+    data_pending.clear()?;
     out.flush()?;
-    for chunk in moves.chunks(1_000) {
-        store.seed_moves(chunk)?;
-    }
+    store.seed_moves(&moves)?;
     Ok(())
 }
 

@@ -10,9 +10,7 @@ fn seeded_balance_version_scanning(
 ) -> (u64, radixd_state_seed::SeedReport) {
     let dir = tempfile::tempdir().unwrap();
     let (_primary, w) = write_node_full(&dir.path().join("node"), Some(3), false, &[], history);
-    let view = NodeDb::open_secondary(&dir.path().join("node"), &dir.path().join("sec")).unwrap();
-    let store = Store::open(&dir.path().join("index"), true).unwrap();
-    let report = radixd_state_seed::seed_with(&view, &store, 100, scan).unwrap();
+    let (store, report) = seed_both_ways(dir.path(), scan);
     let value = store
         .lookup(Table::VaultBalance, w.vault.as_bytes())
         .unwrap()

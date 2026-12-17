@@ -70,9 +70,22 @@ impl Store {
         options.set_compression_type(rocksdb::DBCompressionType::Zstd);
         options.set_db_write_buffer_size(MEMTABLE_BUDGET);
         options.set_max_total_wal_size(WAL_BUDGET);
+        // A seed looks up its spilled entries once per receipt write, nearly all of them
+        // absent: a Bloom filter answers those without reading a block.
+        let mut pending = options.clone();
+        let mut blocks = rocksdb::BlockBasedOptions::default();
+        blocks.set_bloom_filter(10.0, false);
+        pending.set_block_based_table_factory(&blocks);
         let families = std::iter::once(META)
             .chain(Table::ALL.iter().map(|t| t.cf_name()))
-            .map(|name| ColumnFamilyDescriptor::new(name, options.clone()));
+            .map(|name| {
+                let options = if name == Table::SeedPending.cf_name() {
+                    pending.clone()
+                } else {
+                    options.clone()
+                };
+                ColumnFamilyDescriptor::new(name, options)
+            });
         let db = DB::open_cf_descriptors(&options, path, families)?;
         Ok(Self { db, sync })
     }

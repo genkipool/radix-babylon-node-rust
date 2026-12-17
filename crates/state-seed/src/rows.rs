@@ -1,4 +1,5 @@
 use super::*;
+use crate::pending::Budget;
 
 /// A global entity's row, when `key` is its `TypeInfo`: dated by that leaf (its creation).
 fn global_row(
@@ -57,23 +58,32 @@ fn details_row(
 pub(super) fn check_and_derive(
     node: &NodeDb,
     store: &Store,
-    rewrite_scan: u64,
-    first_sighting_scan: u64,
-    threads: usize,
+    limits: SeedLimits,
     report: &mut SeedReport,
 ) -> Result<(), SeedFailure> {
     let started = Instant::now();
+    let SeedLimits {
+        rewrite: rewrite_scan,
+        first_sighting,
+        threads,
+        pending_budget,
+    } = limits;
     verify_step(report, "balance versions", |r| {
-        verify_balance_versions(node, store, rewrite_scan, r)
+        let budget = Budget::new(pending_budget);
+        verify_balance_versions(node, store, rewrite_scan, &budget, r)
     })?;
     verify_step(report, "location versions", |r| {
-        verify_location_versions(node, store, rewrite_scan, r)
+        let budget = Budget::new(pending_budget);
+        verify_location_versions(node, store, rewrite_scan, &budget, r)
     })?;
     verify_step(report, "mint and data versions", |r| {
-        verify_mint_versions(node, store, rewrite_scan, r)
+        let budget = Budget::new(pending_budget);
+        verify_mint_versions(node, store, rewrite_scan, &budget, r)
     })?;
     verify_step(report, "key-value versions", |r| {
-        kv_seed::verify_versions(node, store, first_sighting_scan, scan_threads(threads), r)
+        let budget = Budget::new(pending_budget);
+        let scan = (first_sighting, scan_threads(threads));
+        kv_seed::verify_versions(node, store, scan, &budget, r)
     })?;
     verify_step(report, "lockers", |r| lockers_seed::write_lockers(store, r))?;
     verify_step(report, "blueprint order", |r| {

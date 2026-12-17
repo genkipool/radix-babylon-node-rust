@@ -60,11 +60,9 @@ fn seed_metadata(history: &History) -> (Store, radixd_state_seed::SeedReport, te
     let (extra, _) = metadata_substates();
     let dir = tempfile::tempdir().unwrap();
     let _node = write_node_full(&dir.path().join("node"), Some(3), false, &extra, history);
-    let view = NodeDb::open_secondary(&dir.path().join("node"), &dir.path().join("sec")).unwrap();
-    let store = Store::open(&dir.path().join("index"), true).unwrap();
-    let report =
-        radixd_state_seed::seed_with(&view, &store, 100, radixd_state_seed::DEFAULT_REWRITE_SCAN)
-            .unwrap();
+    let (store, report) = seed_both_ways(dir.path(), radixd_state_seed::DEFAULT_REWRITE_SCAN);
+    let view =
+        NodeDb::open_secondary(&dir.path().join("node"), &dir.path().join("sec-view")).unwrap();
     // Every family the view opens reports its readers' and memtables' memory.
     let families: Vec<_> = view.reader_memory().iter().map(|f| f.0).collect();
     assert_eq!(

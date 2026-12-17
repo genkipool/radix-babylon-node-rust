@@ -275,11 +275,7 @@ fn key_value_entries_counts_and_types_are_seeded() {
         &extra,
         &History::default(),
     );
-    let view = NodeDb::open_secondary(&dir.path().join("node"), &dir.path().join("sec")).unwrap();
-    let store = Store::open(&dir.path().join("index"), true).unwrap();
-    let report =
-        radixd_state_seed::seed_with(&view, &store, 100, radixd_state_seed::DEFAULT_REWRITE_SCAN)
-            .unwrap();
+    let (store, report) = seed_both_ways(dir.path(), radixd_state_seed::DEFAULT_REWRITE_SCAN);
     assert_eq!(
         (report.kv_entries, report.kv_counts, report.kv_types),
         (5, 2, 1)

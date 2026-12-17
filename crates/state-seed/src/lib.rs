@@ -41,6 +41,8 @@ use crate::rules::{
 pub use kv_seed::Dated;
 
 mod history;
+mod pending;
+pub use pending::DEFAULT_PENDING_BUDGET;
 mod report;
 mod rows;
 mod versions;
@@ -212,6 +214,53 @@ pub fn seed_with_scans(
     first_sighting: u64,
     threads: usize,
 ) -> Result<SeedReport, SeedFailure> {
+    let limits = SeedLimits {
+        rewrite,
+        first_sighting,
+        threads,
+        ..SeedLimits::default()
+    };
+    seed_with_limits(node, store, epoch_search, limits)
+}
+
+/// How far a seed reads receipts back, in how many threads, and how much memory the entries
+/// waiting for them may take before they go to disk.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SeedLimits {
+    /// Receipts read back for rewritten balances, locations, mints and data (0: none).
+    pub rewrite: u64,
+    /// Receipts read back for first sightings and last writes of key-value entries, metadata
+    /// and accounts' rules.
+    pub first_sighting: u64,
+    /// Threads decoding receipts in the first-sighting scan (0: as many as the machine has, at
+    /// most [`DEFAULT_SCAN_THREADS`]).
+    pub threads: usize,
+    /// Estimated bytes of pending entries each check step holds in memory (see
+    /// [`DEFAULT_PENDING_BUDGET`]); the rest wait on disk.
+    pub pending_budget: usize,
+}
+
+impl Default for SeedLimits {
+    fn default() -> Self {
+        Self {
+            rewrite: DEFAULT_REWRITE_SCAN,
+            first_sighting: DEFAULT_FIRST_SIGHTING_SCAN,
+            threads: 0,
+            pending_budget: DEFAULT_PENDING_BUDGET,
+        }
+    }
+}
+
+/// [`seed`] within `limits`.
+///
+/// # Errors
+/// As [`seed`].
+pub fn seed_with_limits(
+    node: &NodeDb,
+    store: &Store,
+    epoch_search: u64,
+    limits: SeedLimits,
+) -> Result<SeedReport, SeedFailure> {
     let tip = node.tip()?.ok_or(SeedFailure::EmptyNode)?;
     let (epoch_start, roots) = find_epoch_start(node, tip, epoch_search)?;
     let mut report = SeedReport {
@@ -325,7 +374,7 @@ pub fn seed_with_scans(
         });
     }
 
-    check_and_derive(node, store, rewrite, first_sighting, threads, &mut report)?;
+    check_and_derive(node, store, limits, &mut report)?;
 
     let (round_version, round) = last_round(node, tip, epoch_search)?;
     report.round = Some(round);

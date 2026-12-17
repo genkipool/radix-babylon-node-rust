@@ -44,4 +44,37 @@ impl Store {
         }
         Ok(true)
     }
+
+    /// Deletes seeded rows, in one atomic write and without a cursor (as [`Store::seed`]).
+    ///
+    /// # Errors
+    /// RocksDB's, or [`StoreError::AlreadyFollowing`] once a cursor exists.
+    pub fn seed_delete(&self, rows: &[(Table, Vec<u8>)]) -> Result<(), StoreError> {
+        if let Some(cursor) = self.cursor()? {
+            return Err(StoreError::AlreadyFollowing { cursor });
+        }
+        let mut write = WriteBatch::default();
+        for (table, key) in rows {
+            write.delete_cf(self.family(table.cf_name()), key);
+        }
+        self.db.write(write)?;
+        Ok(())
+    }
+
+    /// Deletes every row of `table` whose key starts with `prefix`, then compacts that range
+    /// so the space comes back: a seed's scratch rows once it is done with them.
+    ///
+    /// # Errors
+    /// RocksDB's, or [`StoreError::AlreadyFollowing`] once a cursor exists.
+    pub fn seed_clear(&self, table: Table, prefix: &[u8]) -> Result<(), StoreError> {
+        if let Some(cursor) = self.cursor()? {
+            return Err(StoreError::AlreadyFollowing { cursor });
+        }
+        let family = self.family(table.cf_name());
+        // Past every key with the prefix: the prefix followed by 0xff bytes longer than any key.
+        let end = [prefix, &[0xff; 64]].concat();
+        self.db.delete_range_cf(family, prefix, &end)?;
+        self.db.compact_range_cf(family, Some(prefix), Some(&end));
+        Ok(())
+    }
 }

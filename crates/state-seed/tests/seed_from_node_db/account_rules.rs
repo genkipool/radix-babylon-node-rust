@@ -100,9 +100,7 @@ fn an_accounts_resource_preferences_and_depositors_are_seeded() {
         &extra,
         &History::default(),
     );
-    let view = NodeDb::open_secondary(&dir.path().join("node"), &dir.path().join("sec")).unwrap();
-    let store = Store::open(&dir.path().join("index"), true).unwrap();
-    let report = seed(&view, &store, 100).unwrap();
+    let (store, report) = seed_both_ways(dir.path(), radixd_state_seed::DEFAULT_REWRITE_SCAN);
     // No receipt writes them: left at their leaf (2), their first sighting unknown.
     for dated in [&report.resource_preferences, &report.authorized_depositors] {
         assert_eq!(

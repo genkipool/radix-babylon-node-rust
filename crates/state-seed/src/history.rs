@@ -1,4 +1,5 @@
 use super::*;
+use crate::pending::{Pending, Spill};
 
 /// Each resource's ids in mint order, with its running count of minted ids, from the checked
 /// `nf_mint` rows (a resource's rows are together, keyed by it).
@@ -82,23 +83,35 @@ pub(super) fn write_history_base(store: &Store) -> Result<(), SeedFailure> {
     Ok(())
 }
 
-/// Reads receipts back from the newest rewrite, at most `budget` of them and never past a
-/// pruned one, for each vault's last real balance change below its rewrite. Found vaults
-/// leave `pending` with their real version; the rest stay. Returns the found and the count of
-/// receipts read.
+impl Spill for VersionedBalance {
+    /// version (8, big-endian) ‖ attos (24).
+    fn to_bytes(&self) -> Vec<u8> {
+        [&self.0.to_be_bytes()[..], &self.1].concat()
+    }
+
+    fn from_bytes(bytes: &[u8]) -> Option<Self> {
+        let (version, attos) = bytes.split_at_checked(8)?;
+        Some((
+            u64::from_be_bytes(version.try_into().ok()?),
+            attos.try_into().ok()?,
+        ))
+    }
+}
+
+/// Reads receipts back from `top` (the newest rewrite), at most `budget` of them and never past
+/// a pruned one, for each vault's last real balance change below its rewrite. Found vaults
+/// leave `pending` and go to `found` with their real version; the rest stay. Returns the count
+/// of receipts read.
 pub(super) fn scan_for_changes(
     node: &NodeDb,
-    pending: &mut HashMap<NodeId, VersionedBalance>,
-    budget: u64,
-) -> Result<(Vec<(NodeId, VersionedBalance)>, u64), SeedFailure> {
-    let mut found = Vec::new();
-    let Some(top) = pending.values().map(|(rewrite, _)| *rewrite).max() else {
-        return Ok((found, 0));
+    pending: &mut Pending<'_, VersionedBalance>,
+    (top, budget): (Option<u64>, u64),
+    mut found: impl FnMut(NodeId, VersionedBalance) -> Result<(), SeedFailure>,
+) -> Result<u64, SeedFailure> {
+    let Some(top) = top.filter(|_| budget > 0 && !pending.is_empty()) else {
+        return Ok(0);
     };
     let mut read = 0;
-    if budget == 0 {
-        return Ok((found, 0));
-    }
     node.receipts_back(top, |version, bytes| {
         let receipt = radixd_ledger_types::decode_receipt(bytes)
             .map_err(|e| SeedFailure::Rule(SeedError::Receipt(format!("{version}: {e:?}"))))?;
@@ -109,17 +122,19 @@ pub(super) fn scan_for_changes(
             .by_node_id
             .keys()
         {
-            let Some(&(rewrite, attos)) = pending.get(vault) else {
+            let Some(rewrite) = pending.update(vault.as_bytes(), |(rewrite, _)| *rewrite)? else {
                 continue;
             };
-            if rewrite > version && balance_changed_in(&receipt, vault) {
-                pending.remove(vault);
-                found.push((*vault, (version, attos)));
+            if rewrite > version
+                && balance_changed_in(&receipt, vault)
+                && let Some((_, attos)) = pending.remove(vault.as_bytes())?
+            {
+                found(*vault, (version, attos))?;
             }
         }
         Ok(pending.is_empty() || read >= budget)
     })?;
-    Ok((found, read))
+    Ok(read)
 }
 
 /// Fills in each vault's place among the vaults its creating transaction created, from that

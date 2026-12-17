@@ -172,10 +172,14 @@ pub enum Table {
     /// code hash (32) → original code: each code once, whatever packages hold it (the hash is
     /// the code's). The Gateway's `package_code_history.code`.
     PackageCode,
+    /// tag (1) ‖ key → value: entries a seed is still checking that no longer fit its memory
+    /// budget (see `radixd_state_seed`'s pending maps). Empty outside a seed, and emptied when
+    /// the seed ends.
+    SeedPending,
 }
 
 impl Table {
-    pub const ALL: [Self; 44] = [
+    pub const ALL: [Self; 45] = [
         Self::EntityTx,
         Self::TxFee,
         Self::VaultBalance,
@@ -220,6 +224,7 @@ impl Table {
         Self::PackageBlueprintTouch,
         Self::PackageCodeTouch,
         Self::PackageCode,
+        Self::SeedPending,
     ];
 
     /// The column family's name.
@@ -270,6 +275,7 @@ impl Table {
             Self::PackageBlueprintTouch => "package_blueprint_touch",
             Self::PackageCodeTouch => "package_code_touch",
             Self::PackageCode => "package_code",
+            Self::SeedPending => "seed_pending",
         }
     }
 }
