@@ -129,6 +129,9 @@ fn a_claims_field_key_is_refused() {
         create(vec![0]),
     )]);
     assert!(locker_claims(&r).is_err());
+    // A locker whose claims did not change has none to give.
+    let r = with(vec![(locker, 0, SubstateKey::Field(0), create(vec![0]))]);
+    assert_eq!(locker_claims(&r), Ok(vec![]));
 }
 
 #[test]

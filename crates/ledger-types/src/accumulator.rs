@@ -54,11 +54,9 @@ impl EpochAccumulator {
     /// zero hash at every level.
     #[must_use]
     pub fn root(&self) -> Hash {
+        // `new` gives every tree its first leaf; were there none, the frontier is empty: zero.
         let n = self.leaves;
-        if n == 0 {
-            return ZERO;
-        }
-        let height = u64::BITS - (n - 1).leading_zeros();
+        let height = u64::BITS - n.saturating_sub(1).leading_zeros();
         let mut right: Option<Hash> = None;
         for (level, left) in self.frontier.iter().enumerate().take(height as usize) {
             right = if (n >> level) & 1 == 1 {

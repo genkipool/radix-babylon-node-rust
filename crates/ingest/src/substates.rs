@@ -85,10 +85,9 @@ pub fn substate_writes(receipt: &LedgerTransactionReceipt) -> Vec<SubstateWrite>
     for (node, partitions) in &receipt.state_changes.substate_level_changes.by_node_id {
         for (partition, entries) in partitions {
             for (key, change) in entries {
-                if !kept(node, partition.0, key) {
-                    continue;
-                }
-                let Some(key) = substate_key_bytes(key) else {
+                // A kept key is a field or a map key, so it always has bytes.
+                let Some(bytes) = substate_key_bytes(key).filter(|_| kept(node, partition.0, key))
+                else {
                     continue;
                 };
                 let value = match change {
@@ -99,7 +98,7 @@ pub fn substate_writes(receipt: &LedgerTransactionReceipt) -> Vec<SubstateWrite>
                 out.push(SubstateWrite {
                     node: *node,
                     partition: partition.0,
-                    key,
+                    key: bytes,
                     value,
                 });
             }

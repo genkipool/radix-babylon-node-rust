@@ -18,11 +18,16 @@ pub struct NonFungibleChange {
     pub removed: Vec<NonFungibleLocalId>,
 }
 
-fn local_id(vault: &NodeId, key: &SubstateKey) -> Result<NonFungibleLocalId, ChangeError> {
+/// An id index key: its bytes as stored (the id's SBOR) and the id.
+fn local_id<'k>(
+    vault: &NodeId,
+    key: &'k SubstateKey,
+) -> Result<(&'k [u8], NonFungibleLocalId), ChangeError> {
     let SubstateKey::Map(bytes) = key else {
         return Err(ChangeError::UndecodableId(*vault));
     };
-    scrypto_decode(bytes).map_err(|_| ChangeError::UndecodableId(*vault))
+    let id = scrypto_decode(bytes).map_err(|_| ChangeError::UndecodableId(*vault))?;
+    Ok((bytes, id))
 }
 
 /// The ids every global owner gained and lost per resource in one transaction; an id that both
@@ -54,7 +59,7 @@ pub fn non_fungible_changes(
             .ok_or(ChangeError::UnknownResource(*vault))?;
         let (added, removed) = by_owner.entry((owner, resource)).or_default();
         for (key, change) in ids {
-            let id = local_id(vault, key)?;
+            let (_, id) = local_id(vault, key)?;
             match change {
                 SubstateChangeAction::Create { .. } => {
                     if !removed.swap_remove(&id) {
@@ -115,13 +120,11 @@ pub fn vault_id_changes(
                 SubstateChangeAction::Delete { .. } => false,
                 SubstateChangeAction::Update { .. } => continue,
             };
-            let SubstateKey::Map(bytes) = key else {
-                return Err(ChangeError::UndecodableId(*vault));
-            };
+            let (bytes, id) = local_id(vault, key)?;
             out.push(VaultIdChange {
                 vault: *vault,
-                key: bytes.clone(),
-                id: local_id(vault, key)?,
+                key: bytes.to_vec(),
+                id,
                 deposited,
             });
         }

@@ -145,6 +145,8 @@ fn a_written_value_that_is_not_sbor_is_an_error() {
         Ancestry::default().learn_from(&r),
         Err(AncestryError::Undecodable(at))
     );
+    // Only a vault has a resource: anything else is not even decoded.
+    assert_eq!(super::vault_resource(&at, &[0x00]), Ok(None));
 }
 
 #[derive(Debug, Default)]

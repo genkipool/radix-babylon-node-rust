@@ -164,4 +164,23 @@ fn an_entry_that_is_not_one_is_refused() {
         SubstateChangeAction::Create { new: vec![1, 2, 3] },
     )]);
     assert!(account_rule_writes(&r).is_err());
+    // A field key where a resource's entry belongs.
+    let mut r = receipt(vec![]);
+    let mut entries = index_map_new();
+    entries.insert(
+        SubstateKey::Field(0),
+        SubstateChangeAction::Create {
+            new: stored(None, false),
+        },
+    );
+    r.state_changes
+        .substate_level_changes
+        .by_node_id
+        .entry(account)
+        .or_insert_with(index_map_new)
+        .insert(PartitionNumber(RESOURCE_PREFERENCES_PARTITION), entries);
+    assert_eq!(
+        account_rule_writes(&r),
+        Err(crate::ChangeError::UndecodableId(account))
+    );
 }

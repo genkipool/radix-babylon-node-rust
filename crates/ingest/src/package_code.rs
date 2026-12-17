@@ -40,7 +40,7 @@ pub fn code_touches(receipt: &LedgerTransactionReceipt) -> Vec<(NodeId, Vec<Code
         Updated,
         Deleted,
     }
-    let mut out: Vec<(NodeId, Vec<CodeTouch>)> = Vec::new();
+    let mut out: IndexMap<NodeId, Vec<CodeTouch>> = index_map_new();
     for pass in [Pass::Created, Pass::Updated, Pass::Deleted] {
         for (node, partitions) in &receipt.state_changes.substate_level_changes.by_node_id {
             if node.entity_type() != Some(EntityType::GlobalPackage) {
@@ -64,16 +64,7 @@ pub fn code_touches(receipt: &LedgerTransactionReceipt) -> Vec<(NodeId, Vec<Code
                     let Some(hash) = code_hash_of_key(key).filter(|_| this == pass) else {
                         continue;
                     };
-                    let at = match out.iter().position(|(n, _)| n == node) {
-                        Some(at) => at,
-                        None => {
-                            out.push((*node, Vec::new()));
-                            out.len() - 1
-                        }
-                    };
-                    let Some((_, touches)) = out.get_mut(at) else {
-                        continue;
-                    };
+                    let touches = out.entry(*node).or_default();
                     match touches.iter_mut().find(|t| t.hash == hash) {
                         Some(t) => t.deleted |= pass == Pass::Deleted,
                         None => touches.push(CodeTouch {
@@ -85,7 +76,7 @@ pub fn code_touches(receipt: &LedgerTransactionReceipt) -> Vec<(NodeId, Vec<Code
             }
         }
     }
-    out
+    out.into_iter().collect()
 }
 
 /// A versioned payload's inner value (`Enum { version, [value] }`). `PackageCodeOriginalCode`

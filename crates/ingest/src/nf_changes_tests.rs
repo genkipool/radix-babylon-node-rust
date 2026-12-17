@@ -348,3 +348,6 @@ fn a_mint_is_a_created_data_entry_of_a_non_fungible_resource_in_the_receipt_s_or
         ])
     );
 }
+
+#[path = "nf_changes_edge_tests.rs"]
+mod edge;

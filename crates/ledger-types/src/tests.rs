@@ -155,14 +155,10 @@ fn roots_of(text: &str) -> (u64, LedgerHashes) {
     (parts[0].parse().unwrap(), roots)
 }
 
-/// From an epoch proof's roots (`RADIXD_ANCHOR` = `version:state:transaction:receipt`) through
-/// pages saved from a node (`RADIXD_N10A_PAGES`), every later epoch proof listed in
-/// `RADIXD_EXPECT` (same form, separated by `;`) must be reached exactly, as an epoch change.
-#[test]
-fn real_pages_reach_the_next_epoch_proofs() {
-    // Without the variables: the corpus' epoch proofs and the pages between them.
-    let corpus: Vec<String> = serde_json::from_slice::<serde_json::Value>(
-        &radixd_testdata::read(radixd_testdata::mainnet("epoch-proofs")).unwrap(),
+/// The epoch proofs of a corpus file, each as `version:state:transaction:receipt`.
+fn proofs_of(name: &str) -> Vec<String> {
+    serde_json::from_slice::<serde_json::Value>(
+        &radixd_testdata::read(radixd_testdata::mainnet(name)).unwrap(),
     )
     .unwrap()["page"]
         .as_array()
@@ -179,24 +175,23 @@ fn real_pages_reach_the_next_epoch_proofs() {
                 x["receipt_tree_hash"].as_str().unwrap()
             )
         })
-        .collect();
-    let (version, roots) = roots_of(&radixd_testdata::var_or("RADIXD_ANCHOR", || {
-        corpus[0].clone()
-    }));
-    let expect: Vec<(u64, LedgerHashes)> =
-        radixd_testdata::var_or("RADIXD_EXPECT", || corpus[1..].join(";"))
-            .split(';')
-            .map(roots_of)
-            .collect();
+        .collect()
+}
+
+/// Verifies `pages` (paths separated by `,`) from the epoch proof `anchor`, and that every proof
+/// in `expect` is reached exactly, as an epoch change, and nothing else changes epoch. `each`
+/// sees every verified transaction's version and receipt. Gives the versions verified.
+fn reach_proofs(
+    anchor: &str,
+    expect: &[(u64, LedgerHashes)],
+    pages: &str,
+    mut each: impl FnMut(u64, &[u8]),
+) -> u64 {
     assert!(!expect.is_empty());
+    let (version, roots) = roots_of(anchor);
     let mut v = StreamVerifier::at_epoch_start(version, roots);
-    let started = std::time::Instant::now();
     let mut reached = 0;
-    for path in radixd_testdata::var_or("RADIXD_N10A_PAGES", || {
-        radixd_testdata::mainnet_series("epoch")
-    })
-    .split(',')
-    {
+    for path in pages.split(',') {
         let body = radixd_testdata::read(path).unwrap_or_default();
         let page = radixd_ledger_source::parse_page(&body, v.verified_up_to().0 + 1, 1000, 1 << 30)
             .unwrap();
@@ -204,6 +199,7 @@ fn real_pages_reach_the_next_epoch_proofs() {
             let ok = v
                 .accept_next(t.state_version, &t.raw, &t.receipt, &t.identifiers)
                 .unwrap();
+            each(t.state_version, &t.receipt);
             if let Some((_, want)) = expect.iter().find(|(at, _)| *at == t.state_version) {
                 assert!(ok.epoch_change, "{}", t.state_version);
                 assert_eq!(&ok.identifiers.resultant_ledger_hashes, want);
@@ -218,10 +214,57 @@ fn real_pages_reach_the_next_epoch_proofs() {
         }
     }
     assert_eq!(reached, expect.len());
+    v.verified_up_to().0 - version
+}
+
+/// From an epoch proof's roots (`RADIXD_ANCHOR` = `version:state:transaction:receipt`) through
+/// pages saved from a node (`RADIXD_N10A_PAGES`), every later epoch proof listed in
+/// `RADIXD_EXPECT` (same form, separated by `;`) must be reached exactly, as an epoch change.
+#[test]
+fn real_pages_reach_the_next_epoch_proofs() {
+    // Without the variables: the corpus' epoch proofs and the pages between them.
+    let corpus = proofs_of("epoch-proofs");
+    let anchor = radixd_testdata::var_or("RADIXD_ANCHOR", || corpus[0].clone());
+    let expect: Vec<(u64, LedgerHashes)> =
+        radixd_testdata::var_or("RADIXD_EXPECT", || corpus[1..].join(";"))
+            .split(';')
+            .map(roots_of)
+            .collect();
+    let pages = radixd_testdata::var_or("RADIXD_N10A_PAGES", || {
+        radixd_testdata::mainnet_series("epoch")
+    });
+    let started = std::time::Instant::now();
+    let n = reach_proofs(&anchor, &expect, &pages, |_, _| {});
     eprintln!(
-        "{} transactions from {version} verified, {reached} signed epoch proofs reached, in {:.1} ms",
-        v.verified_up_to().0 - version,
+        "{n} transactions from {anchor} verified, {} signed epoch proofs reached, in {:.1} ms",
+        expect.len(),
         started.elapsed().as_secs_f64() * 1e3
+    );
+}
+
+/// Mainnet's epoch 32816, whole: its last transaction, the change to epoch 32817 (100 epochs
+/// after genesis), discards the transaction tracker's oldest partition, the one change the engine
+/// makes to a partition as a whole. The epoch's signed proof is reached, so the receipt hash of a
+/// partition change is the node's.
+#[test]
+fn a_real_partition_reset_verifies() {
+    let proofs = proofs_of("tracker-proofs");
+    let mut resets = Vec::new();
+    let n = reach_proofs(
+        &proofs[0],
+        &[roots_of(&proofs[1])],
+        &radixd_testdata::mainnet_series("tracker-reset"),
+        |version, receipt| {
+            let r = decode_receipt(receipt).unwrap();
+            for (node, parts) in &r.state_changes.partition_level_changes.by_node_id {
+                resets.extend(parts.keys().map(|p| (version, *node, p.0)));
+            }
+        },
+    );
+    assert_eq!(n, 1576);
+    assert_eq!(
+        resets,
+        vec![(125_074, TRANSACTION_TRACKER.into_node_id(), 65)]
     );
 }
 
@@ -261,3 +304,9 @@ fn real_epoch_proofs_chain_their_signatures() {
         started.elapsed().as_secs_f64() * 1e3
     );
 }
+
+#[path = "proof_kinds_tests.rs"]
+mod proof_kinds;
+
+#[path = "identifiers_tests.rs"]
+mod identifiers;

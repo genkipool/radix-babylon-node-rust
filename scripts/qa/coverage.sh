@@ -6,7 +6,7 @@ set -uo pipefail
 export LC_ALL=C
 ulimit -c 0
 cd "$(dirname "$0")/../.." || exit 1
-PURE=(config i18n supervisor admin-core mcp)
+PURE=(config i18n supervisor admin-core mcp ingest ledger-types)
 GLOBAL_MIN=95
 OUT=target/qa/coverage; mkdir -p "$OUT"
 # Same isolation as the tests: no route out, loopback up for the local fake servers.

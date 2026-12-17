@@ -52,7 +52,12 @@ pub fn round_update(raw: &[u8]) -> Option<RoundInfo> {
         return None;
     }
     let raw = RawLedgerTransaction::from_slice(raw);
-    match LedgerTransaction::from_raw(&raw).ok()? {
+    round_info(LedgerTransaction::from_raw(&raw).ok()?)
+}
+
+/// The round a ledger transaction sets: `None` unless it is a round update.
+fn round_info(transaction: LedgerTransaction) -> Option<RoundInfo> {
+    match transaction {
         LedgerTransaction::RoundUpdateV1(update) => Some(RoundInfo {
             epoch: update.epoch.number(),
             round: update.round.number(),

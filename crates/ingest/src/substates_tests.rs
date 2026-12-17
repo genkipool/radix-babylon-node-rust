@@ -53,6 +53,13 @@ fn only_the_details_substates_of_global_entities_are_kept() {
     ] {
         assert_eq!(kept(&n, p, &k), keep, "{n:?} {p} {k:?}");
     }
+    // A node id of no entity type, and a sorted key (no kept partition holds one).
+    let untyped = NodeId([0; NodeId::LENGTH]);
+    assert_eq!(untyped.entity_type(), None);
+    assert!(!kept(&untyped, 0, &f(0)));
+    let sorted = SubstateKey::Sorted(([0, 1], vec![1]));
+    assert!(!kept(&package, 65, &sorted));
+    assert_eq!(super::substate_key_bytes(&sorted), None);
 }
 
 #[test]

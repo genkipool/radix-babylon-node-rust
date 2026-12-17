@@ -16,6 +16,8 @@ use crate::tests::{node, receipt};
 mod data;
 mod definitions;
 mod entries;
+mod genesis;
+mod shapes;
 mod types;
 
 fn object(substitutions: Vec<GenericSubstitution>) -> Vec<u8> {

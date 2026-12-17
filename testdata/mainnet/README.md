@@ -17,6 +17,13 @@ every `cargo test` (crate `radixd-testdata`), so they are not only run by hand.
   owner chain and resource, recorded from the mainnet Gateway with
   `scripts/testdata/epoch-vault-seed.py` (the vaults to record are listed by an ignored test in
   `crates/indexer/tests/epoch_pages_from_mainnet.rs`).
+- `tracker-reset-<i>.json.zst`: N10a pages of the whole of epoch 32816 (versions 123 499 to
+  125 074); its last transaction, the change to epoch 32817, discards the transaction tracker's
+  oldest partition (the engine's one change to a partition as a whole). `tracker-proofs.json.zst`:
+  the epoch proofs that start and end it.
+- `proof-kinds.json.zst`: one proof of each kind `/stream/proofs` gives (inside an epoch, starting
+  a protocol update, a protocol update's own), with the epoch proofs announcing the sets that sign
+  them.
 
 Made with `scripts/testdata/mainnet-corpus.py DATA_DIR` from the larger data that
 `scripts/qa/real-data-tests.sh` reads; set the variables the tests document to run them on that

@@ -37,6 +37,8 @@ fn other_transactions_and_junk_give_nothing() {
         radix_transactions::model::GenesisTransaction::Flash,
     ));
     assert_eq!(round_update(flash.to_raw().unwrap().as_slice()), None);
+    // Past the prefix only round updates come; any other transaction sets no round.
+    assert_eq!(super::round_info(flash), None);
     assert_eq!(round_update(&[]), None);
     assert_eq!(round_update(&[0x4d, 0x22, 0x02]), None);
     assert_eq!(round_update(&[0u8; 64]), None);

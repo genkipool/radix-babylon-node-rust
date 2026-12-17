@@ -91,9 +91,20 @@ pub enum FeeError {
 }
 
 fn is_pay_fee(event: &radixd_ledger_types::ApplicationEvent) -> bool {
-    matches!(&event.type_id.0, Emitter::Method(node, ModuleId::Main)
-        if node.entity_type() == Some(EntityType::InternalFungibleVault))
-        && event.type_id.1 == PAY_FEE_EVENT
+    paying_vault(event).is_some()
+}
+
+/// The fungible vault a fee payment event was emitted by (`None`: not a fee payment).
+fn paying_vault(event: &radixd_ledger_types::ApplicationEvent) -> Option<NodeId> {
+    match &event.type_id.0 {
+        Emitter::Method(node, ModuleId::Main)
+            if node.entity_type() == Some(EntityType::InternalFungibleVault)
+                && event.type_id.1 == PAY_FEE_EVENT =>
+        {
+            Some(*node)
+        }
+        _ => None,
+    }
 }
 
 fn amount_of(event: &radixd_ledger_types::ApplicationEvent) -> Result<Decimal, FeeError> {
@@ -112,17 +123,18 @@ pub fn paying_vaults(
     receipt: &LedgerTransactionReceipt,
 ) -> Result<IndexMap<NodeId, Decimal>, FeeError> {
     let mut paid: IndexMap<NodeId, Decimal> = index_map_new();
-    for event in receipt.application_events.iter().filter(|e| is_pay_fee(e)) {
-        let Emitter::Method(vault, _) = &event.type_id.0 else {
-            continue;
-        };
+    for (event, vault) in receipt
+        .application_events
+        .iter()
+        .filter_map(|e| Some((e, paying_vault(e)?)))
+    {
         let amount = scrypto_decode::<PayFeeEvent>(&event.data)
             .map_err(|_| FeeError::Undecodable)?
             .amount;
         if amount.is_negative() {
             return Err(FeeError::Negative);
         }
-        let entry = paid.entry(*vault).or_insert(Decimal::ZERO);
+        let entry = paid.entry(vault).or_insert(Decimal::ZERO);
         *entry = entry.checked_add(amount).ok_or(FeeError::Overflow)?;
     }
     Ok(paid)

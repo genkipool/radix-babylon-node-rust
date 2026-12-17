@@ -151,6 +151,47 @@ fn entries_give_the_code_and_the_vm_type() {
         ),
     ]);
     assert_eq!(original_codes(&r).unwrap(), vec![([1; 32], vec![7])]);
+
+    // Simulated shapes: a key that is no code hash and an emptied entry give no code, and a
+    // payload that is not versioned is not an entry.
+    let unit = |d| ScryptoValue::Enum {
+        discriminator: d,
+        fields: vec![],
+    };
+    let unversioned = scrypto_encode(&ScryptoValue::Enum {
+        discriminator: 0,
+        fields: vec![ScryptoValue::Tuple {
+            fields: vec![
+                ScryptoValue::Enum {
+                    discriminator: 1,
+                    fields: vec![ScryptoValue::U8 { value: 1 }],
+                },
+                unit(0),
+            ],
+        }],
+    })
+    .unwrap();
+    assert!(original_code(&unversioned).is_err());
+    let r = writing(vec![
+        (
+            package,
+            70,
+            SubstateKey::Map(vec![0x5c, 0x07, 1]),
+            SubstateChangeAction::Create {
+                new: code_entry(&[9]),
+            },
+        ),
+        (
+            package,
+            70,
+            key(3),
+            SubstateChangeAction::Update {
+                new: entry(None),
+                previous: code_entry(&[3]),
+            },
+        ),
+    ]);
+    assert_eq!(original_codes(&r).unwrap(), vec![]);
 }
 
 /// Mainnet's genesis: every package it creates has its code named, with a VM type and an
