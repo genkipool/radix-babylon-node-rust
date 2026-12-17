@@ -23,7 +23,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use radix_common::network::NetworkDefinition;
-use radixd_api_compat::host::HostRule;
+use radixd_admin_core::HostRule;
 use radixd_api_compat::http::{
     ApiState, MAX_LAG, NodeTip, router, system_now_ms, waiting_for_index,
 };

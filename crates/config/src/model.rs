@@ -196,6 +196,9 @@ pub struct MetricsSection {
     /// `IP:port` it listens on. Only a loopback address is accepted until the endpoint can ask
     /// for a token.
     pub bind: Option<String>,
+    /// `Host` names the endpoint answers besides this machine's own (against DNS rebinding);
+    /// `"*"` answers any. Unset means none.
+    pub hosts: Option<Vec<String>>,
 }
 
 /// The whole file.

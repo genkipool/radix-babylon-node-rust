@@ -10,10 +10,30 @@ pub enum MetricsRoute {
     NotFound,
     /// Another method, or a line that is not HTTP.
     BadRequest,
+    /// A `Host` that names neither this machine nor a name the operator added.
+    HostNotAllowed,
 }
 
 /// The longest request head the endpoint reads.
 pub const MAX_REQUEST_HEAD: usize = 8192;
+
+/// Whether every `Host` header of `head` is one `rule` answers (none at all is answered: no
+/// browser sent the request).
+#[must_use]
+pub fn host_allowed(head: &str, rule: &radixd_admin_core::HostRule) -> bool {
+    let mut hosts = head
+        .split("\r\n")
+        .skip(1)
+        .take_while(|line| !line.is_empty())
+        .filter_map(|line| line.split_once(':'))
+        .filter(|(name, _)| name.eq_ignore_ascii_case("host"))
+        .map(|(_, value)| value.trim().as_bytes())
+        .peekable();
+    if hosts.peek().is_none() {
+        return rule.allows(None);
+    }
+    hosts.all(|host| rule.allows(Some(host)))
+}
 
 /// Reads the request line of `head`.
 #[must_use]
@@ -39,10 +59,15 @@ pub fn http_response(route: MetricsRoute, body: &str) -> String {
         MetricsRoute::Metrics => ("200 OK", radixd_admin_core::PROMETHEUS_CONTENT_TYPE, body),
         MetricsRoute::NotFound => ("404 Not Found", "text/plain", "not found\n"),
         MetricsRoute::BadRequest => ("400 Bad Request", "text/plain", "bad request\n"),
+        MetricsRoute::HostNotAllowed => (
+            "403 Forbidden",
+            "application/json",
+            r#"{"code":"host_not_allowed"}"#,
+        ),
     };
     format!(
-        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\n\
-         Connection: close\r\n\r\n{body}",
+        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\n\
+         X-Content-Type-Options: nosniff\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     )
 }
@@ -125,6 +150,36 @@ mod tests {
         assert!(!missing.contains("secret"));
         let bad = http_response(MetricsRoute::BadRequest, "");
         assert!(bad.starts_with("HTTP/1.1 400 Bad Request\r\n"));
+        let host = http_response(MetricsRoute::HostNotAllowed, "secret");
+        assert!(host.starts_with("HTTP/1.1 403 Forbidden\r\n"));
+        assert!(host.contains("\r\nX-Content-Type-Options: nosniff\r\n"));
+        assert!(host.ends_with("\r\n\r\n{\"code\":\"host_not_allowed\"}"));
+    }
+
+    #[test]
+    fn every_host_header_must_name_this_machine_or_an_added_name() {
+        let rule = radixd_admin_core::HostRule::new(&["radix.lan".to_owned()]);
+        let allowed = |head: &str| host_allowed(head, &rule);
+        assert!(allowed("GET /metrics HTTP/1.1\r\n\r\n"));
+        assert!(allowed("GET /metrics HTTP/1.1\r\nAccept: */*\r\n\r\n"));
+        assert!(allowed(
+            "GET /metrics HTTP/1.1\r\nHost: localhost:3399\r\n\r\n"
+        ));
+        assert!(allowed("GET /metrics HTTP/1.1\r\nhOST:radix.lan\r\n\r\n"));
+        assert!(!allowed(
+            "GET /metrics HTTP/1.1\r\nHost: evil.example\r\n\r\n"
+        ));
+        assert!(!allowed("GET /metrics HTTP/1.1\r\nHost: \r\n\r\n"));
+        // A second Host header cannot slip past the first.
+        assert!(!allowed(
+            "GET /metrics HTTP/1.1\r\nHost: localhost\r\nHost: evil.example\r\n\r\n"
+        ));
+        // Only the head counts: a body line is not a header.
+        assert!(allowed(
+            "GET /metrics HTTP/1.1\r\n\r\nHost: evil.example\r\n"
+        ));
+        // The request line is not a header either.
+        assert!(allowed("Host: evil.example\r\n\r\n"));
     }
 
     #[test]

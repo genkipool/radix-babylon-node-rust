@@ -2,8 +2,9 @@
 //! in or out for `idle` is closed (half-sent headers or bodies, and idle keep-alive
 //! connections alike); at most `max_connections` are served at once (more wait in the
 //! backlog); and one address gets at most `per_ip` of them (more are closed at once), so a
-//! single client cannot take every slot. axum's own server sets no timeout: 2000 half-sent
-//! requests stayed open indefinitely.
+//! single client cannot take every slot, except this machine's own clients, which all share a
+//! loopback address. axum's own server sets no timeout: 2000 half-sent requests stayed open
+//! indefinitely. A head sent too slowly to trip `idle` is [`crate::serve`]'s to close.
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -26,14 +27,18 @@ pub struct Limits {
     pub max_connections: usize,
     pub per_ip: usize,
     pub idle: Duration,
+    /// Whether clients on this machine (a loopback address) are left out of `per_ip`: they all
+    /// share one address, so the limit would be one for every local client together.
+    pub loopback_unlimited: bool,
 }
 
-/// 1024 connections, 64 per address, closed after 30 s without traffic (Kestrel, the
-/// Gateway's server, waits 30 s for request headers).
+/// 1024 connections, 64 per address other than this machine's, closed after 30 s without
+/// traffic (Kestrel, the Gateway's server, waits 30 s for request headers).
 pub const LIMITS: Limits = Limits {
     max_connections: 1024,
     per_ip: 64,
     idle: Duration::from_secs(30),
+    loopback_unlimited: true,
 };
 
 type PerIp = Arc<Mutex<HashMap<IpAddr, usize>>>;
@@ -111,7 +116,11 @@ impl Listener for GuardedListener {
                     continue;
                 }
             };
-            let Some(slot) = IpSlot::take(&self.per_ip, addr.ip(), self.limits.per_ip) else {
+            let slot = if self.limits.loopback_unlimited && addr.ip().is_loopback() {
+                None
+            } else if let Some(slot) = IpSlot::take(&self.per_ip, addr.ip(), self.limits.per_ip) {
+                Some(slot)
+            } else {
                 drop(stream);
                 continue;
             };
@@ -138,7 +147,7 @@ pub struct GuardedIo {
     idle: Duration,
     deadline: Pin<Box<Sleep>>,
     _permit: OwnedSemaphorePermit,
-    _slot: IpSlot,
+    _slot: Option<IpSlot>,
 }
 
 impl GuardedIo {

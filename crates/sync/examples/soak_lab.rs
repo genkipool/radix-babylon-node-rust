@@ -92,9 +92,8 @@ fn serve(store: Arc<Store>, network: NetworkDefinition, port: u16, node_tip: Opt
         match tokio::net::TcpListener::bind(("127.0.0.1", port)).await {
             Ok(listener) => {
                 let guarded = GuardedListener::new(listener, LIMITS);
-                if let Err(e) = axum::serve(guarded, router(state)).await {
-                    eprintln!("the API stopped: {e}");
-                }
+                radixd_api_compat::serve::serve(guarded, router(state), std::future::pending())
+                    .await;
             }
             Err(e) => eprintln!("port {port}: {e}"),
         }

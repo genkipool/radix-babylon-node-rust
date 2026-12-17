@@ -24,6 +24,9 @@ serde_json = "1.0.156"
 sbor = { version = "=1.4.0", git = "https://github.com/radixdlt/radixdlt-scrypto", rev = "25e5fff46a7037d460f4f135647a8233e2360195" }
 axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "tokio"] }
 tokio = { version = "1.54.1", features = ["rt", "rt-multi-thread", "net", "macros", "time", "sync"] }
+hyper = { version = "1.13.0", features = ["http1", "server"] }
+hyper-util = { version = "0.1.21", default-features = false, features = ["tokio"] }
+tower = { version = "0.5.3", default-features = false, features = ["util"] }
 
 [dev-dependencies]
 radixd-testdata = { version = "0.0.1", path = "../testdata" }

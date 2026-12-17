@@ -18,7 +18,8 @@ async fn server(limits: Limits) -> String {
     let addr = listener.local_addr().unwrap().to_string();
     // Reads the whole body before answering, as the real routes do.
     let app = Router::new().route("/", post(|_body: axum::body::Bytes| async { "ok" }));
-    tokio::spawn(async move { axum::serve(GuardedListener::new(listener, limits), app).await });
+    let guarded = GuardedListener::new(listener, limits);
+    tokio::spawn(crate::serve::serve(guarded, app, std::future::pending()));
     addr
 }
 
@@ -64,6 +65,7 @@ const LAX: Limits = Limits {
     max_connections: 100,
     per_ip: 100,
     idle: Duration::from_millis(300),
+    loopback_unlimited: false,
 };
 
 #[test]
@@ -132,6 +134,7 @@ fn one_address_gets_at_most_its_share_of_connections() {
             max_connections: 100,
             per_ip: 2,
             idle: Duration::from_secs(10),
+            loopback_unlimited: false,
         })
         .await;
         let first = TcpStream::connect(&addr).await.unwrap();
@@ -155,12 +158,31 @@ fn one_address_gets_at_most_its_share_of_connections() {
 }
 
 #[test]
+fn clients_on_this_machine_share_no_per_address_limit() {
+    run(async {
+        let addr = server(super::LIMITS).await;
+        let mut held = Vec::new();
+        for _ in 0..=super::LIMITS.per_ip {
+            held.push(TcpStream::connect(&addr).await.unwrap());
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let mut next = TcpStream::connect(&addr).await.unwrap();
+        next.write_all(REQUEST).await.unwrap();
+        assert!(answered(
+            &read_for(&mut next, Duration::from_secs(3)).await.unwrap()
+        ));
+        drop(held);
+    });
+}
+
+#[test]
 fn past_the_connection_limit_a_client_waits_for_a_free_slot() {
     run(async {
         let addr = server(Limits {
             max_connections: 1,
             per_ip: 10,
             idle: Duration::from_secs(10),
+            loopback_unlimited: false,
         })
         .await;
         let holder = TcpStream::connect(&addr).await.unwrap();

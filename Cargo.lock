@@ -1479,6 +1479,8 @@ dependencies = [
  "base64",
  "bech32",
  "hex",
+ "hyper",
+ "hyper-util",
  "radix-blueprint-schema-init",
  "radix-common",
  "radix-engine-interface",
@@ -1494,6 +1496,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+ "tower",
  "ureq",
 ]
 

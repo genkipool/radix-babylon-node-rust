@@ -64,7 +64,8 @@ pub(crate) fn run(
     if config.metrics_enabled() {
         let bind = config.metrics_bind();
         let url = radix_babylon_node_rust::node_metrics_url(&node_config);
-        let id = match crate::metrics_server::start(bind, url, Arc::clone(&metrics)) {
+        let hosts = radixd_admin_core::HostRule::new(config.metrics_hosts());
+        let id = match crate::metrics_server::start(bind, url, Arc::clone(&metrics), hosts) {
             Ok(()) => "run-metrics",
             // Not fatal: supervising the node matters more than being scraped.
             Err(_) => "run-no-metrics",

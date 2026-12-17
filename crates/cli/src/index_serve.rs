@@ -47,8 +47,6 @@ pub(super) fn serve(
             }
         });
         let guarded = GuardedListener::new(listener, LIMITS);
-        let _ = axum::serve(guarded, app)
-            .with_graceful_shutdown(stopped)
-            .await;
+        radixd_api_compat::serve::serve(guarded, app, stopped).await;
     });
 }

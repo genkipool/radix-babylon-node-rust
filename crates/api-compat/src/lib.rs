@@ -28,6 +28,7 @@ pub mod newtonsoft;
 pub mod nf_data;
 pub mod non_fungibles;
 pub mod sbor_json;
+pub mod serve;
 pub mod shapes;
 pub mod status;
 #[cfg(test)]

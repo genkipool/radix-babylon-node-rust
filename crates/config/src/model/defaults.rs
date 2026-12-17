@@ -102,6 +102,12 @@ impl Config {
         self.metrics.enabled.unwrap_or(true)
     }
 
+    /// The `Host` names the metrics endpoint answers besides this machine's own.
+    #[must_use]
+    pub fn metrics_hosts(&self) -> &[String] {
+        self.metrics.hosts.as_deref().unwrap_or_default()
+    }
+
     /// The metrics endpoint's address, after the default.
     #[must_use]
     pub fn metrics_bind(&self) -> &str {
@@ -181,6 +187,7 @@ impl Config {
             metrics: MetricsSection {
                 enabled: Some(true),
                 bind: Some(String::new()),
+                hosts: Some(Vec::new()),
             },
         }
     }

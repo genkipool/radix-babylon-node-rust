@@ -66,32 +66,43 @@ fn the_index_api_listens_on_this_machine_only() {
 }
 
 #[test]
-fn the_index_api_answers_extra_host_names_only_when_they_are_names() {
-    assert_eq!(ok(MINIMAL_FULL).config.index_api_hosts(), [] as [String; 0]);
-    let file = format!(
-        "{MINIMAL_FULL}[index]\napi_hosts = [\"radix.lan\", \"198.51.100.5\", \"::1\", \"*\"]\n"
-    );
-    assert_eq!(
-        ok(&file).config.index_api_hosts(),
-        ["radix.lan", "198.51.100.5", "::1", "*"]
-    );
-    for bad in ["", "radix.lan:80", "http://radix.lan", "a b", "radix.lan/x"] {
-        let file = format!("{MINIMAL_FULL}[index]\napi_hosts = [\"{bad}\"]\n");
+fn the_index_api_and_metrics_answer_extra_host_names_only_when_they_are_names() {
+    let c = ok(MINIMAL_FULL).config;
+    assert_eq!(c.index_api_hosts(), [] as [String; 0]);
+    assert_eq!(c.metrics_hosts(), [] as [String; 0]);
+    let names = "[\"radix.lan\", \"198.51.100.5\", \"::1\", \"*\"]";
+    let want = ["radix.lan", "198.51.100.5", "::1", "*"];
+    let file = format!("{MINIMAL_FULL}[index]\napi_hosts = {names}\n");
+    assert_eq!(ok(&file).config.index_api_hosts(), want);
+    let file = format!("{MINIMAL_FULL}[metrics]\nhosts = {names}\n");
+    assert_eq!(ok(&file).config.metrics_hosts(), want);
+    for (section, field, key, env) in [
+        (
+            "index",
+            "api_hosts",
+            "index.api_hosts",
+            "RADIXD_INDEX__API_HOSTS",
+        ),
+        ("metrics", "hosts", "metrics.hosts", "RADIXD_METRICS__HOSTS"),
+    ] {
+        for bad in ["", "radix.lan:80", "http://radix.lan", "a b", "radix.lan/x"] {
+            let file = format!("{MINIMAL_FULL}[{section}]\n{field} = [\"{bad}\"]\n");
+            assert_eq!(
+                err(&file),
+                ConfigError::BadValue {
+                    key: Some(key.into()),
+                    origin: Some(Origin::File)
+                },
+                "{key} {bad}"
+            );
+        }
+        let from_env = check(MINIMAL_FULL, [(env, "[\"a b\"]")]).unwrap_err();
         assert_eq!(
-            err(&file),
+            from_env,
             ConfigError::BadValue {
-                key: Some("index.api_hosts".into()),
-                origin: Some(Origin::File)
-            },
-            "{bad}"
+                key: Some(key.into()),
+                origin: Some(Origin::Env)
+            }
         );
     }
-    let from_env = check(MINIMAL_FULL, [("RADIXD_INDEX__API_HOSTS", "[\"a b\"]")]).unwrap_err();
-    assert_eq!(
-        from_env,
-        ConfigError::BadValue {
-            key: Some("index.api_hosts".into()),
-            origin: Some(Origin::Env)
-        }
-    );
 }

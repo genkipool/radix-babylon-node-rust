@@ -51,8 +51,7 @@ fn main() -> Result<(), String> {
             listener,
             radixd_api_compat::guard::LIMITS,
         );
-        axum::serve(guarded, router(state))
-            .await
-            .map_err(|e| e.to_string())
+        radixd_api_compat::serve::serve(guarded, router(state), std::future::pending()).await;
+        Ok(())
     })
 }

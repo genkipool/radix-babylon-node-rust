@@ -161,13 +161,18 @@ fn check_with(text: &str, env: &[(&str, &str)]) -> Result<Checked, ConfigError> 
             });
         }
     }
-    if !config.index_api_hosts().iter().all(|h| is_host_name(h)) {
-        let key = "index.api_hosts".to_owned();
-        let origin = origins.get(&key).copied();
-        return Err(ConfigError::BadValue {
-            key: Some(key),
-            origin,
-        });
+    for (key, hosts) in [
+        ("index.api_hosts", config.index_api_hosts()),
+        ("metrics.hosts", config.metrics_hosts()),
+    ] {
+        if !hosts.iter().all(|h| is_host_name(h)) {
+            let key = key.to_owned();
+            let origin = origins.get(&key).copied();
+            return Err(ConfigError::BadValue {
+                key: Some(key),
+                origin,
+            });
+        }
     }
     let warnings = warnings::collect(&config);
     Ok(Checked {

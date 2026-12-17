@@ -8,7 +8,9 @@
 //! script can rely on its fields.
 #![deny(clippy::pedantic)]
 
+mod host;
 mod metrics;
+pub use host::HostRule;
 pub use metrics::{PROMETHEUS_CONTENT_TYPE, prometheus_text};
 
 use radixd_supervisor::{Health, Phase};

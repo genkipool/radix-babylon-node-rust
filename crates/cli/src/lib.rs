@@ -61,8 +61,8 @@ pub use launch::{
 };
 pub use mcp_cmd::HostTools;
 pub use metrics_http::{
-    MAX_REQUEST_HEAD, MetricsRoute, http_response, metrics_body, metrics_route, node_api_urls,
-    node_db_dir, node_metrics_url,
+    MAX_REQUEST_HEAD, MetricsRoute, host_allowed, http_response, metrics_body, metrics_route,
+    node_api_urls, node_db_dir, node_metrics_url,
 };
 pub use reload::{HOT_KEYS, Reload, plan_reload};
 pub use systemd_cmd::{UnitSpec, unit};
