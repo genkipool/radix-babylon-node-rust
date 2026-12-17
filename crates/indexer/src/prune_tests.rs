@@ -5,9 +5,11 @@ use radixd_ledger_types::RoundInfo;
 
 use radixd_index_store::vault_history_key;
 
+use std::sync::Arc;
+
 use super::{Sweep, fees_to_prune, history_floor, history_to_prune, rounds_to_prune};
-use crate::PipelineError;
 use crate::pipeline::{round_at, round_row, rounds_known_from};
+use crate::{Pipeline, PipelineError};
 
 fn round(n: u64) -> RoundInfo {
     RoundInfo {
@@ -145,6 +147,25 @@ fn history_out_of_the_window_goes_but_each_vault_keeps_its_balance_at_the_floor(
 }
 
 #[test]
+fn an_entry_whose_vault_has_no_row_goes_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path(), false).unwrap();
+    // A stray `history_by_version` entry at 10, its vault without a row at or before the floor
+    // (only one after it): the entry goes, the later row stays.
+    let d = [4u8; 30];
+    let entry = [&10u64.to_be_bytes()[..], &d[..]].concat();
+    let rows = [
+        (Table::HistoryByVersion, entry.clone(), Vec::new()),
+        (Table::VaultHistory, vault_history_key(&d, 40), vec![40]),
+    ];
+    store.seed(&rows).unwrap();
+    assert_eq!(
+        history_to_prune(&store, 32, 100).unwrap(),
+        [(Table::HistoryByVersion, entry)]
+    );
+}
+
+#[test]
 fn the_history_floor_waits_for_a_window_and_a_round_and_never_passes_a_readable_version() {
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(dir.path(), false).unwrap();
@@ -160,27 +181,22 @@ fn the_history_floor_waits_for_a_window_and_a_round_and_never_passes_a_readable_
     assert_eq!(history_floor(&store, Some(45), 50).unwrap(), Some(5));
 }
 
-/// One page's prune as the pipeline does it: rounds, then the history at the floor read before
-/// the batch is written.
-fn prune_page(store: &Store, window: u64, (first, cursor): (u64, u64)) {
+/// One page's prune, by the pipeline itself.
+fn prune_page(pipeline: &mut Pipeline, store: &Store, (first, cursor): (u64, u64)) {
     let mut batch = Batch::new(first, cursor);
-    for key in rounds_to_prune(store, Some(window), cursor, 100).unwrap() {
-        batch.delete(Table::Round, key);
-    }
-    if let Some(floor) = history_floor(store, Some(window), cursor).unwrap() {
-        for (table, key) in history_to_prune(store, floor, 100).unwrap() {
-            batch.delete(table, key);
-        }
-    }
+    pipeline.prune_window(&mut batch, cursor).unwrap();
     store.commit(&batch).unwrap();
 }
 
 #[test]
 fn history_is_never_cut_past_the_first_version_still_readable() {
     let dir = tempfile::tempdir().unwrap();
-    let store = store_with_rounds(dir.path());
+    let store = Arc::new(store_with_rounds(dir.path()));
     let c = [3u8; 30];
     let mut batch = Batch::new(41, 45);
+    // A fee before the floor, which the first page cuts, and one inside the window.
+    batch.put(Table::TxFee, 20u64.to_be_bytes().to_vec(), vec![1]);
+    batch.put(Table::TxFee, 31u64.to_be_bytes().to_vec(), vec![1]);
     for v in [25u64, 31] {
         let value = vec![u8::try_from(v).unwrap()];
         batch.put(Table::VaultHistory, vault_history_key(&c, v), value);
@@ -197,12 +213,21 @@ fn history_is_never_cut_past_the_first_version_still_readable() {
     };
     // Cursor 50, window 18: `cursor - window` is 32, but the round kept for it is 30's, so reads
     // at 30 and 31 stay allowed. C's balance at 30 is the row at 25's, on every page.
+    let mut pipeline = Pipeline::resume(store.clone(), 16)
+        .unwrap()
+        .with_round_window(Some(18));
     for page in [(46u64, 50u64), (51, 51), (52, 52)] {
-        prune_page(&store, 18, page);
+        prune_page(&mut pipeline, &store, page);
         assert_eq!(rounds_known_from(&store).unwrap(), Some(30));
         assert_eq!(balance_at(30), Some(vec![25]), "page {page:?}");
         assert_eq!(balance_at(31), Some(vec![31]), "page {page:?}");
     }
+    // The floor is read before a page's batch is written, so the first page still cuts at the
+    // oldest round (10) and the next ones at 30: by then the fee at 20 and 25's entry are gone.
+    let fees = store.scan_prefix(Table::TxFee, b"").unwrap();
+    assert_eq!(fees, [(31u64.to_be_bytes().to_vec(), vec![1])]);
+    let entries = store.scan_prefix(Table::HistoryByVersion, b"").unwrap();
+    assert_eq!(entries.len(), 1, "31's entry stays");
 }
 
 /// `entry ‖ version`, as the swept tables key their rows.
@@ -313,4 +338,13 @@ fn a_swept_key_without_a_version_stops_the_sweep() {
         Sweep::default().next(&store2, 32, 100),
         Err(PipelineError::BadSweptKey)
     ));
+}
+
+#[test]
+fn a_zero_limit_sweeps_nothing_and_starts_again_where_it_was() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, stale) = store_with_swept_rows(dir.path());
+    let mut sweep = Sweep::default();
+    assert!(sweep.next(&store, 32, 0).unwrap().is_empty());
+    assert_eq!(sweep.next(&store, 32, 100).unwrap(), stale);
 }

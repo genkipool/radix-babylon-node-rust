@@ -201,7 +201,11 @@ impl Pipeline {
 
     /// Deletes into `batch` what the kept window no longer needs once the cursor is at
     /// `cursor` (see [`crate::prune`]), a bounded piece of each kind per page.
-    fn prune_window(&mut self, batch: &mut Batch, cursor: u64) -> Result<(), PipelineError> {
+    pub(crate) fn prune_window(
+        &mut self,
+        batch: &mut Batch,
+        cursor: u64,
+    ) -> Result<(), PipelineError> {
         let window = self.round_window;
         for key in rounds_to_prune(&self.store, window, cursor, PRUNE_PER_PAGE)? {
             batch.delete(Table::Round, key);
