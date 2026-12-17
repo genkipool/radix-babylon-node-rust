@@ -71,7 +71,13 @@ run "pages reach the next epoch proofs" \
     RADIXD_ANCHOR="${proofs%%|*}" RADIXD_EXPECT="${proofs#*|}" RADIXD_N10A_PAGES="$ep" \
     cargo test -q -p radixd-ledger-types -- --include-ignored real_pages_reach
 run "indexer from genesis (pipeline, replay, restart)" RADIXD_N10A_PAGES="$full" \
-    cargo test -q --release -p radixd-indexer --no-fail-fast -- --include-ignored
+    cargo test -q --release -p radixd-indexer --no-fail-fast -- --include-ignored \
+    --skip fee_rows_equal_the_node_s_own_fee_summary
+# The fee rows pair each page with the node's own stream for the same versions: the same pages
+# as the ingest check below, never the genesis run's.
+run "indexer fee rows match the node" \
+    RADIXD_N10A_PAGES="$n" RADIXD_OFFICIAL_PAGES="$o" RADIXD_VAULT_SEED="$D/fee2/seed.json" \
+    cargo test -q -p radixd-indexer --test fees_from_mainnet -- --include-ignored
 run "fees and vault balances match the node" RADIXD_N10A_PAGES="$n" RADIXD_OFFICIAL_PAGES="$o" \
     cargo test -q -p radixd-ingest --no-fail-fast -- --include-ignored derived_fees vault_balances_match
 run "balance changes match the node" \

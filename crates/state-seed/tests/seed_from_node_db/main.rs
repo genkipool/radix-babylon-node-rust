@@ -56,6 +56,7 @@ mod lockers;
 mod metadata;
 mod mints;
 mod receipts;
+mod receipts_scan;
 mod seed;
 
 use builder::*;
