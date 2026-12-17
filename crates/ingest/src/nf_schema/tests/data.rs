@@ -54,6 +54,16 @@ fn data_writes_are_creates_and_updates_of_a_non_fungible_resource_s_data() {
         Create { new: vec![1] },
     )]);
     assert!(nf_data_writes(&bad).is_err());
+    // So is a data entry under a field key (simulated: the node keys data by id).
+    let field = writing(vec![(
+        nft,
+        65,
+        SubstateKey::Field(0),
+        Create {
+            new: vec![0x5c, 0x07, 1],
+        },
+    )]);
+    assert!(nf_data_writes(&field).is_err());
 }
 
 #[test]
@@ -109,4 +119,41 @@ fn schemas_and_data_types_are_read_from_their_writes() {
     ]);
     assert_eq!(schema_writes(&r), vec![(package, hash, schema_bytes)]);
     assert_eq!(nf_data_type_writes(&r), vec![(nft, local)]);
+}
+
+/// Type fields that do not decode, or that a transaction deleted (simulated: the engine never
+/// deletes them), give no type.
+#[test]
+fn type_fields_that_do_not_decode_or_are_deleted_give_nothing() {
+    use SubstateChangeAction::{Create, Delete};
+    let nft = node(EntityType::GlobalNonFungibleResourceManager, 4);
+    let kv = node(EntityType::InternalKeyValueStore, 5);
+    for change in [Create { new: vec![1] }, Delete { previous: vec![1] }] {
+        let r = writing(vec![
+            (nft, 64, SubstateKey::Field(0), change.clone()),
+            (nft, 0, SubstateKey::Field(0), change.clone()),
+            (kv, 0, SubstateKey::Field(0), change),
+        ]);
+        assert_eq!(nf_id_type_writes(&r), vec![]);
+        assert_eq!(kv_type_writes(&r), vec![]);
+        assert_eq!(nf_data_type_writes(&r), vec![]);
+    }
+}
+
+/// A resource, a store and a package written only outside the partitions these read (simulated:
+/// in the corpus a written resource always writes its data too) give nothing.
+#[test]
+fn writes_outside_the_read_partitions_give_nothing() {
+    use SubstateChangeAction::Create;
+    let field = |n| (n, 0, SubstateKey::Field(0), Create { new: vec![1] });
+    let r = writing(vec![
+        field(node(EntityType::GlobalNonFungibleResourceManager, 6)),
+        field(node(EntityType::InternalKeyValueStore, 7)),
+        field(node(EntityType::GlobalPackage, 8)),
+    ]);
+    assert_eq!(kv_writes(&r), Ok(vec![]));
+    assert_eq!(nf_data_writes(&r), Ok(vec![]));
+    assert_eq!(blueprint_type_writes(&r), vec![]);
+    assert_eq!(crate::minted_ids(&r), Ok(vec![]));
+    assert_eq!(crate::burned_ids(&r), Ok(vec![]));
 }

@@ -163,7 +163,7 @@ fn kv_writes_give_each_entry_s_value_lock_creation_and_count_change() {
 
 #[test]
 fn kv_writes_refuse_what_is_not_an_entry() {
-    use SubstateChangeAction::{Create, Delete};
+    use SubstateChangeAction::{Create, Delete, Update};
     let store = node(EntityType::InternalKeyValueStore, 3);
     let key = |n: u8| scrypto_encode(&n).unwrap();
     let e = entry_locked;
@@ -190,6 +190,16 @@ fn kv_writes_refuse_what_is_not_an_entry() {
         Delete { previous: vec![1] },
     )]);
     assert!(kv_writes(&bad_previous).is_err());
+    let bad_update = writing(vec![(
+        store,
+        64,
+        SubstateKey::Map(key(1)),
+        Update {
+            new: vec![1],
+            previous: e(Some(1), false),
+        },
+    )]);
+    assert!(kv_writes(&bad_update).is_err());
 }
 
 #[test]

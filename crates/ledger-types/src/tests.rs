@@ -116,6 +116,21 @@ fn a_verifier_refuses_out_of_order_and_undecodable_input_and_stays_put() {
 /// Pages saved from a node, in order from version 1 (`RADIXD_N10A_PAGES`, paths separated by
 /// commas; without it the corpus' first page from genesis): every transaction verified against
 /// the roots, from the pre-genesis state.
+/// Real identifiers of the first genesis transaction with a receipt that is not SBOR
+/// (simulated): refused before anything is hashed, and the verifier stays put.
+#[test]
+fn a_real_transaction_with_an_undecodable_receipt_is_refused() {
+    let body = radixd_testdata::read(radixd_testdata::mainnet("genesis-1")).unwrap();
+    let page = radixd_ledger_source::parse_page(&body, 1, 1000, 1 << 30).unwrap();
+    let t = &page.transactions[0];
+    let mut v = StreamVerifier::from_pre_genesis();
+    assert!(matches!(
+        v.accept_next(1, &t.raw, b"nope", &t.identifiers),
+        Err(VerifyError::Undecodable { version: 1, .. })
+    ));
+    assert_eq!(v.verified_up_to().0, 0);
+}
+
 #[test]
 fn real_pages_from_genesis_verify() {
     let pages = radixd_testdata::var_or("RADIXD_N10A_PAGES", || {

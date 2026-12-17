@@ -147,6 +147,12 @@ fn a_written_value_that_is_not_sbor_is_an_error() {
     );
     // Only a vault has a resource: anything else is not even decoded.
     assert_eq!(super::vault_resource(&at, &[0x00]), Ok(None));
+    // A vault's type info that is not SBOR (simulated: the engine always writes one).
+    let vault = node(EntityType::InternalFungibleVault, 13);
+    assert_eq!(
+        super::vault_resource(&vault, &[0x00]),
+        Err(AncestryError::Undecodable(vault))
+    );
 }
 
 #[derive(Debug, Default)]

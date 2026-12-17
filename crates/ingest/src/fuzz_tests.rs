@@ -96,7 +96,40 @@ fn derive_everything(r: &LedgerTransactionReceipt) {
     let _ = ancestry.learn_from(r);
     let _ = entity_changes(r, &ancestry);
     let _ = non_fungible_changes(r, &ancestry);
+    let _ = (crate::metadata_writes(r), crate::global_entities_created(r));
+    let _ = (
+        crate::vault_id_changes(r),
+        crate::minted_ids(r),
+        crate::burned_ids(r),
+    );
+    let _ = (
+        crate::kv_writes(r),
+        crate::nf_data_writes(r),
+        crate::schema_writes(r),
+    );
+    let _ = (crate::blueprint_type_writes(r), crate::nf_id_type_writes(r));
+    let _ = (crate::kv_type_writes(r), crate::nf_data_type_writes(r));
+    let _ = (crate::account_rule_writes(r), crate::locker_claims(r));
+    let _ = (crate::original_codes(r), crate::code_touches(r));
+    let _ = (crate::substate_writes(r), crate::blueprint_touches(r));
+    let _ = crate::vault_balance_writes(r);
+    for (node, partitions) in &r.state_changes.substate_level_changes.by_node_id {
+        for change in partitions
+            .get(&TYPE_INFO)
+            .into_iter()
+            .flat_map(|p| p.values())
+        {
+            if let SubstateChangeAction::Create { new } | SubstateChangeAction::Update { new, .. } =
+                change
+            {
+                let _ = crate::vault_resource(node, new);
+            }
+        }
+    }
 }
+
+/// The type-info partition every node has (`TypeInfoSubstate` in field 0).
+const TYPE_INFO: PartitionNumber = PartitionNumber(0);
 
 #[test]
 fn mutated_receipt_bytes_never_panic() {

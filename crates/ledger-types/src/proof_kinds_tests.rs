@@ -100,3 +100,39 @@ fn a_changed_real_proof_is_refused() {
         Err(ProofError::Malformed(_))
     ));
 }
+
+/// A real proof whose fields are not what the node writes (simulated: no source ever sends
+/// them): a root that is not a hash, a header that is not a proof, a next set whose stake is not
+/// a decimal or does not fit in attos, and a signing set whose powers overflow when added.
+#[test]
+fn a_real_proof_with_malformed_fields_is_refused() {
+    let k = kinds();
+    let set = announced_set(&k["ordinary_set"]).unwrap();
+
+    let mut root = k["ordinary"].clone();
+    root["ledger_header"]["hashes"]["state_tree_hash"] = json!("not a hash");
+    assert!(malformed(&check_proof(&root, &set)));
+
+    let not_a_proof = json!({ "ledger_header": 1 });
+    assert!(malformed(&check_proof(&not_a_proof, &set)));
+    assert!(malformed(&announced_set(&not_a_proof)));
+
+    for stake in ["ten", "1000000000000000000000"] {
+        let mut next = k["ordinary_set"].clone();
+        next["ledger_header"]["next_epoch"]["validators"][0]["stake"] = json!(stake);
+        assert!(malformed(&announced_set(&next)), "stake {stake}");
+    }
+
+    let mut heavy = set.clone();
+    for v in &mut heavy.validators {
+        v.power = u128::MAX / 2 + 1;
+    }
+    assert_eq!(
+        check_proof(&k["ordinary"], &heavy),
+        Err(ProofError::Malformed("total power".into()))
+    );
+}
+
+fn malformed<T>(r: &Result<T, ProofError>) -> bool {
+    matches!(r, Err(ProofError::Malformed(_)))
+}
