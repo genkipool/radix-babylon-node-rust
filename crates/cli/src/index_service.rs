@@ -79,8 +79,14 @@ pub(crate) enum Event {
     Seeding { node_db: String },
     /// The seed is in, at this version, after this many seconds; following starts.
     Seeded { version: u64, seconds: u64 },
-    /// The seed failed; the index stays empty and is not followed until the next start.
+    /// The seed failed; the index is not followed until the next start, which deletes
+    /// whatever this seed wrote before anything else.
     SeedError { node_db: String, reason: String },
+    /// The index held rows but no cursor (a seed cut short): they were deleted before
+    /// seeding or following, so nothing from that earlier tip stays.
+    ClearedLeftovers,
+    /// Those rows could not be deleted; the index is not followed until the next start.
+    ClearError(String),
     /// The index is empty, a seed was asked for and the node's `.config` names no database.
     NoNodeDb,
 }
@@ -153,6 +159,9 @@ pub(crate) fn start(settings: &Settings) -> Result<IndexService, StartError> {
     let follower = {
         let (store, stop, events) = (Arc::clone(&store), Arc::clone(&stop), Arc::clone(&events));
         std::thread::spawn(move || {
+            if !clear_leftovers(&store, &events) {
+                return;
+            }
             if let Some(seed) = seed
                 && !fill(&store, seed.as_ref(), &events)
             {
@@ -193,6 +202,21 @@ fn serve(listener: std::net::TcpListener, state: Arc<ApiState>, stop: Arc<Atomic
             .with_graceful_shutdown(stopped)
             .await;
     });
+}
+
+/// Deletes the rows of an index that has no cursor; whether seeding or following may start.
+fn clear_leftovers(store: &Store, events: &Mutex<Vec<Event>>) -> bool {
+    let event = match store.clear_unfollowed() {
+        Ok(false) | Err(radixd_index_store::StoreError::AlreadyFollowing { .. }) => return true,
+        Ok(true) => Event::ClearedLeftovers,
+        Err(e) => Event::ClearError(format!("{e:?}")),
+    };
+    let go_on = event == Event::ClearedLeftovers;
+    events
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push(event);
+    go_on
 }
 
 /// Follows the tip until `stop`, starting again from the index's cursor after each error.
@@ -296,6 +320,10 @@ fn describe(event: Event, catalog: &Catalog) -> String {
             ],
         ),
         Event::NoNodeDb => catalog.text("run-index-no-node-db", &[]),
+        Event::ClearedLeftovers => catalog.text("run-index-cleared-leftovers", &[]),
+        Event::ClearError(reason) => {
+            catalog.text("run-index-clear-error", &[("reason", Arg::Text(&reason))])
+        }
     }
 }
 

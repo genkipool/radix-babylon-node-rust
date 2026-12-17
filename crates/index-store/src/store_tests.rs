@@ -293,3 +293,35 @@ fn memtables_and_write_ahead_logs_have_one_budget_for_all_families() {
     // The 4 KiB just written is in a memtable, and counted.
     assert!(written >= empty + 4096, "{empty} -> {written}");
 }
+
+#[test]
+fn rows_left_without_a_cursor_are_all_cleared() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Store::open(dir.path(), true).unwrap();
+    assert_eq!(s.clear_unfollowed(), Ok(false));
+    let rows = [
+        (Table::TxFee, b"a".to_vec(), b"1".to_vec()),
+        (Table::TxFee, b"z".to_vec(), b"2".to_vec()),
+        (Table::VaultBalance, vec![0xff; 40], b"3".to_vec()),
+    ];
+    s.seed(&rows).unwrap();
+    assert_eq!(s.clear_unfollowed(), Ok(true));
+    assert_eq!(all(&s), []);
+    assert_eq!(s.scan_prefix(Table::VaultBalance, b"").unwrap(), []);
+    // A seed after it starts from nothing and can still end with a cursor.
+    s.seed(&rows[..1]).unwrap();
+    assert_eq!(s.commit(&batch(7, 7, &[])), Ok(Applied::Written));
+    assert_eq!(all(&s), [(b"a".to_vec(), b"1".to_vec())]);
+}
+
+#[test]
+fn a_followed_store_is_never_cleared() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Store::open(dir.path(), true).unwrap();
+    s.commit(&batch(1, 1, &[("k", "v")])).unwrap();
+    assert_eq!(
+        s.clear_unfollowed(),
+        Err(StoreError::AlreadyFollowing { cursor: 1 })
+    );
+    assert_eq!(all(&s), [(b"k".to_vec(), b"v".to_vec())]);
+}

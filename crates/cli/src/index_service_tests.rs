@@ -147,6 +147,25 @@ fn a_seed_that_fails_leaves_the_index_empty_unfollowed_and_no_scratch_files() {
     assert!(!root.path().join("index-seed").exists());
 }
 
+/// A seed cut short leaves rows without a cursor; the next start deletes them before it
+/// seeds again, so a row for state gone since that seed's tip cannot stay.
+#[test]
+fn rows_left_by_a_seed_cut_short_are_deleted_before_anything_starts() {
+    let dir = tempfile::tempdir().unwrap();
+    let table = radixd_index_store::Table::NfOrder;
+    {
+        let store = Store::open(dir.path(), true).unwrap();
+        store.seed(&[(table, vec![1; 40], vec![1])]).unwrap();
+    }
+    let mut s = settings(dir.path().to_str().unwrap(), "127.0.0.1:0", &broken_node());
+    s.start = IndexStart::Seed;
+    let index = start(&s).unwrap();
+    let events = events_until(&index, |e| e.len() >= 2);
+    assert_eq!(events, [Event::ClearedLeftovers, Event::NoNodeDb]);
+    assert_eq!(index.store.scan_prefix(table, b"").unwrap(), []);
+    assert_eq!(index.indexed_version(), None);
+}
+
 #[test]
 fn an_index_with_a_cursor_is_followed_not_seeded_again() {
     let dir = tempfile::tempdir().unwrap();
@@ -211,5 +230,7 @@ fn every_event_is_told_in_each_language() {
             &["/db/y", "locked"],
         );
         told(Event::NoNodeDb, &["db.location"]);
+        told(Event::ClearedLeftovers, &[]);
+        told(Event::ClearError("busy".into()), &["busy"]);
     }
 }

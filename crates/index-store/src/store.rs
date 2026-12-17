@@ -142,8 +142,9 @@ impl Store {
 
     /// Writes rows taken from a state snapshot, in one atomic write, without a cursor: a store
     /// is seeded this way only before it follows the ledger, and the seed ends with a normal
-    /// [`Store::commit`] whose cursor is the snapshot's version. Rows are absolute, so a seed
-    /// cut short is finished by running it again.
+    /// [`Store::commit`] whose cursor is the snapshot's version. A seed cut short leaves rows of
+    /// its own tip, which a seed at a newer tip would not all overwrite: clear them first
+    /// ([`Store::clear_unfollowed`]).
     ///
     /// # Errors
     /// RocksDB's, or [`StoreError::AlreadyFollowing`] once a cursor exists.
@@ -377,6 +378,9 @@ impl Store {
             })
     }
 }
+
+#[path = "store_clear.rs"]
+mod clear;
 
 #[cfg(test)]
 #[path = "store_tests.rs"]

@@ -121,7 +121,9 @@ run-index-sync-error = El índice dejó de seguir al nodo: { $reason }. Vuelve a
 run-index-not-built = [index] enabled está puesto, pero este radixd se compiló sin el índice (feature «index»); el nodo sigue sin su índice ni su API.
 run-index-seeding = El índice está vacío: se siembra desde la base del nodo ({ $node }), solo leyendo; en mainnet tarda unas 2 h y usa ~2,2 GiB. La API contesta «no sincronizado» hasta que acabe.
 run-index-seeded = Índice sembrado en la versión { $version } en { $minutes } min; ahora sigue al nodo.
-run-index-seed-error = No se pudo sembrar el índice desde { $node }: { $reason }. El índice sigue vacío y no sigue al nodo; arréglalo y vuelve a arrancar, o pon [index] start = "genesis".
+run-index-seed-error = No se pudo sembrar el índice desde { $node }: { $reason }. El índice no sigue al nodo; arréglalo y vuelve a arrancar (antes se borra lo que escribió esta siembra), o pon [index] start = "genesis".
+run-index-cleared-leftovers = El índice tenía filas de una siembra anterior que no terminó; se han borrado para que no quede nada de aquel estado viejo.
+run-index-clear-error = No se pudieron borrar las filas que dejó en el índice una siembra anterior que no terminó: { $reason }. El índice no sigue al nodo; arréglalo y vuelve a arrancar.
 run-index-no-node-db = El índice está vacío y [index] start = "seed", pero el .config del nodo no dice db.location: no hay de dónde sembrar. El índice no sigue al nodo; pon db.location, o [index] start = "genesis".
 systemd-absolute-path = { $path } es una ruta relativa: indica la ruta absoluta de la configuración, porque systemd arranca el servicio desde /.
 export-usage = Uso: export run --core-api=URL --network=RED --out=DIR [--max-segments=N] [--retries=N] | export verify --out=DIR [--core-api=URL --network=RED [--allow-pruning=FICHERO]] [--sample=N]
