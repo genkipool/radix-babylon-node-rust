@@ -44,10 +44,18 @@ fn node(status: &'static str, body: &'static str) -> String {
 }
 
 fn sync_against(url: String) -> (Result<radixd_sync::Progress, SyncError>, Option<u64>) {
+    sync_with(url, |_| {})
+}
+
+/// [`sync_against`] with the source changed by `adjust`.
+fn sync_with(
+    url: String,
+    adjust: impl FnOnce(&mut Source),
+) -> (Result<radixd_sync::Progress, SyncError>, Option<u64>) {
     let dir = tempfile::tempdir().unwrap();
     let store = Arc::new(Store::open(dir.path(), false).unwrap());
     let mut pipeline = Pipeline::resume(store.clone(), 16).unwrap();
-    let source = Source {
+    let mut source = Source {
         core_api: url,
         network: "mainnet".into(),
         limit: 1000,
@@ -56,6 +64,7 @@ fn sync_against(url: String) -> (Result<radixd_sync::Progress, SyncError>, Optio
         system_api: None,
         attempts: 1,
     };
+    adjust(&mut source);
     let result = follow_stream(&mut pipeline, &source, 100, |_| {});
     (result, store.cursor().unwrap())
 }
@@ -67,6 +76,22 @@ fn a_pruned_node_stops_the_sync() {
         matches!(result, Err(SyncError::Http(ref e)) if e.contains("410")),
         "{result:?}"
     );
+    assert_eq!(cursor, None);
+}
+
+#[test]
+fn a_page_over_the_byte_limit_stops_the_sync() {
+    let url = node("200 OK", r#"{"transactions":[]}"#);
+    let (result, cursor) = sync_with(url, |s| s.max_page_bytes = 4);
+    assert!(matches!(result, Err(SyncError::Http(_))), "{result:?}");
+    assert_eq!(cursor, None);
+}
+
+#[test]
+fn a_request_the_node_would_refuse_is_not_sent() {
+    // Nothing listens there: the refusal comes before any request.
+    let (result, cursor) = sync_with("http://127.0.0.1:9".into(), |s| s.limit = 0);
+    assert!(matches!(result, Err(SyncError::Request(_))), "{result:?}");
     assert_eq!(cursor, None);
 }
 
