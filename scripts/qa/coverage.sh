@@ -18,7 +18,8 @@ loopback() {
     fi
 }
 loopback cargo llvm-cov --workspace --all-features --ignore-filename-regex '(main|tests)\.rs$' \
-    --summary-only --json --output-path "$OUT/coverage.json" >/dev/null 2>&1 || { echo "coverage run failed" >&2; exit 1; }
+    --summary-only --json --output-path "$OUT/coverage.json" >"$OUT/run.log" 2>&1 \
+    || { echo "coverage run failed (see $OUT/run.log)" >&2; grep -E '^(test .* FAILED|failures:|---- )' "$OUT/run.log" | head -20 >&2; exit 1; }
 cargo llvm-cov report --ignore-filename-regex '(main|tests)\.rs$' --summary-only | tee "$OUT/summary.txt"
 cargo llvm-cov report --ignore-filename-regex '(main|tests)\.rs$' --lcov --output-path "$OUT/lcov.info" \
     >/dev/null 2>&1 || { echo "lcov report failed" >&2; exit 1; }
