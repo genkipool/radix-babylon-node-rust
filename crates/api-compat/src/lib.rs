@@ -30,7 +30,7 @@ pub mod sbor_json;
 pub mod shapes;
 pub mod status;
 #[cfg(test)]
-mod test_support;
+mod support_tests;
 pub mod validation;
 pub mod vault_details;
 

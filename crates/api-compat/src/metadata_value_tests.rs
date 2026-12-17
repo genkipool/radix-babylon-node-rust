@@ -9,7 +9,7 @@ use radix_engine_interface::object_modules::metadata::{
 use serde_json::json;
 
 use super::{instant_text, metadata_item_value};
-use crate::test_support::{gunzip_lines, walk};
+use crate::support_tests::{gunzip_lines, walk};
 
 fn stokenet() -> AddressBech32Encoder {
     AddressBech32Encoder::new(&NetworkDefinition::stokenet())

@@ -4,7 +4,7 @@ use radix_common::network::NetworkDefinition;
 
 use super::{OPEN_API_SCHEMA_VERSION, gateway_status, network_configuration};
 use crate::model::LedgerState;
-use crate::test_support::{gunzip_lines, walk};
+use crate::support_tests::{gunzip_lines, walk};
 
 /// Where each key of `text` first appears in `raw`, which must be increasing.
 fn keys_in_order(ours: &str, raw: &str, keys: &[&str]) {

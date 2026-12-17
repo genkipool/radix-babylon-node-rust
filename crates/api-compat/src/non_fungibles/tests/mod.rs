@@ -21,7 +21,7 @@ use super::{
 };
 use crate::fungibles::VaultRow;
 use crate::model::{LedgerState, NonFungibleItem};
-use crate::test_support::{gunzip_lines, walk};
+use crate::support_tests::{gunzip_lines, walk};
 
 mod ids;
 mod pages;

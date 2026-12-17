@@ -1,4 +1,4 @@
-//! Helpers for the tests that read the recorded Gateway answers.
+//! Helpers for the tests that read the recorded Gateway answers (test-only, as `*_tests.rs`).
 #![allow(clippy::unwrap_used, reason = "tests")]
 
 /// Every file under `dir`.
