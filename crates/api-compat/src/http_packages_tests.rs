@@ -41,8 +41,7 @@ fn genesis_index(dir: &std::path::Path) -> Store {
             )
         })
         .collect();
-    let batch =
-        radixd_indexer::stretch_batch(&receipts, &mut Ancestry::default(), Some(&store)).unwrap();
+    let batch = radixd_indexer::stretch_batch(&receipts, &mut Ancestry::default(), &store).unwrap();
     store.commit(&batch).unwrap();
     store
 }

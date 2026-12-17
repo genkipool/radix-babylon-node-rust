@@ -17,7 +17,7 @@ fn stretch(store: &Store, receipts: &[(u64, LedgerTransactionReceipt)]) {
     let mut seen = Lockers::default();
     for (v, r) in receipts {
         let kv = kv_writes(r).unwrap();
-        index_lockers(&mut batch, (*v, r), &kv, Some(store), &mut seen).unwrap();
+        index_lockers(&mut batch, (*v, r), &kv, store, &mut seen).unwrap();
     }
     store.commit(&batch).unwrap();
 }

@@ -35,7 +35,7 @@ fn every_balance_write_and_a_deletion_go_into_the_vault_s_history() {
         (12, balance(vault, Delete { previous: seven })),
     ];
     store
-        .commit(&stretch_batch(&stretch, &mut a, Some(&store)).unwrap())
+        .commit(&stretch_batch(&stretch, &mut a, &store).unwrap())
         .unwrap();
     let history = store
         .scan_prefix(Table::VaultHistory, vault.as_bytes())
@@ -62,7 +62,15 @@ fn every_balance_write_and_a_deletion_go_into_the_vault_s_history() {
 
 #[test]
 fn a_quiet_stretch_moves_the_cursor_and_writes_nothing_else() {
+    #![allow(clippy::unwrap_used, reason = "test")]
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path(), false).unwrap();
     let r = empty_receipt();
-    let b = stretch_batch(&[(10, r.clone()), (11, r)], &mut Ancestry::default(), None).unwrap();
+    let b = stretch_batch(
+        &[(10, r.clone()), (11, r)],
+        &mut Ancestry::default(),
+        &store,
+    )
+    .unwrap();
     assert_eq!((b.first(), b.last(), b.len()), (10, 11, 0));
 }

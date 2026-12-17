@@ -15,7 +15,7 @@ pub use pipeline::{
 use radix_common::prelude::*;
 use radixd_index_store::kv_entry_value;
 use radixd_index_store::{
-    Batch, CREATION_ORDER_UNKNOWN, Store, StoreError, Table, blueprint_type_key, decode_nf_entry,
+    Batch, CREATION_ORDER_UNKNOWN, Store, Table, blueprint_type_key, decode_nf_entry,
     entity_vault_value, nf_data_key, nf_data_value, nf_entry_value, nf_location_value,
     nf_mint_order_key, nf_mint_value, nf_order_key, nf_order_value, vault_balance_value,
     vault_history_key,
@@ -30,6 +30,7 @@ use radixd_ingest::{KvWrite, kv_type_writes, kv_writes};
 use radixd_ledger_types::LedgerTransactionReceipt;
 
 mod transaction;
+use lockers::bad;
 use transaction::index_one;
 
 /// Why a stretch cannot be indexed.
@@ -53,7 +54,7 @@ pub enum IndexError {
 
 /// Where a vault's ids were first seen: the rows this stretch wrote, then the store's.
 struct NfEntries<'a> {
-    store: Option<&'a Store>,
+    store: &'a Store,
     written: HashMap<Vec<u8>, (u64, u32, bool)>,
     /// Each resource's count of minted ids after this stretch's mints so far.
     minted: HashMap<NodeId, u64>,
@@ -73,26 +74,7 @@ impl NfEntries<'_> {
     /// How many ids `resource` had minted before the next mint: this stretch's count, or the
     /// count on its last `nf_mint_order` row.
     fn minted(&self, resource: &NodeId, version: u64) -> Result<u64, IndexError> {
-        if let Some(count) = self.minted.get(resource) {
-            return Ok(*count);
-        }
-        let Some(store) = self.store else {
-            return Ok(0);
-        };
-        let bad = |e: StoreError| IndexError::Store(version, format!("{e:?}"));
-        // Past every key of the resource: its versions are all below u64::MAX.
-        let after = [resource.as_bytes(), &[0xff; 8][..]].concat();
-        match store
-            .last_at_or_before(Table::NfMintOrder, &after)
-            .map_err(bad)?
-        {
-            Some((key, value)) if key.starts_with(resource.as_bytes()) => value
-                .as_slice()
-                .try_into()
-                .map(u64::from_be_bytes)
-                .map_err(|_| IndexError::Store(version, "malformed nf_mint_order row".into())),
-            _ => Ok(0),
-        }
+        self.count(&self.minted, Table::NfMintOrder, resource, version)
     }
 
     /// Whether a key-value store key (store ‖ key) was seen before: in this stretch or in the
@@ -118,12 +100,10 @@ impl NfEntries<'_> {
         if seen.contains(key) {
             return Ok(true);
         }
-        let Some(store) = self.store else {
-            return Ok(false);
-        };
-        Ok(store
+        Ok(self
+            .store
             .lookup(table, key)
-            .map_err(|e| IndexError::Store(version, format!("{e:?}")))?
+            .map_err(bad(version))?
             .is_some())
     }
 
@@ -139,12 +119,13 @@ impl NfEntries<'_> {
         if let Some(count) = counted.get(node) {
             return Ok(*count);
         }
-        let Some(store) = self.store else {
-            return Ok(0);
-        };
-        let bad = |e: StoreError| IndexError::Store(version, format!("{e:?}"));
+        // Past every key of the node: its versions are all below u64::MAX.
         let after = [node.as_bytes(), &[0xff; 8][..]].concat();
-        match store.last_at_or_before(table, &after).map_err(bad)? {
+        match self
+            .store
+            .last_at_or_before(table, &after)
+            .map_err(bad(version))?
+        {
             Some((key, value)) if key.starts_with(node.as_bytes()) => value
                 .as_slice()
                 .try_into()
@@ -158,11 +139,11 @@ impl NfEntries<'_> {
         if let Some(entry) = self.written.get(key) {
             return Ok(Some(*entry));
         }
-        let Some(store) = self.store else {
-            return Ok(None);
-        };
-        let bad = |e: StoreError| IndexError::Store(version, format!("{e:?}"));
-        match store.lookup(Table::NfEntry, key).map_err(bad)? {
+        match self
+            .store
+            .lookup(Table::NfEntry, key)
+            .map_err(bad(version))?
+        {
             None => Ok(None),
             Some(row) => decode_nf_entry(&row)
                 .map(Some)
@@ -188,7 +169,7 @@ fn entity_tx_key(entity: &NodeId, version: u64) -> Vec<u8> {
 pub fn stretch_batch(
     receipts: &[(u64, LedgerTransactionReceipt)],
     ancestry: &mut Ancestry,
-    store: Option<&Store>,
+    store: &Store,
 ) -> Result<Batch, IndexError> {
     let (Some((first, _)), Some((last, _))) = (receipts.first(), receipts.last()) else {
         return Err(IndexError::Empty);
@@ -268,7 +249,7 @@ pub fn index_and_commit(
     receipts: &[(u64, LedgerTransactionReceipt)],
     ancestry: &mut Ancestry,
 ) -> Result<radixd_index_store::Applied, CommitError> {
-    let result = stretch_batch(receipts, ancestry, Some(store))
+    let result = stretch_batch(receipts, ancestry, store)
         .map_err(CommitError::Index)
         .and_then(|batch| store.commit(&batch).map_err(CommitError::Store));
     if result.is_ok() {

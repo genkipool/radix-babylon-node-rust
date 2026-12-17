@@ -5,6 +5,7 @@ use super::*;
 mod balances;
 mod ids;
 mod kv;
+mod malformed_rows;
 mod mints_data;
 
 fn empty_receipt() -> LedgerTransactionReceipt {

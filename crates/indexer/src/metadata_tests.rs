@@ -80,7 +80,7 @@ fn receipt(changes: Vec<(NodeId, &str, SubstateChangeAction)>) -> LedgerTransact
 
 pub(super) fn commit(store: &Store, receipts: &[(u64, LedgerTransactionReceipt)]) {
     store
-        .commit(&stretch_batch(receipts, &mut Ancestry::default(), Some(store)).unwrap())
+        .commit(&stretch_batch(receipts, &mut Ancestry::default(), store).unwrap())
         .unwrap();
 }
 

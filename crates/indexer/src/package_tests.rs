@@ -172,6 +172,6 @@ fn an_original_code_that_does_not_decode_stops_the_stretch() {
     )]);
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(dir.path(), false).unwrap();
-    let err = stretch_batch(&[(7, r)], &mut Ancestry::default(), Some(&store)).unwrap_err();
+    let err = stretch_batch(&[(7, r)], &mut Ancestry::default(), &store).unwrap_err();
     assert!(matches!(err, crate::IndexError::Substate(7, _)), "{err:?}");
 }

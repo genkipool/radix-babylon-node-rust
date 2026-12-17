@@ -103,7 +103,7 @@ fn fee_rows_equal_the_node_s_own_fee_summary() {
         versions.extend(stretch.iter().map(|(v, _)| *v));
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(dir.path(), false).unwrap();
-        let batch = stretch_batch(&stretch, &mut ancestry, Some(&store)).unwrap();
+        let batch = stretch_batch(&stretch, &mut ancestry, &store).unwrap();
         assert_eq!(store.commit(&batch).unwrap(), Applied::Written);
         for (k, v) in store.scan_prefix(Table::TxFee, b"").unwrap() {
             rows.insert(u64::from_be_bytes(k.as_slice().try_into().unwrap()), v);

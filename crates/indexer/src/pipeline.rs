@@ -329,8 +329,8 @@ impl Pipeline {
                 written,
             });
         }
-        let mut batch: Batch = stretch_batch(&fresh, &mut self.ancestry, Some(&self.store))
-            .map_err(|e| {
+        let mut batch: Batch =
+            stretch_batch(&fresh, &mut self.ancestry, &self.store).map_err(|e| {
                 self.ancestry.discard();
                 PipelineError::Index(e)
             })?;

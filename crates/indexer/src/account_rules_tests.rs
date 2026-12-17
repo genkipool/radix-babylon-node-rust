@@ -160,7 +160,7 @@ fn every_write_is_ordered_kept_with_its_entry_and_dated() {
         ),
     ];
     store
-        .commit(&stretch_batch(&receipts, &mut Ancestry::default(), Some(&store)).unwrap())
+        .commit(&stretch_batch(&receipts, &mut Ancestry::default(), &store).unwrap())
         .unwrap();
     assert_eq!(
         order(&store, Table::ResourcePreferenceOrder, &account),

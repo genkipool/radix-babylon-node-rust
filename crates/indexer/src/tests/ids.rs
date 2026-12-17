@@ -2,12 +2,15 @@ use super::*;
 
 #[test]
 fn nothing_or_a_hole_is_refused() {
+    #![allow(clippy::unwrap_used, reason = "test")]
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path(), false).unwrap();
     let mut a = Ancestry::default();
-    assert_eq!(stretch_batch(&[], &mut a, None), Err(IndexError::Empty));
+    assert_eq!(stretch_batch(&[], &mut a, &store), Err(IndexError::Empty));
     let r = empty_receipt();
     let holes = [(5, r.clone()), (7, r)];
     assert_eq!(
-        stretch_batch(&holes, &mut a, None),
+        stretch_batch(&holes, &mut a, &store),
         Err(IndexError::NotConsecutive {
             expected: 6,
             got: 7
@@ -38,12 +41,12 @@ fn an_id_keeps_its_first_place_in_a_vault_when_it_leaves_and_comes_back() {
         (11, ids(vault, &[(7, false)])),
     ];
     store
-        .commit(&stretch_batch(&first, &mut a, Some(&store)).unwrap())
+        .commit(&stretch_batch(&first, &mut a, &store).unwrap())
         .unwrap();
     // 12, another stretch: #7 comes back and #9 arrives.
     let second = [(12, ids(vault, &[(9, true), (7, true)]))];
     store
-        .commit(&stretch_batch(&second, &mut a, Some(&store)).unwrap())
+        .commit(&stretch_batch(&second, &mut a, &store).unwrap())
         .unwrap();
     let id = NonFungibleLocalId::integer;
     assert_eq!(
@@ -54,8 +57,10 @@ fn an_id_keeps_its_first_place_in_a_vault_when_it_leaves_and_comes_back() {
             (10, 0, true, id(7)),
         ]
     );
-    // Without the store the stretch cannot know #7 was seen before.
-    let fresh = stretch_batch(&second, &mut a, None).unwrap();
+    // An empty index cannot know #7 was seen before.
+    let empty_dir = tempfile::tempdir().unwrap();
+    let empty = Store::open(empty_dir.path(), false).unwrap();
+    let fresh = stretch_batch(&second, &mut a, &empty).unwrap();
     assert!(fresh.puts().iter().any(|(t, k, _)| *t == Table::NfOrder
         && k[30..38] == 12u64.to_be_bytes()
         && k[38..42] == 1u32.to_be_bytes()));
@@ -112,7 +117,7 @@ fn an_id_s_location_is_the_vault_it_last_entered_or_its_burn() {
         (22, burned),
     ];
     store
-        .commit(&stretch_batch(&stretch, &mut a, Some(&store)).unwrap())
+        .commit(&stretch_batch(&stretch, &mut a, &store).unwrap())
         .unwrap();
     let location = |n: u64| {
         let key = [

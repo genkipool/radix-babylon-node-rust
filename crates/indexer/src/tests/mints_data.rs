@@ -29,7 +29,7 @@ fn mints_are_kept_in_order_with_each_resource_s_running_count() {
         ],
     ] {
         store
-            .commit(&stretch_batch(&stretch, &mut ancestry, Some(&store)).unwrap())
+            .commit(&stretch_batch(&stretch, &mut ancestry, &store).unwrap())
             .unwrap();
     }
     let order = |resource: NodeId| -> Vec<(u64, u32, u64, u64)> {
@@ -126,7 +126,7 @@ fn data_writes_and_schemas_are_kept_by_version() {
             &stretch_batch(
                 &[(10, minted), (11, burned)],
                 &mut Ancestry::default(),
-                Some(&store),
+                &store,
             )
             .unwrap(),
         )

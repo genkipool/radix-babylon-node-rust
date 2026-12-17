@@ -229,7 +229,7 @@ fn index_from_tables(
 ) {
     let mut ancestry = restore_ancestry(store).unwrap();
     for chunk in receipts.chunks(1000) {
-        let batch = stretch_batch(chunk, &mut ancestry, Some(store)).unwrap();
+        let batch = stretch_batch(chunk, &mut ancestry, store).unwrap();
         assert_eq!(store.commit(&batch).unwrap(), Applied::Written);
     }
 }
@@ -244,7 +244,7 @@ fn the_ancestry_restored_from_the_tables_carries_a_restart_across_real_epochs() 
         let empty = tempfile::tempdir().unwrap();
         let store = Store::open(empty.path(), false).unwrap();
         let mut ancestry = restore_ancestry(&store).unwrap();
-        assert!(stretch_batch(&receipts, &mut ancestry, Some(&store)).is_err());
+        assert!(stretch_batch(&receipts, &mut ancestry, &store).is_err());
     }
     let continuous = seeded(a.path());
     index_from_tables(&continuous, &receipts);
@@ -342,6 +342,8 @@ fn lists_the_vaults_to_record() {
         .collect();
     let any = radix_common::constants::CONSENSUS_MANAGER.into_node_id();
     let mut unknown: Vec<NodeId> = Vec::new();
+    let empty_dir = tempfile::tempdir().expect("a temporary directory");
+    let empty = Store::open(empty_dir.path(), false).expect("an empty index");
     loop {
         let mut ancestry = Ancestry::default();
         for v in &unknown {
@@ -351,7 +353,7 @@ fn lists_the_vaults_to_record() {
             };
             ancestry.seed_vault(*v, owner, radix_common::constants::XRD.into_node_id());
         }
-        let Err(e) = radixd_indexer::stretch_batch(&receipts, &mut ancestry, None) else {
+        let Err(e) = radixd_indexer::stretch_batch(&receipts, &mut ancestry, &empty) else {
             break;
         };
         // UnknownOwner(NodeId("…")) or UnknownResource(NodeId("…")): the vault to record.

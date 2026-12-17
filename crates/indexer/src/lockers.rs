@@ -35,31 +35,20 @@ pub(super) struct Lockers {
 }
 
 impl Lockers {
-    fn entry_known(&self, store: Option<&Store>, key: &Pair, v: u64) -> Result<bool, IndexError> {
+    fn entry_known(&self, store: &Store, key: &Pair, v: u64) -> Result<bool, IndexError> {
         if self.entries.contains(key) {
             return Ok(true);
         }
-        let Some(store) = store else {
-            return Ok(false);
-        };
         Ok(store
             .lookup(Table::LockerEntry, key)
             .map_err(bad(v))?
             .is_some())
     }
 
-    fn entry_of(
-        &self,
-        store: Option<&Store>,
-        node: &NodeId,
-        v: u64,
-    ) -> Result<Option<Pair>, IndexError> {
+    fn entry_of(&self, store: &Store, node: &NodeId, v: u64) -> Result<Option<Pair>, IndexError> {
         if let Some(found) = self.of.get(node) {
             return Ok(Some(*found));
         }
-        let Some(store) = store else {
-            return Ok(None);
-        };
         match store
             .lookup(Table::LockerOf, node.as_bytes())
             .map_err(bad(v))?
@@ -74,7 +63,7 @@ impl Lockers {
     }
 }
 
-fn bad(version: u64) -> impl Fn(StoreError) -> IndexError {
+pub(super) fn bad(version: u64) -> impl Fn(StoreError) -> IndexError {
     move |e| IndexError::Store(version, format!("{e:?}"))
 }
 
@@ -84,7 +73,7 @@ pub(super) fn index_lockers(
     batch: &mut Batch,
     (version, receipt): (u64, &LedgerTransactionReceipt),
     kv: &[KvWrite],
-    store: Option<&Store>,
+    store: &Store,
     seen: &mut Lockers,
 ) -> Result<(), IndexError> {
     // The claims first: a new entry's store is written in the same transaction.
