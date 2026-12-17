@@ -5,13 +5,14 @@
 use std::sync::Arc;
 
 use radix_common::prelude::*;
-use radixd_index_store::{Applied, Batch, Store, StoreError, Table, vault_history_key};
+use radixd_index_store::{Applied, Batch, Store, StoreError, Table};
 use radixd_ingest::Ancestry;
 use radixd_ledger_source::Transaction;
 use radixd_ledger_types::{
     LedgerHashes, LedgerTransactionReceipt, RoundInfo, StreamVerifier, VerifyError, round_update,
 };
 
+use crate::prune::{Sweep, fees_to_prune, history_floor, history_to_prune, rounds_to_prune};
 use crate::{IndexError, store_backed_ancestry, stretch_batch};
 
 const EPOCH_START: &[u8] = b"epoch_start";
@@ -27,87 +28,6 @@ pub fn round_at(store: &Store, version: u64) -> Result<Option<RoundInfo>, Pipeli
         .map_err(PipelineError::Store)?
         .map(|(_, row)| RoundInfo::from_bytes(&row).ok_or(PipelineError::BadCheckpoint))
         .transpose()
-}
-
-/// The round rows, at most `limit`, that a window of `window` versions behind `cursor` no
-/// longer needs: all those before the last one at or before `cursor - window`, which still
-/// gives the round of every version from there on. None without a window.
-///
-/// # Errors
-/// The store's.
-fn rounds_to_prune(
-    store: &Store,
-    window: Option<u64>,
-    cursor: u64,
-    limit: usize,
-) -> Result<Vec<Vec<u8>>, PipelineError> {
-    let Some(floor) = window.and_then(|w| cursor.checked_sub(w)) else {
-        return Ok(Vec::new());
-    };
-    let Some((keep, _)) = store
-        .last_at_or_before(Table::Round, &floor.to_be_bytes())
-        .map_err(PipelineError::Store)?
-    else {
-        return Ok(Vec::new());
-    };
-    store
-        .keys_before(Table::Round, &keep, limit)
-        .map_err(PipelineError::Store)
-}
-
-/// The `vault_history` rows a window of `window` versions behind `cursor` no longer needs,
-/// with the `history_by_version` entries that led to them (at most `limit` entries, oldest
-/// first): for each vault written before `cursor - window`, every row before its last one at or
-/// before that floor, which still gives its balance at every version from there on (a seed's
-/// rows included). None without a window.
-///
-/// # Errors
-/// The store's.
-fn history_to_prune(
-    store: &Store,
-    window: Option<u64>,
-    cursor: u64,
-    limit: usize,
-) -> Result<Vec<(Table, Vec<u8>)>, PipelineError> {
-    let Some(floor) = window.and_then(|w| cursor.checked_sub(w)) else {
-        return Ok(Vec::new());
-    };
-    let store_err = PipelineError::Store;
-    let mut out = Vec::new();
-    let mut done = std::collections::HashSet::new();
-    for entry in store
-        .keys_before(Table::HistoryByVersion, &floor.to_be_bytes(), limit)
-        .map_err(store_err)?
-    {
-        let vault = entry
-            .get(8..)
-            .filter(|v| v.len() == 30)
-            .ok_or(PipelineError::BadHistoryEntry)?
-            .to_vec();
-        out.push((Table::HistoryByVersion, entry));
-        if !done.insert(vault.clone()) {
-            continue;
-        }
-        let Some((kept, _)) = store
-            .last_at_or_before(Table::VaultHistory, &vault_history_key(&vault, floor))
-            .map_err(store_err)?
-            .filter(|(k, _)| k.starts_with(&vault))
-        else {
-            continue;
-        };
-        for key in store
-            .keys_between(
-                Table::VaultHistory,
-                &vault_history_key(&vault, 0),
-                &kept,
-                usize::MAX,
-            )
-            .map_err(store_err)?
-        {
-            out.push((Table::VaultHistory, key));
-        }
-    }
-    Ok(out)
 }
 
 /// The first version whose round the index knows (its first round update), `None` before any.
@@ -138,7 +58,7 @@ pub fn ledger_round(store: &Store) -> Result<Option<RoundInfo>, PipelineError> {
     }
 }
 
-fn round_row(version: u64, round: &RoundInfo) -> (Vec<u8>, Vec<u8>) {
+pub(crate) fn round_row(version: u64, round: &RoundInfo) -> (Vec<u8>, Vec<u8>) {
     (version.to_be_bytes().to_vec(), round.to_bytes().to_vec())
 }
 
@@ -152,6 +72,8 @@ pub enum PipelineError {
     BadCheckpoint,
     /// A `history_by_version` key that is not a version and a vault.
     BadHistoryEntry,
+    /// A key of a swept history table too short to end in a state version.
+    BadSweptKey,
 }
 
 /// What one page did.
@@ -170,14 +92,16 @@ pub struct Pipeline {
     verifier: StreamVerifier,
     ancestry: Ancestry,
     round_window: Option<u64>,
+    sweep: Sweep,
 }
 
 /// Versions behind the cursor whose round the index keeps by default (a few days of Stokenet,
 /// where every version can be a round update): older `at_ledger_state` reads are refused.
 pub const DEFAULT_ROUND_WINDOW: u64 = 1_000_000;
 
-/// Round rows deleted at most per page, so a first prune of a long table spreads over pages.
-const ROUND_PRUNE_PER_PAGE: usize = 10_000;
+/// Rows of each kind deleted (or, for the sweep, keys read) at most per page, so a first prune of
+/// a long table spreads over pages.
+const PRUNE_PER_PAGE: usize = 10_000;
 
 fn encode_checkpoint(version: u64, roots: &LedgerHashes) -> Vec<u8> {
     [
@@ -263,24 +187,35 @@ impl Pipeline {
             verifier,
             ancestry,
             round_window: Some(DEFAULT_ROUND_WINDOW),
+            sweep: Sweep::default(),
         })
     }
 
-    /// Keeps the rounds of the last `window` versions behind the cursor (`None`: all of them).
+    /// Keeps the rounds and histories of the last `window` versions behind the cursor (`None`:
+    /// all of them). See [`crate::prune`].
     #[must_use]
     pub const fn with_round_window(mut self, window: Option<u64>) -> Self {
         self.round_window = window;
         self
     }
 
-    /// Deletes into `batch` the round rows no longer needed once the cursor is at `cursor`.
-    fn prune_rounds(&self, batch: &mut Batch, cursor: u64) -> Result<(), PipelineError> {
-        for key in rounds_to_prune(&self.store, self.round_window, cursor, ROUND_PRUNE_PER_PAGE)? {
+    /// Deletes into `batch` what the kept window no longer needs once the cursor is at
+    /// `cursor` (see [`crate::prune`]), a bounded piece of each kind per page.
+    fn prune_window(&mut self, batch: &mut Batch, cursor: u64) -> Result<(), PipelineError> {
+        let window = self.round_window;
+        for key in rounds_to_prune(&self.store, window, cursor, PRUNE_PER_PAGE)? {
             batch.delete(Table::Round, key);
         }
-        for (table, key) in
-            history_to_prune(&self.store, self.round_window, cursor, ROUND_PRUNE_PER_PAGE)?
-        {
+        let Some(floor) = history_floor(&self.store, window, cursor)? else {
+            return Ok(());
+        };
+        for (table, key) in history_to_prune(&self.store, floor, PRUNE_PER_PAGE)? {
+            batch.delete(table, key);
+        }
+        for key in fees_to_prune(&self.store, floor, PRUNE_PER_PAGE)? {
+            batch.delete(Table::TxFee, key);
+        }
+        for (table, key) in self.sweep.next(&self.store, floor, PRUNE_PER_PAGE)? {
             batch.delete(table, key);
         }
         Ok(())
@@ -345,7 +280,7 @@ impl Pipeline {
             batch.put(Table::Round, key, value);
         }
         if let Some(&(last, _)) = fresh.last() {
-            self.prune_rounds(&mut batch, last)?;
+            self.prune_window(&mut batch, last)?;
         }
         match self.store.commit(&batch) {
             Ok(Applied::Written | Applied::AlreadyApplied) => self.ancestry.committed(),
@@ -384,7 +319,3 @@ mod tests {
         assert_eq!(decode_checkpoint(&[row.clone(), vec![0]].concat()), None);
     }
 }
-
-#[cfg(test)]
-#[path = "pipeline_tests.rs"]
-mod round_window_tests;
