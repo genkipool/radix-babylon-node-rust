@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use radix_babylon_node_rust::{Launch, Outcome, exit};
+use radix_babylon_node_rust::{Launch, Outcome, exit, service_rules, wal_layout};
 use radixd_i18n::{Arg, Catalog};
 use radixd_supervisor::{Action, Event, Health, Policy, Supervisor, parse_health};
 
@@ -145,7 +145,7 @@ impl Runner<'_> {
                 .map(|h| radixd_admin_core::health_name(h).to_owned()),
             pid: self.child.as_ref().map(Child::id),
             restarts: self.supervisor.restarts(),
-            uptime_seconds: radix_babylon_node_rust::service_rules::uptime_seconds(at),
+            uptime_seconds: service_rules::uptime_seconds(at),
             pending_restart: self.pending_restart.clone(),
         }
     }
@@ -205,8 +205,7 @@ impl Runner<'_> {
     /// restart. A file that no longer checks changes nothing.
     fn reload(&mut self) {
         let read = |p: &str| {
-            std::fs::read_to_string(p)
-                .map_err(|e| radix_babylon_node_rust::service_rules::read_error_of(e.kind()))
+            std::fs::read_to_string(p).map_err(|e| service_rules::read_error_of(e.kind()))
         };
         let vars = std::env::vars_os().collect();
         let new = match radix_babylon_node_rust::load_config(self.path, vars, self.catalog, &read) {
@@ -223,9 +222,7 @@ impl Runner<'_> {
         }
         self.health_url = new.health_url().to_owned();
         self.supervisor
-            .set_stop_grace_ms(radix_babylon_node_rust::service_rules::grace_ms(
-                new.stop_grace_seconds(),
-            ));
+            .set_stop_grace_ms(service_rules::grace_ms(new.stop_grace_seconds()));
         self.current = new;
         if !plan.pending_restart.is_empty() {
             let keys = plan.pending_restart.join(", ");
@@ -246,19 +243,12 @@ impl Runner<'_> {
             self.last_health = None;
             return Some(Event::Exited { at });
         }
-        if !radix_babylon_node_rust::service_rules::probe_due(
-            self.child.is_some(),
-            at,
-            self.next_probe,
-        ) {
+        if !service_rules::probe_due(self.child.is_some(), at, self.next_probe) {
             return None;
         }
-        self.next_probe = radix_babylon_node_rust::service_rules::next_probe_after(at);
+        self.next_probe = service_rules::next_probe_after(at);
         let health = self.probe();
-        if radix_babylon_node_rust::service_rules::health_changed(
-            self.last_health.as_ref(),
-            &health,
-        ) {
+        if service_rules::health_changed(self.last_health.as_ref(), &health) {
             self.last_health = Some(health);
             self.say(
                 "run-health",
@@ -285,12 +275,9 @@ impl Runner<'_> {
             Action::StartAt { at: when } if at >= when && self.child.is_none() => self.start(at),
             Action::StartAt { at: when } => {
                 let restarts = self.supervisor.restarts();
-                if let Some(seconds) = radix_babylon_node_rust::service_rules::restart_wait_seconds(
-                    restarts,
-                    self.child.is_some(),
-                    at,
-                    when,
-                ) {
+                if let Some(seconds) =
+                    service_rules::restart_wait_seconds(restarts, self.child.is_some(), at, when)
+                {
                     self.say(
                         "run-exited",
                         &[
@@ -337,7 +324,7 @@ impl Runner<'_> {
             Ok(child) => {
                 self.say("run-started", &[("pid", Arg::Count(u64::from(child.id())))]);
                 self.child = Some(child);
-                self.next_probe = radix_babylon_node_rust::service_rules::next_probe_after(at);
+                self.next_probe = service_rules::next_probe_after(at);
                 self.last_health = None;
                 let _ = self.supervisor.on(Event::Started { at });
             }
@@ -345,10 +332,9 @@ impl Runner<'_> {
                 // The reason, so the operator knows what to fix: a missing file or folder, or
                 // one the service user may not open (as in a distribution inside another
                 // node's private folder).
-                let reason = self.catalog.text(
-                    radix_babylon_node_rust::service_rules::start_failure_reason(e.kind()),
-                    &[],
-                );
+                let reason = self
+                    .catalog
+                    .text(service_rules::start_failure_reason(e.kind()), &[]);
                 self.say(
                     "run-cannot-start",
                     &[
@@ -374,22 +360,18 @@ impl Runner<'_> {
             .config_file
             .as_deref()
             .and_then(|p| std::fs::read_to_string(p).ok())
-            .and_then(|text| radix_babylon_node_rust::wal_layout::ledger_of(&text))
+            .and_then(|text| wal_layout::ledger_of(&text))
         else {
             return true; // no ledger named: the node itself will say what is missing
         };
-        match radix_babylon_node_rust::wal_layout::stock_wal_layout(std::path::Path::new(&ledger)) {
+        match wal_layout::stock_wal_layout(std::path::Path::new(&ledger)) {
             Ok(0) => true,
             Ok(n) => {
                 self.say("run-wal-moved", &[("count", Arg::Count(n as u64))]);
                 true
             }
             Err(e) => {
-                let id = if e.kind() == std::io::ErrorKind::ResourceBusy {
-                    "run-wal-in-use"
-                } else {
-                    "run-wal-conflict"
-                };
+                let id = wal_layout::refusal(&e, "run-wal-in-use", "run-wal-conflict");
                 self.say(id, &[("path", Arg::Text(&ledger))]);
                 false
             }

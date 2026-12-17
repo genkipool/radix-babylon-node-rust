@@ -159,11 +159,7 @@ pub(crate) fn snapshot_create(
     let back = systemd_action(name, "start", kind, vars, catalog, host);
     let down = host.now_unix().saturating_sub(started);
     if let Some(Err(e)) = layout {
-        let id = if e.kind() == std::io::ErrorKind::ResourceBusy {
-            "snapshot-wal-in-use"
-        } else {
-            "snapshot-wal-conflict"
-        };
+        let id = crate::wal_layout::refusal(&e, "snapshot-wal-in-use", "snapshot-wal-conflict");
         return fail(
             exit::CRITICAL,
             catalog,

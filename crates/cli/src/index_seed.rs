@@ -144,6 +144,13 @@ fn wait(child: &mut Child, stop: &AtomicBool) -> Option<std::io::Result<std::pro
     }
 }
 
+/// `radixd index-seed …` when `argv` (the whole command line) asks for it: the seed `radixd
+/// run` starts in a child process. `None` for any other command.
+pub(crate) fn seed_child(argv: impl IntoIterator<Item = OsString>) -> Option<ExitCode> {
+    let argv: Vec<OsString> = argv.into_iter().collect();
+    (argv.get(1)? == SEED_COMMAND).then(|| child_main(&argv[2..]))
+}
+
 /// `radixd index-seed <index dir> <node db> <secondary dir> <parent pid>`: seeds the empty
 /// index from the node's database and exits; on failure says why on standard error, which
 /// the parent hands to the operator in their language.

@@ -269,3 +269,24 @@ fn a_real_page_parses() {
         body.len() as f64 / 1e6 / seconds
     );
 }
+
+/// A real page from a mainnet node still on radixd F1's build (SBOR in hex) is named as such,
+/// not as a JSON error, so the operator knows the node must be updated.
+#[test]
+fn a_page_from_the_f1_node_build_says_the_node_is_older() {
+    let body = include_bytes!("../testdata/f1-node-hex-page.json");
+    assert_eq!(
+        parse_page(body, 577_582_464, 1, MAX),
+        Err(PageError::HexFields)
+    );
+    // Other malformed JSON stays malformed, with serde's reason.
+    assert!(matches!(
+        parse_page(
+            br#"{"transactions":[{"raw_ledger_transaction_he":1}]}"#,
+            1,
+            1,
+            MAX
+        ),
+        Err(PageError::Malformed(_))
+    ));
+}

@@ -44,6 +44,9 @@ pub enum PageError {
     TooLarge { bytes: usize, max: usize },
     /// Not the JSON the stream sends.
     Malformed(String),
+    /// The stream's older form, with the SBOR in hex: the node build of radixd F1 serves it,
+    /// and this one reads base64 (node build of radixd F2 on). The node must be updated.
+    HexFields,
     /// A version that is zero, negative or past what a ledger can hold.
     BadVersion(i64),
     /// The page starts somewhere other than where it was asked to.
@@ -123,6 +126,10 @@ fn decode(text: &str, version: u64, field: &'static str) -> Result<Vec<u8>, Page
         .map_err(|_| PageError::NotBase64 { version, field })
 }
 
+fn contains(body: &[u8], needle: &[u8]) -> bool {
+    body.windows(needle.len()).any(|w| w == needle)
+}
+
 /// Checks the answer to `request(_, from, limit)` and decodes it.
 ///
 /// # Errors
@@ -134,8 +141,13 @@ pub fn parse_page(body: &[u8], from: u64, limit: u32, max_bytes: usize) -> Resul
             max: max_bytes,
         });
     }
-    let wire: WirePage =
-        serde_json::from_slice(body).map_err(|e| PageError::Malformed(e.to_string()))?;
+    let wire: WirePage = serde_json::from_slice(body).map_err(|e| {
+        if contains(body, br#""raw_ledger_transaction_hex""#) {
+            PageError::HexFields
+        } else {
+            PageError::Malformed(e.to_string())
+        }
+    })?;
     let got = version(wire.from_state_version)?;
     if got != from {
         return Err(PageError::WrongStart { asked: from, got });

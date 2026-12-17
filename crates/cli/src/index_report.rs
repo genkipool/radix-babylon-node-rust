@@ -88,3 +88,41 @@ pub(crate) fn start_reported(
         }
     }
 }
+
+/// How often the same sync error is told again while it lasts. The follower retries every
+/// [`RETRY`]; a node that keeps refusing filled the log with 720 identical lines an hour
+/// (`radixd run` on mainnet against a node build of radixd F1, 2026-12-17).
+pub(super) const RETELL: Duration = Duration::from_secs(3600);
+
+/// The last sync error told, and when: a new error is told at once, the same one again only
+/// after [`RETELL`].
+#[derive(Default)]
+pub(super) struct Told(Option<(String, Instant)>);
+
+impl Told {
+    /// Whether `error`, met at `now`, is to be told; if so, it is remembered as told.
+    pub(super) fn due(&mut self, error: &str, now: Instant) -> bool {
+        let due = self
+            .0
+            .as_ref()
+            .is_none_or(|(last, at)| last != error || now.saturating_duration_since(*at) >= RETELL);
+        if due {
+            self.0 = Some((error.to_owned(), now));
+        }
+        due
+    }
+}
+
+#[test]
+fn the_same_error_is_told_once_an_hour_and_a_new_one_at_once() {
+    let t0 = Instant::now();
+    let mut told = Told::default();
+    assert!(told.due("hex", t0));
+    assert!(!told.due("hex", t0 + RETRY));
+    assert!(!told.due("hex", t0 + RETELL - RETRY));
+    assert!(told.due("hex", t0 + RETELL));
+    assert!(!told.due("hex", t0 + RETELL + RETRY));
+    // Another error is told at once, and the first one again after it.
+    assert!(told.due("gap", t0 + RETELL + RETRY));
+    assert!(told.due("hex", t0 + RETELL + RETRY + RETRY));
+}

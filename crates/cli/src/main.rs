@@ -192,7 +192,7 @@ fn locale() -> Option<String> {
 }
 
 fn main() -> ExitCode {
-    if let Some(code) = seed_child() {
+    if let Some(code) = index_service::seed_child(std::env::args_os()) {
         return code;
     }
     let outcome = match Catalog::new(Lang::from_locale(locale().as_deref())) {
@@ -225,18 +225,6 @@ fn main() -> ExitCode {
     let _ = std::io::stdout().write_all(outcome.stdout.as_bytes());
     let _ = std::io::stderr().write_all(outcome.stderr.as_bytes());
     ExitCode::from(outcome.code)
-}
-
-/// `radixd index-seed …`: the seed `radixd run` starts in a child process.
-#[cfg(feature = "index")]
-fn seed_child() -> Option<ExitCode> {
-    let argv: Vec<OsString> = std::env::args_os().collect();
-    (argv.get(1)? == index_service::SEED_COMMAND).then(|| index_service::seed_child(&argv[2..]))
-}
-
-#[cfg(not(feature = "index"))]
-fn seed_child() -> Option<ExitCode> {
-    None
 }
 
 /// `radixd run [config]`: check the configuration, work out the launch, supervise the node.

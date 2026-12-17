@@ -32,8 +32,8 @@ use radixd_i18n::{Arg, Catalog};
 use radixd_index_store::Store;
 use report::describe;
 pub(crate) use report::start_reported;
-pub(crate) use seed::{SEED_COMMAND, Seeder, child_main as seed_child};
 use seed::{Seed, fill};
+pub(crate) use seed::{Seeder, seed_child};
 use tower::ServiceExt as _;
 
 /// How often the follower asks the node again once caught up (measured: 0.1 s from the node's
@@ -310,6 +310,7 @@ fn follow(
 ) {
     let keep_going = || !stop.load(Ordering::Relaxed);
     let on_top = |top: radixd_sync::NodeTop| tip.record(top.top, top.target, system_now_ms());
+    let mut told = report::Told::default();
     while keep_going() {
         let result = radixd_indexer::Pipeline::resume(Arc::clone(store), PIPELINE_CACHE)
             .map_err(|e| format!("{e:?}"))
@@ -321,7 +322,9 @@ fn follow(
             if !keep_going() {
                 return;
             }
-            say(events, Event::SyncError(error));
+            if told.due(&error, Instant::now()) {
+                say(events, Event::SyncError(error));
+            }
         }
         pause(RETRY, stop);
     }

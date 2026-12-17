@@ -85,6 +85,17 @@ fn is_wal_name(name: &str) -> bool {
         .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
+/// Which of a caller's two messages says why [`stock_wal_layout`] moved nothing: `in_use`
+/// while another process has the database open, `conflict` otherwise.
+#[must_use]
+pub fn refusal<'a>(error: &io::Error, in_use: &'a str, conflict: &'a str) -> &'a str {
+    if error.kind() == io::ErrorKind::ResourceBusy {
+        in_use
+    } else {
+        conflict
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use std::path::Path;

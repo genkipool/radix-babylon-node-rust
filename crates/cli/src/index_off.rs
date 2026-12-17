@@ -2,7 +2,15 @@
 //! build): there is never a running index, and asking for one is said, not refused, so the node
 //! still runs (doctor warns, never blocks).
 
+use std::ffi::OsString;
+use std::process::ExitCode;
+
 use radixd_i18n::Catalog;
+
+/// Never a seed child: this build has no index to seed.
+pub(crate) fn seed_child(_argv: impl IntoIterator<Item = OsString>) -> Option<ExitCode> {
+    None
+}
 
 /// No index runs in this build: the type has no values.
 pub(crate) enum IndexService {}
