@@ -27,6 +27,19 @@ Not exposed in F1: no listener on a public interface by default, no remote MCP, 
 actions (shortening history, keys, binaries, public HTTP) are offered only to root on the local
 CLI until wallet approval exists (planned for F5).
 
+## F2 — added surface
+
+F2 adds radixd's own index of the ledger and a Gateway-compatible HTTP API served from it.
+
+| Input | Who controls it | Handling | Tests |
+|---|---|---|---|
+| Gateway-compatible API (`[index] api_bind`) | local processes, and web pages through the browser (below) | loopback only: any other bind address is refused when the config is checked; read-only routes over public ledger data, nothing in it writes; at most 1024 connections, 64 per address, closed after 30 s idle; bodies read by a port of the reference Gateway's JSON reader (nesting capped at 32) | routes compared with the mainnet Gateway (recorded answers in every QA pass), body-reader mutation fuzz (`api-compat/src/newtonsoft/fuzz_tests.rs`) |
+| web pages in the operator's browser | any site the operator visits | a page can send a "simple" cross-site POST (`text/plain`; the reference Gateway takes it too), but radixd sends no CORS headers, so the page cannot read the answer. Residual: a DNS-rebinding page could read public ledger data and learn that a node runs here, and could load the API; the `Host` header is not checked yet (proposed: accept only loopback names and addresses while the bind is loopback) | — |
+| N10a stream pages (follow) | the node's Core API, or whatever answers at its address | each page checked before use: starts where asked, no gaps, under the announced top, next page exactly when one is left, size cap; a page from an older node build (hex) is named as such; the SBOR is decoded and checked against the signed proofs; a refused page is reported (once an hour while it repeats) and nothing of it is kept | unit (`ledger-source`), receipt fuzz (`ingest/src/fuzz_tests.rs`), real mainnet pages |
+| node database, read by the seed | the node | opened as a read-only RocksDB secondary, its scratch files in a directory of radixd's that is deleted after the seed; the seed runs in a child process (`radixd index-seed`) that dies with `radixd run` (parent-death signal, and it checks its parent's pid before starting), so its memory goes back to the system when it ends | integration with the mainnet corpus (`real-data-tests.sh`), child-process tests |
+| index directory | radixd (the service user) | holds public ledger data only, no secrets; under the systemd unit it is inside `StateDirectory` with mode 0700; a seed cut short leaves no cursor, and the next start deletes its rows before seeding again | unit (`index-store`), service tests |
+| the node's write-ahead logs (moved by radixd) | radixd | nothing is moved while another process holds the database's `LOCK` (a running node); `run` and `snapshot` say so instead | unit with a lock-holding child process, integration (`tests/wal_layout.rs`) |
+
 ## Fuzzing: how it is done in F1
 
 The attacker-controlled parsers are fuzzed by deterministic mutation tests that run in every QA
@@ -40,6 +53,11 @@ Coverage-guided `cargo-fuzz` (libFuzzer) needs a nightly toolchain and is not he
 not a gate in F1. It is added, as a scheduled job beside the mutation tests, with the first parser
 of bytes that are larger and binary: the SBOR decoding of the N10a stream in F2 (`ingest`), where
 deterministic mutation reaches less of the input space.
+
+In F2 the same deterministic tests cover the N10a pages (`ledger-source`), the receipts and the
+substates and events inside them (`ingest`), and the request bodies of the Gateway-compatible API
+(`api-compat`, 1 000 000 cases checked in 33 s). The coverage-guided job for the SBOR decoding is
+not set up yet: it is still pending in F2.
 
 ## Rules that hold from now on
 

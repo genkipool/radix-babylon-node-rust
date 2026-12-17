@@ -28,6 +28,20 @@ No expuesto en F1: sin escucha en interfaces públicas por defecto, sin MCP remo
 acciones peligrosas (acortar historial, claves, binarios, HTTP público) solo se ofrecen a root en
 la CLI local hasta que exista aprobación con wallet (prevista para F5).
 
+## F2 — superficie añadida
+
+F2 añade el índice propio de `radixd` sobre el ledger y una API HTTP compatible con el Gateway
+servida desde él.
+
+| Entrada | Quién la controla | Tratamiento | Pruebas |
+|---|---|---|---|
+| API compatible con el Gateway (`[index] api_bind`) | procesos locales y páginas web a través del navegador (abajo) | solo loopback: cualquier otra dirección se rechaza al comprobar la configuración; rutas de solo lectura sobre datos públicos del ledger, ninguna escribe; como mucho 1024 conexiones, 64 por dirección, cerradas tras 30 s sin tráfico; los cuerpos los lee un puerto del lector JSON del Gateway de referencia (anidamiento máximo 32) | rutas comparadas con el Gateway de mainnet (respuestas grabadas en cada pasada de QA), fuzzing por mutación del lector de cuerpos (`api-compat/src/newtonsoft/fuzz_tests.rs`) |
+| páginas web en el navegador del operador | cualquier sitio que visite | una página puede enviar un POST «simple» entre sitios (`text/plain`; el Gateway de referencia también lo acepta), pero `radixd` no envía cabeceras CORS, así que la página no puede leer la respuesta. Riesgo residual: una página con *DNS rebinding* podría leer datos públicos del ledger, saber que aquí corre un nodo y cargar la API; la cabecera `Host` aún no se comprueba (propuesta: aceptar solo nombres y direcciones de loopback mientras la escucha sea loopback) | — |
+| páginas del *stream* N10a (seguimiento) | la Core API del nodo, o quien responda en su dirección | cada página se comprueba antes de usarla: empieza donde se pidió, sin huecos, bajo el tope anunciado, siguiente página exactamente cuando queda alguna, tope de tamaño; una página de una compilación anterior del nodo (hex) se nombra como tal; el SBOR se decodifica y se comprueba con las pruebas firmadas; una página rechazada se avisa (una vez por hora mientras se repite) y no se guarda nada de ella | unitarias (`ledger-source`), fuzzing de recibos (`ingest/src/fuzz_tests.rs`), páginas reales de mainnet |
+| base de datos del nodo, leída por la siembra | el nodo | se abre como secundaria de RocksDB de solo lectura, con sus ficheros auxiliares en un directorio de `radixd` que se borra al acabar; la siembra corre en un proceso hijo (`radixd index-seed`) que muere con `radixd run` (señal por muerte del padre, y comprueba el pid de su padre antes de empezar), así que su memoria vuelve al sistema al terminar | integración con el corpus de mainnet (`real-data-tests.sh`), pruebas del proceso hijo |
+| directorio del índice | `radixd` (el usuario del servicio) | solo datos públicos del ledger, ningún secreto; con la unidad de systemd está dentro de `StateDirectory` con modo 0700; una siembra cortada no deja cursor, y el siguiente arranque borra sus filas antes de volver a sembrar | unitarias (`index-store`), pruebas del servicio |
+| *write-ahead logs* del nodo (los mueve `radixd`) | `radixd` | no se mueve nada mientras otro proceso tenga el `LOCK` de la base (un nodo en marcha); `run` y `snapshot` lo dicen en su lugar | unitarias con un proceso hijo que tiene el cerrojo, integración (`tests/wal_layout.rs`) |
+
 ## Fuzzing: cómo se hace en F1
 
 Los analizadores controlados por un atacante se someten a pruebas deterministas de mutación que
@@ -42,6 +56,11 @@ archivos de snapshot, la punta de la Core API y el JSON de *releases*.
 lo que no es puerta bloqueante en F1. Se añade como tarea programada junto a las pruebas de
 mutación con el primer analizador de bytes binarios más grandes: la decodificación SBOR del *stream*
 N10a en F2 (`ingest`), donde la mutación determinista cubre menos del espacio de entrada.
+
+En F2 las mismas pruebas deterministas cubren las páginas N10a (`ledger-source`), los recibos y
+los *substates* y eventos que contienen (`ingest`) y los cuerpos de petición de la API compatible
+con el Gateway (`api-compat`, 1 000 000 de casos comprobados en 33 s). El trabajo guiado por
+cobertura para la decodificación SBOR aún no está montado: sigue pendiente en F2.
 
 ## Reglas vigentes desde ahora
 

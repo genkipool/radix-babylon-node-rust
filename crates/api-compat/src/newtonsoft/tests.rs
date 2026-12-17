@@ -233,3 +233,6 @@ fn nesting_past_max_depth_is_a_400_with_every_error() {
         .is_ok()
     );
 }
+
+#[path = "fuzz_tests.rs"]
+mod fuzz;
