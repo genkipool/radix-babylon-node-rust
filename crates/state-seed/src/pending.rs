@@ -90,6 +90,8 @@ pub(crate) struct Pending<'a, V> {
     spilled: u64,
     /// Rows bound for the table, written `SPILL_CHUNK` at a time and before any read of it.
     unwritten: Vec<(Table, Vec<u8>, Vec<u8>)>,
+    /// Rows of the table read at once when walking it: `PIECE` (smaller in tests).
+    piece: usize,
 }
 
 impl<'a, V: Spill> Pending<'a, V> {
@@ -104,7 +106,14 @@ impl<'a, V: Spill> Pending<'a, V> {
             memory: HashMap::new(),
             spilled: 0,
             unwritten: Vec::new(),
+            piece: PIECE,
         })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_piece(mut self, piece: usize) -> Self {
+        self.piece = piece;
+        self
     }
 
     fn cost(key: &[u8]) -> usize {
@@ -220,7 +229,9 @@ impl<'a, V: Spill> Pending<'a, V> {
         self.write_out()?;
         let mut from = vec![self.tag];
         loop {
-            let rows = self.store.rows_from(Table::SeedPending, &from, PIECE)?;
+            let rows = self
+                .store
+                .rows_from(Table::SeedPending, &from, self.piece)?;
             let mut last = None;
             for (row, bytes) in &rows {
                 if row.first() != Some(&self.tag) {
@@ -233,7 +244,7 @@ impl<'a, V: Spill> Pending<'a, V> {
                 last = Some(row);
             }
             match last {
-                Some(last) if rows.len() == PIECE => from = [&last[..], &[0][..]].concat(),
+                Some(last) if rows.len() == self.piece => from = [&last[..], &[0][..]].concat(),
                 _ => return Ok(()),
             }
         }
@@ -265,3 +276,7 @@ impl<'a, V: Spill> Pending<'a, V> {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "pending_tests.rs"]
+mod tests;

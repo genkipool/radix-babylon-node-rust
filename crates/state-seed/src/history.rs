@@ -62,7 +62,7 @@ fn push_mint_order(
 
 /// A vault's balance in attos with a version: its rewrite while pending, its real last change
 /// once found.
-type VersionedBalance = (u64, [u8; 24]);
+pub(super) type VersionedBalance = (u64, [u8; 24]);
 
 /// Each vault's balance as the first row of its history, at its (checked) last write: reads at
 /// an earlier version can then go back as far as that.

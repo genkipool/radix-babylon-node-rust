@@ -181,11 +181,11 @@ pub(super) fn verify_balance_versions(
 }
 
 /// A location row being checked: its key and the vault it names (`None`: burned).
-type Location = (Vec<u8>, Option<[u8; 30]>);
+pub(super) type Location = (Vec<u8>, Option<[u8; 30]>);
 
 /// A location row waiting for the receipt that put its id there: the version it was seeded at
 /// and the row.
-struct LocationPending(u64, Location);
+pub(super) struct LocationPending(pub(super) u64, pub(super) Location);
 
 impl Spill for LocationPending {
     /// version (8) ‖ 0, or 1 ‖ vault (30) ‖ the row's key.
