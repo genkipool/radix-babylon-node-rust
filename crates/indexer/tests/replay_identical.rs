@@ -136,7 +136,10 @@ fn a_restart_carries_on_from_the_tables_alone() {
     let empty: Vec<_> = dc
         .iter()
         .filter(|(t, rows)| {
-            rows.is_empty() && !matches!(t, Table::Checkpoint | Table::Round) && !later_features(t)
+            // `seed_pending` is the seed's scratch space: the indexer never writes it.
+            rows.is_empty()
+                && !matches!(t, Table::Checkpoint | Table::Round | Table::SeedPending)
+                && !later_features(t)
         })
         .map(|(t, _)| *t)
         .collect();
