@@ -20,7 +20,7 @@ Every phase closes only when the full QA (`scripts/qa/all.sh`) is green.
 |---|---|---|
 | F0 | Baseline measurements of real nodes, recordings of Gateway answers, project scaffolding | ✅ |
 | F1 | `radixd` as a single binary that installs, configures and supervises a lighter Java node, with memory under control | ✅ code done; 🔄 7-day endurance runs |
-| F2 | Ingestion and indexes: read and verify the ledger stream, derive balances, vaults and NFTs, seed the indexes from a node's state | ✅ code done (branch `f2`) |
+| F2 | Ingestion and indexes: read and verify the ledger stream, derive balances, vaults and NFTs, seed the indexes from a node's state | ✅ code done (branch `f2`); node build running on the production mainnet node |
 | F3 | Gateway-compatible API (existing apps work by changing only the URL), transaction submission, public mode | 🔄 |
 | F4 | Export of the ledger history to Parquet with indexes, automatic upload to the operator's chosen storage, and an API over it | ⏳ |
 | F5 | iroh: access without certificates or open ports, P2P distribution of history segments, own relays | ⏳ |
@@ -89,5 +89,10 @@ memory sample with swap.
   type conversions, error paths and texts, and cursors; keys given as programmatic JSON
   (`key_json`) are read and encoded as the Gateway and its toolkit do.
 - `state/entity/details` for accounts, identities, components, pools, validators, account lockers
-  and resources; still missing: fungible minted/burned totals, package code/blueprints/schemas,
-  two-way dApp links and access controller state.
+  and resources, with total supply, minted and burned amounts derived from mint and burn events
+  since genesis; still missing: package code/blueprints/schemas, two-way dApp links and access
+  controller state.
+- Node build F2 (fork branch `radixd-f2`), running on our mainnet full node since 18 Dec 2026 and
+  named `v1.4.0.0-radixd.0.2.0`: the ledger stream is served in base64, so a recent page of 1000
+  transactions is 6.20 MB instead of 9.23 MB in hex, and the indexer follows the node directly,
+  level with its tip (0 versions behind) with about 200 MiB of memory.

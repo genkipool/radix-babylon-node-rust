@@ -20,7 +20,7 @@ Una fase solo se cierra con la QA completa (`scripts/qa/all.sh`) en verde .
 |---|---|---|
 | F0 | Mediciones de partida de nodos reales, grabaciones de respuestas del Gateway, andamiaje | ✅ |
 | F1 | `radixd` como binario único que instala, configura y supervisa un nodo Java más ligero, con la memoria controlada | ✅ código terminado; 🔄 pruebas de resistencia de 7 días |
-| F2 | Ingesta e índices: leer y verificar el *stream* del ledger, derivar saldos, vaults y NFT, sembrar los índices desde el estado de un nodo | ✅ código terminado (rama `f2`) |
+| F2 | Ingesta e índices: leer y verificar el *stream* del ledger, derivar saldos, vaults y NFT, sembrar los índices desde el estado de un nodo | ✅ código terminado (rama `f2`); compilación del nodo en marcha en el nodo de producción de mainnet |
 | F3 | API compatible con el Gateway (las apps funcionan cambiando solo la URL), envío de transacciones, modo público | 🔄 |
 | F4 | Exportación del historial a Parquet con índices, subida automática al almacenamiento que elija cada operador y una API sobre ella | ⏳ |
 | F5 | iroh: acceso sin certificados ni puertos abiertos, distribución P2P de segmentos del historial, relés propios | ⏳ |
@@ -89,5 +89,10 @@ de memoria de 24 h contando el swap.
   sitio: las mismas conversiones de tipos, rutas y textos de error, y cursores; las claves dadas
   como JSON programático (`key_json`) se leen y codifican como el Gateway y su toolkit.
 - `state/entity/details` para cuentas, identidades, componentes, pools, validadores, account lockers
-  y recursos; falta: totales acuñados/quemados de fungibles, código/blueprints/esquemas de paquetes,
-  enlaces dApp de doble sentido y estado del access controller.
+  y recursos, con el suministro total y las cantidades acuñadas y quemadas sacadas de los eventos de
+  acuñación y quema desde el génesis; falta: código/blueprints/esquemas de paquetes, enlaces dApp de
+  doble sentido y estado del access controller.
+- Compilación F2 del nodo (rama `radixd-f2` del fork), en marcha en nuestro nodo completo de mainnet
+  desde el 18-dic-2026 con el nombre `v1.4.0.0-radixd.0.2.0`: el stream del ledger se sirve en
+  base64, así que una página reciente de 1000 transacciones ocupa 6,20 MB en vez de 9,23 MB en hex,
+  y el indexador sigue al nodo directamente, a la par de su punta (0 versiones por detrás) y con unos 200 MiB de memoria.
