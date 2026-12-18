@@ -10,6 +10,7 @@
 | [Threat model](security/threat-model.md) | Every input radixd accepts, who controls it, and how it is limited and tested, phase by phase. |
 | [Branches](BRANCHES.md) | One branch per phase, how a phase is closed, and how a fix reaches a closed phase. |
 | [CI budget](CI-BUDGET.md) | Which workflows run, when, and how long they take (measured). |
+| [Phase F1](phases/F1.md) · [Phase F2](phases/F2.md) | What each closed phase built, how it was tested, and its measurements before and after. |
 | [Roadmap](../ROADMAP.md) | The phases, what is done and what comes next. |
 
 ## Glossary

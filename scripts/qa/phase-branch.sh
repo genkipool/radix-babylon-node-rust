@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Each phase has its own branch (docs/BRANCHES.md). Once phase N is closed (annotated tag
 # fN-closed), branch fN takes no more work: it goes to f(N+1). A deliberate fix to a closed phase
-# is allowed only with a "Phase-fix: <reason>" trailer in the commit message.
+# is allowed only with a "Phase-fix: <reason>" trailer in the commit message. Once fN-closed
+# exists, branch f(N+1) must carry the closed phase's documents, docs/phases/FN.md and FN.es.md
+# (checked in CI mode only, so the commit that adds them is not refused by its own hook).
 #
 #   phase-branch.sh --message FILE   commit-msg hook: checks the commit being made
 #   phase-branch.sh                  CI or by hand: checks every commit after fN-closed on fN
@@ -24,10 +26,26 @@ refuse() {
   exit 1
 }
 
+# On f(N+1), the closed phase N must be documented in both languages.
+check_docs() {
+  local n=$1 p f missing=0
+  p=$((n - 1))
+  [ "$p" -ge 0 ] || return 0
+  git rev-parse -q --verify "refs/tags/f$p-closed" >/dev/null || return 0
+  for f in "docs/phases/F$p.md" "docs/phases/F$p.es.md"; do
+    if ! git cat-file -e "HEAD:$f" 2>/dev/null; then
+      echo "Phase F$p is closed but $f is missing (docs/BRANCHES.md)" >&2
+      missing=1
+    fi
+  done
+  [ "$missing" -eq 0 ]
+}
+
 check() {
   local branch n tag
   branch=$(branch_name)
   [[ $branch =~ ^f([0-9]+)$ ]] || return 0
+  if [ "${1:-}" != --message ]; then check_docs "${BASH_REMATCH[1]}" || exit 1; fi
   n=${BASH_REMATCH[1]} tag="f${BASH_REMATCH[1]}-closed"
   git rev-parse -q --verify "refs/tags/$tag" >/dev/null || return 0
   if [ "${1:-}" = --message ]; then
@@ -72,8 +90,16 @@ self_test() {
     bash "$script" || { echo "CI refused a Phase-fix commit" >&2; exit 1; }
     git commit -q --allow-empty -m "more work"
     ! bash "$script" 2>/dev/null || { echo "CI accepted work on a closed phase" >&2; exit 1; }
-    GITHUB_REF_NAME=f3 bash "$script" || { echo "next phase refused" >&2; exit 1; }
     git switch -q -c f3
+    ! bash "$script" 2>/dev/null || { echo "f3 accepted without F2 docs" >&2; exit 1; }
+    mkdir -p docs/phases
+    printf 'F2\n' >docs/phases/F2.md
+    git add docs && git commit -q -m "F2 docs, English only"
+    bash "$script" --message "$msg" || { echo "hook refused while docs incomplete" >&2; exit 1; }
+    ! bash "$script" 2>/dev/null || { echo "f3 accepted without F2.es.md" >&2; exit 1; }
+    printf 'F2\n' >docs/phases/F2.es.md
+    git add docs && git commit -q -m "F2 docs, Spanish"
+    bash "$script" || { echo "f3 refused with both F2 docs" >&2; exit 1; }
     bash "$script" --message "$msg" 2>/dev/null || true
     printf 'work\n' >"$msg"
     bash "$script" --message "$msg" || { echo "f3 refused" >&2; exit 1; }

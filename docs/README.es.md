@@ -10,6 +10,7 @@
 | [Modelo de amenazas](security/threat-model.es.md) | Cada entrada que acepta radixd, quién la controla y cómo se limita y se prueba, fase a fase. |
 | [Ramas](BRANCHES.es.md) | Una rama por fase, cómo se cierra una fase y cómo llega un arreglo a una fase cerrada. |
 | [Presupuesto de CI](CI-BUDGET.es.md) | Qué flujos corren, cuándo y cuánto tardan (medido). |
+| [Fase F1](phases/F1.es.md) · [Fase F2](phases/F2.es.md) | Qué construyó cada fase cerrada, cómo se probó y sus mediciones antes y después. |
 | [Hoja de ruta](../ROADMAP.es.md) | Las fases, lo hecho y lo que viene. |
 
 ## Glosario
