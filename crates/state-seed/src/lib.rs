@@ -170,10 +170,13 @@ fn scan_threads(threads: usize) -> usize {
         .min(DEFAULT_SCAN_THREADS)
 }
 
-/// Seeds `store` (empty, or holding a seed cut short) from `node` at the node's tip, searching
-/// at most `epoch_search` versions back for the epoch start to verify from, at most
-/// [`DEFAULT_REWRITE_SCAN`] receipts back for rewritten balances and
-/// [`DEFAULT_FIRST_SIGHTING_SCAN`] for first sightings.
+/// Seeds `store` from `node` at the node's tip, searching at most `epoch_search` versions back
+/// for the epoch start to verify from, at most [`DEFAULT_REWRITE_SCAN`] receipts back for
+/// rewritten balances and [`DEFAULT_FIRST_SIGHTING_SCAN`] for first sightings.
+///
+/// `store` must be empty (as for every `seed_*` entry): rows a seed cut short left describe its
+/// own tip, and state gone since would stay. [`Store::clear_unfollowed`] empties such a store;
+/// `radixd` runs it before it starts `radixd index-seed`.
 ///
 /// # Errors
 /// Any of [`SeedFailure`]; nothing moves the cursor until every row is in and consistent.
