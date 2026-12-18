@@ -53,8 +53,11 @@ self_test() {
     set -e
     cd "$dir"
     unset GITHUB_HEAD_REF GITHUB_REF_NAME
+    # A throwaway identity: CI machines have none, and tags need one.
+    export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com
+    export GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
     git init -q -b f2 .
-    git -c user.name=t -c user.email=t@t commit -q --allow-empty -m one
+    git commit -q --allow-empty -m one
     msg=$dir/.msg
     printf 'work\n' >"$msg"
     bash "$script" --message "$msg" || { echo "open phase refused" >&2; exit 1; }
@@ -65,9 +68,9 @@ self_test() {
     bash "$script" --message "$msg" || { echo "Phase-fix trailer refused" >&2; exit 1; }
     printf 'fix\n# Phase-fix: in a comment\n' >"$msg"
     ! bash "$script" --message "$msg" 2>/dev/null || { echo "commented trailer accepted" >&2; exit 1; }
-    git -c user.name=t -c user.email=t@t commit -q --allow-empty -m "fix" -m "Phase-fix: why"
+    git commit -q --allow-empty -m "fix" -m "Phase-fix: why"
     bash "$script" || { echo "CI refused a Phase-fix commit" >&2; exit 1; }
-    git -c user.name=t -c user.email=t@t commit -q --allow-empty -m "more work"
+    git commit -q --allow-empty -m "more work"
     ! bash "$script" 2>/dev/null || { echo "CI accepted work on a closed phase" >&2; exit 1; }
     GITHUB_REF_NAME=f3 bash "$script" || { echo "next phase refused" >&2; exit 1; }
     git switch -q -c f3
