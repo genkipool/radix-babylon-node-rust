@@ -12,6 +12,20 @@ export LC_ALL=C
 ulimit -c 0
 cd "$(dirname "$0")/../.." || exit 1
 
+# `radixd` reads every RADIXD_* variable as a setting and refuses one it does not know, so a data
+# path exported for the real-data gate would stop every test that starts `radixd run`. Keep the two
+# data paths for that gate only and clear the rest.
+real_data=${RADIXD_REAL_DATA:-}
+recordings=${RADIXD_RECORDINGS:-}
+for var in $(compgen -e | grep '^RADIXD_'); do
+    echo "QA clears $var from the environment (radixd would read it as a setting)"
+    unset "$var"
+done
+real_data_tests() {
+    RADIXD_REAL_DATA=${real_data:-../radixd-lab/real-data} \
+        RADIXD_RECORDINGS=${recordings:-../gateway-recordings} ./scripts/qa/real-data-tests.sh
+}
+
 gates=()
 step() {
     local name="$1"; shift
@@ -54,7 +68,7 @@ step "Tracked files"     ./scripts/qa/tracked-files.sh || fail=1
 step "Anti-stubs"        ./scripts/qa/anti-stubs.sh || fail=1
 step "Conformance"       ./scripts/qa/pending.sh conformance || fail=1
 step "Memory budget"     ./scripts/qa/memory.sh || fail=1
-step "Real node data"    ./scripts/qa/real-data-tests.sh || fail=1
+step "Real node data"    real_data_tests || fail=1
 step "Model checking"    ./scripts/qa/kani.sh || fail=1
 step "Parity"            ./scripts/qa/pending.sh parity || fail=1
 step "Performance"       ./scripts/qa/pending.sh benches || fail=1

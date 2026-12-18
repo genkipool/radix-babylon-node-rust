@@ -16,6 +16,7 @@ export LC_ALL=C
 # ../radixd-lab/real-data next to the repository. Output never shows the data's path.
 cd "$(dirname "$0")/../.." || exit 1
 D=${1:-${RADIXD_REAL_DATA:-../radixd-lab/real-data}}
+unset RADIXD_REAL_DATA
 if [ ! -d "$D" ]; then
     echo "NOT RUN: no real node data (set RADIXD_REAL_DATA to its directory)"
     exit 1
