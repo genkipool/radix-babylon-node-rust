@@ -1,4 +1,6 @@
-# The same gates as scripts/qa/all.sh.
+# The gates of scripts/qa/all.sh, in three jobs side by side (QA_GROUP: lint, tests, coverage).
+# The fourth part, "local" (tests on real node data, ~2 GB kept outside the repository), runs in
+# the full local QA that closes every phase (docs/BRANCHES.md), never here.
 # Docs-only changes skip this workflow and are checked by hygiene.yml (~20 s).
 # Budget (docs/CI-BUDGET.md): one run per code push/PR plus a daily advisory pass;
 # heavier checks (mutants, fuzzing, Miri, Kani) live in monthly-heavy.yml.
@@ -22,10 +24,18 @@ concurrency:
 
 jobs:
   qa:
+    name: qa (${{ matrix.group }})
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
       contents: read
+    env:
+      # Incremental artifacts only help a developer's next edit; in CI they double the cache.
+      CARGO_INCREMENTAL: "0"
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [lint, tests, coverage]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -33,41 +43,64 @@ jobs:
           persist-credentials: false
       - name: Toolchain (pinned by rust-toolchain.toml)
         run: rustup show active-toolchain
-      - name: Cache QA tools
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # Restore and save are separate steps: a combined cache saves only when the whole job
+      # succeeds, so one red gate used to throw the build away and every run started cold.
+      - name: Restore QA tools
+        id: tools-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cargo/bin
           key: qa-tools-${{ runner.os }}-deny0.20.2-audit0.23.0-machete0.10.1-llvmcov0.8.7-${{ hashFiles('rust-toolchain.toml') }}
-      - name: Cache Cargo registry and target
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Tools
+        if: steps.tools-cache.outputs.cache-hit != 'true'
+        run: |
+          command -v cargo-deny >/dev/null     || cargo install --locked cargo-deny@0.20.2
+          command -v cargo-audit >/dev/null    || cargo install --locked cargo-audit@0.23.0
+          command -v cargo-machete >/dev/null  || cargo install --locked cargo-machete@0.10.1
+          command -v cargo-llvm-cov >/dev/null || cargo install --locked cargo-llvm-cov@0.8.7
+      - name: Save QA tools
+        if: steps.tools-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin
+          key: qa-tools-${{ runner.os }}-deny0.20.2-audit0.23.0-machete0.10.1-llvmcov0.8.7-${{ hashFiles('rust-toolchain.toml') }}
+      - name: Restore Cargo registry and target
+        id: cargo-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             target
-          key: qa-cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          key: qa-cargo-${{ matrix.group }}-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
           restore-keys: |
-            qa-cargo-${{ runner.os }}-
-      - name: Tools
-        run: |
-          command -v cargo-deny >/dev/null     || cargo install --locked cargo-deny@0.20.2
-          command -v cargo-audit >/dev/null    || cargo install --locked cargo-audit@0.23.0
-          command -v cargo-machete >/dev/null  || cargo install --locked cargo-machete@0.10.1
-          command -v cargo-llvm-cov >/dev/null || cargo install --locked cargo-llvm-cov@0.8.7
+            qa-cargo-${{ matrix.group }}-${{ runner.os }}-
       - name: gitleaks
+        if: matrix.group == 'lint'
         run: |
           curl -sSfL -o gitleaks.tar.gz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
           echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gitleaks.tar.gz" | sha256sum -c -
           tar -xzf gitleaks.tar.gz gitleaks && rm gitleaks.tar.gz
           sudo mv gitleaks /usr/local/bin/
-      - name: All gates
+      - name: Gates (${{ matrix.group }})
         env:
           CI: "1"
+          QA_GROUP: ${{ matrix.group }}
         run: ./scripts/qa/all.sh
+      - name: Save Cargo registry and target
+        if: always() && steps.cargo-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: qa-cargo-${{ matrix.group }}-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: qa-report
+          name: qa-report-${{ matrix.group }}
           path: target/qa/report.json
           retention-days: 14

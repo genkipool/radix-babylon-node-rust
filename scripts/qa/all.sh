@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Every QA gate, in the order CI runs them, leaving target/qa/report.json.
+# Every QA gate, in the order CI runs them (CI splits them in parts: QA_GROUP below), leaving
+# target/qa/report.json.
 # A release is cut only from a commit whose report is all green on a clean tree.
 #
 # Gates whose subject does not exist yet (no recorded cases, no benchmarks, no ported unit) say so
@@ -26,6 +27,13 @@ real_data_tests() {
         RADIXD_RECORDINGS=${recordings:-../gateway-recordings} ./scripts/qa/real-data-tests.sh
 }
 
+# QA_GROUP runs one part, so CI can run the parts side by side (.github/workflows/qa.yml):
+# lint, tests, coverage, or local (the gate whose data lives outside the repository). The default,
+# all, runs every gate; only a report with "group":"all" says the whole QA passed.
+group=${QA_GROUP:-all}
+case "$group" in all|lint|tests|coverage|local) ;; *) echo "QA_GROUP: unknown group '$group'" >&2; exit 2;; esac
+part() { [ "$group" = all ] || [ "$group" = "$1" ]; }
+
 gates=()
 step() {
     local name="$1"; shift
@@ -48,38 +56,38 @@ clippy_once() {
 }
 
 fail=0
-step "Formatting"        cargo fmt --all --check || fail=1
-step "Lints inherited"   ./scripts/qa/lints-inherit.sh || fail=1
-step "Clippy"            clippy_once || fail=1
+part lint     && { step "Formatting"        cargo fmt --all --check || fail=1; }
+part lint     && { step "Lints inherited"   ./scripts/qa/lints-inherit.sh || fail=1; }
+part lint     && { step "Clippy"            clippy_once || fail=1; }
 # The validator's build, without the index: it must stay warning-free too.
-step "Clippy, no index"  cargo clippy -q -p radix-babylon-node-rust --no-default-features --all-targets -- -D warnings || fail=1
-step "Lint debt"         ./scripts/qa/lint-budget.sh || fail=1
-step "Language debt"     ./scripts/qa/i18n-budget.sh || fail=1
-step "Tests"             ./scripts/qa/hermetic-tests.sh || fail=1
-step "Coverage"          ./scripts/qa/coverage.sh || fail=1
-step "Metrics"           ./scripts/qa/metrics.sh || fail=1
-step "Unsafe"            ./scripts/qa/unsafe-budget.sh || fail=1
-step "Leaks"             ./scripts/qa/leaks.sh || fail=1
-step "Supply chain"      ./scripts/qa/supply-chain.sh || fail=1
-step "Unused deps"       cargo machete || fail=1
-step "Secrets"           ./scripts/qa/secrets.sh || fail=1
-step "Personal data"     ./scripts/qa/no-personal-data.sh || fail=1
-step "Tracked files"     ./scripts/qa/tracked-files.sh || fail=1
-step "Anti-stubs"        ./scripts/qa/anti-stubs.sh || fail=1
-step "Conformance"       ./scripts/qa/pending.sh conformance || fail=1
-step "Memory budget"     ./scripts/qa/memory.sh || fail=1
-step "Real node data"    real_data_tests || fail=1
-step "Model checking"    ./scripts/qa/kani.sh || fail=1
-step "Parity"            ./scripts/qa/pending.sh parity || fail=1
-step "Performance"       ./scripts/qa/pending.sh benches || fail=1
+part lint     && { step "Clippy, no index"  cargo clippy -q -p radix-babylon-node-rust --no-default-features --all-targets -- -D warnings || fail=1; }
+part lint     && { step "Lint debt"         ./scripts/qa/lint-budget.sh || fail=1; }
+part lint     && { step "Language debt"     ./scripts/qa/i18n-budget.sh || fail=1; }
+part tests    && { step "Tests"             ./scripts/qa/hermetic-tests.sh || fail=1; }
+part coverage && { step "Coverage"          ./scripts/qa/coverage.sh || fail=1; }
+part lint     && { step "Metrics"           ./scripts/qa/metrics.sh || fail=1; }
+part lint     && { step "Unsafe"            ./scripts/qa/unsafe-budget.sh || fail=1; }
+part lint     && { step "Leaks"             ./scripts/qa/leaks.sh || fail=1; }
+part lint     && { step "Supply chain"      ./scripts/qa/supply-chain.sh || fail=1; }
+part lint     && { step "Unused deps"       cargo machete || fail=1; }
+part lint     && { step "Secrets"           ./scripts/qa/secrets.sh || fail=1; }
+part lint     && { step "Personal data"     ./scripts/qa/no-personal-data.sh || fail=1; }
+part lint     && { step "Tracked files"     ./scripts/qa/tracked-files.sh || fail=1; }
+part lint     && { step "Anti-stubs"        ./scripts/qa/anti-stubs.sh || fail=1; }
+part lint     && { step "Conformance"       ./scripts/qa/pending.sh conformance || fail=1; }
+part tests    && { step "Memory budget"     ./scripts/qa/memory.sh || fail=1; }
+part local    && { step "Real node data"    real_data_tests || fail=1; }
+part lint     && { step "Model checking"    ./scripts/qa/kani.sh || fail=1; }
+part lint     && { step "Parity"            ./scripts/qa/pending.sh parity || fail=1; }
+part lint     && { step "Performance"       ./scripts/qa/pending.sh benches || fail=1; }
 
 commit=$(git rev-parse --verify -q HEAD || echo none)
 clean=$([ -z "$(git status --porcelain 2>/dev/null)" ] && echo true || echo false)
 passed=$([ "$fail" = 0 ] && echo true || echo false)
 list=$(IFS=,; echo "${gates[*]}")
-printf '{"commit":"%s","clean":%s,"at":"%s","passed":%s,"gates":[%s]}\n' \
-    "$commit" "$clean" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$passed" "$list" >target/qa/report.json
+printf '{"commit":"%s","clean":%s,"at":"%s","group":"%s","passed":%s,"gates":[%s]}\n' \
+    "$commit" "$clean" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$group" "$passed" "$list" >target/qa/report.json
 
 echo
-if [ "$fail" = 0 ]; then echo "ALL GATES PASSED."; else echo "SOME GATES FAILED. Fix the code, not the gate." >&2; fi
+if [ "$fail" = 0 ]; then echo "ALL GATES PASSED (group $group)."; else echo "SOME GATES FAILED. Fix the code, not the gate." >&2; fi
 exit $fail
