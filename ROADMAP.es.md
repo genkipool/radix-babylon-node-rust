@@ -76,5 +76,10 @@ de memoria de 24 h contando el swap.
   `state/entity/page/metadata`, `transaction/construction` y lecturas en versiones anteriores del
   ledger.
 - `state/entity/details` para cuentas, identidades, componentes, pools, validadores, account lockers
-  y recursos; falta: totales acuñados/quemados de fungibles, código/blueprints/esquemas de paquetes,
-  enlaces dApp de doble sentido y estado del access controller.
+  y recursos; falta: código/blueprints/esquemas de paquetes, enlaces dApp de doble sentido y estado
+  del access controller.
+- Totales de suministro de los recursos (`total_supply`, `total_minted`, `total_burned`) sumados de
+  todos los eventos de acuñación y quema desde la génesis: en mainnet, los 48 882 recursos acuñados
+  o quemados coinciden exactamente con el Gateway. Un nodo que ya no guarda todos los recibos no
+  puede sumarlos: responde `total_supply` desde el estado del recurso y omite `total_minted` y
+  `total_burned` de los fungibles.

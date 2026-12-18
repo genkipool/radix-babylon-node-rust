@@ -75,5 +75,10 @@ memory sample with swap.
   `state/non-fungible/{ids,data,location}`, `state/key-value-store/{keys,data}`,
   `state/entity/page/metadata`, `transaction/construction`, and reads at past ledger versions.
 - `state/entity/details` for accounts, identities, components, pools, validators, account lockers
-  and resources; still missing: fungible minted/burned totals, package code/blueprints/schemas,
-  two-way dApp links and access controller state.
+  and resources; still missing: package code/blueprints/schemas, two-way dApp links and access
+  controller state.
+- Resource supply totals (`total_supply`, `total_minted`, `total_burned`) summed from every mint
+  and burn event since genesis: on mainnet all 48,882 resources minted or burned match the
+  Gateway exactly. A node that no longer keeps every receipt cannot sum them; it answers
+  `total_supply` from the resource's state and leaves out the fungibles' `total_minted` and
+  `total_burned`.
