@@ -27,7 +27,10 @@ mail=$(printf '%s\0' "${private[@]}" | xargs -0r grep -nIHoiE '[a-z0-9._%+-]+@[a
        | grep -viE '@(example\.(com|org|net)|users\.noreply\.github\.com|anthropic\.com)$')
 [ -n "$mail" ] && { echo "e-mail address:" >&2; echo "$mail" >&2; fail=1; }
 words=()
-for own in "$(id -un)" "$(hostname)"; do [ "${#own}" -ge 3 ] && words+=(-e "$own"); done
+# On a GitHub runner the login and machine ("runner", a random host) are GitHub's, not the owner's.
+if [ "${GITHUB_ACTIONS:-}" != true ]; then
+  for own in "$(id -un)" "$(hostname)"; do [ "${#own}" -ge 3 ] && words+=(-e "$own"); done
+fi
 list="$(git rev-parse --git-common-dir)/info/personal-words"
 [ -f "$list" ] && while IFS= read -r w; do w="${w%%#*}"; w="${w// /}"; [ -n "$w" ] && words+=(-e "$w"); done <"$list"
 named=$(printf '%s\0' "${files[@]}" | xargs -0r grep -nIHiwF "${words[@]}" -- 2>/dev/null)
