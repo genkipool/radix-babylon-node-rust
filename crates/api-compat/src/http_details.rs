@@ -20,6 +20,7 @@ use axum::response::{IntoResponse, Response};
 use radix_common::address::{AddressBech32Decoder, AddressBech32Encoder};
 use radix_common::data::scrypto::scrypto_encode;
 use radix_common::types::{EntityType, NodeId};
+use radixd_index_store::Table;
 use serde_json::Value;
 
 use super::kv::state_for;
@@ -27,7 +28,7 @@ use super::{
     Answer, ApiState, blocking, decode_address, internal, parse_at_version, parse_body,
     parse_level, resolve_at, rows_at,
 };
-use crate::details::{ancestors, explicit_metadata, pre_allocated_details};
+use crate::details::{ancestors, explicit_metadata, explicit_metadata_with, pre_allocated_details};
 use crate::details_state::{DetailsOptIns, entity_details};
 use crate::fungibles::{FungiblesRequest, PAGE_SIZE, page_from_rows};
 use crate::ledger::ledger_state;
@@ -86,6 +87,7 @@ pub(super) fn with_resource_metadata(
     let Some(keys) = keys else {
         return Ok(items);
     };
+    let mut seeker = api.store.seeker(Table::MetadataEntry);
     items
         .into_iter()
         .map(|mut item| {
@@ -95,7 +97,7 @@ pub(super) fn with_resource_metadata(
                 .and_then(|a| dec.validate_and_decode(a).ok())
                 .and_then(|(_, bytes)| bytes.try_into().ok().map(NodeId))
                 .ok_or_else(|| internal("a resource address does not decode"))?;
-            let found = explicit_metadata(&api.store, enc, &resource, keys, at)
+            let found = explicit_metadata_with(&mut seeker, enc, &resource, keys, at)
                 .map_err(|_| internal("the index does not read"))?;
             if let Value::Object(fields) = &mut item {
                 let found = serde_json::to_value(found)

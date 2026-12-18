@@ -24,10 +24,10 @@ use radix_common::prelude::{
 use radix_engine_interface::blueprints::resource::{
     AccessRule, BasicRequirement, CompositeRequirement, ResourceOrNonFungible,
 };
-use radixd_index_store::{Store, Table};
+use radixd_index_store::{Seeker, Store, Table};
 use serde_json::{Value, json};
 
-use crate::kv::entry_in;
+use crate::kv::entry_with;
 use crate::metadata_value::metadata_item_value;
 use crate::model::{EntityMetadataCollection, EntityMetadataItem};
 use crate::nf_data::DataError;
@@ -47,11 +47,30 @@ pub fn explicit_metadata(
     keys: &[(String, Vec<u8>)],
     at: u64,
 ) -> Result<EntityMetadataCollection, DataError> {
+    explicit_metadata_with(
+        &mut store.seeker(Table::MetadataEntry),
+        enc,
+        entity,
+        keys,
+        at,
+    )
+}
+
+/// [`explicit_metadata`] through a [`Seeker`] of [`Table::MetadataEntry`], for many entities
+/// in one request.
+///
+/// # Errors
+/// [`DataError`]: the store's, or a stored value that is not a metadata value.
+pub fn explicit_metadata_with(
+    seeker: &mut Seeker<'_>,
+    enc: &AddressBech32Encoder,
+    entity: &NodeId,
+    keys: &[(String, Vec<u8>)],
+    at: u64,
+) -> Result<EntityMetadataCollection, DataError> {
     let mut items = Vec::new();
     for (name, key) in keys {
-        let Some((written, Some(value), locked)) =
-            entry_in(store, Table::MetadataEntry, entity, key, at)?
-        else {
+        let Some((written, Some(value), locked)) = entry_with(seeker, entity, key, at)? else {
             continue;
         };
         items.push(EntityMetadataItem {

@@ -21,7 +21,9 @@ use std::collections::HashSet;
 use radix_common::address::AddressBech32Encoder;
 use radix_common::data::scrypto::scrypto_decode;
 use radix_common::prelude::{GenericSubstitution, LocalTypeId, NodeId, VersionedScryptoSchema};
-use radixd_index_store::{Store, StoreError, Table, decode_kv_entry, decode_nf_mint_order_key};
+use radixd_index_store::{
+    Seeker, Store, StoreError, Table, decode_kv_entry, decode_nf_mint_order_key,
+};
 
 use crate::model::{KeyValueStoreDataItem, KeyValueStoreKeyItem, ScryptoSborValue};
 use crate::nf_data::{DataError, substitution_schema};
@@ -103,23 +105,19 @@ pub fn kv_known(store: &Store, kv: &NodeId) -> Result<bool, StoreError> {
     Ok(store.lookup(Table::KvType, kv.as_bytes())?.is_some())
 }
 
-/// An entry as it stood at `at`: its last write's version, its value (`None` when removed or
-/// emptied) and its lock; `None` before its first write.
-fn entry_at(store: &Store, kv: &NodeId, key: &[u8], at: u64) -> Result<Option<Entry>, DataError> {
-    entry_in(store, Table::KvEntry, kv, key, at)
-}
-
-/// [`entry_at`] in `table` (node ‖ key ‖ version → [`decode_kv_entry`]).
-pub(crate) fn entry_in(
-    store: &Store,
-    table: Table,
+/// An entry of a node's map as it stood at `at`, read through a [`Seeker`] of its table
+/// (node ‖ key ‖ version → [`decode_kv_entry`]): its last write's version, its value (`None`
+/// when removed or emptied) and its lock; `None` before its first write. One seeker serves
+/// every entry of a request.
+pub(crate) fn entry_with(
+    seeker: &mut Seeker<'_>,
     node: &NodeId,
     key: &[u8],
     at: u64,
 ) -> Result<Option<Entry>, DataError> {
     let prefix = [node.as_bytes(), key].concat();
     let probe = [&prefix[..], &at.to_be_bytes()].concat();
-    let Some((row_key, row)) = store.last_at_or_before(table, &probe)? else {
+    let Some((row_key, row)) = seeker.last_at_or_before(&probe)? else {
         return Ok(None);
     };
     // SBOR values are prefix-free: a row of this key is the prefix and a version, nothing else.
@@ -253,6 +251,7 @@ pub(crate) fn definitions_page<T>(
         },
     };
     let (mut read, mut numbered) = (0usize, 0usize);
+    let mut seeker = store.seeker(entries);
     let mut items = Vec::new();
     let mut next = None;
     'page: loop {
@@ -268,7 +267,7 @@ pub(crate) fn definitions_page<T>(
             let (_, _, _, key) = decode_nf_mint_order_key(&row).ok_or(DataError::Malformed)?;
             let past_node = row.get(prefix.len()..).ok_or(DataError::Malformed)?;
             // A key first written after `at` has no entry then: not a row of the page.
-            if let Some((written, value, locked)) = entry_in(store, entries, node, key, at)?
+            if let Some((written, value, locked)) = entry_with(&mut seeker, node, key, at)?
                 && (value.is_some() || is_last)
             {
                 numbered += 1;
@@ -315,11 +314,12 @@ pub fn read_entries(
     };
     let mut seen = HashSet::new();
     let mut out = Vec::new();
+    let mut seeker = store.seeker(Table::KvEntry);
     for key in keys {
         if !seen.insert(key) {
             continue;
         }
-        let Some((written, Some(value), locked)) = entry_at(store, kv, key, at)? else {
+        let Some((written, Some(value), locked)) = entry_with(&mut seeker, kv, key, at)? else {
             continue;
         };
         let (key_type, value_type) = types.get()?;

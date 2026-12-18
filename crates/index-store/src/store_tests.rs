@@ -261,6 +261,41 @@ fn seeks_find_the_nearest_row_on_each_side() {
 }
 
 #[test]
+fn one_seeker_answers_every_lookup_as_a_fresh_seek_would_and_keeps_its_view() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Store::open(dir.path(), false).unwrap();
+    let mut b = Batch::new(1, 1);
+    for v in [10u64, 20, 30] {
+        b.put(Table::Round, v.to_be_bytes().to_vec(), vec![v as u8]);
+    }
+    b.put(Table::TxFee, 5u64.to_be_bytes().to_vec(), vec![5]);
+    s.commit(&b).unwrap();
+    let mut seeker = s.seeker(Table::Round);
+    // Any order, before the first row too (which leaves the iterator past the start).
+    for v in [99u64, 9, 25, 10, 0, 30, 15, 31, 9, 20] {
+        let key = v.to_be_bytes();
+        assert_eq!(
+            seeker.last_at_or_before(&key).unwrap(),
+            s.last_at_or_before(Table::Round, &key).unwrap(),
+            "at {v}"
+        );
+    }
+    // Another table's rows are not seen.
+    assert_eq!(seeker.last_at_or_before(&6u64.to_be_bytes()).unwrap(), None);
+    // Rows written after the seeker was made are not seen by it; a new one sees them.
+    let mut later = Batch::new(2, 2);
+    later.put(Table::Round, 40u64.to_be_bytes().to_vec(), vec![40]);
+    s.commit(&later).unwrap();
+    let last = |sk: &mut crate::Seeker<'_>| {
+        sk.last_at_or_before(&99u64.to_be_bytes())
+            .unwrap()
+            .map(|(_, v)| v[0])
+    };
+    assert_eq!(last(&mut seeker), Some(30));
+    assert_eq!(last(&mut s.seeker(Table::Round)), Some(40));
+}
+
+#[test]
 fn a_prefix_reads_backwards_from_a_bound_up_to_a_limit() {
     let dir = tempfile::tempdir().unwrap();
     let s = Store::open(dir.path(), false).unwrap();

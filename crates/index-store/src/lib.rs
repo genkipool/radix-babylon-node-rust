@@ -15,4 +15,4 @@ pub use batch::{
     nf_order_value, package_blueprint_touch_key, substate_key, vault_balance_value,
     vault_history_key,
 };
-pub use store::{Applied, MEMTABLE_BUDGET, Row, Store, StoreError, WAL_BUDGET};
+pub use store::{Applied, MEMTABLE_BUDGET, Row, Seeker, Store, StoreError, WAL_BUDGET};

@@ -160,6 +160,7 @@ pub fn vault_rows_at(
     version: u64,
 ) -> Result<Option<Vec<VaultRow>>, FungiblesError> {
     let mut rows = Vec::new();
+    let mut history = store.seeker(Table::VaultHistory);
     for (key, value) in store.scan_prefix(Table::EntityVault, owner.as_bytes())? {
         let bad = || FungiblesError::BadRow(hex::encode(&key));
         let resource = node_at(&key, 1).ok_or_else(bad)?;
@@ -172,8 +173,8 @@ pub fn vault_rows_at(
             continue;
         }
         let at = vault_history_key(vault.as_bytes(), version);
-        let Some((written, balance)) = store
-            .last_at_or_before(Table::VaultHistory, &at)?
+        let Some((written, balance)) = history
+            .last_at_or_before(&at)?
             .filter(|(k, _)| k.starts_with(vault.as_bytes()))
         else {
             return Ok(None);

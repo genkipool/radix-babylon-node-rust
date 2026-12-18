@@ -301,6 +301,14 @@ impl Store {
             .map(|(k, v)| (k.to_vec(), v.to_vec())))
     }
 
+    /// A reader of `table` that answers many [`Seeker::last_at_or_before`] with one iterator,
+    /// instead of building one (over every memtable and SST level) per lookup. It reads the
+    /// table as it was when made, so it suits one request, not a long-lived reader.
+    #[must_use]
+    pub fn seeker(&self, table: Table) -> Seeker<'_> {
+        Seeker(self.db.raw_iterator_cf(self.family(table.cf_name())))
+    }
+
     /// The row with the smallest key at or after `key`, if any.
     ///
     /// # Errors
@@ -357,3 +365,26 @@ mod keys;
 #[cfg(test)]
 #[path = "store_tests.rs"]
 mod tests;
+
+/// One table's reverse lookups over a single iterator: see [`Store::seeker`].
+pub struct Seeker<'a>(rocksdb::DBRawIteratorWithThreadMode<'a, DB>);
+
+impl std::fmt::Debug for Seeker<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Seeker")
+    }
+}
+
+impl Seeker<'_> {
+    /// The row with the greatest key at or before `key`, if any: [`Store::last_at_or_before`].
+    ///
+    /// # Errors
+    /// RocksDB's.
+    pub fn last_at_or_before(&mut self, key: &[u8]) -> Result<Option<Row>, StoreError> {
+        self.0.seek_for_prev(key);
+        match (self.0.key(), self.0.value()) {
+            (Some(k), Some(v)) => Ok(Some((k.to_vec(), v.to_vec()))),
+            _ => self.0.status().map(|()| None).map_err(StoreError::from),
+        }
+    }
+}
