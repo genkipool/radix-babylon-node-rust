@@ -271,6 +271,8 @@ fn one_seeker_answers_every_lookup_as_a_fresh_seek_would_and_keeps_its_view() {
     b.put(Table::TxFee, 5u64.to_be_bytes().to_vec(), vec![5]);
     s.commit(&b).unwrap();
     let mut seeker = s.seeker(Table::Round);
+    // Its debug form names it and shows no rows.
+    assert_eq!(format!("{seeker:?}"), "Seeker");
     // Any order, before the first row too (which leaves the iterator past the start).
     for v in [99u64, 9, 25, 10, 0, 30, 15, 31, 9, 20] {
         let key = v.to_be_bytes();
