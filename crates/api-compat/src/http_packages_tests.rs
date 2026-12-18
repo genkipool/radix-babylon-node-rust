@@ -14,6 +14,12 @@ use super::super::{ApiState, router};
 /// The corpus' first page from genesis (versions 1 to 9, where the native packages are
 /// published), indexed.
 fn genesis_index(dir: &std::path::Path) -> Store {
+    genesis_index_with(dir, true)
+}
+
+/// [`genesis_index`], without supply totals when `supply` is false (as an index seeded past
+/// genesis, or made before them: entity details then read the resource's own state).
+fn genesis_index_with(dir: &std::path::Path, supply: bool) -> Store {
     let store = Store::open(dir, false).unwrap();
     // Before genesis: the round the ledger state reads (the pages index no round update).
     let roots = LedgerHashes {
@@ -41,7 +47,14 @@ fn genesis_index(dir: &std::path::Path) -> Store {
             )
         })
         .collect();
-    let batch = radixd_indexer::stretch_batch(&receipts, &mut Ancestry::default(), &store).unwrap();
+    let mut batch =
+        radixd_indexer::stretch_batch(&receipts, &mut Ancestry::default(), &store).unwrap();
+    if !supply {
+        batch.delete(
+            radixd_index_store::Table::Checkpoint,
+            radixd_index_store::SUPPLY_FROM_GENESIS.to_vec(),
+        );
+    }
     store.commit(&batch).unwrap();
     store
 }
@@ -236,6 +249,18 @@ mod created;
 /// mainnet Gateway answered (`entity-details-genesis.jsonl.zst`, `details_genesis_probe.py`).
 #[test]
 fn genesis_entity_details_answer_as_the_mainnet_gateway() {
+    genesis_details_differences(true, 208);
+}
+
+/// Without totals from genesis the supply comes from the resource's own state, as before
+/// `resource_supply`: `total_minted`/`total_burned` of fungibles are then missing, and the
+/// others still answer the same.
+#[test]
+fn genesis_entity_details_without_supply_rows_read_the_resources_state() {
+    genesis_details_differences(false, 232);
+}
+
+fn genesis_details_differences(supply: bool, expected: usize) {
     let recorded = radixd_testdata::read(
         radixd_testdata::mainnet_dir().join("../gateway-mainnet/entity-details-genesis.jsonl.zst"),
     )
@@ -246,7 +271,7 @@ fn genesis_entity_details_answer_as_the_mainnet_gateway() {
         .map(|l| serde_json::from_str(l).unwrap())
         .collect();
     let dir = tempfile::tempdir().unwrap();
-    let store = genesis_index(dir.path());
+    let store = genesis_index_with(dir.path(), supply);
     let (sender, seen) = std::sync::mpsc::channel();
     with_mainnet_server(store, move |base| {
         let (mut items, mut differences) = (0, Vec::new());
@@ -293,12 +318,19 @@ fn genesis_entity_details_answer_as_the_mainnet_gateway() {
             ".details.native_resource_details",
         ]
         .contains(&field)
+            || (!supply
+                && [
+                    ".details.total_supply",
+                    ".details.total_minted",
+                    ".details.total_burned",
+                ]
+                .contains(&field))
             || (field == ".details"
                 && (d.contains(" consensusmanager_rdx1") || d.contains(" transactiontracker_rdx1")))
     };
     let other: Vec<&String> = differences.iter().filter(|d| !pending(d)).collect();
     assert_eq!(other, Vec::<&String>::new());
-    assert_eq!(differences.len(), 208);
+    assert_eq!(differences.len(), expected);
 }
 
 /// Where two JSON values differ, one line per path (an object's keys in either, an array's
