@@ -1,10 +1,11 @@
 //! Soak test, the node's shape: `soak_lab <core api url> <stokenet|mainnet> <index dir>
-//! <port> <hours> [<system api url> [<poll ms>]]` follows the tip into the index and serves the
+//! <port> <hours> [<system api url> [<poll ms> [<read threads>]]]` follows the tip into the index and serves the
 //! API from the same index in the same process (behind the guarded listener, refusing reads past
 //! 30 s behind), for `hours`. With a System API it follows with [`radixd_sync::follow_tip`]
 //! (asking again every `poll ms`, 200 by default) and tells the API the node's top, so a quiet
 //! network is not refused as an index behind; without one it syncs to the top and sleeps 1 s,
-//! as before, for comparisons.
+//! as before, for comparisons. `read threads` caps the threads the API reads the index on
+//! (0, the default, leaves tokio's own cap of 512).
 //!
 //! Every minute it prints a tab-separated line: UTC time, index version, how far the index's
 //! round is behind the clock (s; mainnet commits about every 3 s, so the node itself shows
@@ -98,7 +99,13 @@ fn node_version(agent: &ureq::Agent, core_api: &str, network: &str) -> Option<u6
         .as_u64()
 }
 
-fn serve(store: Arc<Store>, network: NetworkDefinition, port: u16, node_tip: Option<Arc<NodeTip>>) {
+fn serve(
+    store: Arc<Store>,
+    network: NetworkDefinition,
+    port: u16,
+    node_tip: Option<Arc<NodeTip>>,
+    read_threads: usize,
+) {
     let state = Arc::new(ApiState {
         store,
         network,
@@ -106,11 +113,12 @@ fn serve(store: Arc<Store>, network: NetworkDefinition, port: u16, node_tip: Opt
         now_ms: system_now_ms,
         node_tip,
     });
-    let Ok(runtime) = tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(2)
-        .enable_all()
-        .build()
-    else {
+    let mut builder = tokio::runtime::Builder::new_multi_thread();
+    builder.worker_threads(2).enable_all();
+    if read_threads > 0 {
+        builder.max_blocking_threads(read_threads);
+    }
+    let Ok(runtime) = builder.build() else {
         eprintln!("the API runtime does not start");
         return;
     };
@@ -132,14 +140,16 @@ fn serve(store: Arc<Store>, network: NetworkDefinition, port: u16, node_tip: Opt
 
 fn main() -> Result<(), String> {
     let args: Vec<String> = std::env::args().collect();
-    let (core_api, network, dir, port, hours, system_api, poll_ms) = match args.as_slice() {
-        [_, c, n, d, p, h] => (c, n, d, p, h, None, "200"),
-        [_, c, n, d, p, h, s] => (c, n, d, p, h, Some(s.clone()), "200"),
-        [_, c, n, d, p, h, s, ms] => (c, n, d, p, h, Some(s.clone()), ms.as_str()),
+    let (core_api, network, dir, port, hours, system_api, poll_ms, threads) = match args.as_slice()
+    {
+        [_, c, n, d, p, h] => (c, n, d, p, h, None, "200", "0"),
+        [_, c, n, d, p, h, s] => (c, n, d, p, h, Some(s.clone()), "200", "0"),
+        [_, c, n, d, p, h, s, ms] => (c, n, d, p, h, Some(s.clone()), ms.as_str(), "0"),
+        [_, c, n, d, p, h, s, ms, t] => (c, n, d, p, h, Some(s.clone()), ms.as_str(), t.as_str()),
         _ => {
             return Err(
                 "usage: soak_lab <core api url> <stokenet|mainnet> <index dir> <port> \
-                        <hours> [<system api url> [<poll ms>]]"
+                        <hours> [<system api url> [<poll ms> [<read threads>]]]"
                     .into(),
             );
         }
@@ -152,12 +162,15 @@ fn main() -> Result<(), String> {
     let port: u16 = port.parse().map_err(|_| "port must be a number")?;
     let hours: f64 = hours.parse().map_err(|_| "hours must be a number")?;
     let poll = Duration::from_millis(poll_ms.parse().map_err(|_| "poll ms must be a number")?);
+    let read_threads: usize = threads
+        .parse()
+        .map_err(|_| "read threads must be a number")?;
     let dir = PathBuf::from(dir);
     let store = Arc::new(Store::open(&dir, false).map_err(|e| format!("{e:?}"))?);
     let node_tip = system_api.is_some().then(|| Arc::new(NodeTip::new()));
     let api_store = Arc::clone(&store);
     let api_tip = node_tip.clone();
-    std::thread::spawn(move || serve(api_store, definition, port, api_tip));
+    std::thread::spawn(move || serve(api_store, definition, port, api_tip, read_threads));
 
     let source = radixd_sync::Source {
         core_api: core_api.clone(),

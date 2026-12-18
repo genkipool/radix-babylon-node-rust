@@ -5,18 +5,26 @@ use radixd_api_compat::guard::{GuardedListener, LIMITS};
 
 use super::*;
 
+/// The API's runtime: 2 async threads and at most `read_threads` (at least 1) for index reads.
+pub(super) fn api_runtime(read_threads: usize) -> std::io::Result<tokio::runtime::Runtime> {
+    tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .max_blocking_threads(read_threads.max(1))
+        .enable_all()
+        .build()
+}
+
 /// Serves the API until `stop`: from the index once `ready`, `NotSyncedUpError` before.
+/// Index reads run on at most `read_threads` threads (`[index] api_read_threads`); more wait
+/// their turn, so a busy API cannot take the CPU the node needs.
 pub(super) fn serve(
     listener: std::net::TcpListener,
     ready: &Arc<OnceLock<axum::Router>>,
     stop: &Arc<AtomicBool>,
     hosts: HostRule,
+    read_threads: usize,
 ) {
-    let Ok(runtime) = tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(2)
-        .enable_all()
-        .build()
-    else {
+    let Ok(runtime) = api_runtime(read_threads) else {
         return;
     };
     let (ready, stop) = (Arc::clone(ready), Arc::clone(stop));
@@ -50,3 +58,7 @@ pub(super) fn serve(
         radixd_api_compat::serve::serve_guarded(guarded, app, stopped).await;
     });
 }
+
+#[cfg(test)]
+#[path = "index_serve_tests.rs"]
+mod tests;

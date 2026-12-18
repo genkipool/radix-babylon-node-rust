@@ -52,6 +52,7 @@ pub(crate) fn start_reported(
         dir: config.index_dir().to_owned(),
         api_bind: config.index_api_bind().to_owned(),
         api_hosts: config.index_api_hosts().to_vec(),
+        api_read_threads: usize::from(config.index_api_read_threads()),
         core_api,
         system_api,
         start: config.index_start(),

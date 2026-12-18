@@ -10,6 +10,7 @@ fn settings(dir: &str, api_bind: &str, node: &str) -> Settings {
         dir: dir.to_owned(),
         api_bind: api_bind.to_owned(),
         api_hosts: Vec::new(),
+        api_read_threads: 1,
         core_api: node.to_owned(),
         system_api: node.to_owned(),
         start: IndexStart::Genesis,

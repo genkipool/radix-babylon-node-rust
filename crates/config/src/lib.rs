@@ -22,7 +22,8 @@ pub use model::{
     AdminSection, ArchiveSection, Config, DEFAULT_ADMIN_SOCKET, DEFAULT_AUDIT_LOG,
     DEFAULT_HEALTH_URL, DEFAULT_INDEX_API_BIND, DEFAULT_INDEX_DIR, DEFAULT_METRICS_BIND,
     DEFAULT_STOP_GRACE_SECONDS, Destination, IndexSection, IndexStart, IrohSection, JavaSection,
-    MetricsSection, Network, NodeType, RelaySection, ServeMode, SnapshotsSection,
+    MAX_INDEX_API_READ_THREADS, MetricsSection, Network, NodeType, RelaySection, ServeMode,
+    SnapshotsSection, default_index_api_read_threads,
 };
 pub use overrides::{ENV_PREFIX, Origin, Origins};
 pub use tiers::{OPERATION_KEYS, Tier, key_tier};
@@ -160,6 +161,14 @@ fn check_with(text: &str, env: &[(&str, &str)]) -> Result<Checked, ConfigError> 
                 origin,
             });
         }
+    }
+    if !(1..=MAX_INDEX_API_READ_THREADS).contains(&config.index_api_read_threads()) {
+        let key = "index.api_read_threads".to_owned();
+        let origin = origins.get(&key).copied();
+        return Err(ConfigError::BadValue {
+            key: Some(key),
+            origin,
+        });
     }
     for (key, hosts) in [
         ("index.api_hosts", config.index_api_hosts()),

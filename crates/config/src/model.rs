@@ -7,6 +7,7 @@ mod defaults;
 pub use defaults::{
     DEFAULT_ADMIN_SOCKET, DEFAULT_AUDIT_LOG, DEFAULT_HEALTH_URL, DEFAULT_INDEX_API_BIND,
     DEFAULT_INDEX_DIR, DEFAULT_METRICS_BIND, DEFAULT_STOP_GRACE_SECONDS,
+    MAX_INDEX_API_READ_THREADS, default_index_api_read_threads,
 };
 
 /// Which Radix network the node joins.
@@ -96,6 +97,10 @@ pub struct IndexSection {
     /// `Host` names the API answers besides this machine's own (against DNS rebinding);
     /// `"*"` answers any. Unset means none.
     pub api_hosts: Option<Vec<String>>,
+    /// Threads the API reads the index on at most (1 to [`MAX_INDEX_API_READ_THREADS`]); more
+    /// requests wait their turn, so the API cannot take the node's CPU. Unset means
+    /// [`default_index_api_read_threads`], half of this machine's cores.
+    pub api_read_threads: Option<u16>,
     /// How an empty index is filled. Unset means [`IndexStart::Seed`].
     pub start: Option<IndexStart>,
 }

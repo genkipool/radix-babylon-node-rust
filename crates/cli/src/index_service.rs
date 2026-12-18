@@ -62,6 +62,8 @@ pub(crate) struct Settings {
     pub(crate) api_bind: String,
     /// `[index] api_hosts`: the `Host` names answered besides this machine's own.
     pub(crate) api_hosts: Vec<String>,
+    /// `[index] api_read_threads`: the threads the API reads the index on at most.
+    pub(crate) api_read_threads: usize,
     /// The node's Core API and System API, `http://host:port`.
     pub(crate) core_api: String,
     pub(crate) system_api: String,
@@ -152,7 +154,8 @@ pub(crate) fn start(settings: &Settings) -> Result<IndexService, StartError> {
     let server = {
         let (ready, stop) = (Arc::clone(&api.ready), Arc::clone(&stop));
         let hosts = HostRule::new(&settings.api_hosts);
-        std::thread::spawn(move || serve(listener, &ready, &stop, hosts))
+        let read_threads = settings.api_read_threads;
+        std::thread::spawn(move || serve(listener, &ready, &stop, hosts, read_threads))
     };
     let events = Arc::new(Mutex::new(Vec::new()));
     let source = radixd_sync::Source {

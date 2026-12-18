@@ -15,6 +15,21 @@ pub const DEFAULT_INDEX_DIR: &str = "/var/lib/radixd/index";
 /// development settings (`apps/GatewayApi/Properties/launchSettings.json`), on this machine only.
 pub const DEFAULT_INDEX_API_BIND: &str = "127.0.0.1:5208";
 
+/// Threads the API reads the index on by default: half of this machine's cores (at least 1), so
+/// the API leaves the other half to the node. Measured on 8 cores shared with a mainnet node:
+/// with no cap 16 clients took 7.7 cores; with 4 threads 4.1 cores and two thirds of the
+/// requests per second of the heaviest route; with 2 threads 2.0 cores and a third.
+#[must_use]
+pub fn default_index_api_read_threads() -> u16 {
+    let cores = std::thread::available_parallelism().map_or(2, std::num::NonZero::get);
+    u16::try_from(cores / 2)
+        .unwrap_or(MAX_INDEX_API_READ_THREADS)
+        .clamp(1, MAX_INDEX_API_READ_THREADS)
+}
+
+/// Most API read threads an operator can set (tokio's own default cap).
+pub const MAX_INDEX_API_READ_THREADS: u16 = 512;
+
 /// Default administration socket.
 pub const DEFAULT_ADMIN_SOCKET: &str = "/run/radixd/admin.sock";
 
@@ -55,6 +70,14 @@ impl Config {
             .api_bind
             .as_deref()
             .unwrap_or(DEFAULT_INDEX_API_BIND)
+    }
+
+    /// Threads the API reads the index on at most, after the default.
+    #[must_use]
+    pub fn index_api_read_threads(&self) -> u16 {
+        self.index
+            .api_read_threads
+            .unwrap_or_else(default_index_api_read_threads)
     }
 
     /// How an empty index is filled, after the default.
@@ -129,6 +152,7 @@ impl Config {
         out.index.enabled = Some(self.index_enabled());
         out.index.dir = Some(self.index_dir().to_owned());
         out.index.api_bind = Some(self.index_api_bind().to_owned());
+        out.index.api_read_threads = Some(self.index_api_read_threads());
         out.index.start = Some(self.index_start());
         out.iroh.serve = Some(self.serve_mode());
         out.snapshots.enabled = Some(self.snapshots_enabled());
@@ -155,6 +179,7 @@ impl Config {
                 dir: Some(String::new()),
                 api_bind: Some(String::new()),
                 api_hosts: Some(Vec::new()),
+                api_read_threads: Some(1),
                 start: Some(IndexStart::Genesis),
             },
             iroh: IrohSection {
