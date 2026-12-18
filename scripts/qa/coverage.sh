@@ -17,6 +17,8 @@ loopback() {
         "$@"
     fi
 }
+python3 scripts/qa/fresh_objects.py --self-test || exit 1
+touch "$OUT/started"
 loopback cargo llvm-cov --workspace --all-features --ignore-filename-regex '(main|tests)\.rs$' \
     --summary-only --json --output-path "$OUT/coverage.json" >"$OUT/run.log" 2>&1 \
     || { echo "coverage run failed (see $OUT/run.log)" >&2; grep -E '^(test .* FAILED|failures:|---- )' "$OUT/run.log" | head -20 >&2; exit 1; }
@@ -24,6 +26,9 @@ cargo llvm-cov report --ignore-filename-regex '(main|tests)\.rs$' --summary-only
 cargo llvm-cov report --ignore-filename-regex '(main|tests)\.rs$' --lcov --output-path "$OUT/lcov.info" \
     >/dev/null 2>&1 || { echo "lcov report failed" >&2; exit 1; }
 fail=0
+# Every binary and profile the report read must come from this run (see fresh_objects.py).
+cargo llvm-cov report -v --ignore-filename-regex '(main|tests)\.rs$' --summary-only 2>&1 \
+    | python3 scripts/qa/fresh_objects.py "$OUT/started" target/llvm-cov-target || fail=1
 for c in "${PURE[@]}"; do
     pct=$(jq -r --arg c "/crates/$c/" '[.data[0].files[] | select(.filename | contains($c)) | .summary.lines]
         | (map(.covered) | add) as $cov | (map(.count) | add) as $n | if $n == 0 then 100 else ($cov * 100 / $n) end' "$OUT/coverage.json")
