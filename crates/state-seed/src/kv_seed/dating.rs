@@ -135,17 +135,16 @@ pub(crate) fn verify_versions(
     report: &mut SeedReport,
 ) -> Result<(), SeedFailure> {
     let mut out = Chunked::new(store);
-    let collections = [
-        &KV,
-        &METADATA,
-        &RESOURCE_PREFERENCES,
-        &AUTHORIZED_DEPOSITORS,
+    let mut settle = |tag: u8, of| {
+        let pending = Pending::new(store, budget, DATING_TAG + tag)?;
+        settle_at_leaves(node, store, of, pending, &mut out)
+    };
+    let mut all = [
+        settle(0, &KV)?,
+        settle(1, &METADATA)?,
+        settle(2, &RESOURCE_PREFERENCES)?,
+        settle(3, &AUTHORIZED_DEPOSITORS)?,
     ];
-    let mut all = Vec::with_capacity(collections.len());
-    for (tag, of) in (DATING_TAG..).zip(collections) {
-        let pending = Pending::new(store, budget, tag)?;
-        all.push(settle_at_leaves(node, store, of, pending, &mut out)?);
-    }
     let read = scan_back(node, rewrite_scan, threads, &mut all)?;
     for one in &mut all {
         one.tally.scan_versions = read;
@@ -160,9 +159,7 @@ pub(crate) fn verify_versions(
             write_entry(of, &key, &value, dating, &mut out, tally)
         })?;
     }
-    let Ok([kv, metadata, preferences, depositors]) = <[_; 4]>::try_from(all) else {
-        unreachable!("one dating per collection")
-    };
+    let [kv, metadata, preferences, depositors] = all;
     out.flush()?;
     report.kv_versions_confirmed += kv.tally.versions_confirmed;
     report.kv_versions_corrected += kv.tally.versions_corrected;
