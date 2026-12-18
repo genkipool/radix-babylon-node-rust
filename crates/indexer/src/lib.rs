@@ -16,10 +16,10 @@ pub use pipeline::{
 use radix_common::prelude::*;
 use radixd_index_store::kv_entry_value;
 use radixd_index_store::{
-    Batch, CREATION_ORDER_UNKNOWN, Store, Table, blueprint_type_key, decode_nf_entry,
-    entity_vault_value, nf_data_key, nf_data_value, nf_entry_value, nf_location_value,
-    nf_mint_order_key, nf_mint_value, nf_order_key, nf_order_value, vault_balance_value,
-    vault_history_key,
+    Batch, CREATION_ORDER_UNKNOWN, SUPPLY_FROM_GENESIS, Store, Table, blueprint_type_key,
+    decode_nf_entry, entity_vault_value, nf_data_key, nf_data_value, nf_entry_value,
+    nf_location_value, nf_mint_order_key, nf_mint_value, nf_order_key, nf_order_value,
+    vault_balance_value, vault_history_key,
 };
 use radixd_ingest::{
     Ancestry, AncestryError, ChangeError, FeeError, blueprint_type_writes, burned_ids,
@@ -27,9 +27,10 @@ use radixd_ingest::{
     nf_data_writes, nf_id_type_writes, non_fungible_changes, non_fungible_vault_changes,
     schema_writes, tip_paid, vault_creation_order, vault_id_changes,
 };
-use radixd_ingest::{KvWrite, kv_type_writes, kv_writes};
+use radixd_ingest::{KvWrite, Supply, SupplyError, kv_type_writes, kv_writes};
 use radixd_ledger_types::LedgerTransactionReceipt;
 
+mod supply;
 mod transaction;
 use lockers::bad;
 use transaction::index_one;
@@ -47,6 +48,8 @@ pub enum IndexError {
     },
     /// Nothing to index.
     Empty,
+    /// A resource's mints and burns that do not add up (see [`SupplyError`]).
+    Supply(u64, SupplyError),
     /// The store did not read (an `nf_entry` row), or held a malformed one.
     Store(u64, String),
     /// A substate the receipt wrote does not decode as its partition's (a package's code).
@@ -69,6 +72,10 @@ struct NfEntries<'a> {
     meta_counts: HashMap<NodeId, u64>,
     /// Account lockers' entries, stores and vaults learned in this stretch.
     lockers: lockers::Lockers,
+    /// Each resource's supply totals after this stretch so far.
+    supplies: HashMap<NodeId, Supply>,
+    /// Whether the index holds supply totals from genesis (else none are written).
+    supply_known: bool,
 }
 
 impl NfEntries<'_> {
@@ -185,6 +192,8 @@ pub fn stretch_batch(
         meta_keys: HashSet::new(),
         meta_counts: HashMap::new(),
         lockers: lockers::Lockers::default(),
+        supplies: HashMap::new(),
+        supply_known: supply::known(store, &mut batch, *first)?,
     };
     for (expected, (version, receipt)) in (*first..).zip(receipts) {
         if *version != expected {

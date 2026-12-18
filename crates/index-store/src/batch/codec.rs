@@ -136,6 +136,12 @@ pub fn blueprint_type_key(package: &[u8], blueprint: &str, type_name: &str) -> V
     [package, blueprint.as_bytes(), &[0], type_name.as_bytes()].concat()
 }
 
+/// The `checkpoint` key, empty value, set when `resource_supply` holds every resource's totals
+/// from genesis: the index was filled from the first transaction, or a seed read every receipt
+/// back to genesis. Without it supply rows are not written (a total from part of the ledger would
+/// be wrong) and entity details read the supply from the resource's own state.
+pub const SUPPLY_FROM_GENESIS: &[u8] = b"supply_from_genesis";
+
 /// A mint whose receipt is not there to tell its place among that transaction's mints.
 pub const MINT_PLACE_UNKNOWN: u32 = u32::MAX;
 

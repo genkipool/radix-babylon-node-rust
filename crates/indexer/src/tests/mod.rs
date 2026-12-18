@@ -7,6 +7,7 @@ mod ids;
 mod kv;
 mod malformed_rows;
 mod mints_data;
+mod supply;
 
 fn empty_receipt() -> LedgerTransactionReceipt {
     LedgerTransactionReceipt {

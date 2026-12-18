@@ -51,6 +51,7 @@ use crate::details::{
 use crate::minted::minted_count;
 use crate::nf_data::{DataError, id_type_name, substitution_schema};
 use crate::sbor_json::programmatic_json_named;
+use crate::supply::{put_supply, supply_at};
 
 mod roles;
 mod state_json;
@@ -245,7 +246,9 @@ fn fungible_details(store: &Store, node: &NodeId, at: u64) -> Result<Value, Data
         let divisibility: u8 = field(&row).ok_or(DataError::Malformed)?;
         details["divisibility"] = json!(divisibility);
     }
-    if let Some(row) = substate_at(store, node, MAIN_FIELDS, &[1], at)? {
+    if let Some(supply) = supply_at(store, node, at)? {
+        put_supply(&mut details, supply)?;
+    } else if let Some(row) = substate_at(store, node, MAIN_FIELDS, &[1], at)? {
         let supply: Decimal = field(&row).ok_or(DataError::Malformed)?;
         details["total_supply"] = json!(supply.to_string());
     }
@@ -268,6 +271,10 @@ fn non_fungible_details(store: &Store, node: &NodeId, at: u64) -> Result<Value, 
         let fields: MutableFields = field(&row).ok_or(DataError::Malformed)?;
         details["non_fungible_data_mutable_fields"] =
             json!(fields.mutable_field_index.keys().collect::<Vec<_>>());
+    }
+    if let Some(supply) = supply_at(store, node, at)? {
+        put_supply(&mut details, supply)?;
+        return Ok(details);
     }
     let minted = minted_count(store, node, at).map_err(|_| DataError::Malformed)?;
     details["total_minted"] = json!(minted.to_string());

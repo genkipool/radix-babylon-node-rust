@@ -2,12 +2,12 @@
 
 mod codec;
 pub use codec::{
-    CREATION_ORDER_UNKNOWN, MINT_PLACE_UNKNOWN, blueprint_type_key, decode_entity_vault,
-    decode_kv_entry, decode_nf_data, decode_nf_entry, decode_nf_location, decode_nf_mint,
-    decode_nf_mint_order_key, decode_nf_order_value, decode_vault_balance, entity_vault_value,
-    kv_entry_value, nf_data_key, nf_data_value, nf_entry_value, nf_location_value,
-    nf_mint_order_key, nf_mint_value, nf_order_key, nf_order_value, package_blueprint_touch_key,
-    substate_key, vault_balance_value, vault_history_key,
+    CREATION_ORDER_UNKNOWN, MINT_PLACE_UNKNOWN, SUPPLY_FROM_GENESIS, blueprint_type_key,
+    decode_entity_vault, decode_kv_entry, decode_nf_data, decode_nf_entry, decode_nf_location,
+    decode_nf_mint, decode_nf_mint_order_key, decode_nf_order_value, decode_vault_balance,
+    entity_vault_value, kv_entry_value, nf_data_key, nf_data_value, nf_entry_value,
+    nf_location_value, nf_mint_order_key, nf_mint_value, nf_order_key, nf_order_value,
+    package_blueprint_touch_key, substate_key, vault_balance_value, vault_history_key,
 };
 
 /// The tables (one RocksDB column family each).
@@ -32,6 +32,7 @@ pub enum Table {
     VaultResource,
     /// `epoch_start` → state version (8 bytes, big-endian) ‖ state, transaction and receipt roots
     /// (32 each): where stream verification restarts after a restart.
+    /// [`SUPPLY_FROM_GENESIS`] → empty.
     Checkpoint,
     /// state version (8, big-endian) of a round update → epoch (8) ‖ round (8) ‖ proposer
     /// timestamp in ms (8, signed), big-endian: every round the index has taken, so an earlier
@@ -172,6 +173,10 @@ pub enum Table {
     /// code hash (32) → original code: each code once, whatever packages hold it (the hash is
     /// the code's). The Gateway's `package_code_history.code`.
     PackageCode,
+    /// resource (30) ‖ state version (8, big-endian) → the resource's attos minted and burned
+    /// from genesis through that transaction (32 ‖ 32, little-endian; see
+    /// `radixd_ingest::Supply`): the Gateway's `resource_entity_supply_history`.
+    ResourceSupply,
     /// tag (1) ‖ key → value: entries a seed is still checking that no longer fit its memory
     /// budget (see `radixd_state_seed`'s pending maps). Empty outside a seed, and emptied when
     /// the seed ends.
@@ -179,7 +184,7 @@ pub enum Table {
 }
 
 impl Table {
-    pub const ALL: [Self; 45] = [
+    pub const ALL: [Self; 46] = [
         Self::EntityTx,
         Self::TxFee,
         Self::VaultBalance,
@@ -224,6 +229,7 @@ impl Table {
         Self::PackageBlueprintTouch,
         Self::PackageCodeTouch,
         Self::PackageCode,
+        Self::ResourceSupply,
         Self::SeedPending,
     ];
 
@@ -275,6 +281,7 @@ impl Table {
             Self::PackageBlueprintTouch => "package_blueprint_touch",
             Self::PackageCodeTouch => "package_code_touch",
             Self::PackageCode => "package_code",
+            Self::ResourceSupply => "resource_supply",
             Self::SeedPending => "seed_pending",
         }
     }

@@ -263,6 +263,10 @@ fn store_with_swept_rows(dir: &std::path::Path) -> (Store, Vec<(Table, Vec<u8>)>
         (Table::MetadataEntry, versioned(m, 33)),
         (Table::NfData, versioned(n, 31)),
         (Table::NfData, versioned(n, 32)),
+        (Table::ResourceSupply, versioned(&[3u8; 30], 12)),
+        (Table::ResourceSupply, versioned(&[3u8; 30], 30)),
+        (Table::ResourceSupply, versioned(&[3u8; 30], 50)),
+        (Table::ResourceSupply, versioned(&[4u8; 30], 31)),
         (Table::TxFee, 10u64.to_be_bytes().to_vec()),
         (Table::TxFee, 31u64.to_be_bytes().to_vec()),
         (Table::TxFee, 32u64.to_be_bytes().to_vec()),
@@ -275,6 +279,7 @@ fn store_with_swept_rows(dir: &std::path::Path) -> (Store, Vec<(Table, Vec<u8>)>
         (Table::KvEntry, versioned(x, 5)),
         (Table::KvEntry, versioned(x, 20)),
         (Table::NfData, versioned(n, 31)),
+        (Table::ResourceSupply, versioned(&[3u8; 30], 12)),
     ];
     (store, stale)
 }
@@ -297,8 +302,8 @@ fn a_small_limit_sweeps_the_same_rows_over_several_calls_and_goes_round_again() 
     let (store, stale) = store_with_swept_rows(dir.path());
     let mut sweep = Sweep::default();
     let mut found = Vec::new();
-    // 13 swept keys, read 2 a call with one read again where each piece ends: x's run is split.
-    for _ in 0..12 {
+    // 17 swept keys, read 2 a call with one read again where each piece ends: x's run is split.
+    for _ in 0..16 {
         found.extend(sweep.next(&store, 32, 2).unwrap());
     }
     found.dedup();
@@ -309,7 +314,7 @@ fn a_small_limit_sweeps_the_same_rows_over_several_calls_and_goes_round_again() 
         batch.delete(table, key);
     }
     store.commit(&batch).unwrap();
-    for _ in 0..12 {
+    for _ in 0..16 {
         assert!(sweep.next(&store, 32, 2).unwrap().is_empty());
     }
 }

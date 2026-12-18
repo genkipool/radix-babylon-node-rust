@@ -7,8 +7,9 @@
 //! row it found before:
 //! - `vault_history`: through `history_by_version`, each vault keeps its last row at or before
 //!   the floor.
-//! - `kv_entry`, `metadata_entry`, `nf_data` (versioned rows, one run per entry, versions
-//!   ascending): a row goes when a later row of the same entry is at or before the floor.
+//! - `kv_entry`, `metadata_entry`, `nf_data`, `resource_supply` (versioned rows, one run per
+//!   entry, versions ascending): a row goes when a later row of the same entry is at or before
+//!   the floor.
 //! - `entity_tx`: a row before the floor goes (a read at a version only looks at the rows after
 //!   it).
 //! - `tx_fee`: a row before the floor goes.
@@ -29,12 +30,13 @@ const fn swept_after(table: Table) -> Table {
         Table::EntityTx => Table::KvEntry,
         Table::KvEntry => Table::MetadataEntry,
         Table::MetadataEntry => Table::NfData,
+        Table::NfData => Table::ResourceSupply,
         _ => Table::EntityTx,
     }
 }
 
 /// How many tables the sweep walks.
-const SWEPT: usize = 4;
+const SWEPT: usize = 5;
 
 /// The round rows, at most `limit`, that a window of `window` versions behind `cursor` no
 /// longer needs: all those before the last one at or before `cursor - window`, which still

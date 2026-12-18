@@ -16,6 +16,7 @@ mod nf_changes;
 mod nf_schema;
 mod package_code;
 mod substates;
+mod supply;
 
 pub use account_rules::{
     AUTHORIZED_DEPOSITORS_PARTITION, AccountRuleWrite, RESOURCE_PREFERENCES_PARTITION,
@@ -57,6 +58,7 @@ pub use substates::{
     ROYALTY_FIELDS_PARTITION, SubstateWrite, TYPE_INFO_PARTITION, blueprint_touches, kept,
     substate_key_bytes, substate_writes,
 };
+pub use supply::{Supply, SupplyError, supply_changes, token_string};
 
 /// The event a fungible vault emits when it pays a fee at finalization (radix-engine
 /// `blueprints/resource/events/fungible_vault.rs`), mirrored so it decodes the same.

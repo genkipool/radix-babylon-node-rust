@@ -31,6 +31,7 @@ pub mod sbor_json;
 pub mod serve;
 pub mod shapes;
 pub mod status;
+pub mod supply;
 #[cfg(test)]
 mod support_tests;
 pub mod validation;

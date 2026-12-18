@@ -7,11 +7,12 @@ mod batch;
 mod store;
 
 pub use batch::{
-    Batch, CREATION_ORDER_UNKNOWN, MINT_PLACE_UNKNOWN, Table, blueprint_type_key,
-    decode_entity_vault, decode_kv_entry, decode_nf_data, decode_nf_entry, decode_nf_location,
-    decode_nf_mint, decode_nf_mint_order_key, decode_nf_order_value, decode_vault_balance,
-    entity_vault_value, kv_entry_value, nf_data_key, nf_data_value, nf_entry_value,
-    nf_location_value, nf_mint_order_key, nf_mint_value, nf_order_key, nf_order_value,
-    package_blueprint_touch_key, substate_key, vault_balance_value, vault_history_key,
+    Batch, CREATION_ORDER_UNKNOWN, MINT_PLACE_UNKNOWN, SUPPLY_FROM_GENESIS, Table,
+    blueprint_type_key, decode_entity_vault, decode_kv_entry, decode_nf_data, decode_nf_entry,
+    decode_nf_location, decode_nf_mint, decode_nf_mint_order_key, decode_nf_order_value,
+    decode_vault_balance, entity_vault_value, kv_entry_value, nf_data_key, nf_data_value,
+    nf_entry_value, nf_location_value, nf_mint_order_key, nf_mint_value, nf_order_key,
+    nf_order_value, package_blueprint_touch_key, substate_key, vault_balance_value,
+    vault_history_key,
 };
 pub use store::{Applied, MEMTABLE_BUDGET, Row, Store, StoreError, WAL_BUDGET};

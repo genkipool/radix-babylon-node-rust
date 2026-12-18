@@ -277,7 +277,7 @@ fn genesis_entity_details_answer_as_the_mainnet_gateway() {
     let (cases, items, differences) = seen.recv().unwrap();
     assert_eq!((cases, items), (12, 182));
     // Not served yet (listed in the F2 log as pending): packages' code, schemas and blueprints,
-    // resources' native details and supply counters, the consensus manager's and transaction
+    // resources' native details, the consensus manager's and transaction
     // tracker's details. Pinned by field and count: anything else, or more of these, fails;
     // serving one of them means removing it here.
     let pending = |d: &&String| {
@@ -291,9 +291,6 @@ fn genesis_entity_details_answer_as_the_mainnet_gateway() {
             ".details.code_hash_hex",
             ".details.blueprints",
             ".details.native_resource_details",
-            ".details.total_supply",
-            ".details.total_minted",
-            ".details.total_burned",
         ]
         .contains(&field)
             || (field == ".details"
@@ -301,7 +298,7 @@ fn genesis_entity_details_answer_as_the_mainnet_gateway() {
     };
     let other: Vec<&String> = differences.iter().filter(|d| !pending(d)).collect();
     assert_eq!(other, Vec::<&String>::new());
-    assert_eq!(differences.len(), 232);
+    assert_eq!(differences.len(), 208);
 }
 
 /// Where two JSON values differ, one line per path (an object's keys in either, an array's
