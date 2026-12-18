@@ -64,7 +64,7 @@ Every phase closes only when the full QA (`scripts/qa/all.sh`) is green.
 Still open in F1: the 7-day endurance runs with an 8 GB and a 4.5 GB memory limit, and a 24 h
 memory sample with swap.
 
-### F2 and F3 (branch `f2`; F2 review passed 18 Dec 2026, F3 in progress)
+### F2 and the start of F3 (branch `f2`, closed 18 Dec 2026 at tag `f2-closed`; F3 continues on branch `f3`)
 - Ledger stream reader with verification of hashes and signatures; fees, tips, fungible and
   non-fungible balances identical to the node's, from genesis.
 - Index store, indexer and sync pipeline; seeding the indexes from a node's state (a mainnet seed
@@ -100,6 +100,6 @@ memory sample with swap.
   default), so heavy requests can no longer take every core from the node: under a heavy load,
   with 4 threads, 4.1 cores and 115 MiB instead of 7.7 cores and 352 MiB, at the cost of a third
   of that route's requests per second.
-- F3, heavy routes first: index lookups reuse one iterator per request; `state/entity/details`
+- F3 (branch `f3`), heavy routes first: index lookups reuse one iterator per request; `state/entity/details`
   with 20 addresses serves 18 % more requests per second (p99 84 → 71 ms), a large account 25 %
   more and `state/key-value-store/keys` 55 % more.

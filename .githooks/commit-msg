@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# A closed phase's branch takes no more work (docs/BRANCHES.md).
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+exec ./scripts/qa/phase-branch.sh --message "$1"

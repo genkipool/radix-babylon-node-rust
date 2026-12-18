@@ -10,10 +10,12 @@ administración.
 > añade una CLI de operación, un socket de administración y un servidor MCP para agentes de IA. No
 > está auditado. No lo uses en un validador ni en un nodo que no puedas permitirte resincronizar.
 
-**Estado (diciembre de 2026):** F1 está terminada y es lo que contiene `main`. F2 (índices) pasó
-su revisión y F3 (la API compatible con el Gateway) está en curso en la rama [`f2`](../../tree/f2),
-que ya sirve las rutas de estado del Gateway desde su propio índice junto a un nodo completo de
-mainnet. La [hoja de ruta](ROADMAP.es.md) detalla las rutas, las mediciones y lo que falta.
+**Estado (diciembre de 2026):** F1 está terminada y es lo que contiene `main`. F2 (índices y las
+primeras rutas compatibles con el Gateway) está cerrada en la rama
+[`f2`](../../tree/f2); ya sirve las rutas de estado del Gateway desde su propio índice junto a un
+nodo completo de mainnet. F3 (el resto de la API compatible con el Gateway) está en curso en la rama
+[`f3`](../../tree/f3). Cada fase tiene su propia rama ([docs/BRANCHES.es.md](docs/BRANCHES.es.md));
+la [hoja de ruta](ROADMAP.es.md) detalla las rutas, las mediciones y lo que falta.
 
 ## Qué da F1
 
@@ -91,6 +93,7 @@ aviso, pero nunca se rechazan.
 
 ```sh
 git config core.hooksPath .githooks   # pre-commit: secretos, datos personales, ficheros rastreados, formato
+                                      # commit-msg: nada de trabajo en una fase cerrada (docs/BRANCHES.es.md)
 ```
 
 ## Licencia

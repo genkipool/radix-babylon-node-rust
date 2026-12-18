@@ -9,10 +9,12 @@ later without the JVM. The same binary, invoked as `radix-cli`, is the administr
 > gives it an operator CLI, an admin socket and an MCP server for AI agents. It has not been
 > audited. Do not run it on a validator or on any node you cannot afford to resync.
 
-**Status (December 2026):** F1 is done and is what `main` holds. F2 (indexes) passed its review
-and F3 (the Gateway-compatible API) is in progress on the [`f2`](../../tree/f2) branch, which
-already serves the Gateway's state routes from its own index next to a mainnet full node. See the
-[roadmap](ROADMAP.md) for the routes, measurements and what is still missing.
+**Status (December 2026):** F1 is done and is what `main` holds. F2 (indexes and the first
+Gateway-compatible routes) is closed on branch [`f2`](../../tree/f2); it
+already serves the Gateway's state routes from its own index next to a mainnet full node. F3 (the
+rest of the Gateway-compatible API) is in progress on branch [`f3`](../../tree/f3). Each phase
+has its own branch ([docs/BRANCHES.md](docs/BRANCHES.md)); the [roadmap](ROADMAP.md) lists the
+routes, measurements and what is still missing.
 
 ## What F1 gives
 
@@ -88,6 +90,7 @@ Any key can be overridden with `RADIXD_<SECTION>__<KEY>`, e.g. `RADIXD_IROH__SER
 
 ```sh
 git config core.hooksPath .githooks   # pre-commit: secrets, personal data, tracked files, format
+                                      # commit-msg: no work on a closed phase (docs/BRANCHES.md)
 ```
 
 ## Licence

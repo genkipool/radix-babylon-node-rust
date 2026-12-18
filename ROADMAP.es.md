@@ -64,7 +64,7 @@ Una fase solo se cierra con la QA completa (`scripts/qa/all.sh`) en verde .
 Pendiente de F1: las pruebas de resistencia de 7 días con límites de 8 GB y 4,5 GB, y un muestreo
 de memoria de 24 h contando el swap.
 
-### F2 y F3 (rama `f2`; revisión de F2 aprobada el 18-dic-2026, F3 en curso)
+### F2 y el comienzo de F3 (rama `f2`, cerrada el 18-dic-2026 en la etiqueta `f2-closed`; F3 sigue en la rama `f3`)
 - Lector del *stream* del ledger con verificación de hashes y firmas; comisiones, propinas y saldos
   fungibles y no fungibles idénticos a los del nodo desde la génesis.
 - Almacén de índices, indexador y *pipeline* de sincronización; siembra de los índices desde el
@@ -100,6 +100,6 @@ de memoria de 24 h contando el swap.
   la mitad de los núcleos), así que las peticiones pesadas ya no pueden quitarle todos los núcleos
   al nodo: con 4 hilos y carga pesada, 4,1 núcleos y 115 MiB en vez de 7,7 núcleos y 352 MiB, a
   cambio de un tercio de las peticiones por segundo de esa ruta.
-- F3, primero las rutas pesadas: las búsquedas en el índice reutilizan un iterador por petición;
+- F3 (rama `f3`), primero las rutas pesadas: las búsquedas en el índice reutilizan un iterador por petición;
   `state/entity/details` con 20 direcciones atiende un 18 % más de peticiones por segundo (p99
   84 → 71 ms), una cuenta grande un 25 % más y `state/key-value-store/keys` un 55 % más.
