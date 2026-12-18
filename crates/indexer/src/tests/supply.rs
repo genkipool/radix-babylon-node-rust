@@ -1,5 +1,6 @@
 //! `resource_supply` rows: a resource's running totals, carried across stretches through the
-//! index. Simulated events; the mainnet genesis check is in `tests/supply_from_genesis.rs`.
+//! index. Simulated events; mainnet's genesis is checked against its Gateway in
+//! `genesis_entity_details_answer_as_the_mainnet_gateway` (api-compat).
 use radix_common::math::U256;
 use radix_engine_interface::api::ModuleId;
 use radix_engine_interface::types::{Emitter, EventTypeIdentifier};

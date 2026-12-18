@@ -94,6 +94,10 @@ pub(super) fn check_and_derive(
     })?;
     verify_step(report, "mint order", |_| write_mint_order(store))?;
     verify_step(report, "history base", |_| write_history_base(store))?;
+    verify_step(report, "supply totals", |r| {
+        r.supply = seed_supply(node, store, r.tip, scan_threads(threads))?;
+        Ok(())
+    })?;
     report.verify_time = started.elapsed();
 
     let started = Instant::now();

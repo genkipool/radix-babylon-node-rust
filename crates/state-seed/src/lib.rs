@@ -46,6 +46,8 @@ mod pending;
 pub use pending::DEFAULT_PENDING_BUDGET;
 mod report;
 mod rows;
+mod supply_seed;
+pub use supply_seed::{SupplySeed, seed_supply};
 mod versions;
 use history::*;
 use mints::*;

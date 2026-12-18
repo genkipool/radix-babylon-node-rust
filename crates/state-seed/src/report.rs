@@ -211,6 +211,8 @@ pub struct SeedReport {
     pub codes_kept: u64,
     pub code_bytes: u64,
     pub codes_missing: u64,
+    /// Resources' supply totals summed from every receipt (see `supply_seed`).
+    pub supply: SupplySeed,
     /// Global entities, each dated by its `TypeInfo`'s leaf (its creation).
     pub global_entities: u64,
     /// Substates entity details read (`substate`), each dated by its leaf.

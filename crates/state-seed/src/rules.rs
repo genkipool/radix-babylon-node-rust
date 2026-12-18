@@ -59,6 +59,8 @@ pub enum SeedError {
     Tree(String),
     /// A stored receipt that does not decode.
     Receipt(String),
+    /// At this version, a mint or burn event that does not decode or totals no ledger holds.
+    Supply(u64, radixd_ingest::SupplyError),
 }
 
 /// The node, partition and sort key of a `substates` key.

@@ -58,6 +58,7 @@ mod mints;
 mod receipts;
 mod receipts_scan;
 mod seed;
+mod supply;
 
 use builder::*;
 
@@ -264,7 +265,8 @@ fn assert_verify_steps(report: &radixd_state_seed::SeedReport) {
             "blueprint order",
             "code order",
             "mint order",
-            "history base"
+            "history base",
+            "supply totals"
         ]
     );
     if cfg!(target_os = "linux") {
