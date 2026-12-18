@@ -21,6 +21,7 @@ Versión en inglés: [OFFICIAL-ISSUES.md](OFFICIAL-ISSUES.md).
 | G3 | Gateway | El paquete Package en `state_version` 1 da 500 | No se imita (ver entrada) |
 | G4 | Gateway | Una dirección `account_` cuyos datos no miden 30 bytes da 500 (según el código, también una `identity_`) | 404 `EntityNotFoundError`, como cualquier dirección que no nombra nada |
 | G5 | Gateway | Un JSON anidado 32 niveles (o un error a esa profundidad) da 500 salvo que venga otro error menos profundo | 400 con todos los errores |
+| G6 | Gateway | El `total_count` de `/state/key-value-store/keys` sale mal (de más o de menos) en los almacenes donde una transacción escribió varias claves | El número de claves que dan las páginas |
 | N1 | Nodo | `MemoryLeakDetector` lanza `NullPointerException` en cada recolección con cualquier recolector que no sea G1 | Corregido en el fork del nodo |
 
 ---
@@ -135,6 +136,43 @@ cualquier otro error menos profundo, `ModelState` no es válido y el 400 lista t
 
 **`radixd`:** 400 `InvalidRequestError` con todos los errores, también el de MaxDepth, como hace
 el Gateway cuando viene otro error con ellos. `MaxDepth` es 32, como en el Gateway.
+
+## G6 · Gateway: el `total_count` de un almacén clave-valor sale mal tras una transacción que escribe varias claves
+
+**Visto:** 2026-12-18, Gateway de mainnet (v1.10.7), `/state/key-value-store/keys` en los 20
+almacenes de nuestras grabaciones de mainnet cuyo `total_count` no coincidía con el de `radixd`,
+cada uno en una `state_version` fija. Recorrimos todas las páginas en los dos.
+
+| Almacén (final de la dirección) | Claves en las páginas (Gateway = `radixd`) | `total_count` del Gateway | `total_count` de `radixd` |
+|---|---:|---:|---:|
+| `…v29ftm63mhs0` (sus 11 claves escritas por última vez en una sola transacción) | 11 | **1** | 11 |
+| `…kh9amytl05pl` | 151 | **7** | 151 |
+| `…e83secxzpc05` | 146 | **49** | 146 |
+| `…rmys0ylx3myh` | 882 | **879** | 882 |
+| `…4ua75790dgfl` | 4 | **5** | 4 |
+
+En los 20 almacenes los dos dan las mismas claves, en el mismo orden y con las mismas versiones;
+solo falla el `total_count` del Gateway, por arriba o por abajo. Los 20 tienen transacciones que
+escribieron más de una de sus claves (hasta 69 en una transacción). En los otros 20 almacenes
+grabados las cuentas coinciden.
+
+**Causa (seguida en el código, `c4ac0e5f8`):** `KeyValueStoreProcessor.ProcessChanges` añade una
+fila de `key_value_store_totals_history` **por cada clave cambiada**; una transacción que escribe N
+claves de un almacén añade N filas con la misma `from_state_version` y las cuentas parciales 1…N.
+Los dos lectores toman la fila más nueva con `ORDER BY from_state_version DESC LIMIT 1` y sin
+desempate: la consulta de la API (`KeyValueStoreQueries.cs`) y el propio cargador del ingestor
+(`ExistingKeyValueStoreTotalsHistory`). Postgres puede devolver cualquiera de las N: la API da
+entonces una cuenta parcial y, si esa transacción cierra un lote de ingesta, el lote siguiente
+continúa desde la cuenta parcial y los totales guardados quedan mal desde ahí (así puede salir
+también una cuenta de más). `EntityMetadataProcessor` lo hace bien: una fila de totales por
+entidad y versión.
+
+**Arreglo:** escribir una fila de totales por (almacén, versión), como el procesador de metadata;
+añadir `, id DESC` a los dos `ORDER BY`; recalcular una vez los totales guardados a partir de
+`key_value_store_entry_history`.
+
+**`radixd`:** `total_count` es el número de claves que tiene el almacén en esa versión
+(comprobado recorriendo todas las páginas de los 20 almacenes).
 
 ## N1 · Nodo: `MemoryLeakDetector` falla con cualquier recolector que no sea G1
 

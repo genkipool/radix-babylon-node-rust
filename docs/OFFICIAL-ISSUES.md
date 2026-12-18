@@ -21,6 +21,7 @@ Spanish version: [OFFICIAL-ISSUES.es.md](OFFICIAL-ISSUES.es.md).
 | G3 | Gateway | The Package package at `state_version` 1 gives 500 | Not imitated (see entry) |
 | G4 | Gateway | An `account_` address whose data is not 30 bytes gives 500 (by the code, an `identity_` one too) | 404 `EntityNotFoundError`, as any address that names nothing |
 | G5 | Gateway | JSON nested 32 levels deep (or an error that deep) gives 500 unless another, shallower error comes with it | 400 with every error |
+| G6 | Gateway | `/state/key-value-store/keys` `total_count` is wrong (higher or lower) for stores where one transaction wrote several keys | The number of keys the pages hold |
 | N1 | Node | `MemoryLeakDetector` throws `NullPointerException` on every GC with any collector other than G1 | Fixed in the node fork |
 
 ---
@@ -135,6 +136,41 @@ lists every error.
 
 **`radixd`:** 400 `InvalidRequestError` listing every error, the MaxDepth one included, as the
 Gateway does when another error comes with them. `MaxDepth` is 32, as at the Gateway.
+
+## G6 · Gateway: key-value store `total_count` is wrong after a transaction writes several keys
+
+**Seen:** 2026-12-18, mainnet Gateway (v1.10.7), `/state/key-value-store/keys` for the 20 stores
+of our mainnet recordings whose `total_count` differed from `radixd`'s, each asked at one fixed
+`state_version`. We walked every page on both sides.
+
+| Store (end of address) | Keys in the pages (Gateway = `radixd`) | Gateway `total_count` | `radixd` `total_count` |
+|---|---:|---:|---:|
+| `…v29ftm63mhs0` (all 11 keys last written in one transaction) | 11 | **1** | 11 |
+| `…kh9amytl05pl` | 151 | **7** | 151 |
+| `…e83secxzpc05` | 146 | **49** | 146 |
+| `…rmys0ylx3myh` | 882 | **879** | 882 |
+| `…4ua75790dgfl` | 4 | **5** | 4 |
+
+In all 20 stores both sides return the same keys, in the same order and with the same versions;
+only the Gateway's `total_count` is off, in either direction. Each of the 20 has transactions
+that wrote more than one of its keys (up to 69 in one transaction). In the other 20 recorded
+stores the counts agree.
+
+**Cause (traced in the code, `c4ac0e5f8`):** `KeyValueStoreProcessor.ProcessChanges` adds one
+`key_value_store_totals_history` row **per changed key**, so a transaction that writes N keys of a
+store adds N rows with the same `from_state_version`, holding the running counts 1…N. Both
+readers take the newest row with `ORDER BY from_state_version DESC LIMIT 1` and no tie-break:
+the API query (`KeyValueStoreQueries.cs`) and the ingester's own `ExistingKeyValueStoreTotalsHistory`.
+Postgres may return any of the N rows: the API then reports an intermediate count, and when such
+a transaction ends an ingest batch, the next batch continues from that intermediate count, so the
+stored totals stay wrong from then on (this is how a count can also end up too high).
+`EntityMetadataProcessor` does it right: one totals row per entity and state version.
+
+**Fix:** write one totals row per (store, state version), as the metadata processor does; add
+`, id DESC` to both `ORDER BY`s; recompute the stored totals once from `key_value_store_entry_history`.
+
+**`radixd`:** `total_count` is the number of keys the store holds at that version (checked against
+a walk of every page in all 20 stores).
 
 ## N1 · Node: `MemoryLeakDetector` crashes with any collector but G1
 
