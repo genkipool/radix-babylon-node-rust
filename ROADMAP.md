@@ -20,7 +20,7 @@ Every phase closes only when the full QA (`scripts/qa/all.sh`) is green.
 |---|---|---|
 | F0 | Baseline measurements of real nodes, recordings of Gateway answers, project scaffolding | ✅ |
 | F1 | `radixd` as a single binary that installs, configures and supervises a lighter Java node, with memory under control | ✅ code done; 🔄 7-day endurance runs |
-| F2 | Ingestion and indexes: read and verify the ledger stream, derive balances, vaults and NFTs, seed the indexes from a node's state | 🔄 |
+| F2 | Ingestion and indexes: read and verify the ledger stream, derive balances, vaults and NFTs, seed the indexes from a node's state | ✅ code done (branch `f2`) |
 | F3 | Gateway-compatible API (existing apps work by changing only the URL), transaction submission, public mode | 🔄 |
 | F4 | Export of the ledger history to Parquet with indexes, automatic upload to the operator's chosen storage, and an API over it | ⏳ |
 | F5 | iroh: access without certificates or open ports, P2P distribution of history segments, own relays | ⏳ |
@@ -64,7 +64,7 @@ Every phase closes only when the full QA (`scripts/qa/all.sh`) is green.
 Still open in F1: the 7-day endurance runs with an 8 GB and a 4.5 GB memory limit, and a 24 h
 memory sample with swap.
 
-### F2 and F3 (development branch, not yet published)
+### F2 and F3 (branch `f2`; F2 review passed 18 Dec 2026, F3 in progress)
 - Ledger stream reader with verification of hashes and signatures; fees, tips, fungible and
   non-fungible balances identical to the node's, from genesis.
 - Index store, indexer and sync pipeline; seeding the indexes from a node's state (a mainnet seed

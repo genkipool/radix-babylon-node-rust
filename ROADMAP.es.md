@@ -20,7 +20,7 @@ Una fase solo se cierra con la QA completa (`scripts/qa/all.sh`) en verde .
 |---|---|---|
 | F0 | Mediciones de partida de nodos reales, grabaciones de respuestas del Gateway, andamiaje | ✅ |
 | F1 | `radixd` como binario único que instala, configura y supervisa un nodo Java más ligero, con la memoria controlada | ✅ código terminado; 🔄 pruebas de resistencia de 7 días |
-| F2 | Ingesta e índices: leer y verificar el *stream* del ledger, derivar saldos, vaults y NFT, sembrar los índices desde el estado de un nodo | 🔄 |
+| F2 | Ingesta e índices: leer y verificar el *stream* del ledger, derivar saldos, vaults y NFT, sembrar los índices desde el estado de un nodo | ✅ código terminado (rama `f2`) |
 | F3 | API compatible con el Gateway (las apps funcionan cambiando solo la URL), envío de transacciones, modo público | 🔄 |
 | F4 | Exportación del historial a Parquet con índices, subida automática al almacenamiento que elija cada operador y una API sobre ella | ⏳ |
 | F5 | iroh: acceso sin certificados ni puertos abiertos, distribución P2P de segmentos del historial, relés propios | ⏳ |
@@ -64,7 +64,7 @@ Una fase solo se cierra con la QA completa (`scripts/qa/all.sh`) en verde .
 Pendiente de F1: las pruebas de resistencia de 7 días con límites de 8 GB y 4,5 GB, y un muestreo
 de memoria de 24 h contando el swap.
 
-### F2 y F3 (rama de desarrollo, aún sin publicar)
+### F2 y F3 (rama `f2`; revisión de F2 aprobada el 18-dic-2026, F3 en curso)
 - Lector del *stream* del ledger con verificación de hashes y firmas; comisiones, propinas y saldos
   fungibles y no fungibles idénticos a los del nodo desde la génesis.
 - Almacén de índices, indexador y *pipeline* de sincronización; siembra de los índices desde el
