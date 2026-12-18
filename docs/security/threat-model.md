@@ -66,8 +66,8 @@ tests that do not read the zstd corpus) and its balance arithmetic under Kani.
 
 In F2 the same deterministic tests cover the N10a pages (`ledger-source`), the receipts and the
 substates and events inside them (`ingest`), and the request bodies of the Gateway-compatible API
-(`api-compat`, 1 000 000 cases checked in 33 s). The coverage-guided job for the SBOR decoding is
-not set up yet: it is still pending in F2.
+(`api-compat`, 1 000 000 cases checked in 33 s); the coverage-guided targets above run on top of
+them.
 
 ## Rules that hold from now on
 

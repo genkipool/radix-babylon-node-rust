@@ -70,8 +70,8 @@ pruebas que no leen el corpus zstd) y su aritmética de saldos bajo Kani.
 
 En F2 las mismas pruebas deterministas cubren las páginas N10a (`ledger-source`), los recibos y
 los *substates* y eventos que contienen (`ingest`) y los cuerpos de petición de la API compatible
-con el Gateway (`api-compat`, 1 000 000 de casos comprobados en 33 s). El trabajo guiado por
-cobertura para la decodificación SBOR aún no está montado: sigue pendiente en F2.
+con el Gateway (`api-compat`, 1 000 000 de casos comprobados en 33 s); los objetivos guiados por
+cobertura de arriba corren además de ellas.
 
 ## Reglas vigentes desde ahora
 
