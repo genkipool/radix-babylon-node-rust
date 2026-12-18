@@ -7,7 +7,9 @@
 //! as before, for comparisons.
 //!
 //! Every minute it prints a tab-separated line: UTC time, index version, how far the index's
-//! round is behind the clock (s), versions indexed that minute, RSS and peak RSS (MiB), index
+//! round is behind the clock (s; mainnet commits about every 3 s, so the node itself shows
+//! some 3 s here), versions the index is behind the node's top read at the same moment
+//! (`-1` when the node does not answer), versions indexed that minute, RSS and peak RSS (MiB), index
 //! size on disk (MiB), sync errors so far, the index's memtables (MiB) and whether the API sees
 //! the index level with the node (1/0). A sync error is logged and retried after 5 s: the test
 //! is how it holds up, not how it stops.
@@ -70,6 +72,30 @@ fn utc_now() -> String {
         rem % 3600 / 60,
         rem % 60
     )
+}
+
+/// The node's committed top, from its Core API (`/core/status/network-status`).
+fn node_version(agent: &ureq::Agent, core_api: &str, network: &str) -> Option<u64> {
+    let url = format!(
+        "{}/core/status/network-status",
+        core_api.trim_end_matches('/')
+    );
+    let body = format!(r#"{{"network":"{network}"}}"#);
+    let mut response = agent
+        .post(&url)
+        .header("Content-Type", "application/json")
+        .send(body.as_str())
+        .ok()?;
+    let bytes = response
+        .body_mut()
+        .with_config()
+        .limit(1 << 16)
+        .read_to_vec()
+        .ok()?;
+    let json: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    json.get("current_state_identifier")?
+        .get("state_version")?
+        .as_u64()
 }
 
 fn serve(store: Arc<Store>, network: NetworkDefinition, port: u16, node_tip: Option<Arc<NodeTip>>) {
@@ -151,7 +177,8 @@ fn main() -> Result<(), String> {
             node_tip.clone(),
             dir.clone(),
         );
-        std::thread::spawn(move || lines(&store, &errors, node_tip.as_deref(), &dir, end));
+        let node = (core_api.clone(), network.clone());
+        std::thread::spawn(move || lines(&store, &errors, node_tip.as_deref(), &dir, &node, end));
     }
     let keep_going = || Instant::now() < end;
     let on_top = |top: radixd_sync::NodeTop| {
@@ -180,9 +207,20 @@ fn main() -> Result<(), String> {
 }
 
 /// The minute lines, until `end`.
-fn lines(store: &Store, errors: &AtomicU64, node_tip: Option<&NodeTip>, dir: &Path, end: Instant) {
+fn lines(
+    store: &Store,
+    errors: &AtomicU64,
+    node_tip: Option<&NodeTip>,
+    dir: &Path,
+    (core_api, network): &(String, String),
+    end: Instant,
+) {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(5)))
+        .build()
+        .into();
     println!(
-        "utc\tversion\tbehind_s\tversions_min\trss_mib\tpeak_mib\tindex_mib\terrors\tmemtable_mib\tlevel"
+        "utc\tversion\tbehind_s\tnode_lag\tversions_min\trss_mib\tpeak_mib\tindex_mib\terrors\tmemtable_mib\tlevel"
     );
     let mut previous: Option<u64> = None;
     let mut next_line = Instant::now();
@@ -195,9 +233,13 @@ fn lines(store: &Store, errors: &AtomicU64, node_tip: Option<&NodeTip>, dir: &Pa
             .ok()
             .flatten()
             .map_or(-1, |ms| (now - ms) / 1000);
+        // Read after the index, so a version committed meanwhile shows as lag, never as lead.
+        let node_lag = node_version(&agent, core_api, network).map_or(-1, |top| {
+            i64::try_from(top.saturating_sub(version)).unwrap_or(i64::MAX)
+        });
         let level = node_tip.is_some_and(|t| t.level_with(version, now));
         println!(
-            "{}\t{version}\t{behind_s}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            "{}\t{version}\t{behind_s}\t{node_lag}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
             utc_now(),
             previous.map_or(0, |p| version.saturating_sub(p)),
             status_kib("VmRSS:") / 1024,
