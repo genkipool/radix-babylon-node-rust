@@ -1,0 +1,138 @@
+# Arquitectura
+
+[English](ARCHITECTURE.md) · [Índice de la documentación](README.es.md)
+
+Esta página describe `radixd` tal como está en la rama `f3` (Bloque A de la hoja de ruta: el nodo
+Java oficial sigue funcionando y `radixd` sustituye al Babylon Gateway a su lado). Todos los
+puertos y rutas de abajo son los valores por defecto. Los ajustes de radixd están en
+`radixd.toml`; los puertos del nodo Java están en el `.config` del nodo, y `radix-cli api set` los
+cambia.
+
+## Procesos
+
+Un solo binario con dos nombres: `radixd` (el servicio) y `radix-cli` (las órdenes del operador).
+`radixd run` es el servicio bajo systemd. Arranca el nodo Java como proceso hijo, lo vigila, llena
+y sigue el índice y sirve las APIs.
+
+```mermaid
+flowchart LR
+    subgraph host["Una máquina, usuario del nodo"]
+        direction LR
+        cli["radix-cli<br/>(órdenes del operador)"]
+        mcp["radix-cli mcp<br/>(agente de IA, stdio)"]
+        subgraph svc["radixd run (servicio systemd)"]
+            sup["supervisor"]
+            sync["sync: sigue el stream"]
+            store[("índice<br/>RocksDB")]
+            api["API compatible con el Gateway"]
+            met["métricas"]
+            adm["socket de administración"]
+        end
+        java["nodo Java<br/>fork de babylon-node"]
+        db[("ledger del nodo<br/>RocksDB")]
+        seed["siembra<br/>(proceso hijo, una vez)"]
+    end
+    peers(["otros nodos Radix"])
+
+    sup -- "arranca, para, comprueba la salud" --> java
+    java --- db
+    java <-- "P2P 30000" --> peers
+    sync -- "páginas del stream N10a<br/>Core API" --> java
+    sync -- "lotes verificados" --> store
+    seed -. "secundaria de solo lectura" .-> db
+    seed -. "primeras filas de un índice vacío" .-> store
+    api -- "lee" --> store
+    met -- "añade las métricas del nodo" --> java
+    cli -- "peticiones" --> adm
+    mcp -- "peticiones" --> adm
+```
+
+| Pieza | Código | Qué hace |
+|---|---|---|
+| supervisor | `crates/supervisor` | Decide cuándo arrancar, reiniciar y parar el nodo Java. Lee la salud del nodo en la System API. Al parar, espera hasta 60 s antes de matar el nodo. |
+| sync | `crates/sync`, `crates/ledger-source` | Lee el ledger del nodo como páginas del stream N10a. La descarga, las comprobaciones y la indexación se solapan. |
+| comprobación y decodificación | `crates/ledger-types`, `crates/ingest` | Decodifica cada recibo (SBOR) y comprueba cada página con las pruebas firmadas por los validadores antes de indexar nada. |
+| indexador | `crates/indexer`, `crates/index-store` | Convierte los recibos verificados en un lote de filas del índice. El lote y el cursor se escriben en una sola escritura atómica de RocksDB, así que una caída nunca deja medio lote. |
+| siembra | `crates/state-seed` | Llena un índice vacío desde la base del propio nodo en su versión actual (medido en mainnet: 1 h 41 min, pico de 2,2 GiB), en vez de reproducir el ledger desde la génesis. Corre una vez, en un proceso hijo, y abre la base del nodo en solo lectura. |
+| API compatible con el Gateway | `crates/api-compat` | Responde las rutas de lectura del Gateway (`/status/*`, `/state/*`, `/transaction/construction`) desde el índice, con el JSON exacto del Gateway. |
+| administración | `crates/admin-core`, `crates/mcp`, `crates/cli` | `radix-cli` y el servidor MCP envían peticiones por el socket de administración. El servicio decide y anota cada acción en un registro de auditoría. |
+| configuración y textos | `crates/config`, `crates/i18n` | `radixd.toml` guarda todos los ajustes de radixd. Cada frase que lee un operador sale de un catálogo de idioma. |
+| exportación del historial (prototipo) | `crates/history-export` | `radix-cli export run` escribe el stream N10a en segmentos Parquet. Todavía no forma parte de `radixd run` (hoja de ruta, F4). |
+
+## Puertos y sockets
+
+Por defecto, solo el puerto P2P del nodo escucha en la red. Todo lo demás escucha en loopback
+(`127.0.0.1`) o en un socket Unix.
+
+```mermaid
+flowchart TB
+    net(["red"])
+    subgraph lo["solo loopback 127.0.0.1"]
+        core["3333 Core API (Java)"]
+        sys["3334 System API (Java)"]
+        prom["3335 Prometheus (Java)"]
+        gw["5208 API compatible con el Gateway (radixd)"]
+        rm["3338 métricas (radixd)"]
+    end
+    sock["/run/radixd/admin.sock<br/>socket Unix, modo 0600"]
+    p2p["30000 P2P (Java)"]
+    net <--> p2p
+```
+
+| Escucha | Por defecto | Quién la usa | ¿Se puede abrir a la red? |
+|---|---|---|---|
+| P2P (Java) | `0.0.0.0:30000` | otros nodos Radix | Es la única escucha pensada para la red. |
+| Core API (Java) | `127.0.0.1:3333` | `radixd` (páginas del stream) | Sí: `radix-cli api set` con `--yes`, después de decir qué expone la API. `radix-cli api` muestra dónde escucha cada API. |
+| System API (Java) | `127.0.0.1:3334` | `radixd` (salud) | Sí, igual que la anterior. |
+| Prometheus (Java) | `127.0.0.1:3335` | `radixd` la añade a sus métricas | Sí, igual que la anterior. |
+| API compatible con el Gateway | `127.0.0.1:5208` (`[index] api_bind`) | billeteras, dApps y herramientas de esta máquina | Todavía no: la comprobación de la configuración rechaza cualquier dirección que no sea loopback. Abrirla a otros exige antes los límites por cliente de la hoja de ruta. |
+| métricas | `127.0.0.1:3338` (`[metrics] bind`) | Prometheus de esta máquina | Todavía no: solo loopback hasta que el extremo pueda pedir un token. |
+| socket de administración | `/run/radixd/admin.sock` | `radix-cli`, `radix-cli mcp` | No. Es un socket Unix: nunca está en la red. Modo 0600; la identidad de quien llama la da el núcleo (`SO_PEERCRED`). |
+
+Los límites de cada escucha (conexiones, tamaño de petición, hilos de lectura) y por qué se
+cumplen están en el [modelo de amenazas](security/threat-model.es.md).
+
+## Del ledger a una respuesta de la API
+
+```mermaid
+sequenceDiagram
+    participant N as nodo Java
+    participant S as sync (radixd)
+    participant I as índice (RocksDB)
+    participant A as API (radixd)
+    participant C as cliente
+    S->>N: POST /core/stream/ledger-transactions (desde el cursor)
+    N-->>S: página: transacciones, recibos, pruebas
+    S->>S: comprueba la página (sin huecos, tope de tamaño, pruebas firmadas) y decodifica el SBOR
+    S->>I: un lote atómico: filas del índice + cursor nuevo
+    C->>A: POST /state/entity/details
+    A->>I: lee filas en la versión del ledger pedida
+    A-->>C: JSON con la forma del Gateway
+```
+
+1. `sync` pide al nodo la página siguiente desde su cursor (como mucho 1000 transacciones por
+   página).
+2. Una página solo se usa si empieza donde se pidió, no tiene huecos, no pasa del tope de tamaño y
+   coincide con las pruebas firmadas por los validadores. De una página rechazada no se guarda
+   nada; el rechazo se informa (una vez por hora mientras se repite).
+3. El indexador escribe las filas de la página y el cursor nuevo en un solo lote atómico.
+4. La API solo lee el índice. Una petición puede pedir un punto pasado del ledger
+   (`at_ledger_state`: una versión de estado, una época y ronda, una época o una hora); el índice
+   guarda una fila por ronda de consenso para encontrar la versión de estado que corresponde.
+
+## Dónde viven los datos
+
+| Datos | Ruta por defecto | Dueño | ¿Contiene secretos? |
+|---|---|---|---|
+| ledger del nodo | la fija `init` o se importa de babylon-nodecli | usuario del nodo | No (ledger público). |
+| clave del nodo | `keystore.ks` junto a la configuración del nodo | usuario del nodo | Sí. Su contraseña se lee en cada arranque (`systemd-ask-password` o un fichero de credenciales) y nunca se escribe en `radixd.toml`, en los registros ni en las métricas. |
+| índice | `/var/lib/radixd/index` | usuario del nodo, modo 0700 bajo systemd | No (datos públicos del ledger). |
+| registro de auditoría | `/var/lib/radixd/admin-audit.jsonl` | usuario del nodo | Sin secretos; anota quién pidió cada acción. |
+| configuración | `radixd.toml` | el operador | No: los secretos van en ficheros de credenciales, nunca en el TOML. |
+
+## Qué cambia en las fases siguientes
+
+- F3–F7 (Bloque A): más rutas del Gateway, historial en Parquet, extremos iroh y abrir las APIs a
+  otros con límites por cliente. Ver la [hoja de ruta](../ROADMAP.es.md).
+- F8–F13 (Bloque B): el nodo Java se sustituye, pieza a pieza, por Rust dentro del mismo proceso
+  `radixd`. La línea de órdenes, la configuración y los datos no cambian.
