@@ -2,7 +2,7 @@
 
 [Español](ROADMAP.es.md) · [README](README.md)
 
-Status as of 2026-12-09. Legend: ✅ done · 🔄 in progress · ⏳ not started.
+Status as of 2026-12-18. Legend: ✅ done · 🔄 in progress · ⏳ not started.
 
 ## Phases
 
@@ -96,3 +96,10 @@ memory sample with swap.
   named `v1.4.0.0-radixd.0.2.0`: the ledger stream is served in base64, so a recent page of 1000
   transactions is 6.20 MB instead of 9.23 MB in hex, and the indexer follows the node directly,
   level with its tip (0 versions behind) with about 200 MiB of memory.
+- API reads run on a bounded pool of threads (`[index] api_read_threads`, half the cores by
+  default), so heavy requests can no longer take every core from the node: under a heavy load,
+  with 4 threads, 4.1 cores and 115 MiB instead of 7.7 cores and 352 MiB, at the cost of a third
+  of that route's requests per second.
+- F3, heavy routes first: index lookups reuse one iterator per request; `state/entity/details`
+  with 20 addresses serves 18 % more requests per second (p99 84 → 71 ms), a large account 25 %
+  more and `state/key-value-store/keys` 55 % more.

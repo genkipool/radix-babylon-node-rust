@@ -6,10 +6,14 @@ Un único binario en Rust, `radixd`, para ejecutar un nodo de Radix Babylon sin 
 y, más adelante, sin la JVM. El mismo binario, invocado como `radix-cli`, es la CLI de
 administración.
 
-> **Experimental. No es para validadores.** Fase F1: `radixd` supervisa el nodo Java oficial
-> (v1.4.x) y le añade una CLI de operación, un socket de administración y un servidor MCP para
-> agentes de IA. Ha funcionado con un nodo completo de mainnet en laboratorio, pero no está
-> auditado. No lo uses en un validador ni en un nodo que no puedas permitirte resincronizar.
+> **Experimental. No es para validadores.** `radixd` supervisa el nodo Java oficial (v1.4.x) y le
+> añade una CLI de operación, un socket de administración y un servidor MCP para agentes de IA. No
+> está auditado. No lo uses en un validador ni en un nodo que no puedas permitirte resincronizar.
+
+**Estado (diciembre de 2026):** F1 está terminada y es lo que contiene `main`. F2 (índices) pasó
+su revisión y F3 (la API compatible con el Gateway) está en curso en la rama [`f2`](../../tree/f2),
+que ya sirve las rutas de estado del Gateway desde su propio índice junto a un nodo completo de
+mainnet. La [hoja de ruta](ROADMAP.es.md) detalla las rutas, las mediciones y lo que falta.
 
 ## Qué da F1
 

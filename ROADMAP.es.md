@@ -2,7 +2,7 @@
 
 [English](ROADMAP.md) · [README](README.es.md)
 
-Estado a 2026-12-09. Leyenda: ✅ hecho · 🔄 en curso · ⏳ sin empezar.
+Estado a 2026-12-18. Leyenda: ✅ hecho · 🔄 en curso · ⏳ sin empezar.
 
 ## Fases
 
@@ -96,3 +96,10 @@ de memoria de 24 h contando el swap.
   desde el 18-dic-2026 con el nombre `v1.4.0.0-radixd.0.2.0`: el stream del ledger se sirve en
   base64, así que una página reciente de 1000 transacciones ocupa 6,20 MB en vez de 9,23 MB en hex,
   y el indexador sigue al nodo directamente, a la par de su punta (0 versiones por detrás) y con unos 200 MiB de memoria.
+- Las lecturas de la API usan un número acotado de hilos (`[index] api_read_threads`, por defecto
+  la mitad de los núcleos), así que las peticiones pesadas ya no pueden quitarle todos los núcleos
+  al nodo: con 4 hilos y carga pesada, 4,1 núcleos y 115 MiB en vez de 7,7 núcleos y 352 MiB, a
+  cambio de un tercio de las peticiones por segundo de esa ruta.
+- F3, primero las rutas pesadas: las búsquedas en el índice reutilizan un iterador por petición;
+  `state/entity/details` con 20 direcciones atiende un 18 % más de peticiones por segundo (p99
+  84 → 71 ms), una cuenta grande un 25 % más y `state/key-value-store/keys` un 55 % más.
