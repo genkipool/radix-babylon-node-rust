@@ -16,7 +16,8 @@ do not keep it, and on mainnet it takes 132.5 GB (measured on a full node).
 The fork adds one Core API route, `/core/stream/ledger-transactions` (the "N10a stream"). It
 pages through tables every node already has: the raw transaction, the receipt as it is
 committed on the ledger (canonical SBOR) and the signed proofs. SBOR is sent in standard
-base64, not hex. radixd checks each page against the signed proofs before it uses anything,
+base64, not hex. radixd checks each page against the signed proofs before it indexes anything (the F3 export
+prototype does not yet, see the [threat model](../security/threat-model.md#f3-added-surface)),
 and derives balance changes itself from the receipt's state changes.
 
 ## Rejected

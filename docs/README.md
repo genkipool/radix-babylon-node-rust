@@ -10,6 +10,7 @@
 | [Configuration reference](CONFIGURATION.md) | Every key of `radixd.toml`, what it does and its default; which keys have no effect yet. | operators |
 | [Architecture decisions](adr/README.md) | Why each choice that shapes the code was taken, what was rejected, and what it costs. | reviewers, contributors |
 | [Threat model](security/threat-model.md) | Every input radixd accepts, who controls it, and how it is limited and tested, phase by phase. | security reviewers, operators |
+| [Security policy](../SECURITY.md) | How to report a vulnerability and what is in scope. | security reviewers |
 | [Working on this repository](../AGENTS.md) | Where code goes, the rules each QA gate checks, and how to change something. | contributors (people and AI agents) |
 | [Branches](BRANCHES.md) | One branch per phase, how a phase is closed, and how a fix reaches a closed phase. | contributors |
 | [CI budget](CI-BUDGET.md) | Which workflows run, when, and how long they take (measured). | maintainers |
@@ -31,7 +32,7 @@
 | state version | The ledger's position: it grows by one with each committed transaction. |
 | receipt | What a committed transaction did: fees, balance changes, created and changed entities. Stored by the node in SBOR. |
 | SBOR | Radix's binary encoding of ledger data. |
-| proof (signed) | A ledger proof signed by the validators; radixd checks each page against them. |
+| proof (signed) | A ledger proof signed by the validators; radixd checks each page against them before indexing it. |
 | epoch, round | Consensus time units. An epoch holds many rounds; each round commits zero or more transactions. |
 | Block A, Block B | Block A (phases F0–F7) removes the Gateway; Block B (F8–F14) replaces the Java node with Rust inside radixd (F8–F13) and adds iroh/QUIC between Rust nodes (F14). |
 | phase (F*N*) | One step of the roadmap, developed on its own branch `fN` and closed with the tag `fN-closed`. |

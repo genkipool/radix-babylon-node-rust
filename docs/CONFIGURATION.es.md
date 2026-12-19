@@ -86,7 +86,8 @@ las dos a la vez. Sin ninguna, la contraseña está en el fichero de entorno.
 ## Claves aún sin efecto
 
 Estas claves se aceptan y se comprueban ya, para que los ficheros escritos ahora sigan valiendo,
-pero todavía nada las lee (F3–F5 de la [hoja de ruta](../ROADMAP.es.md)).
+pero todavía nada las lee (F3–F5 de la [hoja de ruta](../ROADMAP.es.md)). `public_http` (nivel superior)
+tampoco tiene efecto aún: la API sigue en loopback diga lo que diga.
 
 | Clave | Qué hará | Por defecto |
 |---|---|---|

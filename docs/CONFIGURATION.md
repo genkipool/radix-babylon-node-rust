@@ -85,7 +85,8 @@ refuses both at once. With neither, the environment file holds the password.
 ## Keys with no effect yet
 
 These keys are accepted and checked today, so that files written now keep working, but nothing
-reads them yet (F3–F5 of the [roadmap](../ROADMAP.md)).
+reads them yet (F3–F5 of the [roadmap](../ROADMAP.md)). `public_http` (top level) has no effect yet
+either: the API stays on loopback whatever it says.
 
 | Key | What it will do | Default |
 |---|---|---|

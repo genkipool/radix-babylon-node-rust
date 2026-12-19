@@ -10,6 +10,7 @@
 | [Referencia de configuración](CONFIGURATION.es.md) | Cada clave de `radixd.toml`, qué hace y su valor por defecto; qué claves aún no tienen efecto. | operadores |
 | [Decisiones de arquitectura](adr/README.es.md) | Por qué se tomó cada elección que da forma al código, qué se descartó y qué cuesta. | revisores, colaboradores |
 | [Modelo de amenazas](security/threat-model.es.md) | Cada entrada que acepta radixd, quién la controla y cómo se limita y se prueba, fase a fase. | revisores de seguridad, operadores |
+| [Política de seguridad](../SECURITY.es.md) | Cómo informar de una vulnerabilidad y qué entra en su alcance. | revisores de seguridad |
 | [Cómo trabajar en este repositorio](../AGENTS.es.md) | Dónde va cada cosa, las reglas que comprueba cada puerta de QA y cómo cambiar algo. | colaboradores (personas y agentes de IA) |
 | [Ramas](BRANCHES.es.md) | Una rama por fase, cómo se cierra una fase y cómo llega un arreglo a una fase cerrada. | colaboradores |
 | [Presupuesto de CI](CI-BUDGET.es.md) | Qué flujos corren, cuándo y cuánto tardan (medido). | mantenedores |
@@ -31,7 +32,7 @@
 | versión de estado | La posición del ledger: sube en uno con cada transacción confirmada. |
 | recibo | Lo que hizo una transacción confirmada: comisiones, cambios de saldo, entidades creadas y cambiadas. El nodo lo guarda en SBOR. |
 | SBOR | La codificación binaria de Radix para los datos del ledger. |
-| prueba (firmada) | Una prueba del ledger firmada por los validadores; radixd comprueba cada página con ellas. |
+| prueba (firmada) | Una prueba del ledger firmada por los validadores; radixd comprueba cada página con ellas antes de indexarla. |
 | época, ronda | Unidades de tiempo del consenso. Una época tiene muchas rondas; cada ronda confirma cero o más transacciones. |
 | Bloque A, Bloque B | El Bloque A (fases F0–F7) elimina el Gateway; el Bloque B (F8–F14) sustituye el nodo Java por Rust dentro de radixd (F8–F13) y añade iroh/QUIC entre nodos Rust (F14). |
 | fase (F*N*) | Un paso de la hoja de ruta, desarrollado en su rama `fN` y cerrado con la etiqueta `fN-closed`. |

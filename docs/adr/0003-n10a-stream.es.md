@@ -16,8 +16,9 @@ validadores no lo guardan, y en mainnet ocupa 132,5 GB (medido en un nodo comple
 El fork añade una ruta a la Core API, `/core/stream/ledger-transactions` (el «stream N10a»).
 Recorre por páginas tablas que todo nodo ya tiene: la transacción en bruto, el recibo tal como
 queda en el ledger (SBOR canónico) y las pruebas firmadas. El SBOR va en base64 estándar, no
-en hex. radixd comprueba cada página con las pruebas firmadas antes de usar nada, y calcula él
-mismo los cambios de saldo a partir de los cambios de estado del recibo.
+en hex. radixd comprueba cada página con las pruebas firmadas antes de indexar nada (el prototipo de
+exportación de F3 aún no, ver el [modelo de amenazas](../security/threat-model.es.md#superficie-añadida-en-f3)),
+y calcula él mismo los cambios de saldo a partir de los cambios de estado del recibo.
 
 ## Descartado
 
