@@ -3,7 +3,8 @@
 
 use toml_edit::{DocumentMut, Item, Table, Value};
 
-use crate::{Checked, ConfigError, ENV_PREFIX, check, known_keys};
+use crate::overrides::key_of_var;
+use crate::{Checked, ConfigError, check, known_keys};
 
 /// A change that was accepted: the new file text, the checked result and whether an environment
 /// variable hides the key (the change would then look applied and not be).
@@ -61,11 +62,11 @@ pub fn set_key(
     }
     let new_text = doc.to_string();
     let checked = check(&new_text, env.to_vec())?;
-    let var = format!(
-        "{ENV_PREFIX}{}",
-        key.to_ascii_uppercase().replace('.', "__")
-    );
-    let hidden_by = env.iter().any(|(k, _)| *k == var).then_some(var);
+    // The variable as the environment spells it: names are read case-insensitively.
+    let hidden_by = env
+        .iter()
+        .find(|(name, _)| key_of_var(name).as_deref() == Some(key))
+        .map(|(name, _)| (*name).to_owned());
     Ok(Edited {
         text: new_text,
         checked,
