@@ -151,39 +151,38 @@ fn check_with(text: &str, env: &[(&str, &str)]) -> Result<Checked, ConfigError> 
             found: config.schema_version,
         });
     }
+    let refuse = |key: &str| ConfigError::BadValue {
+        key: Some(key.to_owned()),
+        origin: origins.get(key).copied(),
+    };
     for (key, bind) in [
         ("metrics.bind", config.metrics_bind()),
         ("index.api_bind", config.index_api_bind()),
     ] {
         if !is_loopback_bind(bind) {
-            let key = key.to_owned();
-            let origin = origins.get(&key).copied();
-            return Err(ConfigError::BadValue {
-                key: Some(key),
-                origin,
-            });
+            return Err(refuse(key));
         }
     }
     if !(1..=MAX_INDEX_API_READ_THREADS).contains(&config.index_api_read_threads()) {
-        let key = "index.api_read_threads".to_owned();
-        let origin = origins.get(&key).copied();
-        return Err(ConfigError::BadValue {
-            key: Some(key),
-            origin,
-        });
+        return Err(refuse("index.api_read_threads"));
     }
     for (key, hosts) in [
         ("index.api_hosts", config.index_api_hosts()),
         ("metrics.hosts", config.metrics_hosts()),
     ] {
         if !hosts.iter().all(|h| is_host_name(h)) {
-            let key = key.to_owned();
-            let origin = origins.get(&key).copied();
-            return Err(ConfigError::BadValue {
-                key: Some(key),
-                origin,
-            });
+            return Err(refuse(key));
         }
+    }
+    // A password kept as a credential and one typed at each start would both reach the unit.
+    let java = &config.java;
+    if java.keystore_password_prompt == Some(true)
+        && java
+            .keystore_password_credential
+            .as_deref()
+            .is_some_and(|c| !c.is_empty())
+    {
+        return Err(refuse("java.keystore_password_prompt"));
     }
     let warnings = warnings::collect(&config);
     Ok(Checked {
@@ -276,6 +275,8 @@ mod accessor_tests;
 mod edit_tests;
 #[cfg(test)]
 mod fuzz_tests;
+#[cfg(test)]
+mod keystore_tests;
 #[cfg(test)]
 mod metrics_tests;
 #[cfg(test)]
