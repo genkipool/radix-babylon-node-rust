@@ -83,7 +83,9 @@ Any key can be overridden with `RADIXD_<SECTION>__<KEY>`, e.g. `RADIXD_IROH__SER
 ## Development
 
 ```sh
-git config core.hooksPath .githooks   # pre-commit: secrets, personal data, tracked files, format
+git config core.hooksPath .githooks   # pre-commit (~10 s): secrets, personal data, tracked files,
+                                      # format; with Rust changes also clippy, lint debt,
+                                      # architecture, metrics, copied code, language, stubs
 ```
 
 ## Licence

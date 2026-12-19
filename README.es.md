@@ -86,7 +86,10 @@ aviso, pero nunca se rechazan.
 ## Desarrollo
 
 ```sh
-git config core.hooksPath .githooks   # pre-commit: secretos, datos personales, ficheros rastreados, formato
+git config core.hooksPath .githooks   # pre-commit (~10 s): secretos, datos personales, ficheros
+                                      # rastreados, formato; con cambios en Rust también clippy,
+                                      # deuda de lints, arquitectura, métricas, código copiado,
+                                      # idioma y stubs
 ```
 
 ## Licencia
