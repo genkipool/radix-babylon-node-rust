@@ -13,7 +13,8 @@ use std::collections::HashMap;
 
 use radixd_index_store::{Store, Table};
 
-use crate::{PIECE, SeedFailure};
+use crate::SeedFailure;
+use crate::chunked::PIECE;
 
 /// Bytes of pending entries a step holds in memory, all its maps together, when none are named:
 /// what a mainnet seed needed of them stays under its 4 GiB budget with room to spare, and past

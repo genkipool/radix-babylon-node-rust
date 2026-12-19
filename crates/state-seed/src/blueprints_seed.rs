@@ -13,9 +13,10 @@ use radixd_index_store::{Store, Table, package_blueprint_touch_key};
 use radixd_ingest::{MAIN_FIELDS_PARTITION, PACKAGE_AUTH_TEMPLATE_PARTITION, blueprint_touches};
 use radixd_ledger_types::LedgerTransactionReceipt;
 
+use crate::chunked::Chunked;
 use crate::node_db::NodeDb;
 use crate::rules::SeedRow;
-use crate::{Chunked, SeedFailure, SeedReport, decoded_receipt};
+use crate::{SeedFailure, SeedReport, decoded_receipt};
 
 /// A package's keys (SBOR) grouped by the version that last wrote them.
 pub(crate) type ByVersion = BTreeMap<u64, Vec<Vec<u8>>>;

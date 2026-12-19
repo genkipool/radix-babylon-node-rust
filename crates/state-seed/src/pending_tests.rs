@@ -5,7 +5,7 @@ use radixd_index_store::{Store, Table};
 use super::{Budget, Pending, PendingTag, Spill};
 use crate::SeedFailure;
 use crate::history::VersionedBalance;
-use crate::versions::LocationPending;
+use crate::verify_versions::LocationPending;
 
 fn store() -> (Store, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();

@@ -9,10 +9,9 @@ use radixd_ledger_types::{
 
 use radixd_ingest::storage_order_place;
 
-use super::{
-    AUTHORIZED_DEPOSITORS, Dating, KV, METADATA, RESOURCE_PREFERENCES, apply, date_from_creations,
-    receipt_writes,
-};
+use super::collection::{AUTHORIZED_DEPOSITORS, KV, METADATA, RESOURCE_PREFERENCES};
+use super::dating::{Dating, apply, receipt_writes};
+use super::verify::date_from_creations;
 use crate::pending::{Budget, Pending, PendingTag};
 
 fn node(kind: EntityType, n: u8) -> NodeId {

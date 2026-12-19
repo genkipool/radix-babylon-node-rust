@@ -11,9 +11,10 @@ use radix_common::prelude::NodeId;
 use radixd_index_store::{Store, Table, decode_kv_entry, decode_nf_mint, decode_vault_balance};
 use radixd_ingest::{ACCOUNT_CLAIMS_PARTITION, LockerClaim, owned_node, referenced_node};
 
+use crate::chunked::Chunked;
 use crate::node_db::NodeDb;
 use crate::rules::{SeedRow, node_key};
-use crate::{Chunked, SeedFailure, SeedReport};
+use crate::{SeedFailure, SeedReport};
 
 /// A claim's rows: its entry, dated `created`, and its store's owner.
 #[must_use]

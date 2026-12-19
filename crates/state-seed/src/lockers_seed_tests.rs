@@ -5,7 +5,8 @@ use radixd_index_store::{Store, Table, kv_entry_value, nf_mint_value, vault_bala
 use radixd_ingest::LockerClaim;
 
 use super::{claim_rows, write_lockers};
-use crate::{Chunked, SeedReport};
+use crate::SeedReport;
+use crate::chunked::Chunked;
 
 fn node(kind: EntityType, n: u8) -> NodeId {
     let mut bytes = [n; NodeId::LENGTH];

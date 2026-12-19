@@ -1,3 +1,5 @@
+use radixd_index_store::{Store, Table};
+
 use super::*;
 
 #[test]

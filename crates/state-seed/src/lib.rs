@@ -9,52 +9,38 @@
 pub mod node_db;
 pub mod rules;
 
-use std::collections::{BTreeMap, HashMap, HashSet};
-use std::time::{Duration, Instant};
-
-use radix_common::prelude::{NodeId, ScopedTypeId, scrypto_encode};
-
-use radixd_index_store::{
-    MINT_PLACE_UNKNOWN, Store, StoreError, Table, blueprint_type_key, decode_entity_vault,
-    decode_nf_location, decode_nf_mint, decode_vault_balance, entity_vault_value, nf_data_key,
-    nf_data_value, nf_entry_value, nf_location_value, nf_mint_order_key, nf_mint_value,
-    nf_order_key, nf_order_value, substate_key, vault_balance_value, vault_history_key,
-};
-use radixd_indexer::seed_end;
-use radixd_ingest::{
-    burned_ids, is_account, minted_ids, nf_data_writes, storage_order_place, vault_creation_order,
-    vault_id_changes,
-};
-use radixd_ledger_types::{LedgerHashes, RoundInfo, round_update};
-
-use crate::node_db::NodeDb;
-
 mod blueprints_seed;
+mod chunked;
 mod codes_seed;
+mod history;
 mod kv_seed;
 mod lockers_seed;
-use crate::rules::{
-    DataEntry, ID_INDEX_PARTITION, KvEntry, NF_DATA_PARTITION, SeedError, SeedRow, VaultFact,
-    ancestry_rows, balance_changed_in, balance_leaf, creation_leaf, details_substate,
-    epoch_start_roots, global_entity, node_key, vault_fact,
-};
-pub use kv_seed::Dated;
-
-mod history;
 mod mints;
 mod pending;
-pub use pending::DEFAULT_PENDING_BUDGET;
 mod report;
 mod rows;
 mod supply_seed;
-pub use supply_seed::{SupplySeed, seed_supply};
-mod versions;
-use history::*;
-use mints::*;
-use report::*;
+mod tip;
+mod verify_versions;
+
+pub use kv_seed::Dated;
+pub use pending::DEFAULT_PENDING_BUDGET;
 pub use report::{SeedFailure, SeedReport, VerifyStep};
-use rows::*;
-use versions::*;
+pub use supply_seed::{SupplySeed, seed_supply};
+
+use std::time::Instant;
+
+use radix_common::prelude::NodeId;
+use radixd_index_store::{Store, Table, vault_balance_value};
+use radixd_indexer::seed_end;
+
+use crate::chunked::Chunked;
+use crate::node_db::NodeDb;
+use crate::rows::{
+    check_and_derive, data_rows, entity_rows, gather_id, type_rows, write_vault_ids,
+};
+use crate::rules::{SeedError, VaultFact, ancestry_rows, balance_leaf, creation_leaf, vault_fact};
+use crate::tip::{find_epoch_start, last_round};
 
 /// Places given to ids that entered a vault in the same transaction when that receipt is
 /// pruned: after any known place, in id order (their order among themselves is unknown).
@@ -63,87 +49,6 @@ const UNKNOWN_ID_PLACE: u32 = 0x8000_0000;
 /// A non-fungible vault, its resource (read from its `TypeInfo`, which a node's substates give
 /// before its ids) and the ids it holds: each id's SBOR and its key as stored.
 type VaultIds = (NodeId, Option<NodeId>, Vec<(Vec<u8>, Vec<u8>)>);
-
-/// Rows written per atomic seed write.
-const CHUNK: usize = 50_000;
-
-/// Bytes of keys and values held before they are written: ids' data can be kilobytes each.
-const CHUNK_BYTES: usize = 32 << 20;
-
-/// Rows a whole-table pass holds at once (vault balances, locations, creation places): the
-/// pass's memory stays bounded however many rows mainnet has.
-const PIECE: usize = 1_000_000;
-
-/// A table's rows in key order, `PIECE` at a time.
-struct Pieces<'a> {
-    store: &'a Store,
-    table: Table,
-    from: Option<Vec<u8>>,
-    size: usize,
-}
-
-impl Iterator for Pieces<'_> {
-    type Item = Result<Vec<radixd_index_store::Row>, SeedFailure>;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        let from = self.from.take()?;
-        match self.store.rows_from(self.table, &from, self.size) {
-            Err(e) => Some(Err(e.into())),
-            Ok(rows) if rows.is_empty() => None,
-            Ok(rows) => {
-                if rows.len() == self.size {
-                    // The smallest key after the piece's last.
-                    self.from = rows.last().map(|(k, _)| [&k[..], &[0]].concat());
-                }
-                Some(Ok(rows))
-            }
-        }
-    }
-}
-
-fn pieces(store: &Store, table: Table) -> Pieces<'_> {
-    Pieces {
-        store,
-        table,
-        from: Some(Vec::new()),
-        size: PIECE,
-    }
-}
-
-/// Rows written `CHUNK` at a time, or sooner once they hold `CHUNK_BYTES`.
-struct Chunked<'a> {
-    store: &'a Store,
-    rows: Vec<SeedRow>,
-    bytes: usize,
-}
-
-impl<'a> Chunked<'a> {
-    fn new(store: &'a Store) -> Self {
-        Chunked {
-            store,
-            rows: Vec::with_capacity(CHUNK),
-            bytes: 0,
-        }
-    }
-
-    fn push(&mut self, row: SeedRow) -> Result<(), StoreError> {
-        self.bytes += row.1.len() + row.2.len();
-        self.rows.push(row);
-        if self.rows.len() >= CHUNK || self.bytes >= CHUNK_BYTES {
-            self.flush()?;
-        }
-        Ok(())
-    }
-
-    fn flush(&mut self) -> Result<(), StoreError> {
-        if !self.rows.is_empty() {
-            self.store.seed(&self.rows)?;
-            self.rows.clear();
-            self.bytes = 0;
-        }
-        Ok(())
-    }
-}
 
 /// Receipts read back, at most, to find the real last change of vaults whose state-tree write is
 /// a rewrite and whose owner keeps no change index.
@@ -394,6 +299,18 @@ pub fn seed_with_limits(
     store.commit(&end)?;
     (report.leaf_lookups, report.tree_reads, report.leaf_time) = node.leaf_stats();
     Ok(report)
+}
+
+pub(crate) fn decoded_receipt(
+    node: &NodeDb,
+    version: u64,
+) -> Result<Option<radixd_ledger_types::LedgerTransactionReceipt>, SeedFailure> {
+    let Some((receipt, _)) = node.receipt_and_identifiers(version)? else {
+        return Ok(None);
+    };
+    radixd_ledger_types::decode_receipt(&receipt)
+        .map(Some)
+        .map_err(|e| SeedFailure::Rule(SeedError::Receipt(format!("{version}: {e:?}"))))
 }
 
 #[cfg(test)]

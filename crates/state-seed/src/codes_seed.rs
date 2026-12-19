@@ -17,9 +17,10 @@ use radixd_ingest::{
 use radixd_ledger_types::LedgerTransactionReceipt;
 
 use crate::blueprints_seed::{Dated, last_writes};
+use crate::chunked::Chunked;
 use crate::node_db::NodeDb;
 use crate::rules::SeedRow;
-use crate::{Chunked, SeedFailure, SeedReport, decoded_receipt};
+use crate::{SeedFailure, SeedReport, decoded_receipt};
 
 /// The touch rows of `package`'s code hashes `hashes` (key order), last written at `version`,
 /// with that version's receipt when the node keeps it: every hash the receipt names for the

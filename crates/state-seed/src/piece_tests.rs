@@ -1,5 +1,7 @@
 #![allow(clippy::unwrap_used, reason = "test")]
 
+use crate::history::write_mint_order;
+
 use radixd_index_store::{Batch, Store, Table};
 
 #[test]
@@ -28,7 +30,7 @@ fn each_resource_s_mints_are_counted_from_one_in_mint_order() {
                 .collect::<Vec<_>>(),
         )
         .unwrap();
-    super::write_mint_order(&store).unwrap();
+    write_mint_order(&store).unwrap();
     let order: Vec<(Vec<u8>, u64)> = store
         .scan_prefix(Table::NfMintOrder, &[])
         .unwrap()
@@ -65,7 +67,7 @@ fn a_table_read_in_pieces_gives_every_row_once_in_order() {
     }
     store.commit(&batch).unwrap();
     for size in [1, 2, 3, 5, 6] {
-        let pieces = super::Pieces {
+        let pieces = super::chunked::Pieces {
             store: &store,
             table: Table::Parent,
             from: Some(Vec::new()),

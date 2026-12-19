@@ -15,9 +15,10 @@ use radix_common::prelude::NodeId;
 use radixd_index_store::{SUPPLY_FROM_GENESIS, Store, Table};
 use radixd_ingest::{Supply, supply_changes};
 
+use crate::SeedFailure;
+use crate::chunked::Chunked;
 use crate::node_db::NodeDb;
 use crate::rules::SeedError;
-use crate::{Chunked, SeedFailure};
 
 /// What the supply pass did.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

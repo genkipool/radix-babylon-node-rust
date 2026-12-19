@@ -1,51 +1,21 @@
-use super::*;
+//! Re-dating seeded rows against the receipts: balances and locations whose state-tree write is
+//! only a rewrite move back to their last real change.
+
+use std::collections::{BTreeMap, HashSet};
+
+use radix_common::prelude::NodeId;
+use radixd_index_store::{
+    Store, Table, decode_nf_location, decode_vault_balance, nf_location_value, vault_balance_value,
+};
+use radixd_ingest::{burned_ids, is_account, vault_id_changes};
+
+use crate::chunked::{Chunked, pieces};
+use crate::history::scan_for_changes;
+use crate::node_db::NodeDb;
+use crate::rules::{SeedError, balance_changed_in};
+use crate::{SeedFailure, SeedReport, decoded_receipt};
+
 use crate::pending::{Budget, Pending, PendingTag, Spill};
-
-/// The last round update at or before `tip`, searching back at most `search` versions (an
-/// epoch start is a round update too, so the epoch search bounds this one).
-pub(super) fn last_round(
-    node: &NodeDb,
-    tip: u64,
-    search: u64,
-) -> Result<(u64, RoundInfo), SeedFailure> {
-    let lowest = tip.saturating_sub(search).max(1);
-    let mut version = tip;
-    while version >= lowest {
-        let Some(raw) = node.raw_transaction(version)? else {
-            break;
-        };
-        if let Some(round) = round_update(&raw) {
-            return Ok((version, round));
-        }
-        version -= 1;
-    }
-    Err(SeedFailure::NoRoundUpdate {
-        tip,
-        searched: tip - version,
-    })
-}
-
-pub(super) fn find_epoch_start(
-    node: &NodeDb,
-    tip: u64,
-    epoch_search: u64,
-) -> Result<(u64, LedgerHashes), SeedFailure> {
-    let lowest = tip.saturating_sub(epoch_search).max(1);
-    let mut version = tip;
-    while version >= lowest {
-        let Some((receipt, identifiers)) = node.receipt_and_identifiers(version)? else {
-            break;
-        };
-        if let Some(roots) = epoch_start_roots(&receipt, &identifiers)? {
-            return Ok((version, roots));
-        }
-        version -= 1;
-    }
-    Err(SeedFailure::NoEpochStart {
-        tip,
-        searched: tip - version,
-    })
-}
 
 /// The global root of a node, walking the seeded `parent` rows.
 fn global_root(store: &Store, node: &NodeId) -> Result<Option<NodeId>, SeedFailure> {
@@ -63,18 +33,6 @@ fn global_root(store: &Store, node: &NodeId) -> Result<Option<NodeId>, SeedFailu
         current = NodeId(parent);
     }
     Ok(None)
-}
-
-pub(crate) fn decoded_receipt(
-    node: &NodeDb,
-    version: u64,
-) -> Result<Option<radixd_ledger_types::LedgerTransactionReceipt>, SeedFailure> {
-    let Some((receipt, _)) = node.receipt_and_identifiers(version)? else {
-        return Ok(None);
-    };
-    radixd_ledger_types::decode_receipt(&receipt)
-        .map(Some)
-        .map_err(|e| SeedFailure::Rule(SeedError::Receipt(format!("{version}: {e:?}"))))
 }
 
 /// The last version before `before` whose receipt changes `vault`'s balance, found through its
