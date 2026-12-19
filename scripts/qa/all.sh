@@ -66,6 +66,7 @@ part lint     && { step "Language debt"     ./scripts/qa/i18n-budget.sh || fail=
 part tests    && { step "Tests"             ./scripts/qa/hermetic-tests.sh || fail=1; }
 part coverage && { step "Coverage"          ./scripts/qa/coverage.sh || fail=1; }
 part lint     && { step "Metrics"           ./scripts/qa/metrics.sh || fail=1; }
+part lint     && { step "Copied code"       python3 -I ./scripts/qa/clones.py || fail=1; }
 part lint     && { step "Unsafe"            ./scripts/qa/unsafe-budget.sh || fail=1; }
 part lint     && { step "Leaks"             ./scripts/qa/leaks.sh || fail=1; }
 part lint     && { step "Supply chain"      ./scripts/qa/supply-chain.sh || fail=1; }
