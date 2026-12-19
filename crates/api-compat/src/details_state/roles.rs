@@ -1,6 +1,25 @@
 //! An entity's and its modules' role assignments, as `RoleAssignmentsMapper` writes them.
 
-use super::*;
+use std::collections::HashMap;
+
+use radix_common::address::AddressBech32Encoder;
+use radix_common::data::scrypto::{scrypto_decode, scrypto_encode};
+use radix_common::prelude::NodeId;
+use radix_engine_interface::api::{AttachedModuleId, ModuleId};
+use radix_engine_interface::blueprints::package::{
+    AuthConfig, BlueprintVersionKey, MethodAuthTemplate, RoleSpecification,
+};
+use radix_engine_interface::blueprints::resource::{AccessRule, ModuleRoleKey, OwnerRoleEntry};
+use radix_engine_interface::types::{ObjectInfo, ObjectType};
+use radixd_index_store::Store;
+use serde_json::{Value, json};
+
+use super::{AUTH_TEMPLATES, OWNER_ROLE, ROLE_RULES};
+use crate::details::{
+    access_rule_json, metadata_module_owner_entries, role_key_json, royalty_module_owner_entries,
+};
+use crate::nf_data::DataError;
+use crate::substates::{entry, field, map_at, substate_at};
 
 fn module_name(module: ModuleId) -> &'static str {
     match module {

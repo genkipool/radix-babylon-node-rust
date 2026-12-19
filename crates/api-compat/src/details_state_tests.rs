@@ -9,7 +9,26 @@ use radix_engine_interface::blueprints::package::{BlueprintVersion, StaticRoleDe
 use radix_engine_interface::blueprints::resource::{OwnerRoleUpdater, RoleKey, RoleList};
 use radix_engine_interface::types::{BlueprintInfo, OuterObjectInfo};
 
+use super::state_json::native_state;
+use super::validator::{ValidatorState, validator_json};
+use std::collections::BTreeMap;
+
+use radix_common::constants::{ACCOUNT_PACKAGE, POOL_PACKAGE};
+use radix_common::data::scrypto::{
+    ScryptoCustomValue, ScryptoValue, scrypto_decode, scrypto_encode,
+};
+use radix_common::prelude::{Epoch, ResourceAddress, Secp256k1PublicKey};
+use radix_common::types::RoyaltyAmount;
+use radix_engine_interface::api::{AttachedModuleId, ModuleId};
+use radix_engine_interface::blueprints::package::{
+    AuthConfig, BlueprintVersionKey, MethodAuthTemplate, RoleSpecification,
+};
+use radix_engine_interface::blueprints::resource::{AccessRule, ModuleRoleKey, OwnerRoleEntry};
+use radix_engine_interface::types::ObjectType;
+use radixd_index_store::{Table, substate_key};
+
 use super::*;
+use crate::substates::map_at;
 
 fn node(kind: EntityType, n: u8) -> NodeId {
     let mut bytes = [n; 30];

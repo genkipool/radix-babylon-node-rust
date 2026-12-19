@@ -12,9 +12,9 @@ use radixd_ingest::{PACKAGE_VM_TYPE_PARTITION, vm_type_name};
 use serde::Serialize;
 
 use crate::account_rules::page_bounds;
-use crate::details_state::substate_at;
 use crate::model::LedgerState;
 use crate::nf_data::DataError;
+use crate::substates::substate_at;
 
 /// `PackageCodeCollectionItem`.
 #[derive(Debug, Clone, PartialEq, Serialize)]

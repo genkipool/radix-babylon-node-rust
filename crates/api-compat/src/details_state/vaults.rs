@@ -1,6 +1,17 @@
 //! Vault amounts at a version: a component's royalty vault and the vaults a state refers to.
 
-use super::*;
+use radix_common::address::AddressBech32Encoder;
+use radix_common::data::scrypto::ScryptoValue;
+use radix_common::math::{Decimal, I192};
+use radix_common::prelude::NodeId;
+use radix_common::types::EntityType;
+use radixd_index_store::{Store, Table, decode_vault_balance, vault_history_key};
+use serde_json::{Value, json};
+
+use super::state_json::node_of;
+use super::{MAIN_FIELDS, ROYALTY_FIELDS, encode};
+use crate::nf_data::DataError;
+use crate::substates::{field_payload, substate_at, unversion};
 
 /// `royalty_vault_balance`, when the entity has a royalty vault whose amount the index knows.
 pub(super) fn royalty_balance(

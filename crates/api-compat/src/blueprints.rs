@@ -20,9 +20,9 @@ use serde_json::Value;
 
 use crate::account_rules::page_bounds;
 use crate::blueprint_json::{auth_config_json, definition_json, royalty_config_json};
-use crate::details_state::substate_at;
 use crate::model::LedgerState;
 use crate::nf_data::DataError;
+use crate::substates::substate_at;
 
 const DEPENDENCIES_PARTITION: u8 = BLUEPRINT_DEFINITIONS_PARTITION + 1;
 const ROYALTY_PARTITION: u8 = BLUEPRINT_DEFINITIONS_PARTITION + 2;
