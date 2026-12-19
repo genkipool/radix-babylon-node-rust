@@ -77,3 +77,23 @@ fn a_table_read_in_pieces_gives_every_row_once_in_order() {
         assert_eq!(read, keys, "pieces of {size}");
     }
 }
+
+/// A chunk that fills its bytes is written at once, and a store that already follows the ledger
+/// refuses it: the seed stops instead of mixing its rows into a followed index.
+#[test]
+fn a_full_chunk_is_written_at_once_and_refused_by_a_followed_store() {
+    use crate::chunked::{CHUNK_BYTES, Chunked};
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path(), false).unwrap();
+    let big = (Table::NfMint, b"k".to_vec(), vec![0; CHUNK_BYTES]);
+    Chunked::new(&store).push(big.clone()).unwrap();
+    assert_eq!(
+        store.lookup(Table::NfMint, b"k").unwrap().map(|v| v.len()),
+        Some(CHUNK_BYTES)
+    );
+    store.commit(&Batch::new(1, 1)).unwrap();
+    assert!(matches!(
+        Chunked::new(&store).push(big),
+        Err(radixd_index_store::StoreError::AlreadyFollowing { cursor: 1 })
+    ));
+}
