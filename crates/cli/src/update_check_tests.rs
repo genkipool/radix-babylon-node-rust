@@ -41,11 +41,6 @@ fn versions_compare_by_their_numbers() {
     assert_eq!(version_numbers("1.4"), None);
     assert_eq!(version_numbers("vx.1"), None);
     assert!(version_numbers("v1.10.0.0") > version_numbers("v1.9.9.9"));
-    assert_eq!(
-        version_url("http://h:1/system/health"),
-        "http://h:1/system/version"
-    );
-    assert_eq!(version_url("http://h:1/"), "http://h:1/system/version");
 }
 
 #[test]

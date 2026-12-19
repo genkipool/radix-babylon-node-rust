@@ -1,15 +1,6 @@
 use super::*;
 
 #[test]
-fn the_system_base_comes_from_the_health_url() {
-    assert_eq!(
-        system_base("http://127.0.0.1:3334/system/health"),
-        "http://127.0.0.1:3334/system"
-    );
-    assert_eq!(system_base("http://x/other"), "http://x/other");
-}
-
-#[test]
 fn sync_says_how_far_behind_and_the_health() {
     let v = sync_summary(
         Some(r#"{"sync_status":{"current_state_version":90,"target_state_version":100}}"#),

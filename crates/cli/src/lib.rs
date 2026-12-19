@@ -43,6 +43,7 @@ mod snapshot_manifest;
 mod snapshot_shell;
 mod status_cmd;
 mod storage_cmd;
+mod system_url;
 mod systemd_cmd;
 mod update_check;
 mod update_cmd;

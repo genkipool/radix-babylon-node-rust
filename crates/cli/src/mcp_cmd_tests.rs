@@ -130,3 +130,27 @@ fn config_set_is_offered_only_where_the_service_can_write_the_file() {
     .unwrap();
     assert!(list.contains("\"config_set\""), "{list}");
 }
+
+#[test]
+fn peers_and_sync_find_the_system_api_whatever_the_health_url_ends_with() {
+    const PEERS: &str = r#"{"peers":[{"peer_id":"node_rdx1a","channels":[{"type":"OUT"}]}]}"#;
+    const SYNC: &str = r#"{"sync_status":{"current_state_version":5,"target_state_version":7}}"#;
+    for health in ["http://h:1/system/health", "http://h:1/system/health/"] {
+        let host = FakeHost::of(&format!("{VALIDATOR}[java]\nhealth_url = \"{health}\"\n"));
+        host.http
+            .borrow_mut()
+            .insert("http://h:1/system/peers".into(), PEERS.into());
+        host.http
+            .borrow_mut()
+            .insert("http://h:1/system/network-sync-status".into(), SYNC.into());
+        let c = catalog(Lang::En);
+        let tools = HostTools {
+            host: &host,
+            path: "f".into(),
+            vars: vec![],
+            catalog: &c,
+        };
+        assert_eq!(tools.peers().unwrap()["peers"], 1, "{health}");
+        assert_eq!(tools.sync().unwrap()["versions_behind"], 2, "{health}");
+    }
+}

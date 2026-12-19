@@ -82,18 +82,18 @@ impl radixd_mcp::Tools for HostTools<'_> {
     fn sync(&self) -> Result<Value, String> {
         let checked = self.checked()?;
         let health_url = checked.config.health_url();
-        let base = crate::mcp_reads::system_base(health_url);
-        let sync = self.host.get(&format!("{base}/network-sync-status"));
+        let url = crate::system_url::system_route(health_url, "network-sync-status");
+        let sync = self.host.get(&url);
         let health = self.host.get(health_url);
         crate::mcp_reads::sync_summary(sync.as_deref(), health.as_deref())
-            .ok_or_else(|| self.unreachable(base))
+            .ok_or_else(|| self.unreachable(&url))
     }
 
     fn peers(&self) -> Result<Value, String> {
         let checked = self.checked()?;
-        let base = crate::mcp_reads::system_base(checked.config.health_url());
-        let body = self.host.get(&format!("{base}/peers"));
-        crate::mcp_reads::peers_summary(body.as_deref()).ok_or_else(|| self.unreachable(base))
+        let url = crate::system_url::system_route(checked.config.health_url(), "peers");
+        let body = self.host.get(&url);
+        crate::mcp_reads::peers_summary(body.as_deref()).ok_or_else(|| self.unreachable(&url))
     }
 
     fn metrics(&self, prefix: &str) -> Result<Value, String> {
