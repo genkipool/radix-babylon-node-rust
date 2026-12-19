@@ -201,7 +201,6 @@ pub(crate) fn doctor(
         Err(refused) => return refused,
     };
     let java = &checked.config.java;
-    let set = |v: &Option<String>| v.clone().filter(|s| !s.is_empty());
     let mut p2p_port = node_config::DEFAULT_P2P_PORT;
     let mut peers: Option<(String, bool)> = None;
     let mut findings = vec![if checked.warnings.is_empty() {
@@ -209,17 +208,17 @@ pub(crate) fn doctor(
     } else {
         finding(Level::Warning, "doctor-config-warnings", &[("path", path)])
     }];
-    match set(&java.config_file) {
+    match java.config_file() {
         None => findings.push(finding(
             Level::Critical,
             "doctor-no-node-config",
             &[("path", path)],
         )),
-        Some(file) => match host.read(&file) {
+        Some(file) => match host.read(file) {
             Err(e) => findings.push(Finding {
                 level: Level::Critical,
                 id: e.message_id(),
-                args: vec![("path", Value::Text(file))],
+                args: vec![("path", Value::Text(file.to_owned()))],
             }),
             Ok(text) => {
                 let node = node_config::read_properties(&text);
@@ -232,13 +231,13 @@ pub(crate) fn doctor(
             }
         },
     }
-    if let Some(env) = set(&java.environment_file) {
-        match host.read(&env) {
-            Ok(text) => findings.extend(environment_findings(&env, &text, host.mode(&env))),
+    if let Some(env) = java.environment_file() {
+        match host.read(env) {
+            Ok(text) => findings.extend(environment_findings(env, &text, host.mode(env))),
             Err(e) => findings.push(Finding {
                 level: Level::Critical,
                 id: e.message_id(),
-                args: vec![("path", Value::Text(env))],
+                args: vec![("path", Value::Text(env.to_owned()))],
             }),
         }
     }

@@ -280,6 +280,7 @@ update-not-a-service = { $path } is not run by a radixd unit (/etc/radixd/radixd
 release-not-on-network = The node release { $version } cannot join { $network }: that network was started again with a genesis the release does not know. Nothing was changed.
 snapshot-usage = Usage: ledger snapshot create <folder> --yes [file] | ledger snapshot verify <manifest> | ledger snapshot fetch --from=https://…|file:///… [--sha256=HEX] [--yes] [file]. Nothing was changed.
 snapshot-not-a-service = { $path } is not run by a radixd unit (/etc/radixd/radixd.toml, full.toml or validator.toml), so its node cannot be stopped and started for a snapshot. Nothing was changed.
+snapshot-no-node-config = { $path } does not say where the node's .config is ([java] config_file), so the ledger cannot be found. Nothing was changed.
 snapshot-no-ledger = { $path } does not set db.location, so the ledger cannot be found. Nothing was changed.
 snapshot-bad-folder = { $path } is not an existing folder outside the ledger. Nothing was changed.
 snapshot-needs-program = This needs { $program }, which is not installed: sudo apt install { $program }. Nothing was changed.

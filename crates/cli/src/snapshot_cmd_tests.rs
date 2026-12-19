@@ -176,6 +176,19 @@ fn the_ledger_must_be_named_in_the_node_s_config() {
     assert!(out.stderr.contains("db.location"), "{out:?}");
     h.files.borrow_mut().remove("/n.config");
     assert_eq!(create_with(&h, &["/out", "--yes"]).code, exit::CRITICAL);
+    for unset in ["config_file = \"\"\n", ""] {
+        let h = host();
+        let toml = h
+            .get(crate::DEFAULT_CONFIG)
+            .replace("config_file = \"/n.config\"\n", unset);
+        h.files
+            .borrow_mut()
+            .insert(crate::DEFAULT_CONFIG.into(), Ok(toml));
+        let out = create_with(&h, &["/out", "--yes"]);
+        assert_eq!(out.code, exit::CRITICAL, "{unset:?}");
+        assert!(out.stderr.contains("[java] config_file"), "{out:?}");
+        assert!(!h.ran.borrow().iter().any(|r| r.contains("stop")));
+    }
 }
 
 fn manifest_text(network: &str, sha: &str) -> String {

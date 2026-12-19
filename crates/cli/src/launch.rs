@@ -176,18 +176,8 @@ pub fn plan_launch(
     config: &radixd_config::Config,
     env_file: Option<&str>,
 ) -> Result<Launch, LaunchError> {
-    let dist = config
-        .java
-        .dist_dir
-        .as_deref()
-        .filter(|d| !d.is_empty())
-        .ok_or(LaunchError::NoDistDir)?;
-    let node_config = config
-        .java
-        .config_file
-        .as_deref()
-        .filter(|c| !c.is_empty())
-        .ok_or(LaunchError::NoConfigFile)?;
+    let dist = config.java.dist_dir().ok_or(LaunchError::NoDistDir)?;
+    let node_config = config.java.config_file().ok_or(LaunchError::NoConfigFile)?;
     let env = match env_file {
         Some(text) => radixd_supervisor::parse_env_file(text)
             .map_err(|e| LaunchError::EnvFile { line: e.line })?,
@@ -196,13 +186,7 @@ pub fn plan_launch(
     Ok(Launch {
         program: format!("{}/bin/core", dist.trim_end_matches('/')),
         args: vec![format!("-config={node_config}")],
-        cwd: config
-            .java
-            .working_dir
-            .as_deref()
-            .filter(|w| !w.is_empty())
-            .unwrap_or(dist)
-            .to_owned(),
+        cwd: config.java.working_dir().unwrap_or(dist).to_owned(),
         env,
         health_url: config.health_url().to_owned(),
         stop_grace_ms: u64::from(config.stop_grace_seconds()) * 1000,

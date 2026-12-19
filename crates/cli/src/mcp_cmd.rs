@@ -101,8 +101,7 @@ impl radixd_mcp::Tools for HostTools<'_> {
         let node_config = checked
             .config
             .java
-            .config_file
-            .as_deref()
+            .config_file()
             .and_then(|p| self.host.read(p).ok())
             .unwrap_or_default();
         let url = crate::node_metrics_url(&node_config);

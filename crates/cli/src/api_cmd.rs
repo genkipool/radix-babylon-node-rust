@@ -83,7 +83,7 @@ fn node_config_text(
     catalog: &Catalog,
     files: &dyn Host,
 ) -> Result<String, Outcome> {
-    let Some(node_path) = config.java.config_file.as_deref() else {
+    let Some(node_path) = config.java.config_file() else {
         return Err(fail(exit::CRITICAL, catalog, "api-no-node-config", &[]));
     };
     files.read(node_path).map_err(|e| {
@@ -130,12 +130,7 @@ pub(crate) fn api_set(
     if req.api == METRICS {
         set_metrics(&req, &ports, &env, catalog, files)
     } else if let Some((_, default)) = NODE_APIS.iter().find(|(a, _)| *a == req.api) {
-        let node_path = checked
-            .config
-            .java
-            .config_file
-            .as_deref()
-            .unwrap_or_default();
+        let node_path = checked.config.java.config_file().unwrap_or_default();
         let current = node_listen(&node_text, req.api, *default);
         let Some(new) = parse_listen(req.address, current.port) else {
             return bad_address(&req, catalog);

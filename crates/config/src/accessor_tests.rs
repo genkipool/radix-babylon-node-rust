@@ -41,3 +41,30 @@ fn set_key_refuses_an_unknown_key_before_touching_the_text() {
         }
     );
 }
+
+#[test]
+fn an_empty_java_path_reads_as_unset() {
+    let empty = format!(
+        "{MINIMAL_FULL}[java]\nconfig_file = \"\"\nenvironment_file = \"\"\ndist_dir = \"\"\n\
+         working_dir = \"\"\nclass_data_archive = \"\"\n"
+    );
+    let java = ok(&empty).config.java;
+    let paths = [
+        java.config_file(),
+        java.environment_file(),
+        java.dist_dir(),
+        java.working_dir(),
+        java.class_data_archive(),
+    ];
+    assert_eq!(paths, [None; 5]);
+    let set = empty.replace("= \"\"", "= \"/p\"");
+    let java = ok(&set).config.java;
+    let paths = [
+        java.config_file(),
+        java.environment_file(),
+        java.dist_dir(),
+        java.working_dir(),
+        java.class_data_archive(),
+    ];
+    assert_eq!(paths, [Some("/p"); 5]);
+}

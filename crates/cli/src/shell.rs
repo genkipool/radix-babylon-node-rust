@@ -61,8 +61,7 @@ pub(crate) fn run(
         // The node's `.config` names its metrics port; unreadable, the node's defaults apply.
         let node_config = config
             .java
-            .config_file
-            .as_deref()
+            .config_file()
             .and_then(|p| std::fs::read_to_string(p).ok())
             .unwrap_or_default();
         let bind = config.metrics_bind();
@@ -368,8 +367,7 @@ impl Runner<'_> {
         let Some(ledger) = self
             .current
             .java
-            .config_file
-            .as_deref()
+            .config_file()
             .and_then(|p| std::fs::read_to_string(p).ok())
             .and_then(|text| radix_babylon_node_rust::wal_layout::ledger_of(&text))
         else {

@@ -318,21 +318,24 @@ fn systemd_unit(
         Err(refused) => return refused,
     };
     let java = &checked.config.java;
-    let set = |v: &Option<String>| v.clone().filter(|s| !s.is_empty());
     let mut writable = Vec::new();
-    if let Some(node_config) = set(&java.config_file) {
-        match files.read(&node_config) {
+    if let Some(node_config) = java.config_file() {
+        match files.read(node_config) {
             Ok(text) => writable.extend(node_config::read_properties(&text).db_location),
             Err(e) => {
                 return Outcome::err(
                     exit::CRITICAL,
-                    line(catalog.text(e.message_id(), &[("path", Arg::Text(&node_config))])),
+                    line(catalog.text(e.message_id(), &[("path", Arg::Text(node_config))])),
                 );
             }
         }
     }
-    writable.extend(set(&java.working_dir).or_else(|| set(&java.dist_dir)));
-    let archive = set(&java.class_data_archive);
+    writable.extend(
+        java.working_dir()
+            .or_else(|| java.dist_dir())
+            .map(str::to_owned),
+    );
+    let archive = java.class_data_archive().map(str::to_owned);
     let state_directory = archive
         .as_deref()
         .is_some_and(|a| a.starts_with(import_cmd::STATE_DIRECTORY));

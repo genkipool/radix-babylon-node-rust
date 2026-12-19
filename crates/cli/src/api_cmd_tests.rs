@@ -117,6 +117,12 @@ fn without_the_node_s_config_nothing_is_listed_or_changed() {
         (out.code, out.stderr),
         (exit::CRITICAL, line(text("api-no-node-config", &[])))
     );
+    let empty = host(&TOML.replace("\"/n.config\"", "\"\""), NODE);
+    let out = api_list("/r.toml", Vec::new(), &catalog(Lang::En), &empty);
+    assert_eq!(
+        (out.code, out.stderr),
+        (exit::CRITICAL, line(text("api-no-node-config", &[])))
+    );
     let missing = host(&TOML.replace("/n.config", "/gone"), NODE);
     let out = set(&missing, &["core", "127.0.0.1:4000"]);
     assert_eq!(out.code, exit::CRITICAL);
