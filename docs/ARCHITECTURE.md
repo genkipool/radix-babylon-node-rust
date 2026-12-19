@@ -2,8 +2,8 @@
 
 [Español](ARCHITECTURE.es.md) · [Docs index](README.md)
 
-This page describes `radixd` as it is built on branch `f3` (Block A of the roadmap: the official
-Java node still runs, and `radixd` replaces the Babylon Gateway next to it). Every port and path
+This page describes `radixd` as it is built on branch `f3` (Block A of the roadmap: the Java node
+still runs, and `radixd` replaces the Babylon Gateway next to it). Every port and path
 below is the default. radixd's own settings are in `radixd.toml`; the Java node's ports are in the
 node's `.config`, and `radix-cli api set` changes them.
 
@@ -151,7 +151,7 @@ Unpack the zip into `DIR` so that `DIR/bin/core` exists, copy `libcorerust.so` i
 
 | What the fork adds | Why | Without it (official release) |
 |---|---|---|
-| The N10a stream route, `/core/stream/ledger-transactions` with proofs ([ADR 0003](adr/0003-n10a-stream.md)) | The index's only source | The index cannot follow the ledger; turn it off with `index.enabled = false` |
+| The N10a stream route, `/core/stream/ledger-transactions` with proofs ([ADR 0003](adr/0003-n10a-stream.md)) | The index's only source | The index cannot follow the ledger: `init --version` turns it off; after `update apply` to an official release, set `index.enabled = false` |
 | `RADIX_NODE_KEYSTORE_PASSWORD_FILE` | The node reads the key's password from the credential file, so the password itself never sits in its environment (`[java] keystore_password_file`) | Leave that key unset: `radixd` hands the password itself to the node in its environment |
 | A validated cache of protocol updates and the external IP lookup off the start path | Start-up after the first start much faster ([F1 §4](phases/F1.md#4-measurements-before-and-after)) | The node starts as slowly as before |
 | The WAL kept where the official build reads it | Either build opens the other's database | — |

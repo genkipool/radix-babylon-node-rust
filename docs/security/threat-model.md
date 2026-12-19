@@ -135,12 +135,12 @@ F3 adds a prototype of the F4 history export, run by hand.
 
 The attacker-controlled parsers are fuzzed by deterministic mutation tests that run in every QA
 pass on the pinned stable toolchain: valid inputs mutated byte by byte (inserted JSON structure,
-path steps, odd numbers, non-ASCII), 20 000 cases per parser by default and more with
+path steps, odd numbers, non-ASCII), 20,000 cases per parser by default and more with
 `RADIXD_FUZZ_CASES`, each checking that nothing panics and that whatever is accepted keeps its
 promise. Covered in F1: `radixd.toml` and its overrides, the MCP JSON-RPC handler, the admin
 request line, the snapshot manifest and archive listing, the Core API tip and the release JSON.
 F2 adds the N10a pages (`ledger-source`), the receipts and the substates and events inside them
-(`ingest`), and the request bodies of the Gateway-compatible API (`api-compat`, 1 000 000 cases
+(`ingest`), and the request bodies of the Gateway-compatible API (`api-compat`, 1,000,000 cases
 checked in 33 s). F3 adds the `export` pages, manifest and segments (`history-export`).
 
 Coverage-guided `cargo-fuzz` (libFuzzer) needs a nightly toolchain and is not hermetic, so it is
@@ -150,9 +150,9 @@ libFuzzer targets, run monthly in CI for 10 min each and by hand with `scripts/q
 `receipt` (a receipt's or identifiers' SBOR, then every fact `ingest` takes out of it and every
 byte decoder on each substate it writes), `substate` (one substate's bytes straight into those
 decoders) and `page` (a `/stream/ledger-transactions` page). Each corpus is seeded from the real
-mainnet pages in `testdata/mainnet` (18 pages, 7 329 transactions: 21 987 receipts, identifiers and
+mainnet pages in `testdata/mainnet` (18 pages, 7,329 transactions: 21,987 receipts, identifiers and
 transactions).
-First run (2026-12-17, 60 s each): 270 000 receipts, 4 million substates and 2 900 pages, no
+First run (2026-12-17, 60 s each): 270,000 receipts, 4 million substates and 2,900 pages, no
 finding; a panic planted in `fungible_vault_amount` was found within the minute. `ingest` also
 runs under Miri (`scripts/qa/miri.sh`, no undefined behaviour in its tests that do not read the
 zstd corpus) and its balance arithmetic under Kani.

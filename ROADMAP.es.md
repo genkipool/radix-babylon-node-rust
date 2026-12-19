@@ -9,7 +9,7 @@ Estado a 2026-12-19. Leyenda: ✅ hecho · 🔄 en curso · ⏳ sin empezar.
 ## Fases
 
 El trabajo tiene dos bloques. El **Bloque A** quita la necesidad del Gateway de Radix: `radixd`
-ejecuta el nodo Java oficial como proceso hijo y añade el indexador, una API compatible con la del
+ejecuta el nodo Java de Babylon (el oficial o el pequeño fork de este proyecto) como proceso hijo y añade el indexador, una API compatible con la del
 Gateway, la exportación del historial y el acceso P2P. El **Bloque B** sustituye después el nodo
 Java, pieza a pieza, por Rust dentro del mismo binario, sin cambiar la CLI, la configuración ni los
 datos del operador. Las dos descargas (con Java y 100 % Rust) seguirán disponibles.
@@ -71,9 +71,8 @@ Pendiente de F1: las pruebas de resistencia de 7 días con límites de 8 GB y 4,
 
 ### F3 (en curso, rama `f3`, aún sin publicar)
 - API compatible con el Gateway en loopback, idéntica a él en las respuestas grabadas; en vivo, cada
-  diferencia que queda tiene una causa con nombre (recibos que el nodo ha podado, un fallo conocido
-  del Gateway, el orden dentro de una página), ver [F2
-  §6](docs/phases/F2.es.md#6-trabajo-de-f3-adelantado-en-esta-rama). Rutas que sirve hoy:
+  diferencia que queda tiene una causa con nombre, ver
+  [F2 §6](docs/phases/F2.es.md#6-trabajo-de-f3-adelantado-en-esta-rama). Rutas que sirve hoy:
   - `status/gateway-status`, `status/network-configuration`, `transaction/construction`
   - `state/entity/details` (cuentas, identidades, componentes, pools, validadores, account lockers
     y recursos), `state/entity/page/{fungibles,fungible-vaults,non-fungibles,non-fungible-vaults,non-fungible-vault/ids,metadata}`

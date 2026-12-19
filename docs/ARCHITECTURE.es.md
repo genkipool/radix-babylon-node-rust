@@ -3,7 +3,7 @@
 [English](ARCHITECTURE.md) · [Índice de la documentación](README.es.md)
 
 Esta página describe `radixd` tal como está en la rama `f3` (Bloque A de la hoja de ruta: el nodo
-Java oficial sigue funcionando y `radixd` sustituye al Babylon Gateway a su lado). Todos los
+Java sigue funcionando y `radixd` sustituye al Babylon Gateway a su lado). Todos los
 puertos y rutas de abajo son los valores por defecto. Los ajustes de radixd están en
 `radixd.toml`; los puertos del nodo Java están en el `.config` del nodo, y `radix-cli api set` los
 cambia.
@@ -121,7 +121,7 @@ sequenceDiagram
 4. La API solo lee el índice. Una petición puede pedir un punto pasado del ledger
    (`at_ledger_state`: una versión de estado, una época y ronda, una época o una hora); el índice
    guarda una fila por ronda de consenso para encontrar la versión de estado que corresponde, dentro
-   de las últimas 1.000.000 de versiones ([F2 §2](phases/F2.es.md#2-qué-se-ha-hecho)); los puntos
+   de las últimas 1 000 000 de versiones ([F2 §2](phases/F2.es.md#2-qué-se-ha-hecho)); los puntos
    más antiguos se rechazan.
 
 ## Dónde viven los datos
@@ -154,7 +154,7 @@ a `bin/` y pasa `--dist=DIR`. `init` rechaza un `DIR` al que le falte alguno de 
 
 | Qué añade el fork | Para qué | Sin él (versión oficial) |
 |---|---|---|
-| La ruta del *stream* N10a, `/core/stream/ledger-transactions` con pruebas ([ADR 0003](adr/0003-n10a-stream.es.md)) | Es la única fuente del índice | El índice no puede seguir el ledger; se apaga con `index.enabled = false` |
+| La ruta del *stream* N10a, `/core/stream/ledger-transactions` con pruebas ([ADR 0003](adr/0003-n10a-stream.es.md)) | Es la única fuente del índice | El índice no puede seguir el ledger: `init --version` lo apaga; tras `update apply` a una versión oficial, hay que poner `index.enabled = false` |
 | `RADIX_NODE_KEYSTORE_PASSWORD_FILE` | El nodo lee la contraseña de la clave del fichero de credencial, así que la contraseña nunca está en su entorno (`[java] keystore_password_file`) | Dejar esa clave sin poner: `radixd` pasa la contraseña al nodo en su entorno |
 | Una caché validada de las actualizaciones de protocolo y la consulta de la IP externa fuera del arranque | Arranque, después del primero, mucho más rápido ([F1 §4](phases/F1.es.md#4-mediciones-antes-y-después)) | El nodo arranca tan despacio como antes |
 | El WAL donde lo lee la versión oficial | Cada versión abre la base de datos de la otra | — |

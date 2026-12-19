@@ -7,7 +7,7 @@
 ## Contexto
 
 Un índice vacío se podría llenar repitiendo el ledger desde la génesis por el stream
-([0003](0003-n10a-stream.es.md)). A unas 2.000 versiones por segundo, son unas 80 horas para
+([0003](0003-n10a-stream.es.md)). A unas 2000 versiones por segundo, son unas 80 horas para
 los 576 millones de versiones de mainnet (medido en un nodo completo de mainnet, diciembre de
 2026).
 

@@ -172,7 +172,7 @@ import-inline-environment = { $path } fija variables con Environment=. radixd le
 import-several-environment-files = { $path } tiene más de un EnvironmentFile. radixd lee uno: júntalos y vuelve a ejecutar import.
 import-unknown-network = { $path } no tiene network.id, o tiene uno que radixd no conoce (1 mainnet, 2 stokenet, 240 localnet). No se ha hecho nada.
 run-password-twice = { $path } toma la contraseña del keystore de una credencial de systemd, pero el fichero de entorno (o el entorno de radixd) aún fija RADIX_NODE_KEYSTORE_PASSWORD. Quita esa línea, para que la contraseña esté en un solo sitio.
-run-no-credentials = { $path } toma la contraseña del keystore de una credencial de systemd, pero radixd no se arrancó con ella. Arráncalo con la unidad que imprime "radixd systemd unit" (carga la credencial), o quita [java] keystore_password_credential.
+run-no-credentials = { $path } toma la contraseña del keystore de una credencial de systemd, pero radixd no se arrancó con ella. Arráncalo con la unidad que imprime "radix-cli systemd unit" (carga la credencial), o quita [java] keystore_password_credential.
 key-info =
     Clave pública del nodo: { $key }
     Dirección del nodo:     { $address }
