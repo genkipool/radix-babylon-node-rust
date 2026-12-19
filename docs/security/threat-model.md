@@ -140,10 +140,11 @@ libFuzzer targets, run monthly in CI for 10 min each and by hand with `scripts/q
 `receipt` (a receipt's or identifiers' SBOR, then every fact `ingest` takes out of it and every
 byte decoder on each substate it writes), `substate` (one substate's bytes straight into those
 decoders) and `page` (a `/stream/ledger-transactions` page). Each corpus is seeded from the real
-mainnet pages in `testdata/mainnet` (18 pages, 23 100 receipts, identifiers and transactions).
+mainnet pages in `testdata/mainnet` (18 pages, 7 329 transactions: 21 987 receipts, identifiers and
+transactions).
 First run (2026-12-17, 60 s each): 270 000 receipts, 4 million substates and 2 900 pages, no
 finding; a panic planted in `fungible_vault_amount` was found within the minute. `ingest` also
-runs under Miri (`scripts/qa/miri.sh`, no undefined behaviour in its 56 tests that do not read the
+runs under Miri (`scripts/qa/miri.sh`, no undefined behaviour in its tests that do not read the
 zstd corpus) and its balance arithmetic under Kani.
 
 ## Rules that hold from now on

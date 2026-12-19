@@ -71,6 +71,7 @@ flowchart TB
         core["3333 Core API (Java)"]
         sys["3334 System API (Java)"]
         prom["3335 Prometheus (Java)"]
+        eng["3336 Engine State API (Java)"]
         gw["5208 API compatible con el Gateway (radixd)"]
         rm["3338 métricas (radixd)"]
     end
@@ -85,6 +86,7 @@ flowchart TB
 | Core API (Java) | `127.0.0.1:3333` | `radixd` (páginas del stream) | Sí: `radix-cli api set` con `--yes`, después de decir qué expone la API. `radix-cli api` muestra dónde escucha cada API. |
 | System API (Java) | `127.0.0.1:3334` | `radixd` (salud) | Sí, igual que la anterior. |
 | Prometheus (Java) | `127.0.0.1:3335` | `radixd` la añade a sus métricas | Sí, igual que la anterior. |
+| Engine State API (Java) | `127.0.0.1:3336` | nada de radixd; herramientas que leen el estado actual del ledger | Sí, igual que la anterior. |
 | API compatible con el Gateway | `127.0.0.1:5208` (`[index] api_bind`) | billeteras, dApps y herramientas de esta máquina | Todavía no: la comprobación de la configuración rechaza cualquier dirección que no sea loopback. Abrirla a otros exige antes los límites por cliente de la hoja de ruta. |
 | métricas | `127.0.0.1:3338` (`[metrics] bind`) | Prometheus de esta máquina | Todavía no: solo loopback hasta que el extremo pueda pedir un token. |
 | socket de administración | `/run/radixd/admin.sock` | `radix-cli`, `radix-cli mcp` | No. Es un socket Unix: nunca está en la red. Modo 0600; la identidad de quien llama la da el núcleo (`SO_PEERCRED`). |

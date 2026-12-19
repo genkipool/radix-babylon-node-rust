@@ -70,6 +70,7 @@ flowchart TB
         core["3333 Core API (Java)"]
         sys["3334 System API (Java)"]
         prom["3335 Prometheus (Java)"]
+        eng["3336 Engine State API (Java)"]
         gw["5208 Gateway-compatible API (radixd)"]
         rm["3338 metrics (radixd)"]
     end
@@ -84,6 +85,7 @@ flowchart TB
 | Core API (Java) | `127.0.0.1:3333` | `radixd` (stream pages) | Yes: `radix-cli api set` with `--yes`, after it says what the API exposes. `radix-cli api` shows where each API listens. |
 | System API (Java) | `127.0.0.1:3334` | `radixd` (health) | Yes, as above. |
 | Prometheus (Java) | `127.0.0.1:3335` | `radixd` adds it to its own metrics | Yes, as above. |
+| Engine State API (Java) | `127.0.0.1:3336` | nothing in radixd; tools that read the ledger's current state | Yes, as above. |
 | Gateway-compatible API | `127.0.0.1:5208` (`[index] api_bind`) | wallets, dApps and tools on this machine | Not yet: the configuration check refuses any address that is not loopback. Opening it to others needs the per-client limits of the roadmap first. |
 | metrics | `127.0.0.1:3338` (`[metrics] bind`) | Prometheus on this machine | Not yet: loopback only, until the endpoint can ask for a token. |
 | admin socket | `/run/radixd/admin.sock` | `radix-cli`, `radix-cli mcp` | No. It is a Unix socket: never on the network. Mode 0600; the caller's identity comes from the kernel (`SO_PEERCRED`). |

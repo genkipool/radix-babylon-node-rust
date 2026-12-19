@@ -34,6 +34,9 @@ mismo los cambios de saldo a partir de los cambios de estado del recibo.
   resincronizar.
 - Las páginas en base64 ocupan el 67 % de lo que ocupan en hex, y un 14 % menos que la ruta
   oficial sobre la misma página de mainnet (medido sobre páginas reales de mainnet).
+- Con gzip la ventaja casi desaparece: base64 ocupa un 7 % menos en una página reciente de mainnet,
+  pero un 17 % más en la página de la génesis. radixd lee el stream por loopback sin comprimir,
+  así que cuenta el tamaño sin comprimir; una transferencia comprimida pediría su propia medición.
 - Lo que solo existe en el registro de ejecución local del nodo (por ejemplo, las comisiones
   pagadas) no viene en el stream: radixd calcula las comisiones y las propinas a partir del
   recibo.

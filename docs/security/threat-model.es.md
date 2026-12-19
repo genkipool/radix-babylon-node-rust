@@ -154,11 +154,11 @@ cada uno y a mano con `scripts/qa/fuzz.sh`: `receipt` (el SBOR de un recibo o de
 identificadores, y luego cada dato que `ingest` saca de él y cada decodificador de bytes sobre cada
 *substate* que escribe), `substate` (los bytes de un *substate* directamente a esos
 decodificadores) y `page` (una página de `/stream/ledger-transactions`). Cada corpus empieza con las
-páginas reales de mainnet de `testdata/mainnet` (18 páginas, 23 100 recibos, identificadores y
-transacciones). Primera pasada (2026-12-17, 60 s cada uno): 270 000 recibos, 4 millones de
+páginas reales de mainnet de `testdata/mainnet` (18 páginas, 7 329 transacciones: 21 987 recibos,
+identificadores y transacciones). Primera pasada (2026-12-17, 60 s cada uno): 270 000 recibos, 4 millones de
 *substates* y 2 900 páginas, sin hallazgos; un `panic!` puesto a propósito en
 `fungible_vault_amount` se encontró antes del minuto. `ingest` también corre bajo Miri
-(`scripts/qa/miri.sh`, sin comportamiento indefinido en sus 56 pruebas que no leen el corpus zstd) y
+(`scripts/qa/miri.sh`, sin comportamiento indefinido en sus pruebas que no leen el corpus zstd) y
 su aritmética de saldos bajo Kani.
 
 ## Reglas vigentes desde ahora
