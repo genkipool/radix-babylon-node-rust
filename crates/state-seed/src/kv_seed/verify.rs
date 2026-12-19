@@ -56,9 +56,7 @@ pub(crate) fn verify_versions(
         }
         let (of, tally) = (one.of, &mut one.tally);
         one.pending.drain(|key, dating| {
-            let value = store.lookup(of.key, &key)?.ok_or_else(|| {
-                SeedFailure::NodeLayout(format!("a {:?} row went missing", of.key))
-            })?;
+            let value = seeded_row(store, of, &key)?;
             write_entry(of, &key, &value, dating, &mut out, tally)
         })?;
     }
@@ -196,6 +194,26 @@ fn scan_back(
     )
 }
 
+/// The provisional row this seed wrote for `key` in `of`'s table; one that is gone means the
+/// index was changed under the seed.
+fn seeded_row(store: &Store, of: &Collection, key: &[u8]) -> Result<Vec<u8>, SeedFailure> {
+    store
+        .lookup(of.key, key)?
+        .ok_or_else(|| SeedFailure::NodeLayout(format!("a {:?} row went missing", of.key)))
+}
+
+/// The version that created `entity`, from the `global_entity` row this seed wrote.
+fn creation_version(store: &Store, entity: &[u8]) -> Result<Option<u64>, SeedFailure> {
+    store
+        .lookup(Table::GlobalEntity, entity)?
+        .map(|v| {
+            <[u8; 8]>::try_from(v.as_slice())
+                .map(u64::from_be_bytes)
+                .map_err(|_| SeedFailure::NodeLayout("a malformed global_entity value".into()))
+        })
+        .transpose()
+}
+
 /// Pending entries of `one` still without a first sighting, looked for in the receipt that
 /// created their entity (its `global_entity` row): see [`date_from_creations`].
 fn date_at_creation(
@@ -208,18 +226,7 @@ fn date_at_creation(
         one.of,
         &mut one.pending,
         Pending::new(store, budget, PendingTag::ByCreation)?,
-        |entity| {
-            store
-                .lookup(Table::GlobalEntity, entity)?
-                .map(|v| {
-                    <[u8; 8]>::try_from(v.as_slice())
-                        .map(u64::from_be_bytes)
-                        .map_err(|_| {
-                            SeedFailure::NodeLayout("a malformed global_entity value".into())
-                        })
-                })
-                .transpose()
-        },
+        |entity| creation_version(store, entity),
         |version| decoded_receipt(node, version),
     )?;
     one.tally.first_seen_at_creation += found;
@@ -283,3 +290,7 @@ pub(super) fn date_from_creations(
     })?;
     Ok(found)
 }
+
+#[cfg(test)]
+#[path = "verify_tests.rs"]
+mod tests;
