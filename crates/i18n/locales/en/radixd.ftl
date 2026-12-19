@@ -198,6 +198,7 @@ doctor-index-node-db-missing = The index { $dir } is empty and there is no node 
 doctor-index-not-built = [index] enabled is set, but this radixd was built without the index (feature "index"): there will be no index and no API.
 doctor-health-up = The node answers and is up to date with the network.
 doctor-health-other = The node answers, but its health is { $status }.
+doctor-health-unreadable = The node answers its health check at { $url }, but with something that is not a health status. Is another program on that port?
 doctor-health-unreachable = The node does not answer its health check at { $url }. Is it running?
 # The mark between a number's whole part and its fraction.
 decimal-mark = .

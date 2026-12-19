@@ -198,6 +198,7 @@ doctor-index-node-db-missing = El índice { $dir } está vacío y no hay base de
 doctor-index-not-built = [index] enabled está puesto, pero este radixd se compiló sin el índice (feature «index»): no habrá índice ni API.
 doctor-health-up = El nodo responde y está al día con la red.
 doctor-health-other = El nodo responde, pero su salud es { $status }.
+doctor-health-unreadable = El nodo responde a la comprobación de salud en { $url }, pero no con un estado de salud. ¿Hay otro programa en ese puerto?
 doctor-health-unreachable = El nodo no responde a la comprobación de salud en { $url }. ¿Está en marcha?
 # The mark between a number's whole part and its fraction.
 decimal-mark = ,

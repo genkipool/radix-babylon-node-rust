@@ -258,3 +258,32 @@ fn loopback_is_recognised_in_its_spellings() {
     assert_eq!(disk_finding("/d", None).id, "doctor-disk-unknown");
     assert_eq!(disk_finding("/d", Some(1)).level, Level::Critical);
 }
+
+#[test]
+fn a_node_that_answers_is_never_called_unreachable() {
+    let level = |body: Option<&str>| {
+        let f = health_finding(HEALTH, body);
+        (f.level, f.id)
+    };
+    assert_eq!(level(None), (Level::Critical, "doctor-health-unreachable"));
+    assert_eq!(
+        level(Some(r#"{"status":"UP"}"#)),
+        (Level::Ok, "doctor-health-up")
+    );
+    assert_eq!(
+        level(Some(r#"{"status":"SYNCING"}"#)),
+        (Level::Warning, "doctor-health-other")
+    );
+    // The supervisor counts these as answered (Health::Unknown), and so does doctor.
+    for body in ["<html>proxy</html>", "", "{}", r#"{"status":1}"#] {
+        assert_eq!(
+            level(Some(body)),
+            (Level::Warning, "doctor-health-unreadable"),
+            "{body:?}"
+        );
+        assert_eq!(
+            radixd_supervisor::parse_health(body),
+            radixd_supervisor::Health::Unknown
+        );
+    }
+}

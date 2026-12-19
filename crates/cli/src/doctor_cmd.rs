@@ -172,19 +172,25 @@ pub(crate) fn disk_finding(path: &str, free: Option<u64>) -> Finding {
     }
 }
 
-/// The check on the node's health answer.
+/// The check on the node's health answer, read as the supervisor reads it
+/// ([`radixd_supervisor::parse_health`]): a node that answered is never called unreachable.
 pub(crate) fn health_finding(url: &str, body: Option<&str>) -> Finding {
-    let status = body
-        .and_then(|b| serde_json::from_str::<serde_json::Value>(b).ok())
-        .and_then(|v| v.get("status")?.as_str().map(str::to_owned));
-    match status.as_deref() {
-        None => finding(
+    let Some(body) = body else {
+        return finding(
             Level::Critical,
             "doctor-health-unreachable",
             &[("url", url)],
-        ),
-        Some("UP") => finding(Level::Ok, "doctor-health-up", &[]),
-        Some(other) => finding(Level::Warning, "doctor-health-other", &[("status", other)]),
+        );
+    };
+    if radixd_supervisor::parse_health(body) == radixd_supervisor::Health::Up {
+        return finding(Level::Ok, "doctor-health-up", &[]);
+    }
+    let status = serde_json::from_str::<serde_json::Value>(body)
+        .ok()
+        .and_then(|v| v.get("status")?.as_str().map(str::to_owned));
+    match status {
+        Some(other) => finding(Level::Warning, "doctor-health-other", &[("status", &other)]),
+        None => finding(Level::Warning, "doctor-health-unreadable", &[("url", url)]),
     }
 }
 
