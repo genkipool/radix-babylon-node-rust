@@ -179,6 +179,7 @@ doctor-disk-low = Only { $gb } GB free where the ledger lives ({ $path }). Free 
 doctor-disk-unknown = Could not tell how much space is free at { $path }.
 doctor-health-up = The node answers and is up to date with the network.
 doctor-health-other = The node answers, but its health is { $status }.
+doctor-health-unreadable = The node answers its health check at { $url }, but with something that is not a health status. Is another program on that port?
 doctor-health-unreachable = The node does not answer its health check at { $url }. Is it running?
 # The mark between a number's whole part and its fraction.
 decimal-mark = .
