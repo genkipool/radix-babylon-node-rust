@@ -1,0 +1,27 @@
+# The workspace's declared architecture, checked by scripts/qa/architecture.py on every QA run.
+#
+# Layers, lowest first. A crate's normal and build dependencies are crates of a LOWER layer only,
+# so no crate reaches up and no cycle can form. Its tests (dev-dependencies) may also use crates
+# of its own layer. A new crate goes on one line here before it builds into the workspace.
+#
+#   base      no workspace dependencies; used by everyone
+#   parts     one job each, standing alone: the ledger's types and stream, the index's storage,
+#             the Java node's supervision, the Parquet export
+#   derive    receipts turned into what the indexes need
+#   index     the index's rules
+#   services  what the binary runs: seeding, following the node, the APIs, administration
+#   app       the single binary (radixd / radix-cli)
+layer base      radixd-i18n radixd-config radixd-testdata
+layer parts     radixd-ledger-source radixd-ledger-types radixd-index-store radixd-supervisor radixd-history-export
+layer derive    radixd-ingest
+layer index     radixd-indexer
+layer services  radixd-state-seed radixd-sync radixd-api-compat radixd-admin-core radixd-mcp
+layer app       radix-babylon-node-rust
+
+# Only ever a dev-dependency: the test corpus never ships in the binary.
+test-only radixd-testdata
+
+# Crates that do no I/O: their normal dependencies outside the workspace come from this list only.
+# A crate that needs disk, network, threads or processes does not belong in this set.
+pure      radixd-ledger-source radixd-ledger-types radixd-ingest
+pure-uses base64 hex serde serde_json sbor radix-common radix-engine-interface radix-transactions
