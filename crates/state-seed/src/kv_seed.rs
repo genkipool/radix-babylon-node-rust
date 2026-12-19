@@ -40,7 +40,7 @@ pub(super) use dating::verify_versions;
 use dating::*;
 
 use crate::node_db::NodeDb;
-use crate::pending::{Budget, Pending, Spill};
+use crate::pending::{Budget, Pending, PendingTag, Spill};
 
 use radixd_index_store::Store;
 

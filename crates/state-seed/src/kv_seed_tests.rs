@@ -13,7 +13,7 @@ use super::{
     AUTHORIZED_DEPOSITORS, Dating, KV, METADATA, RESOURCE_PREFERENCES, apply, date_from_creations,
     receipt_writes,
 };
-use crate::pending::{Budget, Pending};
+use crate::pending::{Budget, Pending, PendingTag};
 
 fn node(kind: EntityType, n: u8) -> NodeId {
     let mut bytes = [n; NodeId::LENGTH];
@@ -299,7 +299,7 @@ fn dated_by_creation_within(budget: usize) {
         last: Some(leaf),
         first: None,
     };
-    let mut pending = Pending::new(&store, &budget, 1).unwrap();
+    let mut pending = Pending::new(&store, &budget, PendingTag::Location).unwrap();
     for (key, dating) in [
         // Created by its entity's creation: dated there, with its place.
         (item(&a, 2), open(50)),
@@ -339,7 +339,7 @@ fn dated_by_creation_within(budget: usize) {
     let found = date_from_creations(
         &KV,
         &mut pending,
-        Pending::new(&store, &budget, 2).unwrap(),
+        Pending::new(&store, &budget, PendingTag::Mint).unwrap(),
         |entity| Ok((entity != c.as_bytes()).then_some(10)),
         |version| {
             reads.push(version);
@@ -359,11 +359,11 @@ fn dated_by_creation_within(budget: usize) {
     assert_eq!(first(item(&a, 3)), Some((40, 7)));
     assert_eq!(first(item(&c, 1)), None);
     // A pruned creation receipt dates nothing.
-    let mut later = Pending::new(&store, &budget, 3).unwrap();
+    let mut later = Pending::new(&store, &budget, PendingTag::MintData).unwrap();
     later.insert(item(&a, 2), open(50)).unwrap();
     // A key too short to name its entity is left alone.
     later.insert(vec![0; 29], open(50)).unwrap();
-    let by_creation = Pending::new(&store, &budget, 4).unwrap();
+    let by_creation = Pending::new(&store, &budget, PendingTag::ByCreation).unwrap();
     let none = date_from_creations(
         &KV,
         &mut later,

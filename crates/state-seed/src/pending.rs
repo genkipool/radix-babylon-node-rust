@@ -79,6 +79,33 @@ impl Budget {
     }
 }
 
+/// The tag of each pending map, its rows' first byte in [`Table::SeedPending`]. Every map of
+/// the seed has its own: [`Pending::new`] deletes the rows under its tag first, so two maps
+/// sharing one would wipe each other. Kept in this one enum so rustc refuses a repeated value
+/// (E0081); values never change, as a seed cut short leaves rows under them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub(crate) enum PendingTag {
+    /// Ids' locations (the versions step).
+    Location = 1,
+    /// Ids' mints (the mints step).
+    Mint = 2,
+    /// Ids' data writes (the mints step).
+    MintData = 3,
+    /// Vault balances not yet indexed (the versions step).
+    Balance = 4,
+    /// Key-value store entries being dated.
+    DatingKv = 10,
+    /// Metadata entries being dated.
+    DatingMetadata = 11,
+    /// Resource preference entries being dated.
+    DatingResourcePreferences = 12,
+    /// Authorized depositor entries being dated.
+    DatingAuthorizedDepositors = 13,
+    /// Creations looked up for entries still undated.
+    ByCreation = 20,
+}
+
 /// One map of pending entries: in memory while the budget lasts, in [`Table::SeedPending`]
 /// under `tag` past it. A key is in one place or the other, never both.
 pub(crate) struct Pending<'a, V> {
@@ -95,9 +122,13 @@ pub(crate) struct Pending<'a, V> {
 }
 
 impl<'a, V: Spill> Pending<'a, V> {
-    /// An empty map; `tag` must be unique among the maps alive at once. Rows a seed cut short
-    /// left under `tag` are deleted first.
-    pub(crate) fn new(store: &'a Store, budget: &'a Budget, tag: u8) -> Result<Self, SeedFailure> {
+    /// An empty map under `tag`. Rows a seed cut short left under it are deleted first.
+    pub(crate) fn new(
+        store: &'a Store,
+        budget: &'a Budget,
+        tag: PendingTag,
+    ) -> Result<Self, SeedFailure> {
+        let tag = tag as u8;
         store.seed_clear(Table::SeedPending, &[tag])?;
         Ok(Self {
             store,

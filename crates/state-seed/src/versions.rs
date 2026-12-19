@@ -1,5 +1,5 @@
 use super::*;
-use crate::pending::{Budget, Pending, Spill};
+use crate::pending::{Budget, Pending, PendingTag, Spill};
 
 /// The last round update at or before `tip`, searching back at most `search` versions (an
 /// epoch start is a round update too, so the epoch search bounds this one).
@@ -115,7 +115,7 @@ pub(super) fn verify_balance_versions(
     budget: &Budget,
     report: &mut SeedReport,
 ) -> Result<(), SeedFailure> {
-    let mut unindexed = Pending::new(store, budget, BALANCE_TAG)?;
+    let mut unindexed = Pending::new(store, budget, PendingTag::Balance)?;
     let mut top = None;
     let mut out = Chunked::new(store);
     for piece in pieces(store, Table::VaultBalance) {
@@ -209,10 +209,6 @@ impl Spill for LocationPending {
     }
 }
 
-/// Tags of these steps' pending maps in `seed_pending`.
-const BALANCE_TAG: u8 = 4;
-const LOCATION_TAG: u8 = 1;
-
 /// What a receipt does to ids' locations, one key per event: `D` ‖ vault ‖ id for an id
 /// deposited into a vault, `B` ‖ resource ‖ id for a burn.
 fn location_events(
@@ -241,7 +237,7 @@ pub(super) fn verify_location_versions(
     budget: &Budget,
     report: &mut SeedReport,
 ) -> Result<(), SeedFailure> {
-    let mut pending = Pending::new(store, budget, LOCATION_TAG)?;
+    let mut pending = Pending::new(store, budget, PendingTag::Location)?;
     let mut top = None;
     let mut out = Chunked::new(store);
     for piece in pieces(store, Table::NfLocation) {

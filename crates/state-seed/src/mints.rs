@@ -2,11 +2,8 @@
 //! the receipts when the state tree only shows a rewrite.
 
 use super::*;
-use crate::pending::{Budget, Pending};
+use crate::pending::{Budget, Pending, PendingTag};
 
-/// Tags of this step's pending maps in `seed_pending`.
-const MINT_TAG: u8 = 2;
-const DATA_TAG: u8 = 3;
 /// Data moves applied per atomic write.
 const MOVE_CHUNK: usize = 1_000;
 
@@ -81,8 +78,8 @@ pub(super) fn verify_mint_versions(
     budget: &Budget,
     report: &mut SeedReport,
 ) -> Result<(), SeedFailure> {
-    let mut pending = Pending::new(store, budget, MINT_TAG)?;
-    let mut data_pending = Pending::new(store, budget, DATA_TAG)?;
+    let mut pending = Pending::new(store, budget, PendingTag::Mint)?;
+    let mut data_pending = Pending::new(store, budget, PendingTag::MintData)?;
     let mut top = None;
     let mut out = Chunked::new(store);
     for piece in pieces(store, Table::NfMint) {

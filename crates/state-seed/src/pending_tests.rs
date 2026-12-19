@@ -2,7 +2,7 @@
 
 use radixd_index_store::{Store, Table};
 
-use super::{Budget, Pending, Spill};
+use super::{Budget, Pending, PendingTag, Spill};
 use crate::SeedFailure;
 use crate::history::VersionedBalance;
 use crate::versions::LocationPending;
@@ -53,7 +53,9 @@ fn entries_past_the_budget_wait_on_disk_and_come_back_in_key_order() {
     // Room for one entry of a 1-byte key: the others go to disk.
     let one = 1 + size_of::<u64>() + super::ENTRY_OVERHEAD;
     let budget = Budget::new(one);
-    let mut pending = Pending::new(&store, &budget, 7).unwrap().with_piece(2);
+    let mut pending = Pending::new(&store, &budget, PendingTag::Balance)
+        .unwrap()
+        .with_piece(2);
     for (key, value) in [(b"c", 3u64), (b"a", 1), (b"e", 5), (b"b", 2), (b"d", 4)] {
         pending.insert(key.to_vec(), value).unwrap();
     }
@@ -95,8 +97,8 @@ fn entries_past_the_budget_wait_on_disk_and_come_back_in_key_order() {
 fn a_walk_over_disk_stops_at_the_next_maps_rows() {
     let (store, _dir) = store();
     let budget = Budget::new(0);
-    let mut first = Pending::<u64>::new(&store, &budget, 3).unwrap();
-    let mut next = Pending::<u64>::new(&store, &budget, 4).unwrap();
+    let mut first = Pending::<u64>::new(&store, &budget, PendingTag::MintData).unwrap();
+    let mut next = Pending::<u64>::new(&store, &budget, PendingTag::Balance).unwrap();
     first.insert(vec![1], 1).unwrap();
     next.insert(vec![1], 9).unwrap();
     next.insert(vec![2], 8).unwrap();
@@ -118,7 +120,7 @@ fn a_map_opens_without_what_a_cut_short_seed_left_under_its_tag() {
     let left = |tag: u8| (Table::SeedPending, vec![tag, 1], 9u64.to_bytes());
     store.seed(&[left(3), left(4)]).unwrap();
     let budget = Budget::new(0);
-    let mut pending = Pending::<u64>::new(&store, &budget, 3).unwrap();
+    let mut pending = Pending::<u64>::new(&store, &budget, PendingTag::MintData).unwrap();
     pending.insert(vec![2], 2).unwrap();
     // The row left under tag 3 is gone; tag 4's is another map's and stays.
     assert_eq!(pending.update(&[1], |v| *v).unwrap(), None);
@@ -139,12 +141,16 @@ fn a_map_opens_without_what_a_cut_short_seed_left_under_its_tag() {
 fn a_malformed_row_on_disk_stops_the_seed() {
     let (store, _dir) = store();
     let budget = Budget::new(0);
-    let mut pending = Pending::<u64>::new(&store, &budget, 5).unwrap();
+    let mut pending = Pending::<u64>::new(&store, &budget, PendingTag::DatingKv).unwrap();
     pending.insert(vec![1], 1).unwrap();
     // A read writes the buffered row out first; then the row goes bad.
     assert_eq!(pending.update(&[9], |_| ()).unwrap(), None);
     store
-        .seed(&[(Table::SeedPending, vec![5, 1], vec![0; 3])])
+        .seed(&[(
+            Table::SeedPending,
+            vec![PendingTag::DatingKv as u8, 1],
+            vec![0; 3],
+        )])
         .unwrap();
     let bad =
         |e: SeedFailure| matches!(e, SeedFailure::NodeLayout(m) if m.contains("seed_pending"));
@@ -156,13 +162,16 @@ fn a_malformed_row_on_disk_stops_the_seed() {
 fn spilled_rows_are_written_a_chunk_at_a_time() {
     let (store, _dir) = store();
     let budget = Budget::new(0);
-    let mut pending = Pending::<u64>::new(&store, &budget, 6).unwrap();
+    let mut pending = Pending::<u64>::new(&store, &budget, PendingTag::DatingMetadata).unwrap();
     let n = super::SPILL_CHUNK as u64 + 1;
     for i in 0..n {
         pending.insert(i.to_be_bytes().to_vec(), i).unwrap();
     }
     // One full chunk is already in the table before anything reads it.
-    let written = store.scan_prefix(Table::SeedPending, &[6]).unwrap().len();
+    let written = store
+        .scan_prefix(Table::SeedPending, &[PendingTag::DatingMetadata as u8])
+        .unwrap()
+        .len();
     assert_eq!(written, super::SPILL_CHUNK);
     assert_eq!(
         pending.update(&(n - 1).to_be_bytes(), |v| *v).unwrap(),

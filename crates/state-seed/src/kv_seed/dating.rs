@@ -110,11 +110,6 @@ impl Spill for Dating {
     }
 }
 
-/// Tags of the dating step's pending maps in `seed_pending`: one per collection, then the
-/// creations looked up for entries still undated.
-const DATING_TAG: u8 = 10;
-const BY_CREATION_TAG: u8 = 20;
-
 /// One collection's entries still being dated, and what the seed did with it.
 struct CollectionDating<'c, 's> {
     of: &'c Collection,
@@ -135,15 +130,18 @@ pub(crate) fn verify_versions(
     report: &mut SeedReport,
 ) -> Result<(), SeedFailure> {
     let mut out = Chunked::new(store);
-    let mut settle = |tag: u8, of| {
-        let pending = Pending::new(store, budget, DATING_TAG + tag)?;
+    let mut settle = |tag, of| {
+        let pending = Pending::new(store, budget, tag)?;
         settle_at_leaves(node, store, of, pending, &mut out)
     };
     let mut all = [
-        settle(0, &KV)?,
-        settle(1, &METADATA)?,
-        settle(2, &RESOURCE_PREFERENCES)?,
-        settle(3, &AUTHORIZED_DEPOSITORS)?,
+        settle(PendingTag::DatingKv, &KV)?,
+        settle(PendingTag::DatingMetadata, &METADATA)?,
+        settle(PendingTag::DatingResourcePreferences, &RESOURCE_PREFERENCES)?,
+        settle(
+            PendingTag::DatingAuthorizedDepositors,
+            &AUTHORIZED_DEPOSITORS,
+        )?,
     ];
     let read = scan_back(node, rewrite_scan, threads, &mut all)?;
     for one in &mut all {
@@ -302,7 +300,7 @@ fn date_at_creation(
     let found = date_from_creations(
         one.of,
         &mut one.pending,
-        Pending::new(store, budget, BY_CREATION_TAG)?,
+        Pending::new(store, budget, PendingTag::ByCreation)?,
         |entity| {
             store
                 .lookup(Table::GlobalEntity, entity)?
