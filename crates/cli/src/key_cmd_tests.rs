@@ -24,15 +24,6 @@ fn host_with(body: Option<&str>) -> FakeHost {
 }
 
 #[test]
-fn the_identity_route_sits_next_to_the_health_route() {
-    assert_eq!(
-        identity_url("http://127.0.0.1:3334/system/health"),
-        "http://127.0.0.1:3334/system/identity"
-    );
-    assert_eq!(identity_url("http://h:1/"), "http://h:1/system/identity");
-}
-
-#[test]
 fn key_info_prints_the_key_the_address_and_where_to_register() {
     let body = format!(
         r#"{{"public_key_hex":"{}","node_address":"node_tdx_2_1x"}}"#,

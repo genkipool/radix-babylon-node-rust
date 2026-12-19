@@ -9,12 +9,6 @@ use serde_json::{Value, json};
 /// The most samples `metrics` returns, so one answer stays readable.
 pub const MAX_SAMPLES: usize = 200;
 
-/// The System API base (`…/system`) from the health URL (`…/system/health`).
-#[must_use]
-pub fn system_base(health_url: &str) -> &str {
-    health_url.strip_suffix("/health").unwrap_or(health_url)
-}
-
 /// `network-sync-status` and the health, as one answer: where the ledger is, where the network
 /// is and how far behind.
 #[must_use]

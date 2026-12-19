@@ -6,16 +6,8 @@ use std::ffi::OsString;
 use radixd_i18n::{Arg, Catalog};
 
 use crate::files::Host;
+use crate::system_url::system_route;
 use crate::{DEFAULT_CONFIG, Outcome, exit, line, load_config};
-
-/// The System API's identity route, next to the health route radixd already probes.
-#[must_use]
-pub(crate) fn identity_url(health_url: &str) -> String {
-    match health_url.find("/system/") {
-        Some(at) => format!("{}/system/identity", &health_url[..at]),
-        None => format!("{}/system/identity", health_url.trim_end_matches('/')),
-    }
-}
 
 /// The two fields of `/system/identity` that registering a validator needs. A key is 33 bytes:
 /// a compressed secp256k1 point, as the validator component takes it.
@@ -38,7 +30,7 @@ pub(crate) fn key_info(
         Ok(c) => c,
         Err(refused) => return refused,
     };
-    let url = identity_url(checked.config.health_url());
+    let url = system_route(checked.config.health_url(), "identity");
     let Some((key, address)) = files.get(&url).as_deref().and_then(parse_identity) else {
         return Outcome::err(
             exit::CRITICAL,

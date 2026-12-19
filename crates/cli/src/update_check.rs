@@ -6,6 +6,7 @@ use std::ffi::OsString;
 use radixd_i18n::{Arg, Catalog};
 
 use crate::init_dist::release;
+use crate::system_url::system_route;
 use crate::{Host, Outcome, exit, line, load_config};
 
 const LATEST_URL: &str = "https://api.github.com/repos/radixdlt/babylon-node/releases/latest";
@@ -16,17 +17,9 @@ pub(crate) fn version_numbers(version: &str) -> Option<Vec<u32>> {
     base.split('.').map(|p| p.parse().ok()).collect()
 }
 
-/// The System API's version route, beside its health route.
-pub(crate) fn version_url(health_url: &str) -> String {
-    match health_url.strip_suffix("/system/health") {
-        Some(base) => format!("{base}/system/version"),
-        None => format!("{}/system/version", health_url.trim_end_matches('/')),
-    }
-}
-
 /// The version the running node reports, from `/system/version`.
 pub(crate) fn running_version(health_url: &str, host: &dyn Host) -> Option<String> {
-    let body = host.get(&version_url(health_url))?;
+    let body = host.get(&system_route(health_url, "version"))?;
     let v: serde_json::Value = serde_json::from_str(&body).ok()?;
     v.get("version")?.as_str().map(str::to_owned)
 }
@@ -78,7 +71,7 @@ pub(crate) fn update_check(
         Some(v) => catalog.text("update-installed", &[("version", Arg::Text(v))]),
         None => catalog.text(
             "update-installed-unknown",
-            &[("url", Arg::Text(&version_url(url)))],
+            &[("url", Arg::Text(&system_route(url, "version")))],
         ),
     });
     let Some((latest, date)) = latest_release(host) else {
