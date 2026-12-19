@@ -5,14 +5,16 @@
 # of its own layer. A new crate goes on one line here before it builds into the workspace.
 #
 #   base      no workspace dependencies; used by everyone
-#   parts     one job each, standing alone: the ledger's types and stream, the index's storage,
+#   stream    the node's N10a stream, read and checked: what every part that walks the ledger uses
+#   parts     one job each, standing alone: the ledger's types, the index's storage,
 #             the Java node's supervision, the Parquet export
 #   derive    receipts turned into what the indexes need
 #   index     the index's rules
 #   services  what the binary runs: seeding, following the node, the APIs, administration
 #   app       the single binary (radixd / radix-cli)
 layer base      radixd-i18n radixd-config radixd-testdata
-layer parts     radixd-ledger-source radixd-ledger-types radixd-index-store radixd-supervisor radixd-history-export
+layer stream    radixd-ledger-source
+layer parts     radixd-ledger-types radixd-index-store radixd-supervisor radixd-history-export
 layer derive    radixd-ingest
 layer index     radixd-indexer
 layer services  radixd-state-seed radixd-sync radixd-api-compat radixd-admin-core radixd-mcp

@@ -7,7 +7,7 @@ use std::path::Path;
 use arrow_array::{Array as _, BinaryArray, UInt64Array};
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 
-use crate::{LedgerPages, Manifest, Row, decode_page, writer::hash_file};
+use crate::{LedgerPages, Manifest, Row, page, writer::hash_file};
 
 /// A problem found in an export.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -191,9 +191,9 @@ fn compare_with_node(
     sample: u32,
     findings: &mut Vec<Finding>,
 ) {
-    let theirs = match node.page(first, sample).map(|p| decode_page(&p, first)) {
-        Ok(Ok(rows)) => rows,
-        _ => {
+    let theirs = match node.page(first, sample) {
+        Ok(p) => page::rows(p),
+        Err(_) => {
             findings.push(Finding::NodeUnavailable { version: first });
             return;
         }

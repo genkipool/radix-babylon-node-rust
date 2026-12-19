@@ -18,7 +18,9 @@ mod verify;
 mod writer;
 
 pub use manifest::{Manifest, SegmentEntry};
-pub use page::{LedgerPages, Page, PageError, Row, decode_page};
+pub use page::{
+    LedgerPages, Page, PageError, RequestError, Row, STREAM_PATH, parse_page, request, rows,
+};
 #[cfg(test)]
 pub(crate) use verify::read_rows;
 pub use verify::{Finding, verify};
@@ -85,7 +87,7 @@ pub fn export_segment(
         if page.max_ledger_state_version < last {
             return Ok(SegmentOutcome::NotYetComplete);
         }
-        let rows = decode_page(&page, next).map_err(ExportError::Page)?;
+        let rows = page::rows(page);
         let Some(last_row) = rows.last().map(|r| r.state_version) else {
             return Err(ExportError::Page(PageError::Empty { from: next }));
         };

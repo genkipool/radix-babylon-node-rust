@@ -8,8 +8,14 @@ pub(crate) struct FakeNode {
     calls: Cell<u32>,
 }
 
-fn hex_of(v: u64, tag: u8) -> String {
-    hex::encode([tag, (v % 251) as u8, (v / 251 % 251) as u8])
+/// The bytes a row of version `v` carries in the field `tag`.
+fn bytes_of(v: u64, tag: u8) -> [u8; 3] {
+    [tag, (v % 251) as u8, (v / 251 % 251) as u8]
+}
+
+fn base64_of(v: u64, tag: u8) -> String {
+    use base64::Engine as _;
+    base64::engine::general_purpose::STANDARD.encode(bytes_of(v, tag))
 }
 
 impl FakeNode {
@@ -26,10 +32,10 @@ impl FakeNode {
         let items: Vec<String> = (from..=last)
             .map(|v| {
                 format!(
-                    r#"{{"state_version":{v},"raw_ledger_transaction_hex":"{}","ledger_receipt_sbor_hex":"{}","identifiers_sbor_hex":"{}"}}"#,
-                    hex_of(v, 1),
-                    hex_of(v, 2),
-                    hex_of(v, 3)
+                    r#"{{"state_version":{v},"raw_ledger_transaction_base64":"{}","ledger_receipt_sbor_base64":"{}","identifiers_sbor_base64":"{}"}}"#,
+                    base64_of(v, 1),
+                    base64_of(v, 2),
+                    base64_of(v, 3)
                 )
             })
             .collect();
@@ -49,7 +55,8 @@ impl FakeNode {
 impl LedgerPages for FakeNode {
     fn page(&self, from: u64, limit: u32) -> Result<Page, PageError> {
         self.calls.set(self.calls.get() + 1);
-        Page::parse(&self.body(from, limit))
+        parse_page(self.body(from, limit).as_bytes(), from, limit, usize::MAX)
+            .map_err(PageError::Refused)
     }
 }
 
@@ -114,7 +121,7 @@ fn a_complete_segment_is_written_with_every_version_and_its_hash() {
         for i in 0..batch.num_rows() {
             seen += 1;
             assert_eq!(versions.value(i), seen);
-            assert_eq!(hex::encode(receipts.value(i)), hex_of(seen, 2));
+            assert_eq!(receipts.value(i), bytes_of(seen, 2));
         }
     }
     assert_eq!(seen, SEGMENT_VERSIONS);
@@ -135,18 +142,44 @@ fn an_incomplete_segment_writes_nothing() {
 }
 
 #[test]
-fn pages_with_gaps_or_bad_hex_are_refused() {
-    let gap = Page::parse(r#"{"max_ledger_state_version":9,"next_state_version":null,"transactions":[{"state_version":2,"raw_ledger_transaction_hex":"","ledger_receipt_sbor_hex":"","identifiers_sbor_hex":""}]}"#).unwrap();
+fn a_page_that_fails_a_check_stops_the_export_and_writes_nothing() {
+    // A gap: the node skips version 1. Every check is ledger-source's; this shows its refusal
+    // reaches the export as `Refused` and no file is left behind.
+    struct Gap;
+    impl LedgerPages for Gap {
+        fn page(&self, from: u64, limit: u32) -> Result<Page, PageError> {
+            let body = FakeNode::new(SEGMENT_VERSIONS)
+                .body(from + 1, limit)
+                .replacen(
+                    &format!(r#""from_state_version":{}"#, from + 1),
+                    &format!(r#""from_state_version":{from}"#),
+                    1,
+                );
+            parse_page(body.as_bytes(), from, limit, usize::MAX).map_err(PageError::Refused)
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    assert!(matches!(
+        export_segment(&Gap, dir.path(), "localnet", 0, 1000),
+        Err(ExportError::Page(PageError::Refused(
+            radixd_ledger_source::PageError::Gap {
+                expected: 1,
+                got: 2
+            }
+        )))
+    ));
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn a_page_in_the_older_hex_form_is_named_as_such() {
+    let body = br#"{"from_state_version":1,"max_ledger_state_version":1,"next_state_version":null,"transactions":[{"state_version":1,"raw_ledger_transaction_hex":"ff","ledger_receipt_sbor_hex":"ff","identifiers_sbor_hex":"ff"}]}"#;
     assert_eq!(
-        decode_page(&gap, 1),
-        Err(PageError::Gap {
-            expected: 1,
-            found: 2
-        })
+        parse_page(body, 1, 1, usize::MAX).map_err(PageError::Refused),
+        Err(PageError::Refused(
+            radixd_ledger_source::PageError::HexFields
+        ))
     );
-    let bad = Page::parse(r#"{"max_ledger_state_version":9,"next_state_version":null,"transactions":[{"state_version":1,"raw_ledger_transaction_hex":"zz","ledger_receipt_sbor_hex":"","identifiers_sbor_hex":""}]}"#).unwrap();
-    assert_eq!(decode_page(&bad, 1), Err(PageError::Hex { version: 1 }));
-    assert_eq!(Page::parse("nope").unwrap_err(), PageError::Json);
 }
 
 #[test]
@@ -223,9 +256,10 @@ impl LedgerPages for OtherNode {
         if self.down {
             return Err(PageError::Http("down".into()));
         }
-        Page::parse(&format!(
-            r#"{{"max_ledger_state_version":{from},"next_state_version":null,"transactions":[{{"state_version":{from},"raw_ledger_transaction_hex":"ff","ledger_receipt_sbor_hex":"ff","identifiers_sbor_hex":"ff"}}]}}"#
-        ))
+        let body = format!(
+            r#"{{"from_state_version":{from},"max_ledger_state_version":{from},"next_state_version":null,"transactions":[{{"state_version":{from},"raw_ledger_transaction_base64":"/w==","ledger_receipt_sbor_base64":"/w==","identifiers_sbor_base64":"/w=="}}]}}"#
+        );
+        parse_page(body.as_bytes(), from, 1, usize::MAX).map_err(PageError::Refused)
     }
 }
 

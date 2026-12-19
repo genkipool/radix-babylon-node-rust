@@ -5,13 +5,14 @@ use std::time::Duration;
 
 use radix_babylon_node_rust::{Outcome, exit};
 use radixd_history_export::{
-    LedgerPages, Manifest, Page, PageError, SegmentOutcome, export_segment,
+    LedgerPages, Manifest, Page, PageError, STREAM_PATH, SegmentOutcome, export_segment,
+    parse_page, request,
 };
 use radixd_i18n::{Arg, Catalog};
 
 const PAGE_LIMIT: u32 = 1000;
-/// Genesis transactions are large: a page may carry hundreds of megabytes of hex.
-const MAX_PAGE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+/// Genesis transactions are large: a page may carry hundreds of megabytes of base64.
+const MAX_PAGE_BYTES: usize = 2 * 1024 * 1024 * 1024;
 
 struct HttpPages {
     retries: u32,
@@ -22,10 +23,7 @@ struct HttpPages {
 
 impl LedgerPages for HttpPages {
     fn page(&self, from: u64, limit: u32) -> Result<Page, PageError> {
-        let body = format!(
-            r#"{{"network":"{}","from_state_version":{from},"limit":{limit}}}"#,
-            self.network
-        );
+        let body = request(&self.network, from, limit).map_err(PageError::BadRequest)?;
         let mut wait = Duration::from_secs(1);
         let mut last = String::new();
         for _ in 0..self.retries.max(1) {
@@ -39,11 +37,13 @@ impl LedgerPages for HttpPages {
                     let text = response
                         .body_mut()
                         .with_config()
-                        .limit(MAX_PAGE_BYTES)
-                        .read_to_string();
+                        .limit(MAX_PAGE_BYTES as u64)
+                        .read_to_vec();
                     return text
                         .map_err(|e| PageError::Http(e.to_string()))
-                        .and_then(|t| Page::parse(&t));
+                        .and_then(|b| {
+                            parse_page(&b, from, limit, MAX_PAGE_BYTES).map_err(PageError::Refused)
+                        });
                 }
                 Err(e) => last = e.to_string(),
             }
@@ -61,10 +61,7 @@ pub(crate) fn http_pages(core_api: &str, network: &str, retries: u32) -> impl Le
             .timeout_global(Some(Duration::from_secs(120)))
             .build()
             .into(),
-        url: format!(
-            "{}/core/stream/ledger-transactions",
-            core_api.trim_end_matches('/')
-        ),
+        url: format!("{}{STREAM_PATH}", core_api.trim_end_matches('/')),
         network: network.to_owned(),
     }
 }
@@ -90,18 +87,7 @@ pub(crate) fn run(args: &ExportArgs<'_>, catalog: &Catalog) -> Outcome {
     if std::fs::create_dir_all(dir).is_err() {
         return fail(catalog, "export-cannot-write", args.out);
     }
-    let pages = HttpPages {
-        retries: args.retries,
-        agent: ureq::Agent::config_builder()
-            .timeout_global(Some(Duration::from_secs(120)))
-            .build()
-            .into(),
-        url: format!(
-            "{}/core/stream/ledger-transactions",
-            args.core_api.trim_end_matches('/')
-        ),
-        network: args.network.to_owned(),
-    };
+    let pages = http_pages(args.core_api, args.network, args.retries);
     let mut written = 0;
     while written < args.max_segments {
         let index = manifest.next_index();

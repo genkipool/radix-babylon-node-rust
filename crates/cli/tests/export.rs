@@ -8,6 +8,8 @@ use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::net::TcpListener;
 use std::process::Command;
 
+use base64::Engine as _;
+
 /// Serves versions 1..=top as N10a pages; `fail` answers 500 to everything.
 fn fake_node(top: u64, fail: bool) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -41,15 +43,20 @@ fn fake_node(top: u64, fail: bool) -> String {
                 let items: Vec<String> = (from..=last)
                     .map(|v| {
                         format!(
-                            r#"{{"state_version":{v},"raw_ledger_transaction_hex":"aa","ledger_receipt_sbor_hex":"bb","identifiers_sbor_hex":"{:02x}"}}"#,
-                            v % 256
+                            r#"{{"state_version":{v},"raw_ledger_transaction_base64":"qg==","ledger_receipt_sbor_base64":"uw==","identifiers_sbor_base64":"{}"}}"#,
+                            base64::engine::general_purpose::STANDARD.encode([(v % 256) as u8])
                         )
                     })
                     .collect();
+                let next = if last < top {
+                    (last + 1).to_string()
+                } else {
+                    "null".into()
+                };
                 (
                     "200 OK",
                     format!(
-                        r#"{{"from_state_version":{from},"max_ledger_state_version":{top},"next_state_version":null,"transactions":[{}]}}"#,
+                        r#"{{"from_state_version":{from},"max_ledger_state_version":{top},"next_state_version":{next},"transactions":[{}]}}"#,
                         items.join(",")
                     ),
                 )

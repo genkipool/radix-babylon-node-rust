@@ -1,9 +1,9 @@
-//! Fuzzing of what `export run|verify` reads (threat model, `export` row): mutated N10a page
-//! bodies and `manifest.json` texts are refused with an error or read, and `verify` reports a
-//! mutated segment file, never a panic. Deterministic (fixed seeds); `RADIXD_FUZZ_CASES` raises the number of cases.
+//! Fuzzing of what `export run|verify` reads (threat model, `export` row): mutated
+//! `manifest.json` texts are refused with an error or read, and `verify` reports a mutated
+//! segment file, never a panic. Pages are read by `radixd-ledger-source`, which fuzzes them. Deterministic (fixed seeds); `RADIXD_FUZZ_CASES` raises the number of cases.
 
 use crate::tests::{FakeNode, segment};
-use crate::{Finding, LedgerPages, Manifest, Page, SegmentWriter, decode_page, read_rows, verify};
+use crate::{Finding, LedgerPages, Manifest, SegmentWriter, read_rows, rows, verify};
 
 /// xorshift64*: small, fast and the same on every machine.
 struct Rng(u64);
@@ -52,29 +52,6 @@ fn mutate(rng: &mut Rng, input: &[u8]) -> Vec<u8> {
     out
 }
 
-/// A well-formed page body of versions 1..=3, the same shape the fork's route sends.
-fn page_body() -> String {
-    let node = FakeNode::new(3);
-    let page = node.page(1, 3).unwrap();
-    assert_eq!(decode_page(&page, 1).unwrap().len(), 3);
-    node.body(1, 3)
-}
-
-#[test]
-fn mutated_pages_are_refused_or_decoded_never_a_panic() {
-    let body = page_body();
-    let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
-    for _ in 0..cases(20_000) {
-        let bytes = mutate(&mut rng, body.as_bytes());
-        let Ok(text) = std::str::from_utf8(&bytes) else {
-            continue;
-        };
-        if let Ok(page) = Page::parse(text) {
-            let _ = decode_page(&page, 1);
-        }
-    }
-}
-
 #[test]
 fn mutated_manifests_are_refused_or_read_never_a_panic() {
     let mut manifest = Manifest::new("localnet");
@@ -100,7 +77,7 @@ fn mutated_segments_are_reported_by_verify_never_a_panic() {
     // file written and read back.
     let dir = tempfile::tempdir().unwrap();
     let node = FakeNode::new(3);
-    let rows = decode_page(&node.page(1, 3).unwrap(), 1).unwrap();
+    let rows = rows(node.page(1, 3).unwrap());
     let mut writer = SegmentWriter::create(dir.path(), "clean.parquet").unwrap();
     writer.append(&rows).unwrap();
     let (_, bytes, sha256) = writer.finish().unwrap();

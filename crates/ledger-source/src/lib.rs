@@ -19,6 +19,7 @@ pub const MAX_LIMIT: u32 = 1000;
 /// One committed transaction, as consensus hashed it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Transaction {
+    /// The state version it produced.
     pub state_version: u64,
     /// `RawLedgerTransaction` bytes.
     pub raw: Vec<u8>,
@@ -35,6 +36,7 @@ pub struct Page {
     pub max_ledger_state_version: u64,
     /// Where the next page starts; `None` when this one reached the top.
     pub next_state_version: Option<u64>,
+    /// The transactions, from the version asked for, without a gap.
     pub transactions: Vec<Transaction>,
 }
 
@@ -42,7 +44,12 @@ pub struct Page {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PageError {
     /// Larger than the caller allows.
-    TooLarge { bytes: usize, max: usize },
+    TooLarge {
+        /// The body's size.
+        bytes: usize,
+        /// The most the caller reads.
+        max: usize,
+    },
     /// Not the JSON the stream sends.
     Malformed(String),
     /// The stream's older form, with the SBOR in hex: the node build of radixd F1 serves it,
@@ -51,22 +58,50 @@ pub enum PageError {
     /// A version that is zero, negative or past what a ledger can hold.
     BadVersion(i64),
     /// The page starts somewhere other than where it was asked to.
-    WrongStart { asked: u64, got: u64 },
+    WrongStart {
+        /// The version asked from.
+        asked: u64,
+        /// The version the page says it starts at.
+        got: u64,
+    },
     /// More transactions than were asked for.
-    TooMany { asked: u32, got: usize },
+    TooMany {
+        /// The limit asked for.
+        asked: u32,
+        /// How many came.
+        got: usize,
+    },
     /// A transaction out of order or a gap: `expected` was due.
-    Gap { expected: u64, got: u64 },
+    Gap {
+        /// The version due.
+        expected: u64,
+        /// The version found.
+        got: u64,
+    },
     /// A transaction above the top the same page announces.
-    AboveTop { version: u64, top: u64 },
+    AboveTop {
+        /// The transaction's version.
+        version: u64,
+        /// The top the page announces.
+        top: u64,
+    },
     /// The next page's start is not right after the last transaction, or is missing while the
     /// top is not reached, or is given past it.
     WrongNext {
+        /// The page's last version; `None` for an empty page.
         last: Option<u64>,
+        /// The top the page announces.
         top: u64,
+        /// The next start the page gives.
         next: Option<u64>,
     },
     /// A field that is not standard padded base64.
-    NotBase64 { version: u64, field: &'static str },
+    NotBase64 {
+        /// The transaction's version.
+        version: u64,
+        /// The field's name in the stream.
+        field: &'static str,
+    },
 }
 
 /// Why a request could not be made.
