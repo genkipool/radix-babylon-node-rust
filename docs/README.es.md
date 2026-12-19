@@ -8,6 +8,7 @@
 |---|---|
 | [Arquitectura](ARCHITECTURE.es.md) | Qué procesos corren, qué puertos escuchan y cómo una transacción del ledger se convierte en una respuesta de la API. |
 | [Modelo de amenazas](security/threat-model.es.md) | Cada entrada que acepta radixd, quién la controla y cómo se limita y se prueba, fase a fase. |
+| [Cómo trabajar en este repositorio](../AGENTS.es.md) | Dónde va cada cosa, las reglas que comprueba cada puerta de QA y cómo cambiar algo (para personas y agentes de IA). |
 | [Ramas](BRANCHES.es.md) | Una rama por fase, cómo se cierra una fase y cómo llega un arreglo a una fase cerrada. |
 | [Presupuesto de CI](CI-BUDGET.es.md) | Qué flujos corren, cuándo y cuánto tardan (medido). |
 | [Fase F1](phases/F1.es.md) · [Fase F2](phases/F2.es.md) | Qué construyó cada fase cerrada, cómo se probó y sus mediciones antes y después. |

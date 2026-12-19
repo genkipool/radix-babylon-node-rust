@@ -8,6 +8,7 @@
 |---|---|
 | [Architecture](ARCHITECTURE.md) | Which processes run, which ports listen, and how a ledger transaction becomes an API answer. |
 | [Threat model](security/threat-model.md) | Every input radixd accepts, who controls it, and how it is limited and tested, phase by phase. |
+| [Working on this repository](../AGENTS.md) | Where code goes, the rules each QA gate checks, and how to change something (for people and AI agents). |
 | [Branches](BRANCHES.md) | One branch per phase, how a phase is closed, and how a fix reaches a closed phase. |
 | [CI budget](CI-BUDGET.md) | Which workflows run, when, and how long they take (measured). |
 | [Phase F1](phases/F1.md) · [Phase F2](phases/F2.md) | What each closed phase built, how it was tested, and its measurements before and after. |
