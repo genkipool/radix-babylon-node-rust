@@ -1,10 +1,10 @@
 use super::*;
 
 #[test]
-fn a_substate_key_splits_into_node_partition_and_sort_key() {
+fn a_db_key_splits_into_node_partition_and_sort_key() {
     let vault = node(EntityType::InternalFungibleVault, 7);
     let key = db_key(&vault, 64, &[0]);
-    assert_eq!(substate_key(&key), Ok((vault, 64, &[0u8][..])));
+    assert_eq!(split_db_key(&key), Ok((vault, 64, &[0u8][..])));
 }
 
 #[test]
@@ -12,19 +12,19 @@ fn a_key_with_a_wrong_prefix_or_length_is_refused() {
     let vault = node(EntityType::InternalFungibleVault, 7);
     let mut key = db_key(&vault, 64, &[0]);
     key[3] ^= 1;
-    assert!(matches!(substate_key(&key), Err(SeedError::BadNodeKey(_))));
+    assert!(matches!(split_db_key(&key), Err(SeedError::BadNodeKey(_))));
     let mut key = db_key(&vault, 64, &[0]);
     key[0] = 49;
     assert!(matches!(
-        substate_key(&key),
+        split_db_key(&key),
         Err(SeedError::BadSubstateKey(_))
     ));
     assert!(matches!(
-        substate_key(&key[..30]),
+        split_db_key(&key[..30]),
         Err(SeedError::BadSubstateKey(_))
     ));
     assert!(matches!(
-        substate_key(&[]),
+        split_db_key(&[]),
         Err(SeedError::BadSubstateKey(_))
     ));
 }

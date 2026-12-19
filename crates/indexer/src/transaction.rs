@@ -8,7 +8,7 @@ pub(super) fn index_one(
     version: u64,
     receipt: &LedgerTransactionReceipt,
     ancestry: &mut Ancestry,
-    entries: &mut NfEntries<'_>,
+    entries: &mut StretchState<'_>,
 ) -> Result<(), IndexError> {
     let learned = ancestry
         .learn_from(receipt)
@@ -128,7 +128,7 @@ fn index_vault_ids(
     batch: &mut Batch,
     version: u64,
     receipt: &LedgerTransactionReceipt,
-    entries: &mut NfEntries<'_>,
+    entries: &mut StretchState<'_>,
 ) -> Result<(), IndexError> {
     let mut next_place = 0u32;
     for change in vault_id_changes(receipt).map_err(|e| IndexError::Changes(version, e))? {
@@ -198,7 +198,7 @@ fn index_mints(
     batch: &mut Batch,
     version: u64,
     receipt: &LedgerTransactionReceipt,
-    entries: &mut NfEntries<'_>,
+    entries: &mut StretchState<'_>,
 ) -> Result<(), IndexError> {
     let minted = minted_ids(receipt).map_err(|e| IndexError::Changes(version, e))?;
     for (place, (resource, key)) in (0u32..).zip(minted) {
@@ -224,7 +224,7 @@ fn index_kv(
     batch: &mut Batch,
     version: u64,
     receipt: &LedgerTransactionReceipt,
-    entries: &mut NfEntries<'_>,
+    entries: &mut StretchState<'_>,
 ) -> Result<Vec<KvWrite>, IndexError> {
     let mut deltas: Vec<(NodeId, i64)> = Vec::new();
     let mut place = 0u32;

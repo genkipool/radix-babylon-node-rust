@@ -7,6 +7,5 @@ id_type
 minted_ids
 read
 status
-substate_key
 unit
 walk

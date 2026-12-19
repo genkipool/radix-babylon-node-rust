@@ -35,24 +35,6 @@ pub const DEFINITIONS_READ_LIMIT: usize = 50_000;
 /// Rows read from the index at a time while filling a page.
 const READ_BATCH: usize = 256;
 
-/// Why a key-value store does not read.
-#[derive(Debug)]
-pub enum KvError {
-    Data(DataError),
-}
-
-impl From<DataError> for KvError {
-    fn from(e: DataError) -> Self {
-        Self::Data(e)
-    }
-}
-
-impl From<StoreError> for KvError {
-    fn from(e: StoreError) -> Self {
-        Self::Data(DataError::Store(e))
-    }
-}
-
 /// An entry at a version: its last write's version, its value (`None` when removed or
 /// emptied) and its lock.
 type Entry = (u64, Option<Vec<u8>>, bool);
@@ -184,7 +166,7 @@ pub fn keys_page(
     kv: &NodeId,
     at: u64,
     paging: (Option<&str>, usize),
-) -> Result<KeysPage, KvError> {
+) -> Result<KeysPage, DataError> {
     keys_page_reading(store, enc, kv, at, paging, DEFINITIONS_READ_LIMIT)
 }
 
@@ -199,7 +181,7 @@ fn keys_page_reading(
     at: u64,
     paging: (Option<&str>, usize),
     read_limit: usize,
-) -> Result<KeysPage, KvError> {
+) -> Result<KeysPage, DataError> {
     let mut types = Types {
         store,
         kv,
@@ -238,8 +220,8 @@ pub(crate) fn definitions_page<T>(
     at: u64,
     (cursor, limit): (Option<&str>, usize),
     read_limit: usize,
-    mut item: impl FnMut(&[u8], u64, &[u8], bool) -> Result<T, KvError>,
-) -> Result<(Vec<T>, Option<String>), KvError> {
+    mut item: impl FnMut(&[u8], u64, &[u8], bool) -> Result<T, DataError>,
+) -> Result<(Vec<T>, Option<String>), DataError> {
     let prefix = node.as_bytes();
     let (mut from, mut skip) = match cursor {
         None => (None, None),

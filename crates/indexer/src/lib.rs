@@ -50,14 +50,15 @@ pub enum IndexError {
     Empty,
     /// A resource's mints and burns that do not add up (see [`SupplyError`]).
     Supply(u64, SupplyError),
-    /// The store did not read (an `nf_entry` row), or held a malformed one.
+    /// The store did not read a row (of any table), or held a malformed one.
     Store(u64, String),
     /// A substate the receipt wrote does not decode as its partition's (a package's code).
     Substate(u64, String),
 }
 
-/// Where a vault's ids were first seen: the rows this stretch wrote, then the store's.
-struct NfEntries<'a> {
+/// What this stretch learned so far, read before the store: where each vault's ids were first
+/// seen, mint, key-value and metadata counts, lockers and supply totals.
+struct StretchState<'a> {
     store: &'a Store,
     written: HashMap<Vec<u8>, (u64, u32, bool)>,
     /// Each resource's count of minted ids after this stretch's mints so far.
@@ -78,7 +79,7 @@ struct NfEntries<'a> {
     supply_known: bool,
 }
 
-impl NfEntries<'_> {
+impl StretchState<'_> {
     /// How many ids `resource` had minted before the next mint: this stretch's count, or the
     /// count on its last `nf_mint_order` row.
     fn minted(&self, resource: &NodeId, version: u64) -> Result<u64, IndexError> {
@@ -183,7 +184,7 @@ pub fn stretch_batch(
         return Err(IndexError::Empty);
     };
     let mut batch = Batch::new(*first, *last);
-    let mut entries = NfEntries {
+    let mut entries = StretchState {
         store,
         written: HashMap::new(),
         minted: HashMap::new(),

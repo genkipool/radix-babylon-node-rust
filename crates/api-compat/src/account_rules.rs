@@ -24,7 +24,6 @@ use radix_common::prelude::{NodeId, ResourceAddress};
 use radix_engine_interface::blueprints::account::ResourcePreference;
 use radix_engine_interface::blueprints::resource::ResourceOrNonFungible;
 use radixd_index_store::{Store, Table, decode_kv_entry, decode_nf_mint_order_key};
-use radixd_ingest::AUTHORIZED_DEPOSITORS_PARTITION;
 use serde::Serialize;
 
 use crate::model::LedgerState;
@@ -52,16 +51,6 @@ impl Rules {
                 Table::AuthorizedDepositorOrder,
                 Table::AuthorizedDepositorEntry,
             ),
-        }
-    }
-
-    /// The collection of a partition of the account blueprint.
-    #[must_use]
-    pub const fn of_partition(partition: u8) -> Self {
-        if partition == AUTHORIZED_DEPOSITORS_PARTITION {
-            Self::AuthorizedDepositors
-        } else {
-            Self::ResourcePreferences
         }
     }
 }

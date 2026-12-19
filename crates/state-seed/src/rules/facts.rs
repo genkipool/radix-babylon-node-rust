@@ -3,7 +3,7 @@ use super::*;
 
 /// A key-value store's substate: its type, or one of its entries.
 fn kv_fact(key: &[u8], value: &[u8]) -> Result<Option<VaultFact>, SeedError> {
-    let (store, partition, sort) = substate_key(key)?;
+    let (store, partition, sort) = split_db_key(key)?;
     if partition == TYPE_INFO_PARTITION && sort == FIELD_ZERO {
         return Ok(kv_types(value).map(|types| VaultFact::KvType { store, types }));
     }
@@ -27,7 +27,7 @@ fn kv_fact(key: &[u8], value: &[u8]) -> Result<Option<VaultFact>, SeedError> {
 
 /// A locker's account-claims entry (an entry of another shape gives nothing).
 fn locker_claim_fact(key: &[u8], value: &[u8]) -> Result<Option<VaultFact>, SeedError> {
-    let (locker, _, sort) = substate_key(key)?;
+    let (locker, _, sort) = split_db_key(key)?;
     let account_key = map_key(locker, sort)?;
     Ok(
         radixd_ingest::locker_claim(locker, account_key, value).map(|claim| {
@@ -41,7 +41,7 @@ fn locker_claim_fact(key: &[u8], value: &[u8]) -> Result<Option<VaultFact>, Seed
 
 /// A global entity's metadata entry.
 fn metadata_fact(key: &[u8], value: &[u8]) -> Result<Option<VaultFact>, SeedError> {
-    let (entity, _, sort) = substate_key(key)?;
+    let (entity, _, sort) = split_db_key(key)?;
     let key = map_key(entity, sort)?;
     let (value, locked) = metadata_entry(value).map_err(|_| SeedError::BadIdKey(entity))?;
     Ok(Some(VaultFact::Metadata(KvEntry {
@@ -55,7 +55,7 @@ fn metadata_fact(key: &[u8], value: &[u8]) -> Result<Option<VaultFact>, SeedErro
 
 /// An account's resource preference or authorized depositor.
 fn account_rule_fact(key: &[u8], value: &[u8]) -> Result<Option<VaultFact>, SeedError> {
-    let (account, partition, sort) = substate_key(key)?;
+    let (account, partition, sort) = split_db_key(key)?;
     let key = map_key(account, sort)?;
     let (value, locked) = metadata_entry(value).map_err(|_| SeedError::BadIdKey(account))?;
     Ok(Some(VaultFact::AccountRule {
@@ -128,7 +128,7 @@ pub fn vault_fact(key: &[u8], value: &[u8]) -> Result<Option<VaultFact>, SeedErr
     ) {
         return Ok(None);
     }
-    let (node, partition, sort) = substate_key(key)?;
+    let (node, partition, sort) = split_db_key(key)?;
     if kind == Some(EntityType::GlobalNonFungibleResourceManager) {
         if partition == TYPE_INFO_PARTITION && sort == FIELD_ZERO {
             return Ok(data_type(value).map(|data_type| VaultFact::DataType {
@@ -213,7 +213,7 @@ pub(super) fn map_key(node: NodeId, sort: &[u8]) -> Result<&[u8], SeedError> {
 /// A schema partition's entry: the schema under its hash. Entries that are not one (an empty
 /// entry, another key) give nothing.
 fn schema_fact(key: &[u8], value: &[u8]) -> Result<Option<VaultFact>, SeedError> {
-    let (node, _, sort) = substate_key(key)?;
+    let (node, _, sort) = split_db_key(key)?;
     let Ok(hash) = scrypto_decode::<SchemaHash>(map_key(node, sort)?) else {
         return Ok(None);
     };
@@ -222,7 +222,7 @@ fn schema_fact(key: &[u8], value: &[u8]) -> Result<Option<VaultFact>, SeedError>
 
 /// A package's blueprint definition: the types its interface names.
 fn blueprint_fact(key: &[u8], value: &[u8]) -> Result<Option<VaultFact>, SeedError> {
-    let (package, _, sort) = substate_key(key)?;
+    let (package, _, sort) = split_db_key(key)?;
     let Ok(version_key) = scrypto_decode::<
         radix_engine_interface::blueprints::package::BlueprintVersionKey,
     >(map_key(package, sort)?) else {

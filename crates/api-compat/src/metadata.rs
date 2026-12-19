@@ -26,7 +26,7 @@ use radix_engine_interface::object_modules::metadata::MetadataValue;
 use radixd_index_store::{Store, Table};
 use radixd_ingest::metadata_key_name;
 
-use crate::kv::{DEFINITIONS_READ_LIMIT, KvError, count_in, definitions_page};
+use crate::kv::{DEFINITIONS_READ_LIMIT, count_in, definitions_page};
 use crate::metadata_value::metadata_item_value;
 use crate::model::EntityMetadataItem;
 use crate::nf_data::DataError;
@@ -87,15 +87,14 @@ pub fn lookup(store: &Store, entity: &NodeId, at: u64) -> Result<Lookup, DataErr
 /// A page of the entity's metadata at `at`: (`total_count`, items, next cursor).
 ///
 /// # Errors
-/// [`DataError`] (a
-/// stored value that is not a metadata value among them).
+/// [`DataError`] (a stored value that is not a metadata value among them).
 pub fn metadata_page(
     store: &Store,
     enc: &AddressBech32Encoder,
     entity: &NodeId,
     at: u64,
     paging: (Option<&str>, usize),
-) -> Result<MetadataPage, KvError> {
+) -> Result<MetadataPage, DataError> {
     metadata_page_reading(store, enc, entity, at, paging, DEFINITIONS_READ_LIMIT)
 }
 
@@ -107,7 +106,7 @@ fn metadata_page_reading(
     at: u64,
     paging: (Option<&str>, usize),
     read_limit: usize,
-) -> Result<MetadataPage, KvError> {
+) -> Result<MetadataPage, DataError> {
     let tables = (Table::MetadataKeyOrder, Table::MetadataEntry);
     let (items, next) = definitions_page(
         store,

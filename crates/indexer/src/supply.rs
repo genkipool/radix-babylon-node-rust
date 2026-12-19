@@ -3,7 +3,7 @@
 
 use super::*;
 
-impl NfEntries<'_> {
+impl StretchState<'_> {
     /// A resource's totals before the next change: this stretch's, or its last row's (none:
     /// nothing minted or burned yet).
     fn supply(&self, resource: &NodeId, version: u64) -> Result<Supply, IndexError> {
@@ -52,7 +52,7 @@ pub(super) fn index_supply(
     batch: &mut Batch,
     version: u64,
     receipt: &LedgerTransactionReceipt,
-    entries: &mut NfEntries<'_>,
+    entries: &mut StretchState<'_>,
 ) -> Result<(), IndexError> {
     if !entries.supply_known {
         return Ok(());

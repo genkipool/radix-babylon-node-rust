@@ -172,7 +172,7 @@ pub(crate) fn encode(enc: &AddressBech32Encoder, node: &NodeId) -> Result<String
 }
 
 /// The cursor names the first item of the next page (inclusive, as the Gateway's does), in
-/// hex: version (8 bytes) ‖ place (4) ‖ node id (30). Clients pass it back untouched.
+/// base64: version (8 bytes) ‖ place (4) ‖ node id (30). Clients pass it back untouched.
 pub(crate) fn encode_cursor(key: &OrderKey) -> String {
     let ((version, place), node) = key;
     cursor_text(

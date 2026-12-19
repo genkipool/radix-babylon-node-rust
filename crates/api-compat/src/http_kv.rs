@@ -17,7 +17,7 @@ use super::{
     invalid_entity, ledger_state, ledger_state_at, not_readable, not_synced, one, parse_address,
     parse_at_version, parse_body, parse_limit, parse_paging, resolve_at,
 };
-use crate::kv::{KvError, keys_page, kv_known, read_entries};
+use crate::kv::{keys_page, kv_known, read_entries};
 use crate::metadata::{Lookup, lookup};
 use crate::model::{KeyValueStoreDataResponse, KeyValueStoreKeysResponse, LedgerState};
 use crate::shapes;
@@ -156,7 +156,7 @@ pub(super) async fn kv_keys(State(api): State<Arc<ApiState>>, body: Bytes) -> An
                 };
                 Ok((StatusCode::OK, axum::Json(page)).into_response())
             }
-            Err(KvError::Data(_)) => Err(internal("the index does not read")),
+            Err(_) => Err(internal("the index does not read")),
         }
     })
     .await

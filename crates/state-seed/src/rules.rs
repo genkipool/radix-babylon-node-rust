@@ -67,7 +67,7 @@ pub enum SeedError {
 ///
 /// # Errors
 /// [`SeedError::BadSubstateKey`] or [`SeedError::BadNodeKey`].
-pub fn substate_key(key: &[u8]) -> Result<(NodeId, u8, &[u8]), SeedError> {
+pub fn split_db_key(key: &[u8]) -> Result<(NodeId, u8, &[u8]), SeedError> {
     let bad = || SeedError::BadSubstateKey(key.to_vec());
     let (&len, rest) = key.split_first().ok_or_else(bad)?;
     if usize::from(len) != HASHED_PREFIX + NodeId::LENGTH {
@@ -180,7 +180,7 @@ pub fn global_entity(key: &[u8]) -> Result<Option<NodeId>, SeedError> {
     if partition != Some(TYPE_INFO_PARTITION) || !kind.is_some_and(|k| k.is_global()) {
         return Ok(None);
     }
-    let (node, _, sort) = substate_key(key)?;
+    let (node, _, sort) = split_db_key(key)?;
     Ok((sort == FIELD_ZERO).then_some(node))
 }
 
@@ -204,7 +204,7 @@ pub fn details_substate(key: &[u8]) -> Result<Option<DetailsSubstate>, SeedError
     if !kind.is_global() || !(matches!(partition, 0 | 3..=6 | 64) || package_collection) {
         return Ok(None);
     }
-    let (node, partition, sort) = substate_key(key)?;
+    let (node, partition, sort) = split_db_key(key)?;
     // Maps: method royalties, role rules, and a package's collections; the rest are fields.
     let is_map = matches!(partition, 4 | 6) || partition > 64;
     let substate = if is_map {

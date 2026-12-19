@@ -116,7 +116,7 @@ const DATING_TAG: u8 = 10;
 const BY_CREATION_TAG: u8 = 20;
 
 /// One collection's entries still being dated, and what the seed did with it.
-struct Dating1<'c, 's> {
+struct CollectionDating<'c, 's> {
     of: &'c Collection,
     pending: Pending<'s, Dating>,
     /// The newest pending leaf: where the scan back starts.
@@ -195,8 +195,8 @@ fn settle_at_leaves<'c, 's>(
     of: &'c Collection,
     pending: Pending<'s, Dating>,
     out: &mut Chunked<'_>,
-) -> Result<Dating1<'c, 's>, SeedFailure> {
-    let mut one = Dating1 {
+) -> Result<CollectionDating<'c, 's>, SeedFailure> {
+    let mut one = CollectionDating {
         of,
         pending,
         top: None,
@@ -249,7 +249,7 @@ fn scan_back(
     node: &NodeDb,
     rewrite_scan: u64,
     threads: usize,
-    all: &mut [Dating1<'_, '_>],
+    all: &mut [CollectionDating<'_, '_>],
 ) -> Result<u64, SeedFailure> {
     let top = all.iter().filter_map(|one| one.top).max();
     let Some(top) = top.filter(|_| rewrite_scan > 0) else {
@@ -297,7 +297,7 @@ fn date_at_creation(
     node: &NodeDb,
     store: &Store,
     budget: &Budget,
-    one: &mut Dating1<'_, '_>,
+    one: &mut CollectionDating<'_, '_>,
 ) -> Result<(), SeedFailure> {
     let found = date_from_creations(
         one.of,

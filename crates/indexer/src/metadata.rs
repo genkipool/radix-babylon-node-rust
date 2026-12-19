@@ -15,7 +15,7 @@ use radixd_ingest::{
 use radixd_ingest::{code_touches, original_codes};
 use radixd_ledger_types::LedgerTransactionReceipt;
 
-use super::{IndexError, NfEntries};
+use super::{IndexError, StretchState};
 
 /// One transaction's writes to the substates entity details read, each kept with its version
 /// (a deletion as an empty value).
@@ -67,7 +67,7 @@ pub(super) fn index_metadata(
     batch: &mut Batch,
     version: u64,
     receipt: &LedgerTransactionReceipt,
-    entries: &mut NfEntries<'_>,
+    entries: &mut StretchState<'_>,
 ) -> Result<(), IndexError> {
     for entity in global_entities_created(receipt) {
         batch.put(

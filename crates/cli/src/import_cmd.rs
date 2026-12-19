@@ -283,11 +283,7 @@ fn read_unit(path: &str, files: &dyn Host) -> Result<Found, (&'static str, Strin
 fn first_imported(files: &dyn Host) -> Option<(&'static str, bool)> {
     let text = files.read(DEFAULT_CONFIG).ok()?;
     let config = radixd_config::check(&text, std::iter::empty()).ok()?.config;
-    let network = match config.network {
-        radixd_config::Network::Mainnet => "mainnet",
-        radixd_config::Network::Stokenet => "stokenet",
-        radixd_config::Network::Localnet => "localnet",
-    };
+    let network = config.network.name();
     Some((
         network,
         config.node_type == radixd_config::NodeType::Validator,

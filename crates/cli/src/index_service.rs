@@ -119,11 +119,12 @@ pub(crate) struct IndexService {
 }
 
 fn definition(network: Network) -> (NetworkDefinition, &'static str) {
-    match network {
-        Network::Mainnet => (NetworkDefinition::mainnet(), "mainnet"),
-        Network::Stokenet => (NetworkDefinition::stokenet(), "stokenet"),
-        Network::Localnet => (NetworkDefinition::localnet(), "localnet"),
-    }
+    let definition = match network {
+        Network::Mainnet => NetworkDefinition::mainnet(),
+        Network::Stokenet => NetworkDefinition::stokenet(),
+        Network::Localnet => NetworkDefinition::localnet(),
+    };
+    (definition, network.name())
 }
 
 /// Opens the indices, takes the API address and starts serving and following.

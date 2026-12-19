@@ -14,7 +14,6 @@ use super::{
     ADDRESS, Answer, ApiState, blocking, entity_not_found, internal, parse_address, parse_body,
     parse_limit, parse_paging, resolve_at,
 };
-use crate::kv::KvError;
 use crate::metadata::{Lookup, lookup, metadata_page, pre_allocated_page};
 use crate::model::EntityMetadataPageResponse;
 use crate::shapes;
@@ -59,7 +58,7 @@ pub(super) async fn metadata(State(api): State<Arc<ApiState>>, body: Bytes) -> A
                 };
                 Ok((StatusCode::OK, axum::Json(page)).into_response())
             }
-            Err(KvError::Data(_)) => Err(internal("the index does not read")),
+            Err(_) => Err(internal("the index does not read")),
         }
     })
     .await
