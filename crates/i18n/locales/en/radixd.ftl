@@ -329,5 +329,4 @@ snapshot-rollback-failed = The node did not come back healthy on the snapshot, a
 keystore-prompt = Keystore password of the radixd node:
 init-ask-password = The keystore password is typed at each start, never kept: radix-cli systemd start asks for it here; after a reboot, answer with sudo systemd-tty-ask-password-agent. The first start makes the key with the password typed then, so type it carefully.
 systemd-no-password = The service { $unit } did not ask for the keystore password within a minute, or the answer was not given. Look at journalctl -u { $unit } -n 50.
-run-password-two-sources = { $path } sets both keystore_password_prompt and keystore_password_credential. Keep one: a typed password or a kept one.
 run-no-prompt = { $path } has the keystore password typed at each start, but radixd was not started by the unit that asks for it. Start it from the unit "radix-cli systemd unit" prints.

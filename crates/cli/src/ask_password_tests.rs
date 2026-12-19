@@ -84,10 +84,6 @@ fn a_typed_password_is_read_from_the_runtime_folder_once() {
     let mut twice = plan_launch(&config, Some("RADIX_NODE_KEYSTORE_PASSWORD=x\n")).unwrap();
     let err = hand_over_password(&mut twice, java, &source(Some(run_dir)), "/r", &en, &read);
     assert!(err.unwrap_err().contains("RADIX_NODE_KEYSTORE_PASSWORD"));
-    let both = format!("{PROMPTED}keystore_password_credential = \"/k.cred\"\n");
-    let both = radixd_config::check(&both, []).unwrap().config;
-    let err = hand_over_password(&mut l, &both.java, &source(Some(run_dir)), "/r", &en, &read);
-    assert!(err.unwrap_err().contains("Keep one"));
     let kept = radixd_config::check(&PROMPTED.replace("true", "false"), [])
         .unwrap()
         .config;
