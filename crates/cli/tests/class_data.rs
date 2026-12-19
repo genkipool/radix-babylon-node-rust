@@ -8,8 +8,10 @@
 use std::io::Read as _;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
+
+mod common;
 
 /// A dist whose `bin/core` records `JAVA_OPTS` and, like the JVM, writes the archive it is asked
 /// to make; and a JVM directory with the two files the fingerprint reads.
@@ -20,18 +22,15 @@ fn setup(dir: &Path) {
     std::fs::write(dir.join("dist/lib/core.jar"), "v1").unwrap();
     std::fs::write(dir.join("jvm/bin/java"), "").unwrap();
     std::fs::write(dir.join("jvm/lib/modules"), "").unwrap();
-    let core = dir.join("dist/bin/core");
-    std::fs::write(
-        &core,
-        format!(
-            "#!/bin/sh\necho \"$JAVA_OPTS\" >> {log}\n\
+    common::fake_core(
+        &dir.join("dist"),
+        &format!(
+            "echo \"$JAVA_OPTS\" >> {log}\n\
              case \"$JAVA_OPTS\" in *ArchiveClassesAtExit=*) \
-             a=${{JAVA_OPTS#*ArchiveClassesAtExit=}}; echo cds > \"${{a%% *}}\";; esac\nexec sleep 30\n",
+             a=${{JAVA_OPTS#*ArchiveClassesAtExit=}}; echo cds > \"${{a%% *}}\";; esac\nexec sleep 30",
             log = dir.join("starts").display()
         ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&core, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
     std::fs::write(
         dir.join("environment"),
         format!(
@@ -56,12 +55,7 @@ fn setup(dir: &Path) {
 
 /// One run: start, give the node a moment, stop; what radixd said and what the node got.
 fn run_once(dir: &Path) -> (String, String) {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_radixd"))
-        .args(["run", dir.join("radixd.toml").to_str().unwrap()])
-        .env("LANG", "C")
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+    let mut child = common::run(&dir.join("radixd.toml"), Stdio::piped());
     let starts = dir.join("starts");
     let before = std::fs::read_to_string(&starts).unwrap_or_default().len();
     let deadline = Instant::now() + Duration::from_secs(10);

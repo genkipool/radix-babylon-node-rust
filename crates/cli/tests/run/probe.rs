@@ -24,13 +24,12 @@ fn health_server(body: &'static str) -> String {
 }
 
 fn status(dir: &std::path::Path) -> serde_json::Value {
-    let out = Command::new(env!("CARGO_BIN_EXE_radixd"))
+    let out = super::common::radixd()
         .args([
             "status",
             "--json",
             dir.join("radixd.toml").to_str().unwrap(),
         ])
-        .env("LANG", "C")
         .output()
         .unwrap();
     serde_json::from_slice(&out.stdout).unwrap_or_default()
@@ -41,7 +40,7 @@ fn status(dir: &std::path::Path) -> serde_json::Value {
 #[test]
 fn the_node_s_health_is_probed_said_and_shown_in_the_status() {
     let dir = tempfile::tempdir().unwrap();
-    fake_node(
+    super::common::fake_core(
         dir.path(),
         "trap 'exit 0' TERM; n=0; while kill -0 $PPID 2>/dev/null && [ $n -lt 6000 ]; do n=$((n+1)); sleep 0.1; done",
     );

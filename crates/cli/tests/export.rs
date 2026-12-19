@@ -6,9 +6,10 @@
 
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::net::TcpListener;
-use std::process::Command;
 
 use base64::Engine as _;
+
+mod common;
 
 /// Serves versions 1..=top as N10a pages; `fail` answers 500 to everything.
 fn fake_node(top: u64, fail: bool) -> String {
@@ -72,7 +73,7 @@ fn fake_node(top: u64, fail: bool) -> String {
 }
 
 fn export(url: &str, out: &std::path::Path, extra: &[&str]) -> std::process::Output {
-    Command::new(env!("CARGO_BIN_EXE_radixd"))
+    common::radixd()
         .args([
             "export",
             "run",
@@ -81,7 +82,6 @@ fn export(url: &str, out: &std::path::Path, extra: &[&str]) -> std::process::Out
         ])
         .arg(format!("--out={}", out.display()))
         .args(extra)
-        .env("LANG", "C")
         .output()
         .unwrap()
 }
@@ -133,11 +133,7 @@ fn a_manifest_of_another_network_and_a_failing_node_are_refused() {
     assert_eq!(out.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&out.stderr).contains("run it again to resume"));
 
-    let out = Command::new(env!("CARGO_BIN_EXE_radixd"))
-        .args(["export", "run"])
-        .env("LANG", "C")
-        .output()
-        .unwrap();
+    let out = common::radixd().args(["export", "run"]).output().unwrap();
     assert_eq!(out.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&out.stderr).contains("Usage: export run"));
 }
@@ -148,14 +144,13 @@ fn verify_checks_files_and_compares_with_the_node() {
     let dir = tempfile::tempdir().unwrap();
     assert_eq!(export(&url, dir.path(), &[]).status.code(), Some(0));
     let verify = |extra: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_radixd"))
+        common::radixd()
             .args([
                 "export",
                 "verify",
                 &format!("--out={}", dir.path().display()),
             ])
             .args(extra)
-            .env("LANG", "C")
             .output()
             .unwrap()
     };
@@ -205,7 +200,7 @@ fn verify_checks_files_and_compares_with_the_node() {
     assert_eq!(out.status.code(), Some(2));
     assert!(!allowed.exists());
     let empty = tempfile::tempdir().unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_radixd"))
+    let out = common::radixd()
         .args([
             "export",
             "verify",
@@ -214,7 +209,7 @@ fn verify_checks_files_and_compares_with_the_node() {
         .output()
         .unwrap();
     assert_eq!(out.status.code(), Some(2));
-    let out = Command::new(env!("CARGO_BIN_EXE_radixd"))
+    let out = common::radixd()
         .args(["export", "verify"])
         .output()
         .unwrap();

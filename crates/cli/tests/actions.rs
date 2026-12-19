@@ -9,37 +9,20 @@ use std::io::{BufRead as _, Read as _, Write as _};
 use std::os::unix::fs::PermissionsExt as _;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
+
+use common::Service;
+
+mod common;
 
 /// A node that records each start and leaves at once on SIGTERM.
 fn node_that_counts(dir: &Path) {
-    let bin = dir.join("bin");
-    std::fs::create_dir_all(&bin).unwrap();
-    let core = bin.join("core");
-    let script = format!(
-        "#!/bin/sh\necho start >> {}\ntrap 'exit 0' TERM\nn=0; while kill -0 $PPID 2>/dev/null && [ $n -lt 6000 ]; do n=$((n+1)); sleep 0.1; done\n",
+    let body = format!(
+        "echo start >> {}\ntrap 'exit 0' TERM\nn=0; while kill -0 $PPID 2>/dev/null && [ $n -lt 6000 ]; do n=$((n+1)); sleep 0.1; done",
         dir.join("starts").display()
     );
-    std::fs::write(&core, script).unwrap();
-    std::fs::set_permissions(&core, std::fs::Permissions::from_mode(0o755)).unwrap();
-}
-
-/// The service under test, stopped with SIGTERM if the test fails before stopping it, so it stops
-/// its fake node too and no process is left behind.
-struct Service(Child);
-
-impl Drop for Service {
-    /// A child already reaped (`stop_service` waits for it) is left alone, so no pid the system
-    /// reused is ever signalled.
-    fn drop(&mut self) {
-        if !matches!(self.0.try_wait(), Ok(None)) {
-            return;
-        }
-        let pid = rustix::process::Pid::from_child(&self.0);
-        let _ = rustix::process::kill_process(pid, rustix::process::Signal::TERM);
-        let _ = self.0.wait();
-    }
+    common::fake_core(dir, &body);
 }
 
 fn serve(dir: &Path, audit: &Path) -> Service {
@@ -56,14 +39,7 @@ fn serve(dir: &Path, audit: &Path) -> Service {
         ),
     )
     .unwrap();
-    let service = Service(
-        Command::new(env!("CARGO_BIN_EXE_radixd"))
-            .args(["run", dir.join("radixd.toml").to_str().unwrap()])
-            .env("LANG", "C")
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap(),
-    );
+    let service = Service(common::run(&dir.join("radixd.toml"), Stdio::piped()));
     let deadline = Instant::now() + Duration::from_secs(5);
     while starts(dir) == 0 {
         assert!(Instant::now() < deadline, "the node never started");
@@ -80,11 +56,7 @@ fn cli(dir: &Path, words: &[&str]) -> (i32, String) {
     let mut args: Vec<&str> = words.to_vec();
     let config = dir.join("radixd.toml");
     args.push(config.to_str().unwrap());
-    let out = Command::new(env!("CARGO_BIN_EXE_radixd"))
-        .args(&args)
-        .env("LANG", "C")
-        .output()
-        .unwrap();
+    let out = common::radixd().args(&args).output().unwrap();
     let text = format!(
         "{}{}",
         String::from_utf8_lossy(&out.stdout),
@@ -162,9 +134,8 @@ fn settings_routine_dangerous_and_bad(d: &Path) -> bool {
 
 /// The MCP tool reaches the same service.
 fn mcp_restart(d: &Path) {
-    let mut mcp = Command::new(env!("CARGO_BIN_EXE_radixd"))
+    let mut mcp = common::radixd()
         .args(["mcp", d.join("radixd.toml").to_str().unwrap()])
-        .env("LANG", "C")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()

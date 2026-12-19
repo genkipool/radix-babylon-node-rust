@@ -6,19 +6,13 @@
 
 use std::io::Read as _;
 use std::os::unix::fs::PermissionsExt as _;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::time::{Duration, Instant};
 
+#[path = "../common/mod.rs"]
+mod common;
 mod probe;
 mod service;
-
-fn fake_node(dir: &std::path::Path, script: &str) {
-    let bin = dir.join("bin");
-    std::fs::create_dir_all(&bin).unwrap();
-    let core = bin.join("core");
-    std::fs::write(&core, format!("#!/bin/sh\n{script}\n")).unwrap();
-    std::fs::set_permissions(&core, std::fs::Permissions::from_mode(0o755)).unwrap();
-}
 
 fn radixd(dir: &std::path::Path, grace: u32) -> Child {
     radixd_with_index(dir, grace, "")
@@ -53,12 +47,7 @@ fn radixd_with(dir: &std::path::Path, grace: u32, index: &str, health_url: &str)
         ),
     )
     .unwrap();
-    Command::new(env!("CARGO_BIN_EXE_radixd"))
-        .args(["run", config.to_str().unwrap()])
-        .env("LANG", "C")
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap()
+    common::run(&config, Stdio::piped())
 }
 
 fn term(child: &Child) {
@@ -89,7 +78,7 @@ fn a_node_that_keeps_exiting_is_restarted_with_growing_waits_and_stops_on_sigter
     let dir = tempfile::tempdir().unwrap();
     // Records each start, with the environment file's variable and the -config argument.
     let log = dir.path().join("starts");
-    fake_node(
+    common::fake_core(
         dir.path(),
         &format!("echo \"$FAKE_FLAG $1\" >> {}; sleep 0.3", log.display()),
     );
@@ -117,7 +106,7 @@ fn a_node_that_keeps_exiting_is_restarted_with_growing_waits_and_stops_on_sigter
 #[test]
 fn a_node_that_stops_when_asked_ends_the_run_cleanly() {
     let dir = tempfile::tempdir().unwrap();
-    fake_node(
+    common::fake_core(
         dir.path(),
         "trap 'exit 0' TERM; n=0; while kill -0 $PPID 2>/dev/null && [ $n -lt 6000 ]; do n=$((n+1)); sleep 0.1; done",
     );
@@ -157,7 +146,7 @@ fn a_node_that_stops_when_asked_ends_the_run_cleanly() {
 #[test]
 fn a_taken_api_port_leaves_the_node_running_without_its_index() {
     let dir = tempfile::tempdir().unwrap();
-    fake_node(
+    common::fake_core(
         dir.path(),
         "trap 'exit 0' TERM; n=0; while kill -0 $PPID 2>/dev/null && [ $n -lt 6000 ]; do n=$((n+1)); sleep 0.1; done",
     );
@@ -179,7 +168,7 @@ fn a_taken_api_port_leaves_the_node_running_without_its_index() {
 #[test]
 fn with_the_index_turned_off_the_run_says_nothing_about_it() {
     let dir = tempfile::tempdir().unwrap();
-    fake_node(
+    common::fake_core(
         dir.path(),
         "trap 'exit 0' TERM; n=0; while kill -0 $PPID 2>/dev/null && [ $n -lt 6000 ]; do n=$((n+1)); sleep 0.1; done",
     );
@@ -197,7 +186,7 @@ fn with_the_index_turned_off_the_run_says_nothing_about_it() {
 #[test]
 fn a_node_that_ignores_sigterm_is_killed_after_the_grace() {
     let dir = tempfile::tempdir().unwrap();
-    fake_node(
+    common::fake_core(
         dir.path(),
         "trap '' TERM; n=0; while kill -0 $PPID 2>/dev/null && [ $n -lt 6000 ]; do n=$((n+1)); sleep 0.1; done",
     );
@@ -220,9 +209,8 @@ fn a_configuration_without_the_node_paths_is_refused() {
         "schema_version = 1\nnetwork = \"localnet\"\nnode_type = \"full\"\n",
     )
     .unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_radixd"))
+    let out = common::radixd()
         .args(["run", config.to_str().unwrap()])
-        .env("LANG", "C")
         .output()
         .unwrap();
     assert_eq!(out.status.code(), Some(2));

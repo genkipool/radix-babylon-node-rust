@@ -7,7 +7,7 @@ fn config_set_replaces_the_real_file_atomically_with_a_backup_and_the_same_mode(
     let original = "# keep me\nschema_version = 1\nnetwork = \"stokenet\"\nnode_type = \"full\"\n";
     std::fs::write(&path, original).unwrap();
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o640)).unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_radixd"))
+    let out = super::common::radixd()
         .args([
             "config",
             "set",
@@ -15,7 +15,6 @@ fn config_set_replaces_the_real_file_atomically_with_a_backup_and_the_same_mode(
             "public",
             path.to_str().unwrap(),
         ])
-        .env("LANG", "C")
         .output()
         .unwrap();
     assert_eq!(
@@ -41,7 +40,7 @@ fn config_set_replaces_the_real_file_atomically_with_a_backup_and_the_same_mode(
 #[test]
 fn status_asks_the_running_service_over_its_socket() {
     let dir = tempfile::tempdir().unwrap();
-    fake_node(
+    super::common::fake_core(
         dir.path(),
         "trap 'exit 0' TERM; n=0; while kill -0 $PPID 2>/dev/null && [ $n -lt 6000 ]; do n=$((n+1)); sleep 0.1; done",
     );
@@ -55,13 +54,12 @@ fn status_asks_the_running_service_over_its_socket() {
     let mode = std::fs::metadata(&socket).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode, 0o600);
     std::thread::sleep(Duration::from_millis(700));
-    let out = Command::new(env!("CARGO_BIN_EXE_radixd"))
+    let out = super::common::radixd()
         .args([
             "status",
             "--json",
             dir.path().join("radixd.toml").to_str().unwrap(),
         ])
-        .env("LANG", "C")
         .output()
         .unwrap();
     // Booting (the fake node never answers health): a warning, with its pid.
@@ -83,7 +81,7 @@ fn status_asks_the_running_service_over_its_socket() {
 #[test]
 fn a_stale_socket_is_replaced_and_a_second_radixd_is_refused() {
     let dir = tempfile::tempdir().unwrap();
-    fake_node(
+    super::common::fake_core(
         dir.path(),
         "trap 'exit 0' TERM; n=0; while kill -0 $PPID 2>/dev/null && [ $n -lt 6000 ]; do n=$((n+1)); sleep 0.1; done",
     );
@@ -112,9 +110,8 @@ fn mcp_answers_a_real_client_session_over_stdio() {
         dir.path().display()
     ))
     .unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_radixd"))
+    let mut child = super::common::radixd()
         .args(["mcp", config.to_str().unwrap()])
-        .env("LANG", "C")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -162,7 +159,7 @@ fn hup(child: &Child) {
 #[test]
 fn sighup_applies_hot_settings_lists_the_rest_and_keeps_a_broken_file_out() {
     let dir = tempfile::tempdir().unwrap();
-    fake_node(
+    super::common::fake_core(
         dir.path(),
         "trap 'exit 0' TERM; n=0; while kill -0 $PPID 2>/dev/null && [ $n -lt 6000 ]; do n=$((n+1)); sleep 0.1; done",
     );
@@ -181,18 +178,16 @@ fn sighup_applies_hot_settings_lists_the_rest_and_keeps_a_broken_file_out() {
         good.replace("stop_grace_seconds = 5", "stop_grace_seconds = 7") + "enabled = false\n";
     std::fs::write(&config, changed).unwrap();
     hup(&child);
-    let out = Command::new(env!("CARGO_BIN_EXE_radixd"))
+    let out = super::common::radixd()
         .args(["status", "--json", config.to_str().unwrap()])
-        .env("LANG", "C")
         .output()
         .unwrap();
     let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(v["pending_restart"], serde_json::json!(["index.enabled"]));
     std::fs::write(&config, &good).unwrap();
     hup(&child);
-    let out = Command::new(env!("CARGO_BIN_EXE_radixd"))
+    let out = super::common::radixd()
         .args(["status", "--json", config.to_str().unwrap()])
-        .env("LANG", "C")
         .output()
         .unwrap();
     let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();

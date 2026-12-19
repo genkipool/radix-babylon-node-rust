@@ -6,21 +6,17 @@
 )]
 
 use std::io::Read as _;
-use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::Duration;
+
+mod common;
 
 /// Runs radixd for a moment over a fake node whose ledger is `<dir>/ledger`; its stderr, and
 /// whether the fake node was started.
 fn run_briefly(dir: &Path) -> (String, bool) {
-    let bin = dir.join("bin");
-    std::fs::create_dir_all(&bin).unwrap();
     let started = dir.join("started");
-    let core = bin.join("core");
-    let script = format!("#!/bin/sh\ntouch {}\nsleep 5\n", started.display());
-    std::fs::write(&core, script).unwrap();
-    std::fs::set_permissions(&core, std::fs::Permissions::from_mode(0o755)).unwrap();
+    common::fake_core(dir, &format!("touch {}\nsleep 5", started.display()));
     let node_config = format!("db.location={}/ledger\n", dir.display());
     std::fs::write(dir.join("node.config"), node_config).unwrap();
     let config = dir.join("radixd.toml");
@@ -32,12 +28,7 @@ fn run_briefly(dir: &Path) -> (String, bool) {
         d = dir.display()
     );
     std::fs::write(&config, text).unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_radixd"))
-        .args(["run", config.to_str().unwrap()])
-        .env("LANG", "C")
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+    let mut child = common::run(&config, Stdio::piped());
     std::thread::sleep(Duration::from_millis(1500));
     let pid = rustix::process::Pid::from_child(&child);
     rustix::process::kill_process(pid, rustix::process::Signal::TERM).unwrap();
