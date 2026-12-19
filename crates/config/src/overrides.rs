@@ -50,6 +50,13 @@ pub(crate) fn mark_file_keys(table: &toml::Table, origins: &mut Origins) {
     }
 }
 
+/// The configuration key a `RADIXD_…` variable sets (`RADIXD_IROH__SERVE` → `iroh.serve`), read
+/// case-insensitively; `None` for any other variable. The one place that maps names to keys.
+pub(crate) fn key_of_var(name: &str) -> Option<String> {
+    let rest = name.strip_prefix(ENV_PREFIX)?;
+    Some(rest.to_ascii_lowercase().replace("__", "."))
+}
+
 /// Applies every `RADIXD_…` variable in `env` to `table`. Other variables are ignored.
 pub(crate) fn apply_env(
     table: &mut toml::Table,
@@ -58,10 +65,9 @@ pub(crate) fn apply_env(
     origins: &mut Origins,
 ) -> Result<(), ConfigError> {
     for &(name, raw) in env {
-        let Some(rest) = name.strip_prefix(ENV_PREFIX) else {
+        let Some(path) = key_of_var(name) else {
             continue;
         };
-        let path = rest.to_ascii_lowercase().replace("__", ".");
         if !known.contains(&path) {
             return Err(ConfigError::UnknownOverride {
                 name: name.to_owned(),
