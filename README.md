@@ -79,19 +79,6 @@ release instead, which cannot feed the index. `radixd help` lists every command 
 radix-cli config check radixd.toml   # exit 0 valid, 1 valid with warnings, 2 refused
 ```
 
-| Key | Values | Default |
-|---|---|---|
-| `schema_version` | `1` | required |
-| `network` | `mainnet`, `stokenet`, `localnet` | required |
-| `node_type` | `validator`, `full` | required |
-| `public_http` | `true`, `false` (open the Gateway-compatible API to the network) | `false` |
-| `index.enabled` | `true`, `false` | `true` for `full`, `false` for `validator` |
-| `iroh.serve` | `off`, `private`, `public` | `private` |
-| `iroh.relay.enabled` | `true`, `false` | `false` |
-| `archive.enabled` | `true`, `false` | `false` |
-| `archive.destinations` | list of `local`, `archive.org`, `huggingface`, `s3` | `[]` |
-| `snapshots.enabled` | `true`, `false` | same as `archive.enabled` |
-
 ```toml
 schema_version = 1
 network = "stokenet"
@@ -101,10 +88,7 @@ node_type = "full"
 serve = "private"
 ```
 
-Any key can be overridden with `RADIXD_<SECTION>__<KEY>`, e.g. `RADIXD_IROH__SERVE=public`;
-`config check` shows where each value came from. Combinations that work against a node's purpose
-(a validator serving others, say) are warned about, never refused.
-
+Every key, what it does and its default: [Configuration reference](docs/CONFIGURATION.md).
 `public_http`, `iroh.*`, `archive.*` and `snapshots.enabled` are accepted and checked today so
 that files written now keep working, but they do nothing yet (F3–F5): the API listens only on
 loopback whatever `public_http` says.

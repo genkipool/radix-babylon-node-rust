@@ -7,6 +7,7 @@
 | Página | Qué responde | Para |
 |---|---|---|
 | [Arquitectura](ARCHITECTURE.es.md) | Qué procesos corren, qué puertos escuchan, cómo una transacción del ledger se convierte en una respuesta de la API y qué añade el fork del nodo Java. | operadores, revisores, colaboradores |
+| [Referencia de configuración](CONFIGURATION.es.md) | Cada clave de `radixd.toml`, qué hace y su valor por defecto; qué claves aún no tienen efecto. | operadores |
 | [Decisiones de arquitectura](adr/README.es.md) | Por qué se tomó cada elección que da forma al código, qué se descartó y qué cuesta. | revisores, colaboradores |
 | [Modelo de amenazas](security/threat-model.es.md) | Cada entrada que acepta radixd, quién la controla y cómo se limita y se prueba, fase a fase. | revisores de seguridad, operadores |
 | [Cómo trabajar en este repositorio](../AGENTS.es.md) | Dónde va cada cosa, las reglas que comprueba cada puerta de QA y cómo cambiar algo. | colaboradores (personas y agentes de IA) |

@@ -82,19 +82,6 @@ opciones.
 radix-cli config check radixd.toml   # salida 0 válido, 1 válido con avisos, 2 rechazado
 ```
 
-| Clave | Valores | Por defecto |
-|---|---|---|
-| `schema_version` | `1` | obligatoria |
-| `network` | `mainnet`, `stokenet`, `localnet` | obligatoria |
-| `node_type` | `validator`, `full` | obligatoria |
-| `public_http` | `true`, `false` (abrir a la red la API compatible con el Gateway) | `false` |
-| `index.enabled` | `true`, `false` | `true` en `full`, `false` en `validator` |
-| `iroh.serve` | `off`, `private`, `public` | `private` |
-| `iroh.relay.enabled` | `true`, `false` | `false` |
-| `archive.enabled` | `true`, `false` | `false` |
-| `archive.destinations` | lista de `local`, `archive.org`, `huggingface`, `s3` | `[]` |
-| `snapshots.enabled` | `true`, `false` | igual que `archive.enabled` |
-
 ```toml
 schema_version = 1
 network = "stokenet"
@@ -104,11 +91,7 @@ node_type = "full"
 serve = "private"
 ```
 
-Cualquier clave se puede sobrescribir con `RADIXD_<SECCIÓN>__<CLAVE>`, por ejemplo
-`RADIXD_IROH__SERVE=public`; `config check` muestra de dónde procede cada valor. Las combinaciones
-contrarias al propósito de un nodo (por ejemplo, un validador sirviendo a terceros) producen un
-aviso, pero nunca se rechazan.
-
+Cada clave, qué hace y su valor por defecto: [Referencia de configuración](docs/CONFIGURATION.es.md).
 `public_http`, `iroh.*`, `archive.*` y `snapshots.enabled` se aceptan y se comprueban ya, para que
 los ficheros escritos hoy sigan valiendo, pero aún no hacen nada (F3–F5): la API escucha solo en
 loopback diga lo que diga `public_http`.

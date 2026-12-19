@@ -71,6 +71,7 @@ part lint     && { step "Architecture"      python3 -I ./scripts/qa/architecture
 # Broken or private intra-doc links fail; undocumented public items are counted by "Lint debt".
 part lint     && { step "Docs"              env RUSTDOCFLAGS="-D rustdoc::all" cargo doc --no-deps --workspace --all-features -q || fail=1; }
 part lint     && { step "Doc links"         python3 -I ./scripts/qa/doc-links.py || fail=1; }
+part lint     && { step "Config docs"       python3 -I ./scripts/qa/config-docs.py || fail=1; }
 part lint     && { step "Unsafe"            ./scripts/qa/unsafe-budget.sh || fail=1; }
 part lint     && { step "Leaks"             ./scripts/qa/leaks.sh || fail=1; }
 part lint     && { step "Supply chain"      ./scripts/qa/supply-chain.sh || fail=1; }

@@ -7,6 +7,7 @@
 | Page | What it answers | For |
 |---|---|---|
 | [Architecture](ARCHITECTURE.md) | Which processes run, which ports listen, how a ledger transaction becomes an API answer, and what the Java node fork adds. | operators, reviewers, contributors |
+| [Configuration reference](CONFIGURATION.md) | Every key of `radixd.toml`, what it does and its default; which keys have no effect yet. | operators |
 | [Architecture decisions](adr/README.md) | Why each choice that shapes the code was taken, what was rejected, and what it costs. | reviewers, contributors |
 | [Threat model](security/threat-model.md) | Every input radixd accepts, who controls it, and how it is limited and tested, phase by phase. | security reviewers, operators |
 | [Working on this repository](../AGENTS.md) | Where code goes, the rules each QA gate checks, and how to change something. | contributors (people and AI agents) |
