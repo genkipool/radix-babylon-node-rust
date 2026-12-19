@@ -112,7 +112,9 @@ fn settle_at_leaves<'c, 's>(
                 .get(..8)
                 .and_then(|v| <[u8; 8]>::try_from(v).ok())
                 .map(u64::from_be_bytes)
-                .ok_or_else(|| SeedFailure::NodeLayout(format!("a malformed {of:?} value")))?;
+                .ok_or_else(|| {
+                    SeedFailure::NodeLayout(format!("a malformed {:?} value", of.key))
+                })?;
             by_leaf.entry(leaf).or_default().push((key, value));
         }
         for (leaf, entries) in by_leaf {

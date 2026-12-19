@@ -259,3 +259,7 @@ pub(super) fn verify_location_versions(
     out.flush()?;
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "verify_versions_tests.rs"]
+mod tests;

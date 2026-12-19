@@ -106,6 +106,20 @@ pub struct KvEntry {
     pub locked: bool,
 }
 
+/// An entry of a map collection: what [`VaultFact::Map`] holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MapFact {
+    /// A key-value store's entry.
+    Kv(KvEntry),
+    /// A global entity's metadata entry: `store` the entity, `key` the name's SBOR, `value`
+    /// the `MetadataValue` SBOR without its version wrapper (`None` when removed).
+    Metadata(KvEntry),
+    /// An account's resource preference or authorized depositor (`partition`, 66 or 67): `store`
+    /// the account, `key` the entry's key SBOR, `value` its SBOR without the version wrapper
+    /// (`None` when removed).
+    AccountRule { partition: u8, entry: KvEntry },
+}
+
 /// What one substate says about a vault.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VaultFact {
@@ -145,15 +159,8 @@ pub enum VaultFact {
         resource: NodeId,
         data_type: GenericSubstitution,
     },
-    /// A key-value store's entry.
-    Kv(KvEntry),
-    /// A global entity's metadata entry: `store` the entity, `key` the name's SBOR, `value`
-    /// the `MetadataValue` SBOR without its version wrapper (`None` when removed).
-    Metadata(KvEntry),
-    /// An account's resource preference or authorized depositor (`partition`, 66 or 67): `store`
-    /// the account, `key` the entry's key SBOR, `value` its SBOR without the version wrapper
-    /// (`None` when removed).
-    AccountRule { partition: u8, entry: KvEntry },
+    /// An entry of a map collection, counted and dated by the key-value seed.
+    Map(MapFact),
     /// An account's claim in a locker (its account-claims entry): `sort` the key as stored,
     /// where its leaf (the claim's creation) is read.
     LockerClaim {

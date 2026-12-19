@@ -308,7 +308,19 @@ fn malformed_rows_left_in_the_index_are_refused_not_dated() {
             vec![1, 2],
             "a malformed nf_location value",
         ),
+        (
+            Table::NfLocation,
+            resource[..29].to_vec(),
+            nf_location_value(2, Some(&vault[..])),
+            "an nf_location key shorter than a node id",
+        ),
         (Table::NfMint, id, vec![1, 2], "a malformed nf_mint value"),
+        (
+            Table::KvKey,
+            [vault.clone(), vec![7; 10]].concat(),
+            vec![1, 2],
+            "a malformed KvKey value",
+        ),
     ];
     for (table, key, value, refusal) in cases {
         let found = seed_result(None, &[(table, key, value)]);

@@ -203,9 +203,9 @@ pub fn seed_with_limits(
             Some(VaultFact::Data(data)) => {
                 return data_rows(node, tip, data, &mut out, &mut report);
             }
-            Some(
-                fact @ (VaultFact::Kv(_) | VaultFact::Metadata(_) | VaultFact::AccountRule { .. }),
-            ) => return counting.entry((node, tip), fact, &mut out, &mut report),
+            Some(VaultFact::Map(fact)) => {
+                return counting.entry((node, tip), fact, &mut out, &mut report);
+            }
             Some(
                 fact @ (VaultFact::Schema { .. }
                 | VaultFact::BlueprintTypes { .. }

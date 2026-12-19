@@ -16,13 +16,13 @@ fn kv_fact(key: &[u8], value: &[u8]) -> Result<Option<VaultFact>, SeedError> {
         return Err(bad());
     }
     let (value, locked) = entry_parts(value).map_err(|_| bad())?;
-    Ok(Some(VaultFact::Kv(KvEntry {
+    Ok(Some(VaultFact::Map(MapFact::Kv(KvEntry {
         store,
         key: key.to_vec(),
         sort: sort.to_vec(),
         value,
         locked,
-    })))
+    }))))
 }
 
 /// A locker's account-claims entry (an entry of another shape gives nothing).
@@ -44,13 +44,13 @@ fn metadata_fact(key: &[u8], value: &[u8]) -> Result<Option<VaultFact>, SeedErro
     let (entity, _, sort) = split_db_key(key)?;
     let key = map_key(entity, sort)?;
     let (value, locked) = metadata_entry(value).map_err(|_| SeedError::BadIdKey(entity))?;
-    Ok(Some(VaultFact::Metadata(KvEntry {
+    Ok(Some(VaultFact::Map(MapFact::Metadata(KvEntry {
         store: entity,
         key: key.to_vec(),
         sort: sort.to_vec(),
         value,
         locked,
-    })))
+    }))))
 }
 
 /// An account's resource preference or authorized depositor.
@@ -58,7 +58,7 @@ fn account_rule_fact(key: &[u8], value: &[u8]) -> Result<Option<VaultFact>, Seed
     let (account, partition, sort) = split_db_key(key)?;
     let key = map_key(account, sort)?;
     let (value, locked) = metadata_entry(value).map_err(|_| SeedError::BadIdKey(account))?;
-    Ok(Some(VaultFact::AccountRule {
+    Ok(Some(VaultFact::Map(MapFact::AccountRule {
         partition,
         entry: KvEntry {
             store: account,
@@ -67,7 +67,7 @@ fn account_rule_fact(key: &[u8], value: &[u8]) -> Result<Option<VaultFact>, Seed
             value,
             locked,
         },
-    }))
+    })))
 }
 
 /// The vault fact one substate gives, if any.

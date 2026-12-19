@@ -9,7 +9,7 @@ use super::Dated;
 use super::collection::{AUTHORIZED_DEPOSITORS, Collection, KV, METADATA, RESOURCE_PREFERENCES};
 use crate::chunked::Chunked;
 use crate::node_db::NodeDb;
-use crate::rules::{KvEntry, VaultFact, node_key};
+use crate::rules::{KvEntry, MapFact, node_key};
 use crate::{SeedFailure, SeedReport};
 
 /// An entry as it stands, at its leaf's version, provisionally in the collection's key table
@@ -81,21 +81,20 @@ pub(crate) struct Counting {
 
 impl Counting {
     /// An entry of a map collection: a key-value store's, a metadata entry or an account's
-    /// rule; any other fact is left alone.
+    /// rule.
     pub(crate) fn entry(
         &mut self,
         at: (&NodeDb, u64),
-        fact: VaultFact,
+        fact: MapFact,
         out: &mut Chunked<'_>,
         report: &mut SeedReport,
     ) -> Result<(), SeedFailure> {
         match fact {
-            VaultFact::Kv(entry) => self.kv(at, entry, out, report),
-            VaultFact::Metadata(entry) => self.metadata(at, entry, out, report),
-            VaultFact::AccountRule { partition, entry } => {
+            MapFact::Kv(entry) => self.kv(at, entry, out, report),
+            MapFact::Metadata(entry) => self.metadata(at, entry, out, report),
+            MapFact::AccountRule { partition, entry } => {
                 self.account_rule(at, (partition, entry), out, report)
             }
-            _ => Ok(()),
         }
     }
 
