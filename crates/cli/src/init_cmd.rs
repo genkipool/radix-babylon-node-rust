@@ -8,7 +8,7 @@ use radixd_i18n::{Arg, Catalog};
 
 use crate::files::Host;
 use crate::init_cred::{Tpm2, keystore_credential};
-use crate::init_dist::{Release, dist_dir, fetch, known_versions, release};
+use crate::init_dist::{Release, fetch, known_versions, release, release_dir};
 use crate::init_files::{InitNetwork, InitSpec, InitType, environment, node_config, radixd_toml};
 use crate::init_shared::{FIRST_UNIT, first_node};
 use crate::launch::KEYSTORE_PASSWORD_CREDENTIAL;
@@ -79,7 +79,7 @@ fn init_args(args: &[&str]) -> Option<InitArgs> {
     // Exactly one of the two: a distribution already on disk, or a release to fetch.
     let dist = match (dist, &version) {
         (Some(d), None) => Some(d).filter(absolute)?,
-        (None, Some(v)) if !v.is_empty() => dist_dir(dir.trim_end_matches('/'), v),
+        (None, Some(v)) if !v.is_empty() => release_dir(dir.trim_end_matches('/'), v),
         _ => return None,
     };
     let user = user.unwrap_or_else(|| "radixd".to_owned());
@@ -297,7 +297,7 @@ pub(crate) fn init(name: &str, args: &[&str], catalog: &Catalog, host: &dyn Host
             user = first.user;
             spec.shared = Some(first.ledger);
             if let Some(v) = &version {
-                spec.dist = dist_dir(spec.dir.trim_end_matches('/'), v);
+                spec.dist = release_dir(spec.dir.trim_end_matches('/'), v);
             }
         }
     }

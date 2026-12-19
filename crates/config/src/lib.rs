@@ -12,6 +12,7 @@
 #![deny(clippy::pedantic)]
 
 mod edit;
+mod java_paths;
 mod model;
 mod overrides;
 mod tiers;
