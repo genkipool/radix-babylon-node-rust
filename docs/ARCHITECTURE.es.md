@@ -53,7 +53,7 @@ flowchart LR
 | sync | `crates/sync`, `crates/ledger-source` | Lee el ledger del nodo como páginas del stream N10a. La descarga, las comprobaciones y la indexación se solapan. |
 | comprobación y decodificación | `crates/ledger-types`, `crates/ingest` | Decodifica cada recibo (SBOR) y comprueba cada página con las pruebas firmadas por los validadores antes de indexar nada. |
 | indexador | `crates/indexer`, `crates/index-store` | Convierte los recibos verificados en un lote de filas del índice. El lote y el cursor se escriben en una sola escritura atómica de RocksDB, así que una caída nunca deja medio lote. |
-| siembra | `crates/state-seed` | Llena un índice vacío desde la base del propio nodo en su versión actual (medido en mainnet: 1 h 41 min, pico de 2,2 GiB), en vez de reproducir el ledger desde la génesis. Corre una vez, en un proceso hijo, y abre la base del nodo en solo lectura. |
+| siembra | `crates/state-seed` | Llena un índice vacío desde la base del propio nodo en su versión actual (medido en mainnet: 102 min, pico de 2.143 MiB en el proceso hijo), en vez de reproducir el ledger desde la génesis. Corre una vez, en un proceso hijo, y abre la base del nodo en solo lectura. Por qué: [ADR 0005](adr/0005-seed-from-node-db.es.md). |
 | API compatible con el Gateway | `crates/api-compat` | Responde las rutas de lectura del Gateway (`/status/*`, `/state/*`, `/transaction/construction`) desde el índice, con el JSON exacto del Gateway. |
 | administración | `crates/admin-core`, `crates/mcp`, `crates/cli` | `radix-cli` y el servidor MCP envían peticiones por el socket de administración. El servicio decide y anota cada acción en un registro de auditoría. |
 | configuración y textos | `crates/config`, `crates/i18n` | `radixd.toml` guarda todos los ajustes de radixd. Cada frase que lee un operador sale de un catálogo de idioma. |
@@ -129,6 +129,11 @@ sequenceDiagram
 | índice | `/var/lib/radixd/index` | usuario del nodo, modo 0700 bajo systemd | No (datos públicos del ledger). |
 | registro de auditoría | `/var/lib/radixd/admin-audit.jsonl` | usuario del nodo | Sin secretos; anota quién pidió cada acción. |
 | configuración | `radixd.toml` | el operador | No: los secretos van en ficheros de credenciales, nunca en el TOML. |
+
+## Por qué está hecho así
+
+Cada elección que da forma a esta página, con las alternativas descartadas y lo que cuesta, es un
+[registro de decisión de arquitectura](adr/README.es.md).
 
 ## Qué cambia en las fases siguientes
 

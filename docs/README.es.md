@@ -7,6 +7,7 @@
 | Página | Qué responde |
 |---|---|
 | [Arquitectura](ARCHITECTURE.es.md) | Qué procesos corren, qué puertos escuchan y cómo una transacción del ledger se convierte en una respuesta de la API. |
+| [Decisiones de arquitectura](adr/README.es.md) | Por qué se tomó cada elección que da forma al código, qué se descartó y qué cuesta. |
 | [Modelo de amenazas](security/threat-model.es.md) | Cada entrada que acepta radixd, quién la controla y cómo se limita y se prueba, fase a fase. |
 | [Cómo trabajar en este repositorio](../AGENTS.es.md) | Dónde va cada cosa, las reglas que comprueba cada puerta de QA y cómo cambiar algo (para personas y agentes de IA). |
 | [Ramas](BRANCHES.es.md) | Una rama por fase, cómo se cierra una fase y cómo llega un arreglo a una fase cerrada. |

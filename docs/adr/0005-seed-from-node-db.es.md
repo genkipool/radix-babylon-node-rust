@@ -1,0 +1,45 @@
+# 0005 · Un índice vacío se siembra desde la base del nodo
+
+[English](0005-seed-from-node-db.md) · [Decisiones](README.es.md)
+
+**Estado:** Aceptada (F2). Por defecto: `[index] start = "seed"`.
+
+## Contexto
+
+Un índice vacío se podría llenar repitiendo el ledger desde la génesis por el stream
+([0003](0003-n10a-stream.es.md)). A unas 2.000 versiones por segundo, son unas 80 horas para
+los 576 millones de versiones de mainnet (medido en un nodo completo de mainnet, diciembre de
+2026).
+
+## Decisión
+
+Con el índice vacío, `radixd run` lanza un proceso hijo, `radixd index-seed`, que abre una sola
+vez la RocksDB del nodo como instancia secundaria de solo lectura (con su registro de escritura
+anticipada), lee el estado actual en una versión, escribe el índice en esa versión y termina.
+Después radixd sigue el stream desde esa versión. Una siembra fallida deja el índice vacío y se
+informa; nunca pasa a la génesis por su cuenta. `start = "genesis"` conserva el camino lento.
+
+## Descartado
+
+- **Repetir desde la génesis por defecto**: unas 80 horas en mainnet antes de que la API pueda
+  responder.
+- **Sembrar dentro del proceso del servicio**: la memoria usada se quedaba en el servicio
+  (1.240 MiB tras sembrar, frente a 199 MiB con un proceso hijo, medido en mainnet).
+- **Descargar un índice ya hecho**: un segundo artefacto que producir, firmar y del que fiarse,
+  para lo que ya dan los datos del propio nodo.
+
+## Consecuencias
+
+- Mainnet: sembrado en 102 min, pico del proceso hijo 2.143 MiB ([Fase F2](../phases/F2.es.md)).
+- La siembra lee el formato interno del nodo, el único acoplamiento que
+  [0003](0003-n10a-stream.es.md) evita para la lectura continua. Cada versión oficial del nodo
+  tiene que pasar las pruebas de la siembra antes de que radixd la admita.
+- Lo que solo la historia puede dar (la suma de toda acuñación y quema) necesita los recibos del
+  nodo desde la génesis; un nodo que los ha podado da solo el suministro actual.
+- El pico crece con el ledger: al ritmo medido, llega a 3 GiB en unos 3,8 años.
+
+## Cómo se comprueba
+
+`crates/state-seed/tests/seed_from_node_db/` construye bases del nodo con sus *column families* y
+comprueba cada tabla que escribe la siembra, y que una fila del nodo mal formada se rechaza. Que
+una siembra fallida no deja índice: `cli/src/index_service_tests.rs`.

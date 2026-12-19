@@ -7,6 +7,7 @@
 | Page | What it answers |
 |---|---|
 | [Architecture](ARCHITECTURE.md) | Which processes run, which ports listen, and how a ledger transaction becomes an API answer. |
+| [Architecture decisions](adr/README.md) | Why each choice that shapes the code was taken, what was rejected, and what it costs. |
 | [Threat model](security/threat-model.md) | Every input radixd accepts, who controls it, and how it is limited and tested, phase by phase. |
 | [Working on this repository](../AGENTS.md) | Where code goes, the rules each QA gate checks, and how to change something (for people and AI agents). |
 | [Branches](BRANCHES.md) | One branch per phase, how a phase is closed, and how a fix reaches a closed phase. |

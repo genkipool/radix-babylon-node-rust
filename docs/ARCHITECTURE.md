@@ -52,7 +52,7 @@ flowchart LR
 | sync | `crates/sync`, `crates/ledger-source` | Reads the node's ledger as pages of the N10a stream. Download, checks and indexing overlap. |
 | checks and decoding | `crates/ledger-types`, `crates/ingest` | Decodes each receipt (SBOR) and checks each page against the proofs signed by the validators before anything is indexed. |
 | indexer | `crates/indexer`, `crates/index-store` | Turns verified receipts into one batch of index rows. The batch and the cursor are written in one atomic RocksDB write, so a crash never leaves half a batch. |
-| seed | `crates/state-seed` | Fills an empty index from the node's own database at its current version (measured on mainnet: 1 h 41 min, 2.2 GiB peak), instead of replaying the ledger from genesis. It runs once, in a child process, and opens the node's database read-only. |
+| seed | `crates/state-seed` | Fills an empty index from the node's own database at its current version (measured on mainnet: 102 min, peak 2,143 MiB in the child process), instead of replaying the ledger from genesis. It runs once, in a child process, and opens the node's database read-only. Why: [ADR 0005](adr/0005-seed-from-node-db.md). |
 | Gateway-compatible API | `crates/api-compat` | Answers the Gateway's read routes (`/status/*`, `/state/*`, `/transaction/construction`) from the index, in the Gateway's exact JSON. |
 | administration | `crates/admin-core`, `crates/mcp`, `crates/cli` | `radix-cli` and the MCP server send requests over the admin socket. The service decides, and records every action in an audit log. |
 | configuration and text | `crates/config`, `crates/i18n` | `radixd.toml` holds every radixd setting. Every sentence an operator reads comes from a language catalog. |
@@ -127,6 +127,11 @@ sequenceDiagram
 | index | `/var/lib/radixd/index` | node's user, mode 0700 under systemd | No (public ledger data). |
 | audit log | `/var/lib/radixd/admin-audit.jsonl` | node's user | No secrets; it records who asked for which action. |
 | configuration | `radixd.toml` | the operator | No: secrets go in credential files, never in the TOML. |
+
+## Why it is built this way
+
+Each choice that shapes this page, with the alternatives rejected and its costs, is an
+[architecture decision record](adr/README.md).
 
 ## What changes in later phases
 
