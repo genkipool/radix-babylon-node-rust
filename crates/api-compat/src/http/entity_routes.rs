@@ -1,6 +1,29 @@
 //! The entity page routes: fungibles, non-fungibles, their vaults and ids.
 
-use super::*;
+use std::sync::Arc;
+
+use axum::body::Bytes;
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use radix_common::address::AddressBech32Encoder;
+use radix_common::types::{EntityType, NodeId};
+use serde_json::Value;
+
+use crate::fungibles::{FungiblesRequest, PAGE_SIZE, page_from_rows, vaults_page_from_rows};
+use crate::http::ApiState;
+use crate::http::details;
+use crate::http::errors::{internal, invalid_entity};
+use crate::http::parse::{
+    ADDRESS, RESOURCE_ADDRESS, VAULT_ADDRESS, parse_address, parse_body, parse_level, parse_paging,
+    resolve_at,
+};
+use crate::http::reads::{Answer, blocking, page_with_metadata, read_entity};
+use crate::location::holder;
+use crate::non_fungibles::{
+    NonFungiblesRequest, ids_page, non_fungibles_page, resource_vaults_page,
+};
+use crate::shapes;
 
 pub(super) async fn fungibles(State(api): State<Arc<ApiState>>, body: Bytes) -> Answer {
     let value = parse_body::<shapes::StateEntityFungiblesPageRequest>(&body, &api.network)?;

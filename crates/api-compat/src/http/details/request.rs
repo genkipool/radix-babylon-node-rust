@@ -1,7 +1,17 @@
 //! `/state/entity/details`'s request: the addresses, explicit metadata keys and opt-ins, checked
 //! as the Gateway's validators check them.
 
-use super::*;
+use std::collections::HashSet;
+
+use axum::response::Response;
+use radix_common::data::scrypto::scrypto_encode;
+use radix_common::types::NodeId;
+use serde_json::Value;
+
+use crate::details_state::DetailsOptIns;
+use crate::http::ApiState;
+use crate::http::errors::internal;
+use crate::http::parse::decode_address;
 
 /// Explicit metadata keys: (name, its SBOR), each once in the order asked.
 pub(in crate::http) type Keys = Vec<(String, Vec<u8>)>;

@@ -9,69 +9,39 @@
 //! not built yet.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use axum::Router;
-use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
-use radix_common::address::{AddressBech32Decoder, AddressBech32Encoder};
 use radix_common::network::NetworkDefinition;
-use radix_common::types::{EntityType, NodeId};
 use radixd_index_store::Store;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::at_ledger::{self, At, Unresolved};
-use crate::fungibles::{
-    FungiblesRequest, PAGE_SIZE, VaultRow, page_from_rows, unchanged_since, vault_rows,
-    vault_rows_at, vaults_page_from_rows,
-};
-use crate::ledger::{human_duration, ledger_state, ledger_state_at, tip_round_ms};
-use crate::location::{holder, locate};
-use crate::minted::minted_page;
-use crate::model::{
-    LedgerState, NonFungibleDataResponse, NonFungibleIdsCollection, NonFungibleIdsResponse,
-    NonFungibleLocationPage,
-};
-use crate::nf_data::{DataError, id_type, id_type_name, read_data};
-use crate::non_fungibles::{
-    NonFungiblesRequest, ids_page, non_fungibles_page, resource_vaults_page,
-};
-use crate::shapes;
-use kv::first_not_yet_created;
+use crate::ledger::{human_duration, ledger_state, tip_round_ms};
+use crate::model::LedgerState;
 
-#[path = "http_account_rules.rs"]
 mod account_rules;
-#[path = "http_details.rs"]
 mod details;
-#[path = "http_kv.rs"]
 mod kv;
-#[path = "http_lockers.rs"]
 mod lockers;
-#[path = "http_metadata.rs"]
 mod metadata;
-#[path = "http_packages.rs"]
 mod packages;
 
-#[path = "http_entity_routes.rs"]
 mod entity_routes;
-#[path = "http_errors.rs"]
 mod errors;
-#[path = "http_nf_routes.rs"]
 mod nf_routes;
-#[path = "http_parse.rs"]
 mod parse;
-#[path = "http_reads.rs"]
 mod reads;
-use entity_routes::*;
-use errors::*;
-use nf_routes::*;
-use parse::*;
-use reads::*;
 
+use crate::http::entity_routes::{
+    fungible_vaults, fungibles, non_fungible_ids, non_fungible_vaults, non_fungibles,
+};
+use crate::http::errors::{internal, not_synced, trace_id};
+use crate::http::nf_routes::{minted_ids, non_fungible_data, non_fungible_location};
+use crate::http::reads::{Answer, blocking};
 use crate::status::{gateway_status, network_configuration};
 
 /// What the routes read.

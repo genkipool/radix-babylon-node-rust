@@ -240,7 +240,6 @@ fn before_a_package_exists_answers_entity_not_found() {
     });
 }
 
-#[path = "http_created_tests.rs"]
 mod created;
 
 /// `/state/entity/details` at the end of genesis for a sample of what genesis creates (the

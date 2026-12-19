@@ -1,6 +1,12 @@
 //! The Gateway-shaped error answers: invalid requests, not synced, missing or refused entities.
 
-use super::*;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use serde::Serialize;
+
+use crate::http::{ErrorBody, ErrorDetails, ValidationError};
 
 /// Distinct per answer, in the W3C trace-context shape the Gateway uses.
 pub(super) fn trace_id() -> String {

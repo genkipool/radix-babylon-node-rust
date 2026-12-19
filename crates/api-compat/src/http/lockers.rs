@@ -18,11 +18,14 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::kv::state_for_entities;
-use super::{
-    AddressField, Answer, ApiState, bad_cursor, blocking, decode_address, entity_not_found,
-    internal, invalid, invalid_entity, not_readable, one, parse_address, parse_at_version,
-    parse_body, parse_limit, parse_paging, resolve_at, trace_id,
+use crate::http::entity_routes::parse_limit;
+use crate::http::errors::{entity_not_found, internal, invalid, invalid_entity, one, trace_id};
+use crate::http::parse::{
+    AddressField, decode_address, parse_address, parse_at_version, parse_body, parse_paging,
+    resolve_at,
 };
+use crate::http::reads::{Answer, bad_cursor, blocking};
+use crate::http::{ApiState, not_readable};
 use crate::lockers::{
     TouchedAtItem, TouchedAtPage, VaultItem, VaultsPage, balance_at, bound_cursor,
     definition_order, definitions, entry_defined, entry_defined_at, last_touch, pair, read_bound,
@@ -258,5 +261,4 @@ fn locker_not_found(locker_address: &str, account_address: &str) -> Response {
 }
 
 #[cfg(test)]
-#[path = "http_lockers_tests.rs"]
 mod tests;

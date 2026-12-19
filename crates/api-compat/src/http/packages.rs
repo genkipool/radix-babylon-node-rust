@@ -14,13 +14,14 @@ use radix_common::types::{EntityType, NodeId};
 use serde_json::Value;
 
 use super::kv::state_for_entities;
-use super::{
-    AddressField, Answer, ApiState, bad_cursor, blocking, entity_not_found, internal,
-    invalid_entity, null_result, parse_address, parse_body, parse_limit, parse_paging, resolve_at,
-};
 use crate::account_rules::read_offset;
 use crate::blueprints::blueprints_page;
 use crate::codes::codes_page;
+use crate::http::ApiState;
+use crate::http::entity_routes::parse_limit;
+use crate::http::errors::{entity_not_found, internal, invalid_entity, null_result};
+use crate::http::parse::{AddressField, parse_address, parse_body, parse_paging, resolve_at};
+use crate::http::reads::{Answer, bad_cursor, blocking};
 use crate::metadata::{Lookup, lookup};
 use crate::model::LedgerState;
 use crate::nf_data::DataError;
@@ -108,5 +109,4 @@ pub(super) async fn codes(State(api): State<Arc<ApiState>>, body: Bytes) -> Answ
 }
 
 #[cfg(test)]
-#[path = "http_packages_tests.rs"]
 mod tests;

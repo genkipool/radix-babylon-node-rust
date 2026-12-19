@@ -18,19 +18,18 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use radix_common::address::{AddressBech32Decoder, AddressBech32Encoder};
-use radix_common::data::scrypto::scrypto_encode;
 use radix_common::types::{EntityType, NodeId};
 use radixd_index_store::Table;
 use serde_json::Value;
 
 use super::kv::state_for;
-use super::{
-    Answer, ApiState, blocking, decode_address, internal, parse_at_version, parse_body,
-    parse_level, resolve_at, rows_at,
-};
 use crate::details::{ancestors, explicit_metadata, explicit_metadata_with, pre_allocated_details};
 use crate::details_state::{DetailsOptIns, entity_details};
 use crate::fungibles::{FungiblesRequest, PAGE_SIZE, page_from_rows};
+use crate::http::ApiState;
+use crate::http::errors::internal;
+use crate::http::parse::{parse_at_version, parse_body, parse_level, resolve_at};
+use crate::http::reads::{Answer, blocking, rows_at};
 use crate::ledger::ledger_state;
 use crate::metadata::{Lookup, lookup, metadata_page, pre_allocated_page};
 use crate::model::{
@@ -41,7 +40,6 @@ use crate::non_fungibles::{NonFungiblesRequest, non_fungibles_page};
 use crate::shapes;
 use crate::vault_details::vault_details;
 
-#[path = "http_details_request.rs"]
 mod request;
 use request::{Asked, opt_in, parse_addresses};
 pub(super) use request::{Keys, parse_explicit};

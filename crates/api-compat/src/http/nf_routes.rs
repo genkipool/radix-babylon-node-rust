@@ -1,6 +1,31 @@
 //! The non-fungible routes: locations, data and minted ids.
 
-use super::*;
+use std::sync::Arc;
+
+use axum::body::Bytes;
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::response::IntoResponse;
+use radix_common::address::AddressBech32Encoder;
+use radix_common::types::EntityType;
+
+use crate::http::entity_routes::parse_limit;
+use crate::http::errors::{entity_not_found, internal, invalid, invalid_entity, not_synced, one};
+use crate::http::kv::first_not_yet_created;
+use crate::http::parse::{
+    RESOURCE_ADDRESS, parse_address, parse_at_version, parse_body, parse_paging, resolve_at,
+};
+use crate::http::reads::{Answer, blocking};
+use crate::http::{ApiState, check_lag, not_readable, parse_ids};
+use crate::ledger::{ledger_state, ledger_state_at};
+use crate::location::locate;
+use crate::minted::minted_page;
+use crate::model::{
+    NonFungibleDataResponse, NonFungibleIdsCollection, NonFungibleIdsResponse,
+    NonFungibleLocationPage,
+};
+use crate::nf_data::{DataError, id_type, id_type_name, read_data};
+use crate::shapes;
 
 pub(super) async fn non_fungible_location(State(api): State<Arc<ApiState>>, body: Bytes) -> Answer {
     let value = parse_body::<shapes::StateNonFungibleLocationRequest>(&body, &api.network)?;
