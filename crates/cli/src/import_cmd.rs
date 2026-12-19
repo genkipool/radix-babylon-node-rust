@@ -174,7 +174,7 @@ impl OldUnit {
 
     /// The distribution directory: `ExecStart`'s program without `/bin/core`.
     #[must_use]
-    pub(crate) fn dist_dir(&self) -> &str {
+    pub(crate) fn program_dir(&self) -> &str {
         self.program.trim_end_matches("/bin/core")
     }
 }
@@ -209,7 +209,7 @@ pub(crate) fn radixd_toml(
     let network = node.network().ok_or(ImportError::UnknownNetwork)?;
     let node_type = if node.validator { "validator" } else { "full" };
     let mut java = vec![
-        format!("dist_dir = {}", quoted(unit.dist_dir())),
+        format!("dist_dir = {}", quoted(unit.program_dir())),
         format!("config_file = {}", quoted(node_config_path)),
     ];
     if let Some(env) = &unit.environment_file {
@@ -218,7 +218,7 @@ pub(crate) fn radixd_toml(
     if let Some(dir) = unit
         .working_dir
         .as_deref()
-        .filter(|d| d.trim_end_matches('/') != unit.dist_dir())
+        .filter(|d| d.trim_end_matches('/') != unit.program_dir())
     {
         java.push(format!("working_dir = {}", quoted(dir)));
     }

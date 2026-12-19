@@ -81,7 +81,7 @@ pub(crate) fn known_versions() -> String {
 }
 
 /// Where a release lives under the node's directory.
-pub(crate) fn dist_dir(dir: &str, version: &str) -> String {
+pub(crate) fn release_dir(dir: &str, version: &str) -> String {
     format!("{dir}/dist/{version}")
 }
 
@@ -126,7 +126,7 @@ pub(crate) fn fetch_for(
     let Some((_, library_sha256)) = release.library_sha256.iter().find(|(a, _)| *a == arch) else {
         return Err(("init-no-processor", "arch", arch.to_owned()));
     };
-    let dist = dist_dir(dir, version);
+    let dist = release_dir(dir, version);
     if host.read(&format!("{dist}/bin/core")).is_ok() {
         return Ok(dist);
     }
