@@ -140,7 +140,7 @@ F3 añade un prototipo de la exportación del historial de F4, que se lanza a ma
 
 | Entrada | Quién la controla | Tratamiento | Pruebas |
 |---|---|---|---|
-| `export run\|verify` (prototipo): páginas N10a de `--core-api` | quien responda en esa URL | cuerpo limitado a 2 GiB, 120 s por petición; cada página pasa las comprobaciones de la fila «páginas del *stream* N10a (seguimiento)» de arriba (`ledger-source`), y no se escribe nada de una página rechazada | mutación de páginas y unitarias (`ledger-source`), fuzz de manifiestos y segmentos (`history-export/src/fuzz_tests.rs`), unitarias |
+| `export run\|verify` (prototipo): páginas N10a de `--core-api` | quien responda en esa URL | cuerpo limitado a 2 GiB, 120 s por petición; cada página pasa las comprobaciones de `ledger-source` (empieza donde se pidió, sin huecos, bajo el tope anunciado, siguiente página exactamente cuando queda alguna, base64), pero aún no se decodifica ni se comprueba con las pruebas firmadas (F4); una página rechazada detiene la ejecución y no se escribe nada de ella | mutación de páginas y unitarias (`ledger-source`), fuzz de manifiestos y segmentos (`history-export/src/fuzz_tests.rs`), unitarias |
 | `export run\|verify`: `manifest.json` y segmentos en `--out` | quien pueda escribir en ese directorio (el operador) | manifest analizado con `serde_json`, segmentos añadidos solo en orden; `verify` lee un segmento solo cuando su tamaño y su SHA-256 coinciden con el manifest, porque el lector parquet entra en pánico con algunos ficheros dañados (parquet 60.2), así que un directorio hostil queda fuera del alcance hasta F4 | fuzz (manifests mutados; segmentos mutados avisados como cambiados), unitarias |
 
 ## Fuzzing

@@ -128,7 +128,7 @@ F3 adds a prototype of the F4 history export, run by hand.
 
 | Input | Who controls it | Handling | Tests |
 |---|---|---|---|
-| `export run\|verify` (prototype): N10a pages from `--core-api` | whatever answers at that URL | body capped at 2 GiB, 120 s per request; each page goes through the checks of the row "N10a stream pages (follow)" above (`ledger-source`), and nothing of a refused page is written | page mutation and unit (`ledger-source`), fuzz of manifests and segments (`history-export/src/fuzz_tests.rs`), unit |
+| `export run\|verify` (prototype): N10a pages from `--core-api` | whatever answers at that URL | body capped at 2 GiB, 120 s per request; each page goes through `ledger-source`'s checks (starts where asked, no gaps, under the announced top, next page exactly when one is left, base64), but is not yet decoded or checked against the signed proofs (F4); a refused page stops the run and nothing of it is written | page mutation and unit (`ledger-source`), fuzz of manifests and segments (`history-export/src/fuzz_tests.rs`), unit |
 | `export run\|verify`: `manifest.json` and segment files in `--out` | whoever can write that directory (the operator) | manifest parsed by `serde_json`, segments only added in order; `verify` reads a segment only after its size and SHA-256 match the manifest, because the parquet reader panics on some damaged files (parquet 60.2), so a hostile directory is out of scope until F4 | fuzz (mutated manifests; mutated segments reported as changed), unit |
 
 ## Fuzzing

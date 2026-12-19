@@ -82,5 +82,8 @@ Pendiente de F1: las pruebas de resistencia de 7 días con límites de 8 GB y 4,
   - `state/account/page/{resource-preferences,authorized-depositors}`,
     `state/account-locker/page/vaults`, `state/account-lockers/touched-at`
   - lecturas en versiones anteriores del ledger (`at_ledger_state`).
+- Prototipo de la exportación del historial de F4, a mano (`radix-cli export run|verify`): páginas
+  N10a a segmentos Parquet con manifiesto; aún no forma parte de `radixd run`
+  ([modelo de amenazas](docs/security/threat-model.es.md#superficie-añadida-en-f3)).
 - Falta en `state/entity/details`: código, blueprints y esquemas de paquetes, enlaces dApp de doble
   sentido y estado del access controller.

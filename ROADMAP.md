@@ -81,5 +81,8 @@ Still open in F1: the 7-day endurance runs with an 8 GB and a 4.5 GB memory limi
   - `state/account/page/{resource-preferences,authorized-depositors}`,
     `state/account-locker/page/vaults`, `state/account-lockers/touched-at`
   - reads at past ledger versions (`at_ledger_state`).
+- Prototype of the F4 history export, run by hand (`radix-cli export run|verify`): N10a pages to
+  Parquet segments with a manifest; not part of `radixd run` yet
+  ([threat model](docs/security/threat-model.md#f3-added-surface)).
 - Still missing in `state/entity/details`: package code, blueprints and schemas, two-way dApp links and access
   controller state.
