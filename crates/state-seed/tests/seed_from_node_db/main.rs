@@ -61,6 +61,7 @@ mod receipts;
 mod receipts_scan;
 mod seed;
 mod supply;
+mod verify_rows;
 
 use builder::*;
 use metadata_builder::*;
