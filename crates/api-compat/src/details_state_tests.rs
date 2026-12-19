@@ -10,7 +10,7 @@ use radix_engine_interface::blueprints::resource::{OwnerRoleUpdater, RoleKey, Ro
 use radix_engine_interface::types::{BlueprintInfo, OuterObjectInfo};
 
 use super::state_json::native_state;
-use super::validator::{ValidatorState, validator_json};
+use super::validator::{FeeChange, ValidatorState, validator_json};
 use std::collections::BTreeMap;
 
 use radix_common::constants::{ACCOUNT_PACKAGE, POOL_PACKAGE};
@@ -81,12 +81,24 @@ fn entry_row(v: &impl ScryptoEncode) -> Vec<u8> {
 }
 
 fn type_info_row(package: PackageAddress, blueprint: &str) -> Vec<u8> {
+    type_info_row_with(package, blueprint, &[])
+}
+
+/// [`type_info_row`] with `more` attached modules besides metadata and roles.
+fn type_info_row_with(
+    package: PackageAddress,
+    blueprint: &str,
+    more: &[AttachedModuleId],
+) -> Vec<u8> {
     let mut modules = index_map_new();
     modules.insert(AttachedModuleId::Metadata, BlueprintVersion::default());
     modules.insert(
         AttachedModuleId::RoleAssignment,
         BlueprintVersion::default(),
     );
+    for module in more {
+        modules.insert(*module, BlueprintVersion::default());
+    }
     let info = ObjectInfo {
         blueprint_info: BlueprintInfo {
             blueprint_id: BlueprintId::new(&package, blueprint),

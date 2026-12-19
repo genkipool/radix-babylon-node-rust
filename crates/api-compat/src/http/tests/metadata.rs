@@ -133,3 +133,37 @@ fn the_metadata_route_refuses_as_the_gateway() {
         assert_eq!(status, 200);
     });
 }
+
+/// A stored metadata value that does not decode is the index's fault: a 500.
+#[test]
+fn a_metadata_value_the_index_cannot_read_is_a_server_error() {
+    use radix_common::prelude::scrypto_encode;
+    use radixd_index_store::{kv_entry_value, nf_mint_order_key};
+    let account = node(EntityType::GlobalAccount, 7);
+    let dir = tempfile::tempdir().unwrap();
+    let (store, [address, ..]) = metadata_index_with(dir.path(), |rows| {
+        let key = scrypto_encode(&"bad".to_string()).unwrap();
+        rows.put(
+            Table::MetadataKeyOrder,
+            nf_mint_order_key(account.as_bytes(), 23, 0, &key),
+            Vec::new(),
+        );
+        rows.put(
+            Table::MetadataEntry,
+            [account.as_bytes(), &key[..], &23u64.to_be_bytes()[..]].concat(),
+            kv_entry_value(Some(&[0xff]), false),
+        );
+    });
+    with_server(store, move |base| {
+        let (status, body) = post_to(
+            base,
+            "/state/entity/page/metadata",
+            &json!({"address": address}),
+        );
+        assert_eq!(status, 500, "{body}");
+        assert_eq!(
+            body["message"], "Internal server error: the index does not read",
+            "{body}"
+        );
+    });
+}

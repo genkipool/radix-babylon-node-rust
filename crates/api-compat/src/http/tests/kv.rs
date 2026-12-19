@@ -3,6 +3,14 @@ use super::*;
 /// An index holding a key-value store of `u8`s: key 1 holding 10 since 21, key 2 holding 20
 /// (locked) since 22; with the store's address, an unknown store's and a fungible's.
 fn kv_index(dir: &std::path::Path) -> (Store, String, String, String) {
+    kv_index_with(dir, |_, _| {})
+}
+
+/// [`kv_index`] with `more` rows in its batch (given the store's node).
+fn kv_index_with(
+    dir: &std::path::Path,
+    more: impl FnOnce(&mut Batch, &NodeId),
+) -> (Store, String, String, String) {
     use radix_common::address::AddressBech32Encoder;
     use radix_common::prelude::*;
     use radixd_index_store::{kv_entry_value, nf_mint_order_key};
@@ -45,6 +53,7 @@ fn kv_index(dir: &std::path::Path) -> (Store, String, String, String) {
         [kv.as_bytes(), &22u64.to_be_bytes()[..]].concat(),
         2u64.to_be_bytes().to_vec(),
     );
+    more(&mut rows, &kv);
     store.commit(&rows).unwrap();
     let enc = AddressBech32Encoder::new(&NetworkDefinition::stokenet());
     let address = |n: &NodeId| enc.encode(n.as_bytes()).unwrap();
@@ -218,5 +227,37 @@ fn key_value_store_routes_refuse_as_the_gateway() {
         );
         assert_eq!(status, 400, "{body}");
         assert_eq!(body["details"]["validation_errors"][0]["path"], "value");
+    });
+}
+
+/// A stored key that does not decode is the index's fault: a 500, not a page that leaves it out.
+#[test]
+fn a_key_the_index_cannot_read_is_a_server_error() {
+    use radixd_index_store::{kv_entry_value, nf_mint_order_key};
+    let dir = tempfile::tempdir().unwrap();
+    let (store, store_address, _, _) = kv_index_with(dir.path(), |rows, kv| {
+        let bad = [0xff_u8];
+        rows.put(
+            Table::KvKeyOrder,
+            nf_mint_order_key(kv.as_bytes(), 23, 0, &bad),
+            Vec::new(),
+        );
+        rows.put(
+            Table::KvEntry,
+            [kv.as_bytes(), &bad[..], &23u64.to_be_bytes()[..]].concat(),
+            kv_entry_value(Some(&[1]), false),
+        );
+    });
+    with_server(store, move |base| {
+        let (status, body) = post_to(
+            base,
+            "/state/key-value-store/keys",
+            &json!({"key_value_store_address": store_address}),
+        );
+        assert_eq!(status, 500, "{body}");
+        assert_eq!(
+            body["message"], "Internal server error: the index does not read",
+            "{body}"
+        );
     });
 }

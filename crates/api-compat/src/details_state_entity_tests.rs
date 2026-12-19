@@ -84,6 +84,17 @@ fn a_validator_s_sorted_key_is_written_with_its_database_sort_key() {
     assert_eq!(json["sorted_key"]["sort_prefix_hex"], "d824");
     assert_eq!(json["validator_fee_factor"], "1");
     assert_eq!(json["validator_fee_change_request"], Value::Null);
+    let changing = ValidatorState {
+        validator_fee_change_request: Some(FeeChange {
+            epoch_effective: Epoch::of(9),
+            new_fee_factor: Decimal::from(2),
+        }),
+        ..state.clone()
+    };
+    assert_eq!(
+        validator_json(&enc, &changing).unwrap()["validator_fee_change_request"],
+        json!({"epoch_effective": 9, "new_fee_factor": "2"})
+    );
     assert_eq!(
         json["pending_owner_stake_unit_withdrawals"],
         json!([{"epoch_unlocked": 7, "stake_unit_amount": "3"}])
@@ -114,6 +125,78 @@ fn a_royalty_vault_is_found_where_its_entity_keeps_it() {
     assert_eq!(royalty_vault(&store, &component, 5).unwrap(), Some(v1));
     assert_eq!(royalty_vault(&store, &package, 5).unwrap(), Some(v2));
     assert_eq!(royalty_vault(&store, &component, 1).unwrap(), None);
+}
+
+/// A component with a royalty module shows its royalty vault's balance when asked; a royalty
+/// rule that is not a royalty amount is left out rather than guessed at.
+#[test]
+fn a_component_s_royalty_vault_balance_is_shown_and_an_unreadable_rule_skipped() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path(), false).unwrap();
+    let enc = AddressBech32Encoder::new(&NetworkDefinition::stokenet());
+    let package = PackageAddress::new_or_panic(node(EntityType::GlobalPackage, 9).0);
+    let component = node(EntityType::GlobalGenericComponent, 1);
+    let vault = node(EntityType::InternalFungibleVault, 3);
+    let royalty = [AttachedModuleId::Royalty];
+    store
+        .seed(&[
+            row(
+                &component,
+                0,
+                &[0],
+                1,
+                type_info_row_with(package, "Bp", &royalty),
+            ),
+            row(
+                &component,
+                ROYALTY_FIELDS,
+                &[0],
+                1,
+                field_row(&(Own(vault),)),
+            ),
+            row(
+                &component,
+                ROYALTY_CONFIG,
+                &scrypto_encode("m").unwrap(),
+                1,
+                entry_row(&"not an amount"),
+            ),
+            (
+                Table::VaultHistory,
+                radixd_index_store::vault_history_key(vault.as_bytes(), 1),
+                Decimal::from(5).attos().to_le_bytes().to_vec(),
+            ),
+        ])
+        .unwrap();
+    let opt_ins = DetailsOptIns {
+        royalty_vault_balance: true,
+        royalty_config: true,
+        ..DetailsOptIns::default()
+    };
+    let details = entity_details(&store, &enc, &component, 2, opt_ins)
+        .unwrap()
+        .unwrap();
+    assert_eq!(details["royalty_vault_balance"], "5");
+    assert_eq!(details["royalty_config"], json!({"is_enabled": false}));
+    // Not asked for: no balance.
+    let details = entity_details(&store, &enc, &component, 2, DetailsOptIns::default())
+        .unwrap()
+        .unwrap();
+    assert!(details.get("royalty_vault_balance").is_none());
+}
+
+/// A substate that is not a versioned field gives no payload.
+#[test]
+fn a_field_payload_is_read_only_from_a_versioned_tuple() {
+    use crate::substates::field_payload;
+    let encode = |v: ScryptoValue| scrypto_encode(&v).unwrap();
+    assert!(field_payload(&encode(ScryptoValue::U8 { value: 7 })).is_none());
+    let not_a_tuple = ScryptoValue::Enum {
+        discriminator: 0,
+        fields: vec![ScryptoValue::U8 { value: 7 }],
+    };
+    assert!(field_payload(&encode(not_a_tuple)).is_none());
+    assert!(field_payload(&field_row(&7u8)).is_some());
 }
 
 #[test]
