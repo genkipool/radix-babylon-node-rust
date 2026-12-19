@@ -32,6 +32,8 @@ Las operaciones del nodo (`node restart|stop|start`) y toda acción del servidor
 servicio, se anotan antes en un registro de auditoría solo de añadido, y se rechazan si ese
 registro no se puede escribir. Las órdenes que editan ficheros (`config set`, `api set`, `update`,
 snapshots) actúan directamente, con los permisos de fichero del usuario que las ejecuta.
+`systemd start|stop|restart` (root) y `update apply` reinician el nodo con systemctl, fuera del
+registro de auditoría.
 
 Para informar de vulnerabilidades, consulta [`SECURITY.es.md`](SECURITY.es.md).
 
@@ -62,16 +64,27 @@ docker run --rm -e ARCH=aarch64 -v "$PWD":/src:ro -v radixd-build:/cache \
 ## Poner en marcha un nodo
 
 ```sh
-sudo radix-cli init --network=stokenet --dist=DIR   # o: radix-cli import, para un nodo de babylon-nodecli
+sudo radix-cli init --network=stokenet --dist=DIR
 sudo radix-cli systemd start                        # espera a que el nodo responda
 radix-cli status && radix-cli doctor
 curl -X POST -H 'content-type: application/json' -d '{}' \
   http://127.0.0.1:5208/status/gateway-status
 ```
 
-`DIR` es una compilación del fork del nodo Java (ver arriba); `--version=VERSIÓN` descarga en cambio
-la versión oficial, que no puede alimentar el índice. `radixd help` lista todas las órdenes y
-opciones.
+`DIR` es una compilación del fork del nodo Java ([cómo compilarlo](docs/ARCHITECTURE.es.md#el-fork-del-nodo-java));
+`--version=VERSIÓN` descarga en cambio la versión oficial, que no puede alimentar el índice. Hasta
+que acaba la primera siembra del índice ([medida en F2](docs/phases/F2.es.md#4-mediciones-antes-y-después))
+todas las rutas de la API responden `NotSyncedUpError` (500); el registro del servicio
+(`journalctl -u radixd`) dice cuándo empieza y cuándo acaba la siembra. `radixd help` lista todas
+las órdenes y opciones.
+
+Para pasar un nodo que gestiona `babylon-nodecli`, `import` imprime un `radixd.toml` cuyas primeras
+líneas dan los pasos que faltan: instalar la unidad, parar el servicio viejo, arrancar `radixd` y
+cómo volver atrás.
+
+```sh
+radix-cli import > radixd.toml && head -8 radixd.toml
+```
 
 ## Configuración
 
@@ -87,8 +100,8 @@ schema_version = 1
 network = "stokenet"
 node_type = "full"
 
-[iroh]
-serve = "private"
+[index]
+api_read_threads = 2   # por defecto: la mitad de los núcleos
 ```
 
 Cada clave, qué hace y su valor por defecto: [Referencia de configuración](docs/CONFIGURATION.es.md).
@@ -99,10 +112,7 @@ loopback diga lo que diga `public_http`.
 ## Desarrollo
 
 ```sh
-git config core.hooksPath .githooks   # pre-commit (~10 s): secretos, datos personales, ficheros
-                                      # rastreados, enlaces de docs, formato; con cambios en Rust también clippy,
-                                      # deuda de lints, arquitectura, métricas, código copiado,
-                                      # idioma y stubs
+git config core.hooksPath .githooks   # pre-commit: las puertas rápidas de .githooks/pre-commit (ver AGENTS.es.md)
 ```
 
 El hook necesita `gitleaks`, `jq` y `python3`. Reglas y puertas: [AGENTS.es.md](AGENTS.es.md).

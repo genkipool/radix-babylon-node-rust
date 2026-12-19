@@ -23,7 +23,7 @@ operación, un socket de administración y un servidor MCP.
 | descargas HTTPS (`init`, `update`, `snapshot fetch`) | el servidor de *releases* o quien publique un snapshot | `curl` limitado a `--proto =https` (y `file:` para snapshots locales), TLS ≥ 1.2; las versiones del nodo se comprueban contra sumas sha256 compiladas en `radix-cli`; el JSON de *releases* y los manifiestos de snapshot se tratan como texto no confiable | fuzz (`cli/src/parser_fuzz_tests.rs`) |
 | archivo de snapshot | quien lo haya publicado | sha256 verificado antes de usarlo; listado antes de descomprimir y rechazado si alguna entrada sale de `state_manager/` (rutas absolutas, `..`); descomprimido con `--no-same-owner`; nunca incluye pares, `safety_store`, claves ni ajustes; la base anterior se conserva y se restaura si el nodo no vuelve sano | fuzz, unitarias, prueba en VM |
 | contraseña del keystore | el operador en cada arranque | nunca se guarda ni se anota; llega al nodo por el entorno o, con el fork, como ruta de fichero: [detalle](#contraseña-del-keystore) | unitarias, integración |
-| el propio servicio (`radixd systemd unit`, `init`) | un nodo o proceso `radixd` comprometido | usuario sin privilegios, sin capacidades, sistema de solo lectura, puntuación de exposición 1,6: [detalle](#unidad-de-systemd) | unitarias (`systemd_cmd_tests.rs`, `RemoveIPC` en `init_cmd_tests.rs` e `init_shared_tests.rs`), probado en nodo de laboratorio |
+| el propio servicio (`radixd systemd unit`, `init`) | un nodo o proceso `radixd` comprometido | usuario sin privilegios, sin capacidades, sistema de solo lectura: [detalle](#unidad-de-systemd) | unitarias (`systemd_cmd_tests.rs`, `RemoveIPC` en `init_cmd_tests.rs` e `init_shared_tests.rs`), probado en nodo de laboratorio |
 | `.config` y fichero de entorno del nodo | el operador | leídos solo para rutas y puertos; `import` lee la unidad creada por `babylon-nodecli` sin ejecutarla | unitarias |
 | ruta de *stream* de la Core API (N10a, fork) | clientes de la Core API (loopback por defecto) | tamaño de página 1–1000 y tope de bytes; historial podado responde 410 con la primera versión almacenada | diferencial en vivo frente al *stream* oficial, fuzzing de peticiones |
 | base de datos del ledger (fork) | el nodo | el *write-ahead log* se mantiene donde la compilación oficial lo reproduce, de modo que cualquiera de las dos compilaciones puede abrir la base de la otra sin perder escrituras; `radixd` también devuelve a su sitio antes de cada arranque y snapshot los logs que una compilación anterior del fork dejó en `state_manager/wal` | pruebas de interoperabilidad de RocksDB (fork), integración (`tests/wal_layout.rs`) |
@@ -87,7 +87,8 @@ la CLI local hasta que exista aprobación con wallet (prevista para F5).
 - Solo llamadas al sistema nativas de `@system-service`; familias de direcciones limitadas a unix,
   IPv4, IPv6 y netlink.
 - `MemoryMax=90%`, sin volcados de núcleo.
-- `systemd-analyze security` puntúa 1,6 (antes 7,5), con o sin `RemoveIPC`.
+- La puntuación de exposición de `systemd-analyze security` ([medida en F1 §4](../phases/F1.es.md#4-mediciones-antes-y-después))
+  es la misma con o sin `RemoveIPC`.
   `MemoryDenyWriteExecute` y `ProcSubset=pid` se omiten porque la JVM los necesita.
 
 ## Superficie añadida en F2
@@ -97,7 +98,7 @@ servida desde él.
 
 | Entrada | Quién la controla | Tratamiento | Pruebas |
 |---|---|---|---|
-| API compatible con el Gateway (`[index] api_bind`) | procesos locales y páginas web a través del navegador | solo loopback, solo lectura, conexiones y temporizadores acotados: [detalle](#api-compatible-con-el-gateway) | rutas comparadas con el Gateway de mainnet (respuestas grabadas en cada pasada de QA), fuzzing por mutación del lector de cuerpos (`api-compat/src/newtonsoft/fuzz_tests.rs`), pruebas de cabecera lenta, conexiones locales y cierre (`api-compat/src/serve_tests.rs`, `guard_tests.rs`) |
+| API compatible con el Gateway (`[index] api_bind`) | procesos locales y páginas web a través del navegador | solo loopback, solo lectura, conexiones y temporizadores acotados: [detalle](#api-compatible-con-el-gateway) | rutas comparadas con el Gateway de mainnet (respuestas grabadas, en el grupo `local` de la QA completa que cierra cada fase), fuzzing por mutación del lector de cuerpos (`api-compat/src/newtonsoft/fuzz_tests.rs`), pruebas de cabecera lenta, conexiones locales y cierre (`api-compat/src/serve_tests.rs`, `guard_tests.rs`) |
 | páginas web en el navegador del operador | cualquier sitio que visite | pueden enviar pero no leer; `Host` comprobado contra *DNS rebinding*: [detalle](#páginas-web-en-el-navegador-del-operador) | unitarias (`admin-core/src/host_tests.rs`), HTTP de punta a punta (`cli/src/index_service_tests.rs`), configuración (`index.api_hosts` rechazado si no son nombres de máquina) |
 | páginas del *stream* N10a (seguimiento) | la Core API del nodo, o quien responda en su dirección | cada página se comprueba antes de usarla: empieza donde se pidió, sin huecos, bajo el tope anunciado, siguiente página exactamente cuando queda alguna, tope de tamaño; una página de una compilación anterior del nodo (hex) se nombra como tal; el SBOR se decodifica y se comprueba con las pruebas firmadas; una página rechazada se avisa (una vez por hora mientras se repite) y no se guarda nada de ella | unitarias (`ledger-source`), fuzzing de recibos (`ingest/src/fuzz_tests.rs`), páginas reales de mainnet |
 | base de datos del nodo, leída por la siembra | el nodo | se abre como secundaria de RocksDB de solo lectura, con sus ficheros auxiliares en un directorio de `radixd` que se borra al acabar; la siembra corre en un proceso hijo (`radixd index-seed`) que muere con `radixd run` (señal por muerte del padre, y comprueba el pid de su padre antes de empezar), así que su memoria vuelve al sistema al terminar | integración con el corpus de mainnet (`real-data-tests.sh`), pruebas del proceso hijo |
@@ -168,4 +169,5 @@ su aritmética de saldos bajo Kani.
 - Todo lector de bytes controlados por un atacante tiene objetivo de fuzzing antes de publicarse.
 - Las operaciones del nodo y toda acción del servidor MCP las decide el servicio y quedan
   auditadas antes de ejecutarse; las órdenes que editan ficheros actúan con los permisos del
-  usuario que las ejecuta.
+  usuario que las ejecuta; `systemd start|stop|restart` (root) y `update apply` reinician con
+  systemctl, fuera del registro de auditoría.

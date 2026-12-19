@@ -19,7 +19,8 @@ del servidor MCP nunca cambian el estado del servicio por su cuenta: envían una
 socket de administración (`/run/radixd/admin.sock`, modo 0600, quien llama se identifica con
 `SO_PEERCRED`), y el servicio decide y lo anota antes en su registro de auditoría. Las órdenes que
 editan ficheros (`config set`, `api set`, `update`, snapshots, `init`) actúan directamente, con
-los permisos de fichero del usuario que las ejecuta.
+los permisos de fichero del usuario que las ejecuta. `systemd start|stop|restart` (root) y
+`update apply` reinician el nodo con systemctl, fuera del registro de auditoría.
 
 ## Descartado
 
@@ -34,8 +35,8 @@ los permisos de fichero del usuario que las ejecuta.
   servicio.
 - Todos los crates acaban en un binario, así que su tamaño y su tiempo de compilación son
   costes compartidos.
-- Una orden que cambia el nodo solo funciona a través del servicio en marcha; las que solo leen
-  ficheros (`config check`) funcionan también con el servicio parado.
+- `node restart|stop|start` solo funciona a través del servicio en marcha; las órdenes que solo
+  leen ficheros (`config check`) funcionan también con el servicio parado.
 
 ## Cómo se comprueba
 

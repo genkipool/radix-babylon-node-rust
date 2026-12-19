@@ -22,21 +22,20 @@ itself. `start = "genesis"` keeps the slow path.
 ## Rejected
 
 - **Replay from genesis by default**: about 80 hours on mainnet before the API can answer.
-- **Seed inside the service's process**: the memory it used stayed with the service (1,240 MiB
-  after seeding against 199 MiB with a child process, measured on mainnet).
+- **Seed inside the service's process**: the memory it used stayed with the service (measured
+  on mainnet in [F2 §4](../phases/F2.md#4-measurements-before-and-after)).
 - **Download a ready-made index**: a second artifact to produce, sign and trust, for what the
   node's own data already gives.
 
 ## Consequences
 
-- Mainnet: seeded in 102 min, child process peak 2,143 MiB ([Phase F2](../phases/F2.md)).
+- Mainnet seed time and child-process peak: [F2 §4](../phases/F2.md#4-measurements-before-and-after).
 - The seed reads the node's internal format, the one coupling that
   [0003](0003-n10a-stream.md) avoids for continuous reading. Each official node release must
   pass the seed tests before radixd supports it.
 - Rows that only history could give (the sum of every mint and burn) need the node's receipts
   from genesis; a node that pruned them gives the current supply only.
-- The peak grows with the ledger: from the 2,230 MiB peak of one run, at the measured growth, it
-  reaches 3 GiB in about 3.8 years ([F2 §5](../phases/F2.md#5-limitations)).
+- The peak grows with the ledger; how fast is estimated in [F2 §5](../phases/F2.md#5-limitations).
 
 ## How it is checked
 

@@ -25,20 +25,19 @@ pasa a la génesis por su cuenta. `start = "genesis"` conserva el camino lento.
 - **Repetir desde la génesis por defecto**: unas 80 horas en mainnet antes de que la API pueda
   responder.
 - **Sembrar dentro del proceso del servicio**: la memoria usada se quedaba en el servicio
-  (1.240 MiB tras sembrar, frente a 199 MiB con un proceso hijo, medido en mainnet).
+  (medido en mainnet en [F2 §4](../phases/F2.es.md#4-mediciones-antes-y-después)).
 - **Descargar un índice ya hecho**: un segundo artefacto que producir, firmar y del que fiarse,
   para lo que ya dan los datos del propio nodo.
 
 ## Consecuencias
 
-- Mainnet: sembrado en 102 min, pico del proceso hijo 2.143 MiB ([Fase F2](../phases/F2.es.md)).
+- Tiempo de siembra en mainnet y pico del proceso hijo: [F2 §4](../phases/F2.es.md#4-mediciones-antes-y-después).
 - La siembra lee el formato interno del nodo, el único acoplamiento que
   [0003](0003-n10a-stream.es.md) evita para la lectura continua. Cada versión oficial del nodo
   tiene que pasar las pruebas de la siembra antes de que radixd la admita.
 - Lo que solo la historia puede dar (la suma de toda acuñación y quema) necesita los recibos del
   nodo desde la génesis; un nodo que los ha podado da solo el suministro actual.
-- El pico crece con el ledger: desde el pico de 2230 MiB de una pasada, al ritmo medido, llega a
-  3 GiB en unos 3,8 años ([F2 §5](../phases/F2.es.md#5-limitaciones)).
+- El pico crece con el ledger; a qué ritmo se estima en [F2 §5](../phases/F2.es.md#5-limitaciones).
 
 ## Cómo se comprueba
 

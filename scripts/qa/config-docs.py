@@ -83,7 +83,9 @@ def drift(model, constants, pages, quoting):
     for path, page in sorted(quoting.items()):
         for n, line in enumerate(page.splitlines(), 1):
             for quoted in QUOTED.findall(line):
-                if quoted not in known and not any(quoted in k for k in known):
+                # Equal to a default, or a folder of one: a mere substring would let
+                # 127.0.0.1:52 or /var/lib/radixd/ind through.
+                if quoted not in known and not any(k.startswith(quoted.rstrip("/") + "/") for k in known):
                     found.append(f"{path}:{n}: {quoted} is no default radixd or the node has")
     return found
 
@@ -97,15 +99,17 @@ def read_constants(root):
 
 def self_test():
     model = ("pub struct Sub {\n    pub on: Option<bool>,\n}\n"
-             "pub struct Section {\n    pub bind: Option<String>,\n    pub sub: Sub,\n}\n"
+             "pub struct Section {\n    pub bind: Option<String>,\n    pub dir: Option<String>,\n    pub sub: Sub,\n}\n"
              "pub struct Config {\n    pub network: Network,\n    pub index: Section,\n}\n")
-    constants = {"DEFAULT_INDEX_API_BIND": "127.0.0.1:5208"}
+    constants = {"DEFAULT_INDEX_API_BIND": "127.0.0.1:5208", "DEFAULT_INDEX_DIR": "/var/lib/radixd/index"}
     page = ("| Key | Does | Default |\n|---|---|---|\n| `network` | x | required |\n"
-            "| `index.bind` | x | `127.0.0.1:5208` |\n| `index.sub.on` | x | `false` |\n"
+            "| `index.bind` | x | `127.0.0.1:5208` |\n| `index.dir` | x | `/var/lib/radixd/index` |\n"
+            "| `index.sub.on` | x | `false` |\nData under `/var/lib/radixd/`.\n"
             "Java's System API: `127.0.0.1:3334`.\n")
     saved = dict(KEY_OF)
     KEY_OF.clear()
     KEY_OF["DEFAULT_INDEX_API_BIND"] = "index.bind"
+    KEY_OF["DEFAULT_INDEX_DIR"] = "index.dir"
     def run(m=model, c=constants, p=page):
         return drift(m, c, {"C.md": p}, {"C.md": p})
     try:
@@ -120,6 +124,8 @@ def self_test():
             "constant without key": run(c={**constants, "DEFAULT_NEW": "1"}),
             "unknown port quoted": run(p=page.replace("3334", "3339")),
             "unknown path quoted": run(p=page + "Logs in `/var/lib/radixd/logs`.\n"),
+            "part of a port quoted": run(p=page + "API on `127.0.0.1:52`.\n"),
+            "part of a path quoted": run(p=page + "Index in `/var/lib/radixd/ind`.\n"),
         }
     finally:
         KEY_OF.clear()

@@ -52,7 +52,7 @@ flowchart LR
 | sync | `crates/sync`, `crates/ledger-source` | Reads the node's ledger as pages of the N10a stream. Download, checks and indexing overlap. |
 | checks and decoding | `crates/ledger-types`, `crates/ingest` | Decodes each receipt (SBOR) and checks each page against the proofs signed by the validators before anything is indexed. |
 | indexer | `crates/indexer`, `crates/index-store` | Turns verified receipts into one batch of index rows. The batch and the cursor are written in one atomic RocksDB write, so a crash never leaves half a batch. |
-| seed | `crates/state-seed` | Fills an empty index from the node's own database at its current version (measured on mainnet: 102 min, peak 2,143 MiB in the child process), instead of replaying the ledger from genesis. It runs once, in a child process, and opens the node's database read-only. Why: [ADR 0005](adr/0005-seed-from-node-db.md). |
+| seed | `crates/state-seed` | Fills an empty index from the node's own database at its current version ([time and peak measured in F2](phases/F2.md#4-measurements-before-and-after)), instead of replaying the ledger from genesis. It runs once, in a child process, and opens the node's database read-only. Why: [ADR 0005](adr/0005-seed-from-node-db.md). |
 | Gateway-compatible API | `crates/api-compat` | Answers the Gateway's read routes (`/status/*`, `/state/*`, `/transaction/construction`) from the index, in the Gateway's exact JSON. |
 | administration | `crates/admin-core`, `crates/mcp`, `crates/cli` | `radix-cli node restart\|stop\|start` and every MCP action are requests over the admin socket: the service decides and records each one in an audit log first. Commands that edit files (`config set`, `api set`, `update`, snapshots, `init`) act directly, with the file permissions of the user who runs them. |
 | configuration and text | `crates/config`, `crates/i18n` | `radixd.toml` holds every radixd setting. Every sentence an operator reads comes from a language catalog. |
@@ -86,7 +86,7 @@ flowchart TB
 | System API (Java) | `127.0.0.1:3334` | `radixd` (health) | Yes, as above. |
 | Prometheus (Java) | `127.0.0.1:3335` | `radixd` adds it to its own metrics | Yes, as above. |
 | Engine State API (Java) | `127.0.0.1:3336` | nothing in radixd; tools that read the ledger's current state | Yes, as above. |
-| Gateway-compatible API | `127.0.0.1:5208` (`[index] api_bind`) | wallets, dApps and tools on this machine | Not yet: the configuration check refuses any address that is not loopback. Opening it to others needs the per-client limits of the roadmap first. |
+| Gateway-compatible API | `127.0.0.1:5208` (`[index] api_bind`) | wallets, dApps and tools on this machine | Not yet: the configuration check refuses any address that is not loopback. Opening it to others needs the per-client limits of F3 ([roadmap](../ROADMAP.md)) first. |
 | metrics | `127.0.0.1:3338` (`[metrics] bind`) | Prometheus on this machine | Not yet: loopback only, until the endpoint can ask for a token. |
 | admin socket | `/run/radixd/admin.sock` | `radix-cli`, `radix-cli mcp` | No. It is a Unix socket: never on the network. Mode 0600; the caller's identity comes from the kernel (`SO_PEERCRED`). |
 
@@ -137,11 +137,22 @@ and `radixd-f2` of [genkipool/babylon-node](https://github.com/genkipool/babylon
 release of the fork is published yet: build it from `radixd-f2` and give the result to
 `radix-cli init --dist=DIR`. `init --version=…` downloads the official release instead.
 
+Build it the way the fork's own `Dockerfile` does (Java 17 and Rust):
+
+```sh
+git clone -b radixd-f2 https://github.com/genkipool/babylon-node && cd babylon-node
+SKIP_NATIVE_RUST_BUILD=TRUE ./gradlew clean build -x test     # core/build/distributions/*.zip
+(cd core-rust && cargo build --release)                        # core-rust/target/release/libcorerust.so
+```
+
+Unpack the zip into `DIR` so that `DIR/bin/core` exists, copy `libcorerust.so` into `DIR` beside
+`bin/`, and pass `--dist=DIR`. `init` refuses a `DIR` without either file.
+
 | What the fork adds | Why | Without it (official release) |
 |---|---|---|
 | The N10a stream route, `/core/stream/ledger-transactions` with proofs ([ADR 0003](adr/0003-n10a-stream.md)) | The index's only source | The index cannot follow the ledger; turn it off with `index.enabled = false` |
 | `RADIX_NODE_KEYSTORE_PASSWORD_FILE` | The node reads the key's password from the credential file, so the password itself never sits in its environment (`[java] keystore_password_file`) | Leave that key unset: `radixd` hands the password itself to the node in its environment |
-| A validated cache of protocol updates and the external IP lookup off the start path | Start-up after the first start in under 2 s ([F1 §4](phases/F1.md#4-measurements-before-and-after)) | The node starts as slowly as before |
+| A validated cache of protocol updates and the external IP lookup off the start path | Start-up after the first start much faster ([F1 §4](phases/F1.md#4-measurements-before-and-after)) | The node starts as slowly as before |
 | The WAL kept where the official build reads it | Either build opens the other's database | — |
 | History pruning that `radixd` turns on, with `history_pruning_status.json` | `radix-cli storage status` | No pruning progress is shown |
 

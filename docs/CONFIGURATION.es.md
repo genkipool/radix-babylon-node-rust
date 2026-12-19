@@ -16,8 +16,10 @@ defecto). Cualquier clave se puede cambiar con `RADIXD_<SECCIÓN>__<CLAVE>`, por
 `RADIXD_INDEX__API_READ_THREADS=2`. Una clave que el esquema no conoce se rechaza.
 
 Una puerta mantiene esta página al día con el código (`scripts/qa/config-docs.py`): cada clave
-del esquema tiene su fila, cada fila es una clave y cada valor por defecto de abajo es el de
-`crates/config/src/model/defaults.rs`.
+del esquema tiene su fila, cada fila es una clave y cada constante de
+`crates/config/src/model/defaults.rs` está en la fila de su clave. La prueba
+`crates/config/tests/docs_defaults.rs` compara cada valor por defecto de abajo, también los
+calculados, con el que usa el código para un fichero mínimo `full` y otro `validator`.
 
 ## Nivel superior
 
@@ -41,7 +43,7 @@ del esquema tiene su fila, cada fila es una clave y cada valor por defecto de ab
 
 `seed` lee la base del propio nodo en su versión actual y después sigue la punta. `genesis`
 transmite cada transacción por la Core API y necesita un nodo que haya guardado todo su
-historial. Las dos están medidas en [F2](phases/F2.es.md).
+historial. Siembra: medida en [F2 §4](phases/F2.es.md#4-mediciones-antes-y-después); génesis: estimada en [ADR 0005](adr/0005-seed-from-node-db.es.md).
 
 La comprobación de `Host` frena el *DNS rebinding*: una página web no puede llegar a la API a
 través de un nombre que apunte a esta máquina.

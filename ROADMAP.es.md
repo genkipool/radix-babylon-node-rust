@@ -23,9 +23,9 @@ Una fase solo se cierra con la QA completa (`scripts/qa/all.sh`) en verde .
 | F0 | Mediciones de partida de nodos reales, grabaciones de respuestas del Gateway, andamiaje | ✅ |
 | F1 | `radixd` como binario único que instala, configura y supervisa un nodo Java más ligero, con la memoria controlada | ✅ código terminado; 🔄 pruebas de resistencia de 7 días |
 | F2 | Ingesta e índices: leer y verificar el *stream* del ledger, derivar saldos, vaults y NFT, sembrar los índices desde el estado de un nodo | ✅ (etiqueta `f2-closed`) |
-| F3 | API compatible con el Gateway (las apps funcionan cambiando solo la URL), envío de transacciones, modo público | 🔄 |
+| F3 | API compatible con el Gateway (las apps funcionan cambiando solo la URL), envío de transacciones, modo público con límites por cliente | 🔄 |
 | F4 | Exportación del historial a Parquet con índices, subida automática al almacenamiento que elija cada operador y una API sobre ella | ⏳ |
-| F5 | iroh: acceso sin certificados ni puertos abiertos, distribución P2P de segmentos del historial, relés propios | ⏳ |
+| F5 | iroh: acceso sin certificados ni puertos abiertos, distribución P2P de segmentos del historial, relés propios, aprobación de las acciones peligrosas del nodo en la Radix Wallet del operador | ⏳ |
 | F6 | Clientes (wallets, conector, dApp toolkit, web `radix-community`) que ya no necesitan una URL central | ⏳ |
 | F7 | Lecturas nativas en el nodo, indexador opcional y retirada del Gateway | ⏳ |
 
@@ -54,7 +54,7 @@ Una fase solo se cierra con la QA completa (`scripts/qa/all.sh`) en verde .
   una unidad systemd endurecida, un socket de administración, un servidor MCP y mensajes en
   español e inglés. Los comandos los lista `radixd help`.
 - La memoria del nodo Java baja unos dos tercios con un perfil más ligero; el arranque, después del
-  primero, tarda menos de 2 s en la máquina de pruebas de mainnet. Cifras y método:
+  primero, es mucho más rápido. Cifras y método:
   [F1 §4](docs/phases/F1.es.md#4-mediciones-antes-y-después).
 
 Pendiente de F1: las pruebas de resistencia de 7 días con límites de 8 GB y 4,5 GB.

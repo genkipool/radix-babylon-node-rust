@@ -23,7 +23,7 @@ MCP server.
 | HTTPS downloads (`init`, `update`, `snapshot fetch`) | the release host, or a snapshot publisher | curl limited to `--proto =https` (and `file:` for local snapshots), TLS ≥ 1.2; node releases checked against sha256 sums compiled into radix-cli; release JSON and snapshot manifests are untrusted text | fuzz (`cli/src/parser_fuzz_tests.rs`) |
 | snapshot archive | whoever published it | sha256 checked before use; listed before unpacking and refused if any entry is outside `state_manager/` (absolute paths, `..`); unpacked with `--no-same-owner`; never carries peers, the safety store, keys or settings; the previous database is kept and restored if the node does not come back healthy | fuzz, unit, VM test |
 | keystore password | the operator at each start | never stored or logged; passed to the node by environment or, with the fork, by file path: [details](#keystore-password) | unit, integration |
-| the service itself (`radixd systemd unit`, `init`) | a compromised node or radixd process | unprivileged user, no capabilities, read-only system, exposure score 1.6: [details](#systemd-unit) | unit (`systemd_cmd_tests.rs`, `RemoveIPC` in `init_cmd_tests.rs` and `init_shared_tests.rs`), run on a lab node |
+| the service itself (`radixd systemd unit`, `init`) | a compromised node or radixd process | unprivileged user, no capabilities, read-only system: [details](#systemd-unit) | unit (`systemd_cmd_tests.rs`, `RemoveIPC` in `init_cmd_tests.rs` and `init_shared_tests.rs`), run on a lab node |
 | node `.config` and environment file | the operator | read for paths and ports only; `import` reads the unit babylon-nodecli wrote without executing it | unit |
 | Core API stream route (N10a, fork) | clients of the Core API (loopback by default) | page size 1–1000 and a byte cap; pruned history answers 410 with the first stored version | live diff against the official stream, fuzzed by requests |
 | ledger database (fork) | the node | write-ahead log kept where the official build replays it, so either build can open the other's database without losing writes; radixd also moves logs an earlier fork build left in `state_manager/wal` back before each start and snapshot | RocksDB interoperability tests (fork), integration (`tests/wal_layout.rs`) |
@@ -81,7 +81,8 @@ CLI until wallet approval exists (planned for F5).
 - Native system calls of `@system-service` only; address families limited to unix, IPv4, IPv6 and
   netlink.
 - `MemoryMax=90%`, no core dumps.
-- `systemd-analyze security` rates it 1.6 (was 7.5), with or without `RemoveIPC`.
+- The `systemd-analyze security` exposure score ([measured in F1 §4](../phases/F1.md#4-measurements-before-and-after))
+  is the same with or without `RemoveIPC`.
   `MemoryDenyWriteExecute` and `ProcSubset=pid` are left out because the JVM needs them.
 
 ## F2 added surface
@@ -90,7 +91,7 @@ F2 adds radixd's own index of the ledger and a Gateway-compatible HTTP API serve
 
 | Input | Who controls it | Handling | Tests |
 |---|---|---|---|
-| Gateway-compatible API (`[index] api_bind`) | local processes, and web pages through the browser | loopback only, read-only, bounded connections and timers: [details](#gateway-compatible-api) | routes compared with the mainnet Gateway (recorded answers in every QA pass), body-reader mutation fuzz (`api-compat/src/newtonsoft/fuzz_tests.rs`), slow-head, local-connection and shutdown tests (`api-compat/src/serve_tests.rs`, `guard_tests.rs`) |
+| Gateway-compatible API (`[index] api_bind`) | local processes, and web pages through the browser | loopback only, read-only, bounded connections and timers: [details](#gateway-compatible-api) | routes compared with the mainnet Gateway (recorded answers, in the `local` group of the whole QA that closes each phase), body-reader mutation fuzz (`api-compat/src/newtonsoft/fuzz_tests.rs`), slow-head, local-connection and shutdown tests (`api-compat/src/serve_tests.rs`, `guard_tests.rs`) |
 | web pages in the operator's browser | any site the operator visits | can send but not read; `Host` checked against DNS rebinding: [details](#web-pages-in-the-operators-browser) | unit (`admin-core/src/host_tests.rs`), HTTP end to end (`cli/src/index_service_tests.rs`), config (`index.api_hosts` refused unless host names) |
 | N10a stream pages (follow) | the node's Core API, or whatever answers at its address | each page checked before use: starts where asked, no gaps, under the announced top, next page exactly when one is left, size cap; a page from an older node build (hex) is named as such; the SBOR is decoded and checked against the signed proofs; a refused page is reported (once an hour while it repeats) and nothing of it is kept | unit (`ledger-source`), receipt fuzz (`ingest/src/fuzz_tests.rs`), real mainnet pages |
 | node database, read by the seed | the node | opened as a read-only RocksDB secondary, its scratch files in a directory of radixd's that is deleted after the seed; the seed runs in a child process (`radixd index-seed`) that dies with `radixd run` (parent-death signal, and it checks its parent's pid before starting), so its memory goes back to the system when it ends | integration with the mainnet corpus (`real-data-tests.sh`), child-process tests |
@@ -153,4 +154,6 @@ zstd corpus) and its balance arithmetic under Kani.
 - `unsafe` forbidden workspace-wide; any exception budgeted with a `SAFETY:` note.
 - Every reader of attacker-controlled bytes gets a fuzz target before it ships.
 - Node operations and every MCP action are decided by the service and audited before they run;
-  commands that edit files act with the permissions of the user who runs them.
+  commands that edit files act with the permissions of the user who runs them;
+  `systemd start|stop|restart` (root) and `update apply` restart through systemctl, outside the
+  audit log.

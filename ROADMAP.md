@@ -23,9 +23,9 @@ Every phase closes only when the full QA (`scripts/qa/all.sh`) is green.
 | F0 | Baseline measurements of real nodes, recordings of Gateway answers, project scaffolding | ✅ |
 | F1 | `radixd` as a single binary that installs, configures and supervises a lighter Java node, with memory under control | ✅ code done; 🔄 7-day endurance runs |
 | F2 | Ingestion and indexes: read and verify the ledger stream, derive balances, vaults and NFTs, seed the indexes from a node's state | ✅ (tag `f2-closed`) |
-| F3 | Gateway-compatible API (existing apps work by changing only the URL), transaction submission, public mode | 🔄 |
+| F3 | Gateway-compatible API (existing apps work by changing only the URL), transaction submission, public mode with per-client limits | 🔄 |
 | F4 | Export of the ledger history to Parquet with indexes, automatic upload to the operator's chosen storage, and an API over it | ⏳ |
-| F5 | iroh: access without certificates or open ports, P2P distribution of history segments, own relays | ⏳ |
+| F5 | iroh: access without certificates or open ports, P2P distribution of history segments, own relays, approval of dangerous node actions in the operator's Radix Wallet | ⏳ |
 | F6 | Clients (wallets, connector, dApp toolkit, `radix-community` web) that no longer need a central URL | ⏳ |
 | F7 | Native reads in the node, optional indexer, retirement of the Gateway | ⏳ |
 
@@ -54,7 +54,7 @@ Every phase closes only when the full QA (`scripts/qa/all.sh`) is green.
   snapshots, a hardened systemd unit, an admin socket, an MCP server and English and Spanish
   messages. The commands are listed by `radixd help`.
 - The Java node's memory falls by about two thirds with a lighter profile; start-up after the
-  first start takes under 2 s on the mainnet test machine. Figures and method: [F1 §4](docs/phases/F1.md#4-measurements-before-and-after).
+  first start is much faster. Figures and method: [F1 §4](docs/phases/F1.md#4-measurements-before-and-after).
 
 Still open in F1: the 7-day endurance runs with an 8 GB and a 4.5 GB memory limit.
 

@@ -4,7 +4,8 @@
   doc-links.py              the gate: every relative link and #anchor resolves; a page links
                             to pages of its own language (its twin excepted); every X.md has
                             an X.es.md (and back) with the same headings levels, tables rows
-                            and code blocks
+                            and code blocks; a figure with a unit (MiB, GB, min, s, ms, %, years…)
+                            is written on one English page only, save those in SAME_FIGURE
   doc-links.py --self-test  each kind of breach is caught on a few made-up pages
 
 Pages without a twin by design are listed in NO_TWIN. Links inside code are not links.
@@ -14,6 +15,20 @@ import os, re, subprocess, sys
 NO_TWIN = {"CLAUDE.md"}  # a pointer for one tool, read by no person
 LINK = re.compile(r"\]\(([^)\s]+)\)")
 FENCE = re.compile(r"^\s*(```|~~~)")
+# A measured figure is written once, where it was measured; other pages link to it. A figure
+# with a unit on two English pages is a copy, unless it is listed here, with why. An entry
+# that no longer repeats fails, so the list only shrinks.
+FIGURE = re.compile(r"(?<![\w.,])(\d[\d,.]*)\s?(MiB|GiB|KiB|GB|min|minutes|years|hours|h|ms|s|%)(?![\w])")
+SAME_FIGURE = {
+    "100%": "the coverage floor of decision crates, a rule (AGENTS, F1, F2)",
+    "10min": "unrelated: a CI job time, a clock skew test, a fuzz run length",
+    "200ms": "unrelated: the tip poll interval and the admin socket's line timer (both constants)",
+    "31GiB": "the test machine's RAM, described on each page that measured on it",
+    "4.5GB": "a memory limit of the endurance run still to do, not a measurement",
+    "8GB": "a memory limit of the endurance run still to do, not a measurement",
+    "60s": "java.stop_grace_seconds, a default quoted where it matters",
+    "67%": "unrelated: base64 against hex page size, and an API memory drop",
+}
 
 def slug(heading):
     """GitHub's anchor for a heading: lower case, punctuation dropped, spaces to hyphens."""
@@ -70,6 +85,7 @@ def breaches(pages):
                 own_language = full.endswith(".es.md") == page.endswith(".es.md")
                 if full.endswith(".md") and not own_language and full != twin(page) and twin(full) in docs:
                     found.append(f"{page}:{n}: links {full}, not its twin in this page's language")
+    found += repeated_figures(docs)
     for page in sorted(p for p in docs if p.endswith(".es.md") and twin(p) in docs):
         en, es = shape(docs[twin(page)]), shape(docs[page])
         for name, a, b in zip(("heading levels", "table rows", "code blocks"), en, es):
@@ -77,15 +93,38 @@ def breaches(pages):
                 found.append(f"{page}: {name} differ from {twin(page)}: {a} against {b}")
     return found
 
+def repeated_figures(docs):
+    where = {}
+    for page, text in docs.items():
+        if page.endswith(".es.md"):
+            continue
+        for n, line in prose(text):
+            for number, unit in FIGURE.findall(line):
+                where.setdefault(number + unit.replace("minutes", "min"), {}).setdefault(page, n)
+    found = [f"{p}:{n}: {fig} is also on {', '.join(sorted(set(pages) - {p}))}: link to one page"
+             for fig, pages in sorted(where.items()) if len(pages) > 1 and fig not in SAME_FIGURE
+             for p, n in sorted(pages.items())[1:]]
+    found += [f"SAME_FIGURE lists {fig}, no longer on two pages: drop it"
+              for fig in SAME_FIGURE if len(where.get(fig, {})) < 2]
+    return found
+
 def self_test():
     good = {
-        "README.md": "# A\n\n[Es](README.es.md) · [Docs](docs/B.md#two-words)\n\n| a |\n|---|\n\n```sh\n[x](nowhere.md)\n```\n",
+        "README.md": "# A\n\nSeeded in 102 min.\n\n[Es](README.es.md) · [Docs](docs/B.md#two-words)\n\n| a |\n|---|\n\n```sh\n[x](nowhere.md)\n```\n",
         "README.es.md": "# A\n\n[En](README.md) · [Docs](docs/B.es.md#dos-palabras)\n\n| a |\n|---|\n\n```sh\n[x](nowhere.md)\n```\n",
         "docs/B.md": "# B\n\n## Two `words`\n\n[up](../README.md) [lic](../LICENSE)\n",
         "docs/B.es.md": "# B\n\n## Dos `palabras`\n\n[arriba](../README.es.md) [lic](../LICENSE)\n",
         "LICENSE": None,
         "CLAUDE.md": "[agents](README.md)\n",
     }
+    saved = dict(SAME_FIGURE)
+    SAME_FIGURE.clear()
+    try:
+        return check_mutants(good)
+    finally:
+        SAME_FIGURE.update(saved)
+
+def check_mutants(good):
     if breaches(good):
         print(f"  self-test FAILED: sound pages are refused: {breaches(good)}")
         return 1
@@ -100,8 +139,13 @@ def self_test():
         "heading level": change("docs/B.es.md", "## Dos", "### Dos"),
         "table row": change("README.es.md", "|---|\n", "|---|\n| b |\n"),
         "code block": change("README.es.md", "```sh\n[x](nowhere.md)\n```\n", ""),
+        "repeated figure": change("docs/B.md", "# B\n", "# B\n\nSeeded in 102 min.\n"),
     }
     survived = [name for name, pages in mutants.items() if not breaches(pages)]
+    SAME_FIGURE["9GB"] = "an allowance for a figure no page repeats"
+    if not breaches(good):
+        survived.append("stale SAME_FIGURE entry")
+    del SAME_FIGURE["9GB"]
     if survived:
         print(f"  self-test FAILED: not caught: {survived}")
         return 1

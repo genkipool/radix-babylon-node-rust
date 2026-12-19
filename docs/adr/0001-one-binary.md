@@ -19,6 +19,8 @@ action never change the service's state themselves: they send a request over the
 (`/run/radixd/admin.sock`, mode 0600, caller identified by `SO_PEERCRED`), and the service
 decides and writes it to its audit log first. Commands that edit files (`config set`, `api set`,
 `update`, snapshots, `init`) act directly, with the file permissions of the user who runs them.
+`systemd start|stop|restart` (root) and `update apply` restart the node through systemctl, outside
+the audit log.
 
 ## Rejected
 
@@ -30,8 +32,8 @@ decides and writes it to its audit log first. Commands that edit files (`config 
 
 - One file to download, verify and roll back; the CLI can never be older than the service.
 - Every crate ends up in one binary, so its size and build time are shared costs.
-- A command that changes the node works only through the running service; commands that only read
-  files (`config check`) also work with the service stopped.
+- `node restart|stop|start` works only through the running service; commands that only read files
+  (`config check`) also work with the service stopped.
 
 ## How it is checked
 

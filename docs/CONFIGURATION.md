@@ -16,8 +16,9 @@ default). Any key can be overridden with `RADIXD_<SECTION>__<KEY>`, for example
 `RADIXD_INDEX__API_READ_THREADS=2`. A key the schema does not know is refused.
 
 A gate keeps this page in step with the code (`scripts/qa/config-docs.py`): every key of the
-schema has a row, every row is a key, and every default below is the one in
-`crates/config/src/model/defaults.rs`.
+schema has a row, every row is a key, and each constant of `crates/config/src/model/defaults.rs`
+is in its key's row. The test `crates/config/tests/docs_defaults.rs` compares every default below,
+the computed ones too, with what the code uses for a minimal `full` and `validator` file.
 
 ## Top level
 
@@ -41,7 +42,7 @@ schema has a row, every row is a key, and every default below is the one in
 
 `seed` reads the node's own database at its current version, then follows the tip. `genesis`
 streams every transaction through the Core API and needs a node that kept its whole history.
-Both are measured in [F2](phases/F2.md).
+Seed: measured in [F2 §4](phases/F2.md#4-measurements-before-and-after); genesis: estimated in [ADR 0005](adr/0005-seed-from-node-db.md).
 
 The `Host` check stops DNS rebinding: a web page cannot reach the API through a name that points
 at this machine.

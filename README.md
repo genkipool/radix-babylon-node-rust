@@ -29,7 +29,8 @@ later without the JVM. The same binary, invoked as `radix-cli`, is the administr
 Node operations (`node restart|stop|start`) and every MCP action are decided by the service,
 written to an append-only audit log before they happen, and refused if the log cannot be written.
 Commands that edit files (`config set`, `api set`, `update`, snapshots) act directly, with the
-file permissions of the user who runs them.
+file permissions of the user who runs them. `systemd start|stop|restart` (root) and `update apply`
+restart the node through systemctl, outside the audit log.
 
 Security reports: see [`SECURITY.md`](SECURITY.md).
 
@@ -60,15 +61,25 @@ docker run --rm -e ARCH=aarch64 -v "$PWD":/src:ro -v radixd-build:/cache \
 ## Run a node
 
 ```sh
-sudo radix-cli init --network=stokenet --dist=DIR   # or: radix-cli import, for a babylon-nodecli node
+sudo radix-cli init --network=stokenet --dist=DIR
 sudo radix-cli systemd start                        # waits until the node answers
 radix-cli status && radix-cli doctor
 curl -X POST -H 'content-type: application/json' -d '{}' \
   http://127.0.0.1:5208/status/gateway-status
 ```
 
-`DIR` is a build of the Java node fork (see above); `--version=VERSION` downloads the official
-release instead, which cannot feed the index. `radixd help` lists every command and option.
+`DIR` is a build of the Java node fork ([how to build it](docs/ARCHITECTURE.md#the-java-node-fork));
+`--version=VERSION` downloads the official release instead, which cannot feed the index. Until the
+first seed of the index ends ([measured in F2](docs/phases/F2.md#4-measurements-before-and-after))
+every API route answers `NotSyncedUpError` (500); the service log (`journalctl -u radixd`) says
+when the seed starts and ends. `radixd help` lists every command and option.
+
+To move a node that `babylon-nodecli` runs, `import` prints a `radixd.toml` whose first lines give
+the remaining steps: install the unit, stop the old service, start `radixd`, and how to go back.
+
+```sh
+radix-cli import > radixd.toml && head -8 radixd.toml
+```
 
 ## Configuration
 
@@ -84,8 +95,8 @@ schema_version = 1
 network = "stokenet"
 node_type = "full"
 
-[iroh]
-serve = "private"
+[index]
+api_read_threads = 2   # default: half of the cores
 ```
 
 Every key, what it does and its default: [Configuration reference](docs/CONFIGURATION.md).
@@ -96,9 +107,7 @@ loopback whatever `public_http` says.
 ## Development
 
 ```sh
-git config core.hooksPath .githooks   # pre-commit (~10 s): secrets, personal data, tracked files,
-                                      # doc links, format; with Rust changes also clippy, lint debt,
-                                      # architecture, metrics, copied code, language, stubs
+git config core.hooksPath .githooks   # pre-commit: the fast gates in .githooks/pre-commit (see AGENTS.md)
 ```
 
 The hook needs `gitleaks`, `jq` and `python3`. Rules and gates: [AGENTS.md](AGENTS.md).

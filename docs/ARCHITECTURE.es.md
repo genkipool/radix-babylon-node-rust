@@ -53,7 +53,7 @@ flowchart LR
 | sync | `crates/sync`, `crates/ledger-source` | Lee el ledger del nodo como páginas del stream N10a. La descarga, las comprobaciones y la indexación se solapan. |
 | comprobación y decodificación | `crates/ledger-types`, `crates/ingest` | Decodifica cada recibo (SBOR) y comprueba cada página con las pruebas firmadas por los validadores antes de indexar nada. |
 | indexador | `crates/indexer`, `crates/index-store` | Convierte los recibos verificados en un lote de filas del índice. El lote y el cursor se escriben en una sola escritura atómica de RocksDB, así que una caída nunca deja medio lote. |
-| siembra | `crates/state-seed` | Llena un índice vacío desde la base del propio nodo en su versión actual (medido en mainnet: 102 min, pico de 2.143 MiB en el proceso hijo), en vez de reproducir el ledger desde la génesis. Corre una vez, en un proceso hijo, y abre la base del nodo en solo lectura. Por qué: [ADR 0005](adr/0005-seed-from-node-db.es.md). |
+| siembra | `crates/state-seed` | Llena un índice vacío desde la base del propio nodo en su versión actual ([tiempo y pico medidos en F2](phases/F2.es.md#4-mediciones-antes-y-después)), en vez de reproducir el ledger desde la génesis. Corre una vez, en un proceso hijo, y abre la base del nodo en solo lectura. Por qué: [ADR 0005](adr/0005-seed-from-node-db.es.md). |
 | API compatible con el Gateway | `crates/api-compat` | Responde las rutas de lectura del Gateway (`/status/*`, `/state/*`, `/transaction/construction`) desde el índice, con el JSON exacto del Gateway. |
 | administración | `crates/admin-core`, `crates/mcp`, `crates/cli` | `radix-cli node restart\|stop\|start` y toda acción del servidor MCP son peticiones por el socket de administración: el servicio decide y anota cada una antes en un registro de auditoría. Las órdenes que editan ficheros (`config set`, `api set`, `update`, snapshots, `init`) actúan directamente, con los permisos de fichero del usuario que las ejecuta. |
 | configuración y textos | `crates/config`, `crates/i18n` | `radixd.toml` guarda todos los ajustes de radixd. Cada frase que lee un operador sale de un catálogo de idioma. |
@@ -87,7 +87,7 @@ flowchart TB
 | System API (Java) | `127.0.0.1:3334` | `radixd` (salud) | Sí, igual que la anterior. |
 | Prometheus (Java) | `127.0.0.1:3335` | `radixd` la añade a sus métricas | Sí, igual que la anterior. |
 | Engine State API (Java) | `127.0.0.1:3336` | nada de radixd; herramientas que leen el estado actual del ledger | Sí, igual que la anterior. |
-| API compatible con el Gateway | `127.0.0.1:5208` (`[index] api_bind`) | billeteras, dApps y herramientas de esta máquina | Todavía no: la comprobación de la configuración rechaza cualquier dirección que no sea loopback. Abrirla a otros exige antes los límites por cliente de la hoja de ruta. |
+| API compatible con el Gateway | `127.0.0.1:5208` (`[index] api_bind`) | billeteras, dApps y herramientas de esta máquina | Todavía no: la comprobación de la configuración rechaza cualquier dirección que no sea loopback. Abrirla a otros exige antes los límites por cliente de F3 ([hoja de ruta](../ROADMAP.es.md)). |
 | métricas | `127.0.0.1:3338` (`[metrics] bind`) | Prometheus de esta máquina | Todavía no: solo loopback hasta que el extremo pueda pedir un token. |
 | socket de administración | `/run/radixd/admin.sock` | `radix-cli`, `radix-cli mcp` | No. Es un socket Unix: nunca está en la red. Modo 0600; la identidad de quien llama la da el núcleo (`SO_PEERCRED`). |
 
@@ -139,11 +139,22 @@ En el Bloque A, `radixd` ejecuta un fork pequeño de `babylon-node` v1.4.x, guar
 Aún no hay versiones publicadas del fork: se compila desde `radixd-f2` y el resultado se pasa a
 `radix-cli init --dist=DIR`. `init --version=…` descarga en cambio la versión oficial.
 
+Se compila como lo hace el propio `Dockerfile` del fork (Java 17 y Rust):
+
+```sh
+git clone -b radixd-f2 https://github.com/genkipool/babylon-node && cd babylon-node
+SKIP_NATIVE_RUST_BUILD=TRUE ./gradlew clean build -x test     # core/build/distributions/*.zip
+(cd core-rust && cargo build --release)                        # core-rust/target/release/libcorerust.so
+```
+
+Descomprime el zip en `DIR` de modo que exista `DIR/bin/core`, copia `libcorerust.so` en `DIR` junto
+a `bin/` y pasa `--dist=DIR`. `init` rechaza un `DIR` al que le falte alguno de los dos.
+
 | Qué añade el fork | Para qué | Sin él (versión oficial) |
 |---|---|---|
 | La ruta del *stream* N10a, `/core/stream/ledger-transactions` con pruebas ([ADR 0003](adr/0003-n10a-stream.es.md)) | Es la única fuente del índice | El índice no puede seguir el ledger; se apaga con `index.enabled = false` |
 | `RADIX_NODE_KEYSTORE_PASSWORD_FILE` | El nodo lee la contraseña de la clave del fichero de credencial, así que la contraseña nunca está en su entorno (`[java] keystore_password_file`) | Dejar esa clave sin poner: `radixd` pasa la contraseña al nodo en su entorno |
-| Una caché validada de las actualizaciones de protocolo y la consulta de la IP externa fuera del arranque | Arranque, después del primero, en menos de 2 s ([F1 §4](phases/F1.es.md#4-mediciones-antes-y-después)) | El nodo arranca tan despacio como antes |
+| Una caché validada de las actualizaciones de protocolo y la consulta de la IP externa fuera del arranque | Arranque, después del primero, mucho más rápido ([F1 §4](phases/F1.es.md#4-mediciones-antes-y-después)) | El nodo arranca tan despacio como antes |
 | El WAL donde lo lee la versión oficial | Cada versión abre la base de datos de la otra | — |
 | Poda del historial que activa `radixd`, con `history_pruning_status.json` | `radix-cli storage status` | No se muestra el avance de la poda |
 
