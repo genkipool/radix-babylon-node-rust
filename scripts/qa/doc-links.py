@@ -23,6 +23,7 @@ SAME_FIGURE = {
     "100%": "the coverage floor of decision crates, a rule (AGENTS, F1, F2)",
     "10min": "unrelated: a CI job time, a clock skew test, a fuzz run length",
     "200ms": "unrelated: the tip poll interval and the admin socket's line timer (both constants)",
+    "2GiB": "unrelated: the Java heap (F1) and the export page body cap (threat model), both constants",
     "31GiB": "the test machine's RAM, described on each page that measured on it",
     "4.5GB": "a memory limit of the endurance run still to do, not a measurement",
     "8GB": "a memory limit of the endurance run still to do, not a measurement",

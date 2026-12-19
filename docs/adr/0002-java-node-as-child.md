@@ -1,4 +1,4 @@
-# 0002 · Block A runs the official Java node as a child process
+# 0002 · Block A runs the Java node as a child process
 
 [Español](0002-java-node-as-child.es.md) · [Decisions](README.md)
 
@@ -12,11 +12,11 @@ and a mistake there costs the network, not just one operator.
 
 ## Decision
 
-`radixd run` starts the official Babylon node (a small, documented fork of `v1.4.0.0`) as its
-child process, watches its health through the System API, restarts it when needed, and on stop
-gives it 60 s to close before it kills it. Everything radixd adds (index, API, administration)
-lives beside it, in Rust. Block B then moves the node's own parts into `radixd` one at a time,
-behind the same command line, configuration and data.
+`radixd run` starts the Babylon node (the official `v1.4.x`, or this project's small, documented
+fork of `v1.4.0.0`) as its child process, watches its health through the System API, restarts it
+when needed, and on stop gives it 60 s to close before it kills it. Everything radixd adds (index,
+API, administration) lives beside it, in Rust. Block B then moves the node's own parts into `radixd`
+one at a time, behind the same command line, configuration and data.
 
 ## Rejected
 

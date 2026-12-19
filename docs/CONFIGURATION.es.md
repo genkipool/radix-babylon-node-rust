@@ -30,12 +30,12 @@ calculados, con el que usa el código para un fichero mínimo `full` y otro `val
 | `node_type` | `validator` (solo consenso) o `full`. | obligatoria |
 | `public_http` | Abre la API compatible con el Gateway a la red. Aún sin efecto. | `false` |
 
-## `[index]`: los índices propios del nodo y la API compatible con el Gateway
+## `[index]`: el índice de radixd y la API compatible con el Gateway
 
 | Clave | Qué hace | Por defecto |
 |---|---|---|
-| `index.enabled` | Mantiene los índices y sirve la API. | `true` en `full`, `false` en `validator` |
-| `index.dir` | Dónde viven los índices. | `/var/lib/radixd/index` |
+| `index.enabled` | Mantiene el índice y sirve la API. | `true` en `full`, `false` en `validator` |
+| `index.dir` | Dónde vive el índice. | `/var/lib/radixd/index` |
 | `index.api_bind` | `IP:puerto` donde escucha la API. Solo loopback: cualquier otra dirección se rechaza. | `127.0.0.1:5208` |
 | `index.api_hosts` | Nombres `Host` a los que responde la API además de los de esta máquina; `"*"` responde a cualquiera. | ninguno |
 | `index.api_read_threads` | Máximo de hilos con los que la API lee el índice, de 1 a `512`. | la mitad de los núcleos de esta máquina, como mínimo 1 |

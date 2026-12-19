@@ -1,17 +1,22 @@
 # The gates of scripts/qa/all.sh, in three jobs side by side (QA_GROUP: lint, tests, coverage).
 # The fourth part, "local" (tests on real node data, ~2 GB kept outside the repository), runs in
 # the full local QA that closes every phase (docs/BRANCHES.md), never here.
-# Docs-only changes skip this workflow and are checked by hygiene.yml (~20 s).
+# Docs-only changes skip this workflow and are checked by hygiene.yml (~20 s), save the
+# configuration reference: crates/config/tests/docs_defaults.rs checks its every default.
 # Budget (docs/CI-BUDGET.md): one run per code push/PR plus a daily advisory pass;
 # heavier checks (mutants, fuzzing, Miri, Kani) live in monthly-heavy.yml.
 name: qa
 on:
   push:
-    paths-ignore:
-      - "**.md"
+    paths:
+      - "**"
+      - "!**.md"
+      - "docs/CONFIGURATION*.md"
   pull_request:
-    paths-ignore:
-      - "**.md"
+    paths:
+      - "**"
+      - "!**.md"
+      - "docs/CONFIGURATION*.md"
   schedule:
     - cron: "17 5 * * *"
   workflow_dispatch:

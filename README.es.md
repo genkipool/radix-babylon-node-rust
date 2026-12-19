@@ -25,7 +25,7 @@ administración.
 | Operación | `status`, `doctor`, `node restart\|stop\|start`, `config get\|set`, `api`, `storage status` (mensajes en español con `LANG=es_ES.UTF-8`) |
 | Actualización | `update check\|apply`, con vuelta atrás automática a la versión anterior si el nodo no arranca sano |
 | Snapshots | `ledger snapshot create\|verify\|fetch` con manifiesto y sumas de comprobación |
-| Agentes | `radixd mcp`: 11 herramientas; las lecturas son libres, las acciones quedan auditadas y se rechazan para ajustes peligrosos |
+| Agentes | `radix-cli mcp`: 11 herramientas; las lecturas son libres, las acciones quedan auditadas y se rechazan para ajustes peligrosos |
 | Índice y API | El ledger del nodo, verificado e indexado por `radixd`; rutas de lectura del Gateway en `127.0.0.1:5208` ([lista](ROADMAP.es.md#f3-en-curso-rama-f3-aún-sin-publicar)) |
 
 Las operaciones del nodo (`node restart|stop|start`) y toda acción del servidor MCP las decide el
@@ -66,17 +66,19 @@ docker run --rm -e ARCH=aarch64 -v "$PWD":/src:ro -v radixd-build:/cache \
 ```sh
 sudo radix-cli init --network=stokenet --dist=DIR
 sudo radix-cli systemd start                        # espera a que el nodo responda
-radix-cli status && radix-cli doctor
+sudo radix-cli status && sudo radix-cli doctor
 curl -X POST -H 'content-type: application/json' -d '{}' \
   http://127.0.0.1:5208/status/gateway-status
 ```
 
-`DIR` es una compilación del fork del nodo Java ([cómo compilarlo](docs/ARCHITECTURE.es.md#el-fork-del-nodo-java));
-`--version=VERSIÓN` descarga en cambio la versión oficial, que no puede alimentar el índice. Hasta
-que acaba la primera siembra del índice ([medida en F2](docs/phases/F2.es.md#4-mediciones-antes-y-después))
-todas las rutas de la API responden `NotSyncedUpError` (500); el registro del servicio
-(`journalctl -u radixd`) dice cuándo empieza y cuándo acaba la siembra. `radixd help` lista todas
-las órdenes y opciones.
+`DIR` es una compilación del fork del nodo Java ([cómo
+compilarlo](docs/ARCHITECTURE.es.md#el-fork-del-nodo-java)); `--version=VERSIÓN` descarga en cambio
+la versión oficial, que no puede alimentar el índice, así que `init` lo apaga (`[index] enabled =
+false`). `status` y `doctor` necesitan `sudo`: la configuración solo la leen root y el usuario del
+nodo (0640). Hasta que acaba la primera siembra del índice ([medida en
+F2](docs/phases/F2.es.md#4-mediciones-antes-y-después)) todas las rutas de la API responden
+`NotSyncedUpError` (500); el registro del servicio (`journalctl -u radixd`) dice cuándo empieza y
+cuándo acaba la siembra. `radix-cli help` lista todas las órdenes y opciones.
 
 Para pasar un nodo que gestiona `babylon-nodecli`, `import` imprime un `radixd.toml` cuyas primeras
 líneas dan los pasos que faltan: instalar la unidad, parar el servicio viejo, arrancar `radixd` y

@@ -120,7 +120,9 @@ sequenceDiagram
 3. El indexador escribe las filas de la página y el cursor nuevo en un solo lote atómico.
 4. La API solo lee el índice. Una petición puede pedir un punto pasado del ledger
    (`at_ledger_state`: una versión de estado, una época y ronda, una época o una hora); el índice
-   guarda una fila por ronda de consenso para encontrar la versión de estado que corresponde.
+   guarda una fila por ronda de consenso para encontrar la versión de estado que corresponde, dentro
+   de las últimas 1.000.000 de versiones ([F2 §2](phases/F2.es.md#2-qué-se-ha-hecho)); los puntos
+   más antiguos se rechazan.
 
 ## Dónde viven los datos
 

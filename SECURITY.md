@@ -12,7 +12,9 @@ happens. You will get an answer within 7 days.
 
 This software is experimental (phase F3, in development) and is not meant for validators. In
 scope: the `radixd` binary, its admin socket, its MCP server, its Gateway-compatible API, its
-metrics listener, the systemd units it writes and the release build scripts. Out of scope: the official Radix Java node and its libraries, which `radixd` runs as they
-are published.
+metrics listener, the systemd units it writes and the release build scripts. Also in scope: the
+fork's additions to the Java node (branches `radixd-f*` of genkipool/babylon-node, listed in
+[The Java node fork](docs/ARCHITECTURE.md#the-java-node-fork)). Out of scope: the rest of the
+official Radix Java node and its libraries.
 
 The threat model is in [`docs/security/threat-model.md`](docs/security/threat-model.md).

@@ -23,9 +23,9 @@ operación, un socket de administración y un servidor MCP.
 | descargas HTTPS (`init`, `update`, `snapshot fetch`) | el servidor de *releases* o quien publique un snapshot | `curl` limitado a `--proto =https` (y `file:` para snapshots locales), TLS ≥ 1.2; las versiones del nodo se comprueban contra sumas sha256 compiladas en `radix-cli`; el JSON de *releases* y los manifiestos de snapshot se tratan como texto no confiable | fuzz (`cli/src/parser_fuzz_tests.rs`) |
 | archivo de snapshot | quien lo haya publicado | sha256 verificado antes de usarlo; listado antes de descomprimir y rechazado si alguna entrada sale de `state_manager/` (rutas absolutas, `..`); descomprimido con `--no-same-owner`; nunca incluye pares, `safety_store`, claves ni ajustes; la base anterior se conserva y se restaura si el nodo no vuelve sano | fuzz, unitarias, prueba en VM |
 | contraseña del keystore | el operador en cada arranque | nunca se guarda ni se anota; llega al nodo por el entorno o, con el fork, como ruta de fichero: [detalle](#contraseña-del-keystore) | unitarias, integración |
-| el propio servicio (`radixd systemd unit`, `init`) | un nodo o proceso `radixd` comprometido | usuario sin privilegios, sin capacidades, sistema de solo lectura: [detalle](#unidad-de-systemd) | unitarias (`systemd_cmd_tests.rs`, `RemoveIPC` en `init_cmd_tests.rs` e `init_shared_tests.rs`), probado en nodo de laboratorio |
+| el propio servicio (`radix-cli systemd unit`, `init`) | un nodo o proceso `radixd` comprometido | usuario sin privilegios, sin capacidades, sistema de solo lectura: [detalle](#unidad-de-systemd) | unitarias (`systemd_cmd_tests.rs`, `RemoveIPC` en `init_cmd_tests.rs` e `init_shared_tests.rs`), probado en nodo de laboratorio |
 | `.config` y fichero de entorno del nodo | el operador | leídos solo para rutas y puertos; `import` lee la unidad creada por `babylon-nodecli` sin ejecutarla | unitarias |
-| ruta de *stream* de la Core API (N10a, fork) | clientes de la Core API (loopback por defecto) | tamaño de página 1–1000 y tope de bytes; historial podado responde 410 con la primera versión almacenada | diferencial en vivo frente al *stream* oficial, fuzzing de peticiones |
+| ruta de *stream* de la Core API (N10a, fork) | clientes de la Core API (loopback por defecto) | tamaño de página 1–1000 y tope de bytes; historial podado responde 410 con la primera versión almacenada | pruebas del *handler* en el fork (`stream_ledger_transactions_tests.rs`: página 1–1000, tope de bytes, 410 bajo el suelo de poda); páginas comparadas con el *stream* oficial en mainnet |
 | base de datos del ledger (fork) | el nodo | el *write-ahead log* se mantiene donde la compilación oficial lo reproduce, de modo que cualquiera de las dos compilaciones puede abrir la base de la otra sin perder escrituras; `radixd` también devuelve a su sitio antes de cada arranque y snapshot los logs que una compilación anterior del fork dejó en `state_manager/wal` | pruebas de interoperabilidad de RocksDB (fork), integración (`tests/wal_layout.rs`) |
 
 No expuesto en F1: sin escucha en interfaces públicas por defecto, sin MCP remoto, sin iroh. Las
@@ -134,6 +134,15 @@ servida desde él.
   conexiones y de los hilos de lectura de la API (`[index] api_read_threads`, por defecto la mitad
   de los núcleos de la máquina), así que no puede quitarle la CPU al nodo.
 
+## Superficie añadida en F3
+
+F3 añade un prototipo de la exportación del historial de F4, que se lanza a mano.
+
+| Entrada | Quién la controla | Tratamiento | Pruebas |
+|---|---|---|---|
+| `export run\|verify` (prototipo): páginas N10a de `--core-api` | quien responda en esa URL | cuerpo limitado a 2 GiB, 120 s por petición; cada página se analiza y se comprueba que empieza donde se pidió, sin huecos y con campos hex | fuzz (`history-export/src/fuzz_tests.rs`), unitarias |
+| `export run\|verify`: `manifest.json` y segmentos en `--out` | quien pueda escribir en ese directorio (el operador) | manifest analizado con `serde_json`, segmentos añadidos solo en orden; `verify` lee un segmento solo cuando su tamaño y su SHA-256 coinciden con el manifest, porque el lector parquet entra en pánico con algunos ficheros dañados (parquet 60.2), así que un directorio hostil queda fuera del alcance hasta F4 | fuzz (manifests mutados; segmentos mutados avisados como cambiados), unitarias |
+
 ## Fuzzing
 
 Los analizadores controlados por un atacante se someten a pruebas deterministas de mutación que
@@ -145,7 +154,7 @@ JSON-RPC de MCP, la línea de petición del socket de administración, el manifi
 archivos de snapshot, la punta de la Core API y el JSON de *releases*. F2 añade las páginas N10a
 (`ledger-source`), los recibos y los *substates* y eventos que contienen (`ingest`) y los cuerpos
 de petición de la API compatible con el Gateway (`api-compat`, 1 000 000 de casos comprobados en
-33 s).
+33 s). F3 añade las páginas, el manifest y los segmentos de `export` (`history-export`).
 
 `cargo-fuzz` guiado por cobertura (libFuzzer) necesita una toolchain nightly y no es hermético, por
 lo que no es puerta de cada pasada de QA. Corre junto a las pruebas de mutación para los

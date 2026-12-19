@@ -118,7 +118,8 @@ sequenceDiagram
 3. The indexer writes the page's rows and the new cursor in one atomic batch.
 4. The API reads the index only. A request may name a past point of the ledger
    (`at_ledger_state`: a state version, an epoch and round, an epoch, or a time); the index keeps
-   one row per consensus round to find the matching state version.
+   one row per consensus round to find the matching state version, within the last 1,000,000
+   versions ([F2 §2](phases/F2.md#2-what-was-built)); older points are refused.
 
 ## Where data lives
 

@@ -26,6 +26,7 @@
 | Core API | La API HTTP interna del nodo Java. radixd lee el ledger a través de ella. |
 | stream N10a | La ruta del fork en la Core API `/core/stream/ledger-transactions`: el ledger en páginas de transacciones, recibos y pruebas, leído de las tablas del propio nodo. |
 | índice | La base RocksDB de radixd con las filas que necesita la API, construida con páginas del ledger verificadas. |
+| índices del nodo | Los índices opcionales del ledger del propio nodo Java (`init --indexes=on\|off`): el de ejecución y el de cuentas. No son el índice de radixd. |
 | siembra | Llenar un índice vacío desde la base del propio nodo en su versión actual, en vez de reproducir el ledger desde la génesis. |
 | versión de estado | La posición del ledger: sube en uno con cada transacción confirmada. |
 | recibo | Lo que hizo una transacción confirmada: comisiones, cambios de saldo, entidades creadas y cambiadas. El nodo lo guarda en SBOR. |
@@ -39,7 +40,7 @@
 | *column family* | Una tabla con nombre dentro de una base RocksDB; la base del nodo y el índice tienen varias cada uno. |
 | instancia secundaria | Una apertura de solo lectura de una base RocksDB que otro proceso está escribiendo, que se pone al día con su registro de escritura anticipada; la siembra lee así la base del nodo. |
 | registro de auditoría | `/var/lib/radixd/admin-audit.jsonl`: una línea por acción de administración, escrita antes de que la acción se ejecute. |
-| MCP | Model Context Protocol: la forma en que un agente de IA llama a herramientas. `radixd mcp` ofrece las lecturas y acciones del nodo a un agente que lanza el operador. |
+| MCP | Model Context Protocol: la forma en que un agente de IA llama a herramientas. `radix-cli mcp` ofrece las lecturas y acciones del nodo a un agente que lanza el operador. |
 | iroh | Una biblioteca de conexiones entre pares (QUIC, perforación de NAT, relés) prevista para acceder sin certificados ni puertos abiertos (F5, F14). |
 | AppCDS | El uso compartido de datos de clases de Java: un archivo guardado de clases cargadas que hace que la JVM arranque antes (`[java] class_data_archive`). |
 | Kestrel | El servidor web del Gateway oficial (ASP.NET Core); radixd copia sus temporizadores de conexión. |

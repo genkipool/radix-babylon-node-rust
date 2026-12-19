@@ -22,7 +22,7 @@ Una fase solo se cierra con la QA completa (`scripts/qa/all.sh`) en verde .
 |---|---|---|
 | F0 | Mediciones de partida de nodos reales, grabaciones de respuestas del Gateway, andamiaje | ✅ |
 | F1 | `radixd` como binario único que instala, configura y supervisa un nodo Java más ligero, con la memoria controlada | ✅ código terminado; 🔄 pruebas de resistencia de 7 días |
-| F2 | Ingesta e índices: leer y verificar el *stream* del ledger, derivar saldos, vaults y NFT, sembrar los índices desde el estado de un nodo | ✅ (etiqueta `f2-closed`) |
+| F2 | Ingesta y el índice: leer y verificar el *stream* del ledger, derivar saldos, vaults y NFT, sembrar el índice desde el estado de un nodo | ✅ (etiqueta `f2-closed`) |
 | F3 | API compatible con el Gateway (las apps funcionan cambiando solo la URL), envío de transacciones, modo público con límites por cliente | 🔄 |
 | F4 | Exportación del historial a Parquet con índices, subida automática al almacenamiento que elija cada operador y una API sobre ella | ⏳ |
 | F5 | iroh: acceso sin certificados ni puertos abiertos, distribución P2P de segmentos del historial, relés propios, aprobación de las acciones peligrosas del nodo en la Radix Wallet del operador | ⏳ |
@@ -52,7 +52,7 @@ Una fase solo se cierra con la QA completa (`scripts/qa/all.sh`) en verde .
 ### F1 (en `main`)
 - Binario único `radixd` que instala, configura, vigila y actualiza el nodo Java, con snapshots,
   una unidad systemd endurecida, un socket de administración, un servidor MCP y mensajes en
-  español e inglés. Los comandos los lista `radixd help`.
+  español e inglés. Los comandos los lista `radix-cli help`.
 - La memoria del nodo Java baja unos dos tercios con un perfil más ligero; el arranque, después del
   primero, es mucho más rápido. Cifras y método:
   [F1 §4](docs/phases/F1.es.md#4-mediciones-antes-y-después).
@@ -62,7 +62,7 @@ Pendiente de F1: las pruebas de resistencia de 7 días con límites de 8 GB y 4,
 ### F2 (etiqueta `f2-closed`)
 - Lector del *stream* del ledger con verificación de hashes y firmas; comisiones, propinas y saldos
   fungibles y no fungibles idénticos a los del nodo desde la génesis.
-- Almacén de índices, indexador y *pipeline* de sincronización; un índice vacío se siembra desde la
+- Almacén del índice, indexador y *pipeline* de sincronización; un índice vacío se siembra desde la
   base de datos del nodo en un proceso hijo. Cifras: [F2 §4](docs/phases/F2.es.md#4-mediciones-antes-y-después).
 - Totales de suministro de los recursos sumados de todos los eventos de acuñación y quema desde la
   génesis, iguales a los del Gateway en todos los recursos de mainnet acuñados o quemados alguna
@@ -70,8 +70,10 @@ Pendiente de F1: las pruebas de resistencia de 7 días con límites de 8 GB y 4,
   recurso y omite `total_minted` y `total_burned` de los fungibles.
 
 ### F3 (en curso, rama `f3`, aún sin publicar)
-- API compatible con el Gateway en loopback, idéntica a él en las respuestas grabadas; en vivo, las
-  únicas diferencias que quedan vienen de recibos que el nodo ya ha podado. Rutas que sirve hoy:
+- API compatible con el Gateway en loopback, idéntica a él en las respuestas grabadas; en vivo, cada
+  diferencia que queda tiene una causa con nombre (recibos que el nodo ha podado, un fallo conocido
+  del Gateway, el orden dentro de una página), ver [F2
+  §6](docs/phases/F2.es.md#6-trabajo-de-f3-adelantado-en-esta-rama). Rutas que sirve hoy:
   - `status/gateway-status`, `status/network-configuration`, `transaction/construction`
   - `state/entity/details` (cuentas, identidades, componentes, pools, validadores, account lockers
     y recursos), `state/entity/page/{fungibles,fungible-vaults,non-fungibles,non-fungible-vaults,non-fungible-vault/ids,metadata}`

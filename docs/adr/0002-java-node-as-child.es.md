@@ -1,4 +1,4 @@
-# 0002 · En el Bloque A, el nodo Java oficial corre como proceso hijo
+# 0002 · En el Bloque A, el nodo Java corre como proceso hijo
 
 [English](0002-java-node-as-child.md) · [Decisiones](README.es.md)
 
@@ -12,11 +12,12 @@ un error ahí lo paga la red, no un solo operador.
 
 ## Decisión
 
-`radixd run` arranca el nodo Babylon oficial (un fork pequeño y documentado de `v1.4.0.0`) como
-proceso hijo, vigila su salud por la System API, lo reinicia cuando hace falta y, al parar, le
-da 60 s para cerrarse antes de matarlo. Todo lo que añade radixd (índice, API, administración)
-vive a su lado, en Rust. Después, el Bloque B lleva las partes del nodo a `radixd` de una en una,
-con la misma línea de órdenes, la misma configuración y los mismos datos.
+`radixd run` arranca el nodo Babylon (el oficial `v1.4.x`, o el fork pequeño y documentado de
+`v1.4.0.0` de este proyecto) como proceso hijo, vigila su salud por la System API, lo reinicia
+cuando hace falta y, al parar, le da 60 s para cerrarse antes de matarlo. Todo lo que añade radixd
+(índice, API, administración) vive a su lado, en Rust. Después, el Bloque B lleva las partes del
+nodo a `radixd` de una en una, con la misma línea de órdenes, la misma configuración y los mismos
+datos.
 
 ## Descartado
 

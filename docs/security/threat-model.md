@@ -23,9 +23,9 @@ MCP server.
 | HTTPS downloads (`init`, `update`, `snapshot fetch`) | the release host, or a snapshot publisher | curl limited to `--proto =https` (and `file:` for local snapshots), TLS ≥ 1.2; node releases checked against sha256 sums compiled into radix-cli; release JSON and snapshot manifests are untrusted text | fuzz (`cli/src/parser_fuzz_tests.rs`) |
 | snapshot archive | whoever published it | sha256 checked before use; listed before unpacking and refused if any entry is outside `state_manager/` (absolute paths, `..`); unpacked with `--no-same-owner`; never carries peers, the safety store, keys or settings; the previous database is kept and restored if the node does not come back healthy | fuzz, unit, VM test |
 | keystore password | the operator at each start | never stored or logged; passed to the node by environment or, with the fork, by file path: [details](#keystore-password) | unit, integration |
-| the service itself (`radixd systemd unit`, `init`) | a compromised node or radixd process | unprivileged user, no capabilities, read-only system: [details](#systemd-unit) | unit (`systemd_cmd_tests.rs`, `RemoveIPC` in `init_cmd_tests.rs` and `init_shared_tests.rs`), run on a lab node |
+| the service itself (`radix-cli systemd unit`, `init`) | a compromised node or radixd process | unprivileged user, no capabilities, read-only system: [details](#systemd-unit) | unit (`systemd_cmd_tests.rs`, `RemoveIPC` in `init_cmd_tests.rs` and `init_shared_tests.rs`), run on a lab node |
 | node `.config` and environment file | the operator | read for paths and ports only; `import` reads the unit babylon-nodecli wrote without executing it | unit |
-| Core API stream route (N10a, fork) | clients of the Core API (loopback by default) | page size 1–1000 and a byte cap; pruned history answers 410 with the first stored version | live diff against the official stream, fuzzed by requests |
+| Core API stream route (N10a, fork) | clients of the Core API (loopback by default) | page size 1–1000 and a byte cap; pruned history answers 410 with the first stored version | handler tests in the fork (`stream_ledger_transactions_tests.rs`: page size 1–1000, byte cap, 410 below the prune floor); pages compared with the official stream on mainnet |
 | ledger database (fork) | the node | write-ahead log kept where the official build replays it, so either build can open the other's database without losing writes; radixd also moves logs an earlier fork build left in `state_manager/wal` back before each start and snapshot | RocksDB interoperability tests (fork), integration (`tests/wal_layout.rs`) |
 
 Not exposed in F1: no listener on a public interface by default, no remote MCP, no iroh. Dangerous
@@ -122,6 +122,15 @@ F2 adds radixd's own index of the ledger and a Gateway-compatible HTTP API serve
   API's read threads (`[index] api_read_threads`, half of the machine's cores by default), so it
   cannot take the node's CPU.
 
+## F3 added surface
+
+F3 adds a prototype of the F4 history export, run by hand.
+
+| Input | Who controls it | Handling | Tests |
+|---|---|---|---|
+| `export run\|verify` (prototype): N10a pages from `--core-api` | whatever answers at that URL | body capped at 2 GiB, 120 s per request; each page parsed and checked to start where asked, without gaps, with hex fields | fuzz (`history-export/src/fuzz_tests.rs`), unit |
+| `export run\|verify`: `manifest.json` and segment files in `--out` | whoever can write that directory (the operator) | manifest parsed by `serde_json`, segments only added in order; `verify` reads a segment only after its size and SHA-256 match the manifest, because the parquet reader panics on some damaged files (parquet 60.2), so a hostile directory is out of scope until F4 | fuzz (mutated manifests; mutated segments reported as changed), unit |
+
 ## Fuzzing
 
 The attacker-controlled parsers are fuzzed by deterministic mutation tests that run in every QA
@@ -132,7 +141,7 @@ promise. Covered in F1: `radixd.toml` and its overrides, the MCP JSON-RPC handle
 request line, the snapshot manifest and archive listing, the Core API tip and the release JSON.
 F2 adds the N10a pages (`ledger-source`), the receipts and the substates and events inside them
 (`ingest`), and the request bodies of the Gateway-compatible API (`api-compat`, 1 000 000 cases
-checked in 33 s).
+checked in 33 s). F3 adds the `export` pages, manifest and segments (`history-export`).
 
 Coverage-guided `cargo-fuzz` (libFuzzer) needs a nightly toolchain and is not hermetic, so it is
 not a gate of every QA pass. It runs beside the mutation tests for the parsers of larger, binary

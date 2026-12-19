@@ -29,12 +29,12 @@ the computed ones too, with what the code uses for a minimal `full` and `validat
 | `node_type` | `validator` (consensus only) or `full`. | required |
 | `public_http` | Opens the Gateway-compatible API to the network. No effect yet. | `false` |
 
-## `[index]`: the node's own indices and the Gateway-compatible API
+## `[index]`: radixd's index and the Gateway-compatible API
 
 | Key | What it does | Default |
 |---|---|---|
-| `index.enabled` | Keeps the indices and serves the API. | `true` for `full`, `false` for `validator` |
-| `index.dir` | Where the indices live. | `/var/lib/radixd/index` |
+| `index.enabled` | Keeps the index and serves the API. | `true` for `full`, `false` for `validator` |
+| `index.dir` | Where the index lives. | `/var/lib/radixd/index` |
 | `index.api_bind` | `IP:port` the API listens on. Loopback only: any other address is refused. | `127.0.0.1:5208` |
 | `index.api_hosts` | `Host` names the API answers besides this machine's own; `"*"` answers any. | none |
 | `index.api_read_threads` | Most threads the API reads the index on, 1 to `512`. | half of this machine's cores, at least 1 |

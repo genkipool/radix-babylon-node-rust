@@ -26,6 +26,7 @@
 | Core API | The Java node's internal HTTP API. radixd reads the ledger through it. |
 | N10a stream | The fork's Core API route `/core/stream/ledger-transactions`: the ledger as pages of transactions, receipts and proofs, read from the node's own tables. |
 | index | radixd's RocksDB database of the rows the API needs, built from verified ledger pages. |
+| node indexes | The Java node's own optional ledger indexes (`init --indexes=on\|off`): the execution and account indexes. Not radixd's index. |
 | seed | Filling an empty index from the node's own database at its current version, instead of replaying the ledger from genesis. |
 | state version | The ledger's position: it grows by one with each committed transaction. |
 | receipt | What a committed transaction did: fees, balance changes, created and changed entities. Stored by the node in SBOR. |
@@ -39,7 +40,7 @@
 | column family | A named table inside one RocksDB database; the node's database and the index each have several. |
 | secondary instance | A read-only RocksDB opening of a database another process is writing, catching up from its write-ahead log; the seed reads the node's database this way. |
 | audit log | `/var/lib/radixd/admin-audit.jsonl`: one line per admin action, written before the action runs. |
-| MCP | Model Context Protocol: the way an AI agent calls tools. `radixd mcp` offers the node's reads and actions to an agent the operator starts. |
+| MCP | Model Context Protocol: the way an AI agent calls tools. `radix-cli mcp` offers the node's reads and actions to an agent the operator starts. |
 | iroh | A peer-to-peer connection library (QUIC, hole punching, relays) planned for access without certificates or open ports (F5, F14). |
 | AppCDS | Java's application class-data sharing: a saved archive of loaded classes that makes the JVM start faster (`[java] class_data_archive`). |
 | Kestrel | The web server of the official Gateway (ASP.NET Core); radixd copies its connection timers. |

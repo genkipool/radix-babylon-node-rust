@@ -9,7 +9,7 @@ muestra el resultado, estas páginas, los motivos.
 | N.º | Decisión | Estado |
 |---|---|---|
 | [0001](0001-one-binary.es.md) | Un binario con dos nombres: `radixd` y `radix-cli` | Aceptada |
-| [0002](0002-java-node-as-child.es.md) | En el Bloque A, el nodo Java oficial corre como proceso hijo | Aceptada |
+| [0002](0002-java-node-as-child.es.md) | En el Bloque A, el nodo Java corre como proceso hijo | Aceptada |
 | [0003](0003-n10a-stream.es.md) | El ledger se lee de las tablas del propio nodo (stream N10a) | Aceptada |
 | [0004](0004-own-rocksdb-index.es.md) | radixd guarda su propio índice en RocksDB, no en PostgreSQL | Aceptada |
 | [0005](0005-seed-from-node-db.es.md) | Un índice vacío se siembra desde la base del nodo | Aceptada |

@@ -32,10 +32,12 @@ KEY_OF = {
 # The official node's own API ports (RadixNodeModule.java at v1.4.0.0): Core, System, Prometheus,
 # Engine State. radixd reads them from the node's .config, not from defaults.rs.
 JAVA_PORTS = {"3333", "3334", "3335", "3336"}
+# The node's gossip listener, the one address meant for the network (same file, same tag).
+JAVA_LISTENERS = {"0.0.0.0:30000"}
 STRUCT = re.compile(r"pub struct (\w+) \{(.*?)\n\}", re.S)
 FIELD = re.compile(r"^\s*pub (\w+): ([\w<>, ]+),", re.M)
 CONST = re.compile(r"pub(?:\(crate\))? const (\w+): [\w&' ]+ = \"?([^\";]*)\"?;")
-QUOTED = re.compile(r"127\.0\.0\.1:\d+|/(?:var/lib|run|etc)/radixd[^\s`)|<\"']*")
+QUOTED = re.compile(r"(?:127\.0\.0\.1|localhost|0\.0\.0\.0):\d+|/(?:var/lib|run|etc)/radixd[^\s`)|<\"']*")
 
 def keys(model):
     """Every key of the file, dotted, read from the structs reachable from `Config`."""
@@ -79,7 +81,7 @@ def drift(model, constants, pages, quoting):
             if row and f"`{value}`" not in row:
                 found.append(f"{path}: row {KEY_OF[name]} does not show {name} = `{value}`")
     known = {v for v in constants.values() if "/" in v or ":" in v}
-    known |= {f"127.0.0.1:{p}" for p in JAVA_PORTS}
+    known |= {f"127.0.0.1:{p}" for p in JAVA_PORTS} | JAVA_LISTENERS
     for path, page in sorted(quoting.items()):
         for n, line in enumerate(page.splitlines(), 1):
             for quoted in QUOTED.findall(line):
@@ -125,6 +127,8 @@ def self_test():
             "unknown port quoted": run(p=page.replace("3334", "3339")),
             "unknown path quoted": run(p=page + "Logs in `/var/lib/radixd/logs`.\n"),
             "part of a port quoted": run(p=page + "API on `127.0.0.1:52`.\n"),
+            "localhost port quoted": run(p=page + "API on `localhost:5209`.\n"),
+            "open port quoted": run(p=page + "Gossip on `0.0.0.0:30001`.\n"),
             "part of a path quoted": run(p=page + "Index in `/var/lib/radixd/ind`.\n"),
         }
     finally:
