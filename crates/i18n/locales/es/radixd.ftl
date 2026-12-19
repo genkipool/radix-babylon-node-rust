@@ -149,7 +149,7 @@ run-class-data-off = No se usa el archivo de datos de clases { $path }: su direc
 import-header =
     radixd.toml creado por "radix-cli import" a partir de { $unit }. No se ha cambiado nada de la instalación anterior.
     Guárdalo como /etc/radixd/radixd.toml, instala la unidad y cambia de servicio. El servicio viejo se para primero, para que nunca haya dos procesos con la misma clave:
-      sudo radixd systemd unit --user={ $user } /etc/radixd/radixd.toml | sudo tee /etc/systemd/system/radixd.service
+      sudo radix-cli systemd unit --user={ $user } /etc/radixd/radixd.toml | sudo tee /etc/systemd/system/radixd.service
       sudo systemctl daemon-reload
       sudo systemctl disable --now { $old } && sudo systemctl enable --now radixd
     Para volver atrás:
@@ -157,7 +157,7 @@ import-header =
 import-header-second =
     radixd.toml de { $type } creado por "radix-cli import" a partir de { $unit }, para correr junto al nodo que ya está en /etc/radixd/radixd.toml, uno cada vez. No se ha cambiado nada de la instalación antigua.
     Guárdalo como /etc/radixd/{ $type }.toml e instala su unidad, que para radixd.service antes de arrancar (Conflicts=):
-      sudo radixd systemd unit --user={ $user } /etc/radixd/{ $type }.toml | sudo tee /etc/systemd/system/radixd-{ $type }.service
+      sudo radix-cli systemd unit --user={ $user } /etc/radixd/{ $type }.toml | sudo tee /etc/systemd/system/radixd-{ $type }.service
       sudo systemctl daemon-reload
       sudo systemctl disable --now { $old }
     { $old } sigue instalado pero ya no arranca. Para usar este nodo en lugar del primero: radix-cli systemd start --type={ $type }

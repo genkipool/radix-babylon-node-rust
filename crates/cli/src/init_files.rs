@@ -98,6 +98,9 @@ pub(crate) struct InitSpec {
     pub(crate) indexes: bool,
     /// The ledger of the other node type installed on this machine, when this node shares it.
     pub(crate) shared: Option<SharedLedger>,
+    /// The distribution is an official release (`--version`): it lacks the fork's history
+    /// stream, so it cannot feed the index.
+    pub(crate) official: bool,
 }
 
 /// The ledger of a node already installed on this machine, which a node of the other type shares:
@@ -216,12 +219,21 @@ pub(crate) fn environment(spec: &InitSpec) -> String {
 }
 
 /// `radixd.toml` pointing at the other files and at the keystore password credential, or saying
-/// the password is typed at each start when there is none.
+/// the password is typed at each start when there is none. A full node on an official release
+/// gets its index turned off: the release cannot feed it, so the index would seed for hours and
+/// then never follow.
 pub(crate) fn radixd_toml(spec: &InitSpec, credential: Option<&str>) -> String {
     let password = credential.map_or_else(
         || "keystore_password_prompt = true\n".to_owned(),
         |c| format!("keystore_password_credential = \"{c}\"\n"),
     );
+    let index = if spec.official && spec.node_type == InitType::Full {
+        "\n[index]\n\
+         # An official release cannot feed the index: it lacks the fork's history stream.\n\
+         enabled = false\n"
+    } else {
+        ""
+    };
     format!(
         "# Written by `radix-cli init`.\n\
          schema_version = 1\n\
@@ -234,7 +246,7 @@ pub(crate) fn radixd_toml(spec: &InitSpec, credential: Option<&str>) -> String {
          environment_file = \"{env}\"\n\
          working_dir = \"{dir}\"\n\
          class_data_archive = \"{CLASS_DATA_ARCHIVE}\"\n\
-         {password}",
+         {password}{index}",
         net = spec.network.label(),
         kind = spec.node_type.label(),
         dist = spec.dist,

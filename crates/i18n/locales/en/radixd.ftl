@@ -149,7 +149,7 @@ run-class-data-off = The class data archive { $path } is not used: its directory
 import-header =
     radixd.toml made by "radix-cli import" from { $unit }. Nothing of the old installation was changed.
     Save it as /etc/radixd/radixd.toml, then install the unit and switch services. The old service stops first, so two processes never run the same key:
-      sudo radixd systemd unit --user={ $user } /etc/radixd/radixd.toml | sudo tee /etc/systemd/system/radixd.service
+      sudo radix-cli systemd unit --user={ $user } /etc/radixd/radixd.toml | sudo tee /etc/systemd/system/radixd.service
       sudo systemctl daemon-reload
       sudo systemctl disable --now { $old } && sudo systemctl enable --now radixd
     To go back:
@@ -157,7 +157,7 @@ import-header =
 import-header-second =
     { $type } radixd.toml made by "radix-cli import" from { $unit }, to run beside the node already in /etc/radixd/radixd.toml, one at a time. Nothing of the old installation was changed.
     Save it as /etc/radixd/{ $type }.toml and install its unit, which stops radixd.service before it starts (Conflicts=):
-      sudo radixd systemd unit --user={ $user } /etc/radixd/{ $type }.toml | sudo tee /etc/systemd/system/radixd-{ $type }.service
+      sudo radix-cli systemd unit --user={ $user } /etc/radixd/{ $type }.toml | sudo tee /etc/systemd/system/radixd-{ $type }.service
       sudo systemctl daemon-reload
       sudo systemctl disable --now { $old }
     { $old } stays installed but no longer starts. To run this node instead of the first: radix-cli systemd start --type={ $type }

@@ -19,7 +19,9 @@ mod writer;
 
 pub use manifest::{Manifest, SegmentEntry};
 pub use page::{LedgerPages, Page, PageError, Row, decode_page};
-pub use verify::{Finding, read_rows, verify};
+#[cfg(test)]
+pub(crate) use verify::read_rows;
+pub use verify::{Finding, verify};
 pub use writer::{SegmentWriter, WriteError};
 
 /// Versions per segment file.
@@ -110,5 +112,7 @@ pub fn export_segment(
     }))
 }
 
+#[cfg(test)]
+mod fuzz_tests;
 #[cfg(test)]
 mod tests;

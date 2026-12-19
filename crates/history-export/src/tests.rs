@@ -3,7 +3,7 @@ use std::cell::Cell;
 use super::*;
 
 /// A node holding versions 1..=top, each row's bytes derived from its version.
-struct FakeNode {
+pub(crate) struct FakeNode {
     top: u64,
     calls: Cell<u32>,
 }
@@ -12,9 +12,16 @@ fn hex_of(v: u64, tag: u8) -> String {
     hex::encode([tag, (v % 251) as u8, (v / 251 % 251) as u8])
 }
 
-impl LedgerPages for FakeNode {
-    fn page(&self, from: u64, limit: u32) -> Result<Page, PageError> {
-        self.calls.set(self.calls.get() + 1);
+impl FakeNode {
+    pub(crate) fn new(top: u64) -> Self {
+        Self {
+            top,
+            calls: Cell::new(0),
+        }
+    }
+
+    /// The JSON the node would answer for up to `limit` versions from `from`.
+    pub(crate) fn body(&self, from: u64, limit: u32) -> String {
         let last = (from + u64::from(limit) - 1).min(self.top);
         let items: Vec<String> = (from..=last)
             .map(|v| {
@@ -31,11 +38,18 @@ impl LedgerPages for FakeNode {
         } else {
             "null".into()
         };
-        Page::parse(&format!(
+        format!(
             r#"{{"from_state_version":{from},"max_ledger_state_version":{},"next_state_version":{next},"transactions":[{}]}}"#,
             self.top,
             items.join(",")
-        ))
+        )
+    }
+}
+
+impl LedgerPages for FakeNode {
+    fn page(&self, from: u64, limit: u32) -> Result<Page, PageError> {
+        self.calls.set(self.calls.get() + 1);
+        Page::parse(&self.body(from, limit))
     }
 }
 
@@ -155,7 +169,7 @@ fn the_manifest_only_grows_in_order_and_round_trips() {
     assert!(Manifest::parse("{}").is_err());
 }
 
-fn exported(top: u64) -> (tempfile::TempDir, Manifest, FakeNode) {
+pub(crate) fn exported(top: u64) -> (tempfile::TempDir, Manifest, FakeNode) {
     let dir = tempfile::tempdir().unwrap();
     let node = FakeNode {
         top,
@@ -287,7 +301,7 @@ fn verify_finds_a_segment_whose_versions_are_not_its_own() {
     assert!(read_rows(&dir.path().join("missing")).is_err());
 }
 
-fn segment(index: u64, first: u64, last: u64) -> SegmentEntry {
+pub(crate) fn segment(index: u64, first: u64, last: u64) -> SegmentEntry {
     SegmentEntry {
         index,
         first_version: first,

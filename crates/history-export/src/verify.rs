@@ -46,11 +46,14 @@ pub enum Finding {
     },
 }
 
-/// Reads every row of a segment file.
+/// Reads every row of a segment file. Tests only: the parquet reader panics on some damaged
+/// files (parquet 60.2), so `verify` parses a segment only once its size and SHA-256 match the
+/// manifest.
 ///
 /// # Errors
 /// When the file cannot be read as a segment.
-pub fn read_rows(path: &Path) -> Result<Vec<Row>, String> {
+#[cfg(test)]
+pub(crate) fn read_rows(path: &Path) -> Result<Vec<Row>, String> {
     let mut rows = Vec::new();
     for_each_row(path, |row| rows.push(row))?;
     Ok(rows)

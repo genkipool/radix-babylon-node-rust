@@ -39,7 +39,7 @@ fn the_validator_is_found_and_imported_beside_the_full_node() {
     );
     for step in [
         "Save it as /etc/radixd/validator.toml",
-        "sudo radixd systemd unit --user=radixdlt /etc/radixd/validator.toml | sudo tee /etc/systemd/system/radixd-validator.service",
+        "sudo radix-cli systemd unit --user=radixdlt /etc/radixd/validator.toml | sudo tee /etc/systemd/system/radixd-validator.service",
         "sudo systemctl disable --now radixdlt_babylon_validator.service",
         "radix-cli systemd start --type=validator",
     ] {

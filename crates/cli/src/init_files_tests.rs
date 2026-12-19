@@ -9,6 +9,7 @@ fn spec(network: InitNetwork, node_type: InitType) -> InitSpec {
         host_ip: None,
         indexes: true,
         shared: None,
+        official: false,
     }
 }
 
@@ -171,4 +172,22 @@ fn radixd_toml_is_valid_and_points_at_the_files() {
         config.java.keystore_password_credential.as_deref(),
         Some("/srv/radixd/keystore-password.cred")
     );
+}
+
+#[test]
+fn an_official_release_turns_a_full_nodes_index_off() {
+    let enabled = |node_type, official| {
+        let s = InitSpec {
+            official,
+            ..spec(InitNetwork::Stokenet, node_type)
+        };
+        let text = radixd_toml(&s, Some("/srv/radixd/keystore-password.cred"));
+        let checked = radixd_config::check(&text, std::iter::empty::<(&str, &str)>()).unwrap();
+        assert!(checked.warnings.is_empty(), "{:?}", checked.warnings);
+        checked.config.index_enabled()
+    };
+    assert!(!enabled(InitType::Full, true));
+    assert!(enabled(InitType::Full, false));
+    assert!(!enabled(InitType::Validator, true));
+    assert!(!enabled(InitType::Validator, false));
 }

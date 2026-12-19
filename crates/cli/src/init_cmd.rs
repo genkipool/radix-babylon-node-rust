@@ -95,6 +95,7 @@ fn init_args(args: &[&str]) -> Option<InitArgs> {
         host_ip: host_ip.filter(|h| !h.is_empty()),
         indexes: indexes?,
         shared: None,
+        official: version.is_some(),
     };
     let tpm2 = match (tpm2_asked, spec.node_type) {
         (true, _) => Tpm2::Required,
