@@ -30,7 +30,12 @@ fn node_that_counts(dir: &Path) {
 struct Service(Child);
 
 impl Drop for Service {
+    /// A child already reaped (`stop_service` waits for it) is left alone, so no pid the system
+    /// reused is ever signalled.
     fn drop(&mut self) {
+        if !matches!(self.0.try_wait(), Ok(None)) {
+            return;
+        }
         let pid = rustix::process::Pid::from_child(&self.0);
         let _ = rustix::process::kill_process(pid, rustix::process::Signal::TERM);
         let _ = self.0.wait();
