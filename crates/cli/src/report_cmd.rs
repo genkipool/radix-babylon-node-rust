@@ -90,8 +90,7 @@ pub(crate) fn report_text(
     let node = checked
         .config
         .java
-        .config_file
-        .as_deref()
+        .config_file()
         .and_then(|p| host.read(p).ok())
         .map(|t| read_properties(&t));
     let metrics = node.map(|n| n.metrics_url()).and_then(|url| host.get(&url));

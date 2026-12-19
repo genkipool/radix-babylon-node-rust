@@ -237,8 +237,8 @@ fn serve(path: Option<&OsString>, catalog: &Catalog) -> Outcome {
         Ok(checked) => checked,
         Err(refused) => return refused,
     };
-    let env_text = match checked.config.java.environment_file.as_deref() {
-        Some(file) if !file.is_empty() => match read_file(file) {
+    let env_text = match checked.config.java.environment_file() {
+        Some(file) => match read_file(file) {
             Ok(text) => Some(text),
             Err(e) => {
                 return refuse(catalog.text(e.message_id(), &[("path", Arg::Text(file))]));
@@ -273,7 +273,7 @@ fn serve(path: Option<&OsString>, catalog: &Catalog) -> Outcome {
             if let Err(text) = handed {
                 return refuse(text);
             }
-            if let Some(archive) = checked.config.java.class_data_archive.as_deref() {
+            if let Some(archive) = checked.config.java.class_data_archive() {
                 class_data_fs::prepare(archive, &mut launch, catalog);
             }
             shell::run(&launch, &checked.config, &path, catalog)

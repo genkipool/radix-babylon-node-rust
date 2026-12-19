@@ -62,9 +62,16 @@ pub(crate) fn first_node(
     if first_type == node_type {
         return Err(taken());
     }
-    let non_empty = |v: &Option<String>| v.clone().filter(|s| !s.is_empty());
-    let node_file = non_empty(&config.java.config_file).ok_or_else(taken)?;
-    let dir = non_empty(&config.java.working_dir).ok_or_else(taken)?;
+    let node_file = config
+        .java
+        .config_file()
+        .map(str::to_owned)
+        .ok_or_else(taken)?;
+    let dir = config
+        .java
+        .working_dir()
+        .map(str::to_owned)
+        .ok_or_else(taken)?;
     let node_text = host
         .read(&node_file)
         .map_err(|e| (e.message_id(), "path", node_file.clone()))?;

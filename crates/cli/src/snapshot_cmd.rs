@@ -48,7 +48,18 @@ impl Target {
             fail(exit::USAGE, catalog, "snapshot-not-a-service", &args)
         })?;
         let config = load_config(path, vars, catalog, &|p| host.read(p))?.config;
-        let node_path = config.java.config_file.clone().unwrap_or_default();
+        let node_path = config
+            .java
+            .config_file()
+            .map(str::to_owned)
+            .ok_or_else(|| {
+                fail(
+                    exit::CRITICAL,
+                    catalog,
+                    "snapshot-no-node-config",
+                    &[("path", Arg::Text(path))],
+                )
+            })?;
         let node_text = host.read(&node_path).map_err(|e| {
             let args = [("path", Arg::Text(&node_path))];
             fail(exit::CRITICAL, catalog, e.message_id(), &args)

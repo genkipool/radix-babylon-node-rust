@@ -52,9 +52,9 @@ pub(crate) fn gather(
 ) -> Result<Storage, Outcome> {
     let checked = load_config(path, vars, catalog, &|p| host.read(p))?;
     let java = &checked.config.java;
-    let read = |p: &Option<String>| p.as_deref().and_then(|p| host.read(p).ok());
-    let ledger = read(&java.config_file).and_then(|t| read_properties(&t).db_location);
-    let status_file = status_file(ledger.as_deref(), read(&java.environment_file).as_deref());
+    let read = |p: Option<&str>| p.and_then(|p| host.read(p).ok());
+    let ledger = read(java.config_file()).and_then(|t| read_properties(&t).db_location);
+    let status_file = status_file(ledger.as_deref(), read(java.environment_file()).as_deref());
     let pruning = status_file
         .as_deref()
         .and_then(|p| host.read(p).ok())
