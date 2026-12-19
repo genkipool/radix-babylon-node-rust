@@ -200,3 +200,25 @@ fn indexes_are_on_by_default_and_can_be_turned_off_but_not_against_a_shared_ledg
     let out = init("b", &[args[0], args[1], args[2], "--indexes=on"], &es, &h);
     assert_eq!(out.code, exit::OK, "{out:?}");
 }
+
+#[test]
+fn a_second_node_from_a_version_takes_the_release_in_the_first_nodes_folder() {
+    let h = full_first();
+    let dist = "/srv/radixdlt/dist/v1.4.0.0";
+    h.files
+        .borrow_mut()
+        .insert(format!("{dist}/bin/core"), Ok("#!/bin/sh\n".to_owned()));
+    h.modes
+        .borrow_mut()
+        .insert(format!("{dist}/libcorerust.so"), 0o644);
+    let es = Catalog::new(Lang::Es).unwrap();
+    let args = [
+        "--network=mainnet",
+        "--type=validator",
+        "--version=v1.4.0.0",
+    ];
+    let out = init("b", &args, &es, &h);
+    assert_eq!(out.code, exit::OK, "{out:?}");
+    let toml = h.get("/etc/radixd/validator.toml");
+    assert!(toml.contains(&format!("dist_dir = \"{dist}\"")), "{toml}");
+}

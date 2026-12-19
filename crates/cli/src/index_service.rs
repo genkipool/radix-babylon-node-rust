@@ -362,3 +362,20 @@ mod seed;
 #[cfg(test)]
 #[path = "index_service_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod definition_tests {
+    use super::*;
+
+    #[test]
+    fn each_network_reads_with_its_own_definition() {
+        for (network, id) in [
+            (Network::Mainnet, 1),
+            (Network::Stokenet, 2),
+            (Network::Localnet, 240),
+        ] {
+            let (found, name) = definition(network);
+            assert_eq!((found.id, name), (id, network.name()));
+        }
+    }
+}
