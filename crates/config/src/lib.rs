@@ -149,13 +149,22 @@ fn check_with(text: &str, env: &[(&str, &str)]) -> Result<Checked, ConfigError> 
             found: config.schema_version,
         });
     }
+    let refuse = |key: &str| ConfigError::BadValue {
+        key: Some(key.to_owned()),
+        origin: origins.get(key).copied(),
+    };
     if !is_loopback_bind(config.metrics_bind()) {
-        let key = "metrics.bind".to_owned();
-        let origin = origins.get(&key).copied();
-        return Err(ConfigError::BadValue {
-            key: Some(key),
-            origin,
-        });
+        return Err(refuse("metrics.bind"));
+    }
+    // A password kept as a credential and one typed at each start would both reach the unit.
+    let java = &config.java;
+    if java.keystore_password_prompt == Some(true)
+        && java
+            .keystore_password_credential
+            .as_deref()
+            .is_some_and(|c| !c.is_empty())
+    {
+        return Err(refuse("java.keystore_password_prompt"));
     }
     let warnings = warnings::collect(&config);
     Ok(Checked {
@@ -237,6 +246,8 @@ mod accessor_tests;
 mod edit_tests;
 #[cfg(test)]
 mod fuzz_tests;
+#[cfg(test)]
+mod keystore_tests;
 #[cfg(test)]
 mod metrics_tests;
 #[cfg(test)]
