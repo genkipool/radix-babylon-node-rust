@@ -2,8 +2,9 @@
 //! clients read today (models of `babylon-gateway`, checked against recorded answers and the
 //! live Gateway).
 //!
-//! [`model`] holds the answers' shapes; each route has a module that builds its answer from
-//! the index without I/O beyond reading it, so the HTTP layer only parses and serialises.
+//! The `model` module holds the answers' shapes; each route has a module that builds its answer
+//! from the index without I/O beyond reading it, so the HTTP layer only parses and serialises.
+#![warn(missing_docs)]
 
 pub(crate) mod account_rules;
 pub(crate) mod at_ledger;
@@ -41,3 +42,4 @@ pub(crate) mod vault_details;
 pub use fungibles::{FungiblesError, FungiblesRequest, fungibles_page, page_from_rows};
 pub use ledger::{LedgerStateError, iso_millis, ledger_state, ledger_state_at};
 pub use model::LedgerState;
+pub use nf_data::DataError;

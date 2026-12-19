@@ -210,7 +210,7 @@ pub fn decode_nf_order_value(value: &[u8]) -> Option<(bool, &[u8])> {
     Some((*held != 0, id))
 }
 
-/// A [`Table::Substate`] key: `node ‖ partition ‖ key ‖ version`.
+/// A [`crate::Table::Substate`] key: `node ‖ partition ‖ key ‖ version`.
 #[must_use]
 pub fn substate_key(node: &[u8], partition: u8, key: &[u8], version: u64) -> Vec<u8> {
     [node, &[partition], key, &version.to_be_bytes()].concat()

@@ -5,6 +5,7 @@
 //! [`rules`] turns the node's rows into the indexer's rows without I/O; [`node_db`] reads the
 //! node's RocksDB as a read-only secondary instance (the node keeps running); [`seed`] drives
 //! both into a [`Store`].
+#![warn(missing_docs)]
 
 pub mod node_db;
 pub mod rules;

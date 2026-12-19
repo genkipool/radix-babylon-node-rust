@@ -92,8 +92,8 @@ fn unname_elements(json: &mut serde_json::Value) {
 #[path = "sbor_json_tests.rs"]
 mod tests;
 
-/// A `key_json` as the Gateway reads it (the model [`crate::newtonsoft`] gives, with the C#
-/// SDK's names and conversions), encoded to SBOR as the toolkit's
+/// A `key_json` as the Gateway reads it (the model this crate's `newtonsoft` module gives, with
+/// the C# SDK's names and conversions), encoded to SBOR as the toolkit's
 /// `ScryptoSborEncodeStringRepresentation` does: the model's JSON read as its
 /// `ProgrammaticScryptoValue`, refused when its addresses name more than one network, and
 /// `scrypto_encode`d. `None` where the toolkit fails, which the Gateway takes as no key.

@@ -192,7 +192,7 @@ impl Pipeline {
     }
 
     /// Keeps the rounds and histories of the last `window` versions behind the cursor (`None`:
-    /// all of them). See [`crate::prune`].
+    /// all of them). The pruning itself is in this crate's `prune` module.
     #[must_use]
     pub const fn with_round_window(mut self, window: Option<u64>) -> Self {
         self.round_window = window;

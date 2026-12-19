@@ -2,6 +2,7 @@
 //! downloads and checks pages ahead; the caller's thread verifies, indexes and commits them in
 //! order, so the network and the work overlap. Every page is checked before it is used, and a
 //! refused page stops the sync instead of being skipped.
+#![warn(missing_docs)]
 
 use std::sync::mpsc;
 use std::time::{Duration, Instant};

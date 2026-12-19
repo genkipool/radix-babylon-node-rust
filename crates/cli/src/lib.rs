@@ -3,6 +3,7 @@
 //! Decisions only: the caller hands in the raw arguments, the raw environment and a way to read a
 //! file, and prints what comes back. Every command is therefore testable without a machine, and
 //! every word printed comes from the catalogs.
+#![warn(missing_docs)]
 #![deny(clippy::pedantic)]
 
 use std::ffi::OsString;

@@ -9,6 +9,7 @@
 //!
 //! Errors and warnings are codes with their data; the words a person reads come from the
 //! catalogs (`radixd-i18n`). `Display` exists for logs only, which are English.
+#![warn(missing_docs)]
 #![deny(clippy::pedantic)]
 
 mod edit;

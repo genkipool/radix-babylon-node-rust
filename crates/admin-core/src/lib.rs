@@ -6,6 +6,7 @@
 //!
 //! Versioned: every answer carries `schema`, and `--json` output is exactly the answer, so a
 //! script can rely on its fields.
+#![warn(missing_docs)]
 #![deny(clippy::pedantic)]
 
 mod host;

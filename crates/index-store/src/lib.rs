@@ -2,6 +2,7 @@
 //! changes, and is written in one atomic RocksDB write together with the cursor; every write is
 //! absolute (a key set to a value, never "add to"), so replaying a stretch leaves the tables
 //! identical, and a stretch already behind the cursor is skipped.
+#![warn(missing_docs)]
 
 mod batch;
 mod store;

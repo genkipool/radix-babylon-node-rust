@@ -1,5 +1,6 @@
 //! The indexer's rules: a stretch of verified receipts becomes one [`Batch`] of absolute writes.
 //! The ancestry it learns is written too, so the tables alone are enough to carry on.
+#![warn(missing_docs)]
 
 mod account_rules;
 mod lockers;

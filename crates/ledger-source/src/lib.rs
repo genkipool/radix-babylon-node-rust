@@ -6,6 +6,7 @@
 //! they were asked for, follow each other without a gap, stay under the ledger's top, and say
 //! where the next page starts exactly when one is left. The bytes are canonical SBOR, which the
 //! ingester decodes and checks against the signed proofs.
+#![warn(missing_docs)]
 
 use base64::Engine as _;
 use serde::Deserialize;

@@ -6,6 +6,7 @@
 //! Only what the chain itself holds is here (outcome, state changes, application events). What
 //! the node computes locally (fee summary, balance changes) is not on the ledger and is derived
 //! by the ingester.
+#![warn(missing_docs)]
 
 use radix_common::crypto::{Hash, hash};
 use radix_common::prelude::*;

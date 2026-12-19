@@ -1,5 +1,6 @@
 //! From a ledger receipt (as the chain holds it) to what the indexes need. Pure functions: the
 //! caller brings receipts already verified against the signed roots.
+#![warn(missing_docs)]
 
 use radix_common::prelude::*;
 use radix_engine_interface::api::ModuleId;

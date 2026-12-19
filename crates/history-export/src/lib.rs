@@ -10,6 +10,7 @@
 //! - Each file is written to a temporary name and renamed, and recorded in `manifest.json` with
 //!   its SHA-256; an interrupted run resumes at the first segment the manifest lacks.
 //! - Memory is bounded by one Parquet row group, not by the segment.
+#![warn(missing_docs)]
 
 mod manifest;
 mod page;

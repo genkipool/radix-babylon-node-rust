@@ -2,6 +2,7 @@
 //! (`testdata/mainnet/`, zstd-compressed JSON cut by `scripts/testdata/mainnet-corpus.py`) so the
 //! tests that need real receipts run on every `cargo test`; an environment variable points the
 //! same tests at larger data saved from a node (`scripts/qa/real-data-tests.sh`).
+#![warn(missing_docs)]
 
 use std::path::PathBuf;
 
