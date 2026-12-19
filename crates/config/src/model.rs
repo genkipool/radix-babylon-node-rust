@@ -216,8 +216,8 @@ pub struct Config {
     pub network: Network,
     /// Which node type.
     pub node_type: NodeType,
-    /// The Gateway-compatible HTTPS port: a separate question from serving over iroh, off unless
-    /// chosen (the one exception to "no API port open by default", O9).
+    /// Opens the Gateway-compatible API to the network (no effect yet: it stays on loopback). A
+    /// separate question from serving over iroh, off unless chosen (O9).
     #[serde(default)]
     pub public_http: bool,
     /// `[index]`.

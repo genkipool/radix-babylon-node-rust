@@ -25,6 +25,9 @@ usage =
       ledger snapshot create <carpeta> --yes [fichero]  empaqueta la base del nodo con un manifiesto (para el nodo mientras empaqueta)
       ledger snapshot verify <manifiesto>  comprueba un archivo con su manifiesto y que solo lleva la base
       ledger snapshot fetch --from=URL [--sha256=HEX] [--yes] [fichero]  descarga y comprueba un snapshot; con --yes, lo pone en lugar de la base
+      export run --core-api=URL --network=NOMBRE --out=DIR [--max-segments=N] [--retries=N]  escribe la historia del ledger en segmentos Parquet con un manifiesto (sigue donde se paró)
+      export verify --out=DIR [--core-api=URL --network=NOMBRE [--allow-pruning=FICHERO]] [--sample=N]  comprueba los segmentos con el manifiesto, y con el nodo si se pide
+      mcp [fichero]           servidor MCP para agentes por stdin/stdout (estado, doctor, ajustes y acciones del nodo auditadas)
 unknown-command = Orden desconocida: { $command }. Ejecuta «{ $name } help» para ver la lista.
 arg-not-text = Un argumento no es texto válido (UTF-8). No se ha hecho nada.
 env-not-text = La variable de entorno { $name } no es texto válido (UTF-8). Corrígela o quítala.
@@ -35,7 +38,7 @@ read-other = No se pudo leer { $path }.
 config-error-syntax = { $path } no es TOML válido en la línea { $line }, columna { $column }. No se ha cambiado nada; corrige el fichero y vuelve a comprobarlo.
 config-error-unknown-key = { $path } tiene una clave que esta versión no conoce: { $key }. No se ha cambiado nada; revisa cómo está escrita.
 config-error-missing-key = { $path } no fija { $key }, que no tiene valor por defecto. No se ha cambiado nada; añádela al fichero.
-config-error-bad-value = El valor de { $key } ({ $origin }) no es válido. No se ha cambiado nada; los valores aceptados están en el README.
+config-error-bad-value = El valor de { $key } ({ $origin }) no es válido. No se ha cambiado nada; los valores aceptados están en docs/CONFIGURATION.es.md.
 config-error-bad-value-unlocated = { $path } tiene un valor que no es válido. No se ha cambiado nada.
 config-error-unknown-override = La variable de entorno { $name } no corresponde a ningún ajuste. No se ha cambiado nada; corrígela o quítala.
 config-error-override-hits-value = La variable de entorno { $name } entra en un ajuste que el fichero tiene como un valor simple. No se ha cambiado nada.
@@ -50,12 +53,12 @@ config-warnings = { $count ->
 }
 warning-validator-index = Validador con índices: más disco y memoria en la máquina que no debe perder propuestas. Las consultas las atienden los nodos completos.
 warning-validator-serves-public = Validador sirviendo a otros: lecturas, vista previa y sincronización compiten con el consenso. Sírvelo desde un nodo completo.
-warning-validator-public-http = Validador con el puerto HTTPS abierto: un puerto expuesto en la máquina que no debe perder propuestas.
+warning-validator-public-http = Validador con public_http activado (aún sin efecto): cuando actúe abrirá un puerto en la máquina que no debe perder propuestas.
 warning-validator-archive = Validador con la opción Archivo: el historial completo va en un nodo completo.
 warning-validator-relay = Validador con relé: el tráfico del relé compite con el consenso.
 warning-validator-snapshots = Validador haciendo snapshots: trabajo de disco y red que compite con el consenso.
 warning-serve-without-index = Sirviendo a otros sin índices: solo se ofrecen vista previa, protocolo ligero, suscripciones y sincronización.
-warning-http-without-index = Puerto HTTPS abierto sin índices: las rutas compatibles con el Gateway no tienen qué leer.
+warning-http-without-index = public_http activado (aún sin efecto) sin índices: las rutas compatibles con el Gateway no tendrían qué leer.
 warning-destinations-unused = Hay destinos de subida, pero la opción Archivo está desactivada, así que no se sube nada.
 warning-archive-without-destination = Opción Archivo activada sin destino: el historial se queda solo en esta máquina.
 run-no-dist-dir = { $path } no dice dónde está el nodo Java: fija [java] dist_dir.

@@ -25,6 +25,9 @@ usage =
       ledger snapshot create <folder> --yes [file]  pack the node's database with a manifest (stops the node while packing)
       ledger snapshot verify <manifest>  check an archive against its manifest and that it holds only the database
       ledger snapshot fetch --from=URL [--sha256=HEX] [--yes] [file]  download and check a snapshot; with --yes, put it in place of the database
+      export run --core-api=URL --network=NAME --out=DIR [--max-segments=N] [--retries=N]  write the ledger history as Parquet segments with a manifest (resumes where it stopped)
+      export verify --out=DIR [--core-api=URL --network=NAME [--allow-pruning=FILE]] [--sample=N]  check the segments against the manifest, and against the node if asked
+      mcp [file]              MCP server for agents on stdin/stdout (status, doctor, settings and audited node actions)
 unknown-command = Unknown command: { $command }. Run "{ $name } help" for the list.
 arg-not-text = An argument is not valid text (UTF-8). Nothing was done.
 env-not-text = The environment variable { $name } is not valid text (UTF-8). Fix or unset it.
@@ -35,7 +38,7 @@ read-other = Could not read { $path }.
 config-error-syntax = { $path } is not valid TOML at line { $line }, column { $column }. Nothing was changed; fix the file and check it again.
 config-error-unknown-key = { $path } has a key this version does not know: { $key }. Nothing was changed; check its spelling.
 config-error-missing-key = { $path } does not set { $key }, which has no default. Nothing was changed; add it to the file.
-config-error-bad-value = The value of { $key } ({ $origin }) is not valid. Nothing was changed; the accepted values are listed in the README.
+config-error-bad-value = The value of { $key } ({ $origin }) is not valid. Nothing was changed; the accepted values are in docs/CONFIGURATION.md.
 config-error-bad-value-unlocated = { $path } has a value that is not valid. Nothing was changed.
 config-error-unknown-override = The environment variable { $name } names no setting. Nothing was changed; fix or unset it.
 config-error-override-hits-value = The environment variable { $name } reaches into a setting the file holds as a single value. Nothing was changed.
@@ -50,12 +53,12 @@ config-warnings = { $count ->
 }
 warning-validator-index = Validator with indices on: more disk and memory on the machine that must not miss proposals. Full nodes answer queries.
 warning-validator-serves-public = Validator serving others: reads, preview and sync compete with consensus. Serve from a full node.
-warning-validator-public-http = Validator with the HTTPS port open: an exposed port on the machine that must not miss proposals.
+warning-validator-public-http = Validator with public_http on (no effect yet): when it acts it opens a port on the machine that must not miss proposals.
 warning-validator-archive = Validator with the Archive option: full history belongs on a full node.
 warning-validator-relay = Validator running a relay: relay traffic competes with consensus.
 warning-validator-snapshots = Validator taking snapshots: disk and network work that competes with consensus.
 warning-serve-without-index = Serving others without indices: only preview, the light protocol, subscriptions and sync are offered.
-warning-http-without-index = HTTPS port open without indices: the Gateway-compatible routes have nothing to read.
+warning-http-without-index = public_http on (no effect yet) without indices: the Gateway-compatible routes would have nothing to read.
 warning-destinations-unused = Upload destinations are set but the Archive option is off, so nothing is uploaded.
 warning-archive-without-destination = Archive option on with no destination: history stays on this machine only.
 run-no-dist-dir = { $path } does not say where the Java node is: set [java] dist_dir.
