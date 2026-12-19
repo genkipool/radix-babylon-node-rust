@@ -241,13 +241,23 @@ fn a_rewritten_vault_no_account_owns_is_read_back_past_the_change_index() {
 /// The seed of the usual node, with the receipt at `corrupt` (if any) overwritten by bytes that
 /// are not a receipt and `leftover` rows already in the index (a seed cut short).
 fn seed_result(corrupt: Option<u64>, leftover: &[(Table, Vec<u8>, Vec<u8>)]) -> String {
-    let dir = tempfile::tempdir().unwrap();
     let history = History {
         vault_changed_at: vec![2],
         account_changes: Some(vec![1, 2, 3]),
         ..History::default()
     };
-    let (primary, _w) = write_node_full(&dir.path().join("node"), Some(3), false, &[], &history);
+    seed_result_of(&history, &[], corrupt, leftover)
+}
+
+/// [`seed_result`] for a node with `history` and the `extra` substates.
+pub(crate) fn seed_result_of(
+    history: &History,
+    extra: &[Substate],
+    corrupt: Option<u64>,
+    leftover: &[(Table, Vec<u8>, Vec<u8>)],
+) -> String {
+    let dir = tempfile::tempdir().unwrap();
+    let (primary, _w) = write_node_full(&dir.path().join("node"), Some(3), false, extra, history);
     if let Some(v) = corrupt {
         let receipts = primary.cf_handle(RECEIPTS).unwrap();
         primary
@@ -270,6 +280,14 @@ fn a_receipt_that_does_not_decode_stops_the_seed_naming_its_version() {
     // Read to date the vault's balance: a receipt error naming the version.
     let at_two = seed_result(Some(2), &[]);
     assert!(at_two.starts_with("Err(Rule(Receipt(\"2: "), "{at_two}");
+    // Read back past the leaf for a burn whose leaf (2) is a rewrite.
+    let burned = History {
+        burned_at: vec![1],
+        ..History::default()
+    };
+    assert_eq!(seed_result_of(&burned, &[], None, &[]), "Ok(())");
+    let found = seed_result_of(&burned, &[], Some(1), &[]);
+    assert!(found.starts_with("Err(Rule(Receipt(\"1: "), "{found}");
     // Read first while looking for the epoch start, from the tip down.
     for v in 3..=5 {
         let found = seed_result(Some(v), &[]);

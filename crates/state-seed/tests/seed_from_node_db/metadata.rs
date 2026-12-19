@@ -339,3 +339,25 @@ fn entries_created_before_their_leaf_are_read_back_to_their_creation() {
     assert_eq!(version_of(&xrd), [1]);
     assert_eq!(version_of(&account), [2, 2]);
 }
+
+#[test]
+fn a_receipt_read_back_for_a_first_sighting_that_does_not_decode_stops_the_seed() {
+    let (extra, [account, _, _]) = metadata_substates();
+    let key = |name: &str| scrypto_encode(name).unwrap();
+    // The account's "name" is created at 1, which creates no entity, and the badge's ids are
+    // minted at their leaf (2): only the scan back from the leaf reads that receipt.
+    let history = History {
+        metadata_created_at: vec![
+            (1, vec![(account, key("name"))]),
+            (2, vec![(account, key("gone"))]),
+        ],
+        minted_at: vec![(2, NF_IDS.to_vec())],
+        ..History::default()
+    };
+    assert_eq!(
+        receipts::seed_result_of(&history, &extra, None, &[]),
+        "Ok(())"
+    );
+    let found = receipts::seed_result_of(&history, &extra, Some(1), &[]);
+    assert!(found.starts_with("Err(Rule(Receipt(\"1: "), "{found}");
+}
