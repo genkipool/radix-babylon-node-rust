@@ -9,10 +9,11 @@ Estado a 2026-12-19. Leyenda: ✅ hecho · 🔄 en curso · ⏳ sin empezar.
 ## Fases
 
 El trabajo tiene dos bloques. El **Bloque A** quita la necesidad del Gateway de Radix: `radixd`
-ejecuta el nodo Java de Babylon (el oficial o el pequeño fork de este proyecto) como proceso hijo y añade el indexador, una API compatible con la del
-Gateway, la exportación del historial y el acceso P2P. El **Bloque B** sustituye después el nodo
-Java, pieza a pieza, por Rust dentro del mismo binario, sin cambiar la CLI, la configuración ni los
-datos del operador. Las dos descargas (con Java y 100 % Rust) seguirán disponibles.
+ejecuta el nodo Java de Babylon (el oficial o el pequeño fork de este proyecto) como proceso hijo y
+añade el indexador, una API compatible con la del Gateway, la exportación del historial y el acceso
+P2P. El **Bloque B** sustituye después el nodo Java, pieza a pieza, por Rust dentro del mismo
+binario, sin cambiar la CLI, la configuración ni los datos del operador. Las dos descargas (con Java
+y 100 % Rust) seguirán disponibles.
 
 Una fase solo se cierra con la QA completa (`scripts/qa/all.sh`) en verde .
 

@@ -140,7 +140,7 @@ F3 añade un prototipo de la exportación del historial de F4, que se lanza a ma
 
 | Entrada | Quién la controla | Tratamiento | Pruebas |
 |---|---|---|---|
-| `export run\|verify` (prototipo): páginas N10a de `--core-api` | quien responda en esa URL | cuerpo limitado a 2 GiB, 120 s por petición; cada página pasa las comprobaciones de la fila de seguimiento (`ledger-source`: empieza donde se pidió, sin huecos, bajo el tope anunciado, siguiente página exactamente cuando queda alguna, campos en base64; una página de una compilación anterior del nodo (hex) se nombra como tal) y no se escribe nada de una página rechazada | mutación de páginas y unitarias (`ledger-source`), fuzz de manifiestos y segmentos (`history-export/src/fuzz_tests.rs`), unitarias |
+| `export run\|verify` (prototipo): páginas N10a de `--core-api` | quien responda en esa URL | cuerpo limitado a 2 GiB, 120 s por petición; cada página pasa las comprobaciones de la fila «páginas del *stream* N10a (seguimiento)» de arriba (`ledger-source`), y no se escribe nada de una página rechazada | mutación de páginas y unitarias (`ledger-source`), fuzz de manifiestos y segmentos (`history-export/src/fuzz_tests.rs`), unitarias |
 | `export run\|verify`: `manifest.json` y segmentos en `--out` | quien pueda escribir en ese directorio (el operador) | manifest analizado con `serde_json`, segmentos añadidos solo en orden; `verify` lee un segmento solo cuando su tamaño y su SHA-256 coinciden con el manifest, porque el lector parquet entra en pánico con algunos ficheros dañados (parquet 60.2), así que un directorio hostil queda fuera del alcance hasta F4 | fuzz (manifests mutados; segmentos mutados avisados como cambiados), unitarias |
 
 ## Fuzzing
@@ -152,24 +152,25 @@ por defecto y más con `RADIXD_FUZZ_CASES`, comprobando que nada entra en pánic
 aceptado cumple sus invariantes. Cubierto en F1: `radixd.toml` y sus sobrescrituras, el manejador
 JSON-RPC de MCP, la línea de petición del socket de administración, el manifiesto y listado de
 archivos de snapshot, la punta de la Core API y el JSON de *releases*. F2 añade las páginas N10a
-(`ledger-source`), los recibos y los *substates* y eventos que contienen (`ingest`) y los cuerpos
-de petición de la API compatible con el Gateway (`api-compat`, 1 000 000 de casos comprobados en
-33 s). F3 añade las páginas, el manifest y los segmentos de `export` (`history-export`).
+(`ledger-source`), los recibos y los *substates* y eventos que contienen (`ingest`) y los cuerpos de
+petición de la API compatible con el Gateway (`api-compat`, 1 000 000 de casos comprobados en 33 s).
+F3 añade el manifiesto y los segmentos de `export` (`history-export`); sus páginas pasan por
+`ledger-source`.
 
 `cargo-fuzz` guiado por cobertura (libFuzzer) necesita una toolchain nightly y no es hermético, por
 lo que no es puerta de cada pasada de QA. Corre junto a las pruebas de mutación para los
 analizadores de entradas binarias más grandes, donde la mutación determinista cubre menos del
-espacio de entrada: `fuzz/` tiene tres objetivos de libFuzzer, que corren cada mes en CI 10 min
-cada uno y a mano con `scripts/qa/fuzz.sh`: `receipt` (el SBOR de un recibo o de sus
-identificadores, y luego cada dato que `ingest` saca de él y cada decodificador de bytes sobre cada
-*substate* que escribe), `substate` (los bytes de un *substate* directamente a esos
-decodificadores) y `page` (una página de `/stream/ledger-transactions`). Cada corpus empieza con las
-páginas reales de mainnet de `testdata/mainnet` (18 páginas, 7329 transacciones: 21 987 recibos,
-identificadores y transacciones). Primera pasada (2026-12-17, 60 s cada uno): 270 000 recibos, 4 millones de
-*substates* y 2900 páginas, sin hallazgos; un `panic!` puesto a propósito en
-`fungible_vault_amount` se encontró antes del minuto. `ingest` también corre bajo Miri
-(`scripts/qa/miri.sh`, sin comportamiento indefinido en sus pruebas que no leen el corpus zstd) y
-su aritmética de saldos bajo Kani.
+espacio de entrada: `fuzz/` tiene tres objetivos de libFuzzer, que corren cada mes en CI 10 min cada
+uno y a mano con `scripts/qa/fuzz.sh`: `receipt` (el SBOR de un recibo o de sus identificadores, y
+luego cada dato que `ingest` saca de él y cada decodificador de bytes sobre cada *substate* que
+escribe), `substate` (los bytes de un *substate* directamente a esos decodificadores) y `page` (una
+página de `/stream/ledger-transactions`). Cada corpus empieza con las páginas reales de mainnet de
+`testdata/mainnet` (18 páginas, 7329 transacciones: 21 987 recibos, identificadores y
+transacciones). Primera pasada (2026-12-17, 60 s cada uno): 270 000 recibos, 4 millones de
+*substates* y 2900 páginas, sin hallazgos; un `panic!` puesto a propósito en `fungible_vault_amount`
+se encontró antes del minuto. `ingest` también corre bajo Miri (`scripts/qa/miri.sh`, sin
+comportamiento indefinido en sus pruebas que no leen el corpus zstd) y su aritmética de saldos bajo
+Kani.
 
 ## Reglas vigentes desde ahora
 

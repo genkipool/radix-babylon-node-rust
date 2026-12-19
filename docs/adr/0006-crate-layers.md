@@ -13,7 +13,7 @@ reads disks and sockets, where it can only be tested slowly.
 
 ## Decision
 
-Every crate belongs to one layer, lowest first: base, parts, derive, index, services, app
+Every crate belongs to one layer, lowest first: base, stream, parts, derive, index, services, app
 (`scripts/qa/architecture.txt`). A crate's normal dependencies are crates of a lower layer only;
 its tests may also use its own layer. `ledger-source`, `ledger-types` and `ingest` do no I/O:
 the outside crates they use come from a closed list. The test corpus (`testdata`) is only ever a
@@ -32,6 +32,8 @@ test dependency.
   called from the Rust node in Block B.
 - A new crate must first be placed in a layer, which makes its purpose explicit.
 - Moving code between layers is a visible change to `architecture.txt`, reviewed like code.
+- `stream` (F3) holds `ledger-source` alone, below `parts`: the history export, a part, reads the
+  ledger through it, with the same page checks as the follow reader instead of a copy of them.
 
 ## How it is checked
 

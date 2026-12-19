@@ -111,7 +111,7 @@ sequenceDiagram
     A-->>C: JSON in the Gateway's shape
 ```
 
-1. `sync` asks the node for the next page from its cursor (at most 1000 transactions per page).
+1. `sync` asks the node for the next page from its cursor (at most 1,000 transactions per page).
 2. A page is used only if it starts where it was asked, has no gaps, stays under the size cap, and
    matches the proofs signed by the validators. Nothing of a refused page is kept; the refusal is
    reported (once an hour while it repeats).

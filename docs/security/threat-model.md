@@ -25,7 +25,7 @@ MCP server.
 | keystore password | the operator at each start | never stored or logged; passed to the node by environment or, with the fork, by file path: [details](#keystore-password) | unit, integration |
 | the service itself (`radix-cli systemd unit`, `init`) | a compromised node or radixd process | unprivileged user, no capabilities, read-only system: [details](#systemd-unit) | unit (`systemd_cmd_tests.rs`, `RemoveIPC` in `init_cmd_tests.rs` and `init_shared_tests.rs`), run on a lab node |
 | node `.config` and environment file | the operator | read for paths and ports only; `import` reads the unit babylon-nodecli wrote without executing it | unit |
-| Core API stream route (N10a, fork) | clients of the Core API (loopback by default) | page size 1–1000 and a byte cap; pruned history answers 410 with the first stored version | handler tests in the fork (`stream_ledger_transactions_tests.rs`: page size 1–1000, byte cap, 410 below the prune floor); pages compared with the official stream on mainnet |
+| Core API stream route (N10a, fork) | clients of the Core API (loopback by default) | page size 1–1,000 and a byte cap; pruned history answers 410 with the first stored version | handler tests in the fork (`stream_ledger_transactions_tests.rs`: page size 1–1,000, byte cap, 410 below the prune floor); pages compared with the official stream on mainnet |
 | ledger database (fork) | the node | write-ahead log kept where the official build replays it, so either build can open the other's database without losing writes; radixd also moves logs an earlier fork build left in `state_manager/wal` back before each start and snapshot | RocksDB interoperability tests (fork), integration (`tests/wal_layout.rs`) |
 
 Not exposed in F1: no listener on a public interface by default, no remote MCP, no iroh. Dangerous
@@ -102,7 +102,7 @@ F2 adds radixd's own index of the ledger and a Gateway-compatible HTTP API serve
 
 - Loopback only: any other bind address is refused when the config is checked.
 - Read-only routes over public ledger data; nothing in it writes.
-- At most 1024 connections, 64 per address other than this machine's. Local clients all share a
+- At most 1,024 connections, 64 per address other than this machine's. Local clients all share a
   loopback address, so a per-address limit there would be one limit for all of them.
 - A connection is closed after 30 s idle, and a request head must arrive whole within 30 s, as in
   Kestrel, the Gateway's server. Before, `axum::serve` set no timer, so hyper's limit was off and
@@ -128,20 +128,20 @@ F3 adds a prototype of the F4 history export, run by hand.
 
 | Input | Who controls it | Handling | Tests |
 |---|---|---|---|
-| `export run\|verify` (prototype): N10a pages from `--core-api` | whatever answers at that URL | body capped at 2 GiB, 120 s per request; each page goes through the follow row's checks (`ledger-source`: starts where asked, no gaps, under the announced top, next page exactly when one is left, base64 fields; a page from an older node build (hex) is named as such) and nothing of a refused page is written | page mutation and unit (`ledger-source`), fuzz of manifests and segments (`history-export/src/fuzz_tests.rs`), unit |
+| `export run\|verify` (prototype): N10a pages from `--core-api` | whatever answers at that URL | body capped at 2 GiB, 120 s per request; each page goes through the checks of the row "N10a stream pages (follow)" above (`ledger-source`), and nothing of a refused page is written | page mutation and unit (`ledger-source`), fuzz of manifests and segments (`history-export/src/fuzz_tests.rs`), unit |
 | `export run\|verify`: `manifest.json` and segment files in `--out` | whoever can write that directory (the operator) | manifest parsed by `serde_json`, segments only added in order; `verify` reads a segment only after its size and SHA-256 match the manifest, because the parquet reader panics on some damaged files (parquet 60.2), so a hostile directory is out of scope until F4 | fuzz (mutated manifests; mutated segments reported as changed), unit |
 
 ## Fuzzing
 
-The attacker-controlled parsers are fuzzed by deterministic mutation tests that run in every QA
-pass on the pinned stable toolchain: valid inputs mutated byte by byte (inserted JSON structure,
-path steps, odd numbers, non-ASCII), 20,000 cases per parser by default and more with
+The attacker-controlled parsers are fuzzed by deterministic mutation tests that run in every QA pass
+on the pinned stable toolchain: valid inputs mutated byte by byte (inserted JSON structure, path
+steps, odd numbers, non-ASCII), 20,000 cases per parser by default and more with
 `RADIXD_FUZZ_CASES`, each checking that nothing panics and that whatever is accepted keeps its
-promise. Covered in F1: `radixd.toml` and its overrides, the MCP JSON-RPC handler, the admin
-request line, the snapshot manifest and archive listing, the Core API tip and the release JSON.
-F2 adds the N10a pages (`ledger-source`), the receipts and the substates and events inside them
-(`ingest`), and the request bodies of the Gateway-compatible API (`api-compat`, 1,000,000 cases
-checked in 33 s). F3 adds the `export` pages, manifest and segments (`history-export`).
+promise. Covered in F1: `radixd.toml` and its overrides, the MCP JSON-RPC handler, the admin request
+line, the snapshot manifest and archive listing, the Core API tip and the release JSON. F2 adds the
+N10a pages (`ledger-source`), the receipts and the substates and events inside them (`ingest`), and
+the request bodies of the Gateway-compatible API (`api-compat`, 1,000,000 cases checked in 33 s). F3
+adds the `export` manifest and segments (`history-export`); its pages go through `ledger-source`.
 
 Coverage-guided `cargo-fuzz` (libFuzzer) needs a nightly toolchain and is not hermetic, so it is
 not a gate of every QA pass. It runs beside the mutation tests for the parsers of larger, binary

@@ -9,10 +9,10 @@ Status as of 2026-12-19. Legend: ✅ done · 🔄 in progress · ⏳ not started
 ## Phases
 
 The work has two blocks. **Block A** removes the need for the Radix Gateway: `radixd` runs the
-Babylon Java node (official, or this project's small fork) as a child process and adds the indexer, a Gateway-compatible API, history
-export and peer-to-peer access. **Block B** then replaces the Java node, piece by piece, with Rust
-inside the same binary, without changing the CLI, the configuration or the operator's data. Both
-downloads (Java-backed and pure Rust) will stay available side by side.
+Babylon Java node (official, or this project's small fork) as a child process and adds the indexer,
+a Gateway-compatible API, history export and peer-to-peer access. **Block B** then replaces the Java
+node, piece by piece, with Rust inside the same binary, without changing the CLI, the configuration
+or the operator's data. Both downloads (Java-backed and pure Rust) will stay available side by side.
 
 Every phase closes only when the full QA (`scripts/qa/all.sh`) is green.
 

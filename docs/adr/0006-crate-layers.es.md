@@ -13,7 +13,7 @@ recibo?) se mezcla con el que lee discos y sockets, donde solo se puede probar d
 
 ## Decisión
 
-Cada crate pertenece a una capa, de la más baja a la más alta: base, parts, derive, index,
+Cada crate pertenece a una capa, de la más baja a la más alta: base, stream, parts, derive, index,
 services, app (`scripts/qa/architecture.txt`). Las dependencias normales de un crate son solo
 crates de una capa inferior; sus pruebas pueden usar también su propia capa. `ledger-source`,
 `ledger-types` e `ingest` no hacen E/S: los crates externos que usan salen de una lista
@@ -32,6 +32,9 @@ cerrada. El corpus de pruebas (`testdata`) solo puede ser una dependencia de pru
   pueden llamar desde el nodo Rust del Bloque B.
 - Un crate nuevo tiene que colocarse antes en una capa, lo que deja claro para qué sirve.
 - Mover código entre capas es un cambio visible en `architecture.txt`, revisado como código.
+- `stream` (F3) contiene solo `ledger-source`, bajo `parts`: la exportación del historial, que es
+  una pieza de `parts`, lee el ledger a través de él, con las mismas comprobaciones de página que
+  el seguidor en vez de una copia.
 
 ## Cómo se comprueba
 
