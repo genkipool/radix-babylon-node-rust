@@ -202,61 +202,6 @@ pub(crate) type MetadataCreated = (u64, Vec<(NodeId, Vec<u8>)>);
 /// A substate: its key and value as the node stores them.
 pub(crate) type Substate = (Vec<u8>, Vec<u8>);
 
-/// `receipt` with the metadata entries `created` lists for `version` created (holding a value,
-/// unlocked: what is created does not matter to the seed, only that it is).
-pub(crate) fn creating_metadata(
-    receipt: Vec<u8>,
-    created: &[MetadataCreated],
-    version: u64,
-) -> Vec<u8> {
-    let Some((_, entries)) = created.iter().find(|(at, _)| *at == version) else {
-        return receipt;
-    };
-    let mut r = radixd_ledger_types::decode_receipt(&receipt).unwrap();
-    for (entity, key) in entries {
-        r.state_changes
-            .substate_level_changes
-            .by_node_id
-            .entry(*entity)
-            .or_insert_with(index_map_new)
-            .entry(PartitionNumber(2))
-            .or_insert_with(index_map_new)
-            .insert(
-                SubstateKey::Map(key.clone()),
-                SubstateChangeAction::Create {
-                    new: metadata_entry_bytes(Some("x"), false),
-                },
-            );
-    }
-    scrypto_encode(&VersionedLedgerTransactionReceipt::from(r)).unwrap()
-}
-
-/// A metadata entry as the engine stores it: `KeyValueEntrySubstate::V1` holding
-/// `VersionedMetadataEntry::V1(MetadataValue::String(value))` (`None`: removed), and its lock.
-pub(crate) fn metadata_entry_bytes(value: Option<&str>, locked: bool) -> Vec<u8> {
-    let unit = |d| ScryptoValue::Enum {
-        discriminator: d,
-        fields: vec![],
-    };
-    let option = value.map_or(unit(0), |v| ScryptoValue::Enum {
-        discriminator: 1,
-        fields: vec![ScryptoValue::Enum {
-            discriminator: 0,
-            fields: vec![ScryptoValue::Enum {
-                discriminator: 0,
-                fields: vec![ScryptoValue::String { value: v.into() }],
-            }],
-        }],
-    });
-    scrypto_encode(&ScryptoValue::Enum {
-        discriminator: 0,
-        fields: vec![ScryptoValue::Tuple {
-            fields: vec![option, unit(u8::from(locked))],
-        }],
-    })
-    .unwrap()
-}
-
 /// Versions 3 and 4 are round updates (epoch 7, rounds 30 and 31); the rest are not.
 pub(crate) fn raw_transaction(version: u64) -> Vec<u8> {
     match version {

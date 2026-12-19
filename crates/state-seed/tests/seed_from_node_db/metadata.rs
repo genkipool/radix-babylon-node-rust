@@ -3,7 +3,7 @@ use super::*;
 /// The metadata substates the metadata tests seed: the account's "name" (a value) and "gone"
 /// (removed, locked), the resource's "symbol", a component's removed "old"; and a vault's
 /// partition 2 entry, which is no metadata (internal nodes have no metadata module).
-fn metadata_substates() -> (Vec<Substate>, [NodeId; 3]) {
+pub(crate) fn metadata_substates() -> (Vec<Substate>, [NodeId; 3]) {
     let account = node(EntityType::GlobalAccount, 3);
     let xrd = node(EntityType::GlobalFungibleResourceManager, 1);
     let component = node(EntityType::GlobalGenericComponent, 11);
@@ -38,7 +38,7 @@ fn metadata_substates() -> (Vec<Substate>, [NodeId; 3]) {
 }
 
 /// A seeded `metadata_entry` row: key, version, value, locked.
-fn metadata_rows(store: &Store, entity: &NodeId) -> Vec<KvRow> {
+pub(crate) fn metadata_rows(store: &Store, entity: &NodeId) -> Vec<KvRow> {
     store
         .scan_prefix(Table::MetadataEntry, entity.as_bytes())
         .unwrap()
@@ -56,7 +56,9 @@ fn metadata_rows(store: &Store, entity: &NodeId) -> Vec<KvRow> {
         .collect()
 }
 
-fn seed_metadata(history: &History) -> (Store, radixd_state_seed::SeedReport, tempfile::TempDir) {
+pub(crate) fn seed_metadata(
+    history: &History,
+) -> (Store, radixd_state_seed::SeedReport, tempfile::TempDir) {
     let (extra, _) = metadata_substates();
     let dir = tempfile::tempdir().unwrap();
     let _node = write_node_full(&dir.path().join("node"), Some(3), false, &extra, history);
@@ -294,70 +296,4 @@ fn a_view_with_an_index_cache_seeds_the_same_rows() {
         (report.metadata, report.global_entities, tables)
     };
     assert_eq!(rows(None, "plain"), rows(Some(1 << 20), "cached"));
-}
-
-#[test]
-fn entries_created_before_their_leaf_are_read_back_to_their_creation() {
-    let (_, [account, xrd, component]) = metadata_substates();
-    let key = |name: &str| scrypto_encode(name).unwrap();
-    // The resource's and the component's entries are created at 1; the receipt at their leaf
-    // (2) does not write them: the scan back finds their creation and moves them there.
-    let history = History {
-        metadata_created_at: vec![
-            (1, vec![(xrd, key("symbol")), (component, key("old"))]),
-            (2, vec![(account, key("gone")), (account, key("name"))]),
-        ],
-        ..History::default()
-    };
-    let (store, report, _dir) = seed_metadata(&history);
-    let m = &report.metadata;
-    assert_eq!(
-        (
-            m.versions_confirmed,
-            m.versions_corrected,
-            m.versions_unverifiable
-        ),
-        (2, 2, 0)
-    );
-    assert_eq!((m.first_seen_known, m.first_seen_unknown), (4, 0));
-    assert_eq!(m.scan_versions, 1);
-    let first = |entity: &NodeId, name: &str| {
-        store
-            .lookup(
-                Table::MetadataKey,
-                &[entity.as_bytes(), &key(name)[..]].concat(),
-            )
-            .unwrap()
-            .and_then(|v| radixd_index_store::decode_nf_mint(&v))
-    };
-    assert_eq!(first(&xrd, "symbol"), Some((1, 0)));
-    assert_eq!(first(&component, "old"), Some((1, 1)));
-    assert_eq!(first(&account, "name"), Some((2, 1)));
-    let version_of = |entity: &NodeId| -> Vec<u64> {
-        metadata_rows(&store, entity).iter().map(|r| r.1).collect()
-    };
-    assert_eq!(version_of(&xrd), [1]);
-    assert_eq!(version_of(&account), [2, 2]);
-}
-
-#[test]
-fn a_receipt_read_back_for_a_first_sighting_that_does_not_decode_stops_the_seed() {
-    let (extra, [account, _, _]) = metadata_substates();
-    let key = |name: &str| scrypto_encode(name).unwrap();
-    // The account's "name" is created at 1, which creates no entity, and the badge's ids are
-    // minted at their leaf (2): only the scan back from the leaf reads that receipt.
-    let history = History {
-        metadata_created_at: vec![
-            (1, vec![(account, key("name"))]),
-            (2, vec![(account, key("gone"))]),
-        ],
-        minted_at: vec![(2, NF_IDS.to_vec())],
-        ..History::default()
-    };
-    assert_eq!(
-        receipts::seed_result_of(&history, &extra, None, &[]),
-        "Ok(())"
-    );
-    let found = receipts::seed_result_of(&history, &extra, Some(1), &[]);
-    assert!(found.starts_with("Err(Rule(Receipt(\"1: "), "{found}");
 }

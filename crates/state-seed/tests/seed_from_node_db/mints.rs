@@ -20,6 +20,7 @@ fn a_burn_is_located_at_its_receipt_or_read_back_to_it() {
         burned_at,
         minted_at: Vec::new(),
         metadata_created_at: Vec::new(),
+        metadata_updated_at: Vec::new(),
         data_updated_at: Vec::new(),
         vault_owned_by_component: false,
     };
@@ -125,6 +126,7 @@ fn a_mint_is_dated_by_its_receipt_or_read_back_to_it_and_counted_in_order() {
         burned_at,
         minted_at,
         metadata_created_at: Vec::new(),
+        metadata_updated_at: Vec::new(),
         ..History::default()
     };
     // #1's leaf (2) is its mint, second of that receipt's.

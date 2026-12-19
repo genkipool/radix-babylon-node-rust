@@ -28,6 +28,7 @@ fn a_leaf_version_the_receipt_confirms_is_kept() {
         burned_at: Vec::new(),
         minted_at: Vec::new(),
         metadata_created_at: Vec::new(),
+        metadata_updated_at: Vec::new(),
         data_updated_at: Vec::new(),
         vault_owned_by_component: false,
     });
@@ -47,6 +48,7 @@ fn a_rewrite_without_change_moves_back_to_the_last_real_change() {
         burned_at: Vec::new(),
         minted_at: Vec::new(),
         metadata_created_at: Vec::new(),
+        metadata_updated_at: Vec::new(),
         data_updated_at: Vec::new(),
         vault_owned_by_component: false,
     });
@@ -72,6 +74,7 @@ fn a_change_index_pointing_at_a_pruned_receipt_leaves_the_leaf_version() {
         burned_at: Vec::new(),
         minted_at: Vec::new(),
         metadata_created_at: Vec::new(),
+        metadata_updated_at: Vec::new(),
         data_updated_at: Vec::new(),
         vault_owned_by_component: false,
     });
@@ -97,6 +100,7 @@ fn a_receipt_missing_between_the_leaf_and_the_change_stops_the_walk() {
         burned_at: Vec::new(),
         minted_at: Vec::new(),
         metadata_created_at: Vec::new(),
+        metadata_updated_at: Vec::new(),
         data_updated_at: Vec::new(),
         vault_owned_by_component: false,
     };
@@ -127,6 +131,7 @@ fn without_an_account_change_index_the_receipts_are_read_back_to_the_last_real_c
         burned_at: Vec::new(),
         minted_at: Vec::new(),
         metadata_created_at: Vec::new(),
+        metadata_updated_at: Vec::new(),
         data_updated_at: Vec::new(),
         vault_owned_by_component: false,
     };
@@ -157,6 +162,7 @@ fn the_scan_stops_at_a_pruned_receipt_and_leaves_the_leaf_version() {
         burned_at: Vec::new(),
         minted_at: Vec::new(),
         metadata_created_at: Vec::new(),
+        metadata_updated_at: Vec::new(),
         data_updated_at: Vec::new(),
         vault_owned_by_component: false,
     });
@@ -256,14 +262,26 @@ pub(crate) fn seed_result_of(
     corrupt: Option<u64>,
     leftover: &[(Table, Vec<u8>, Vec<u8>)],
 ) -> String {
+    seed_result_edited(history, extra, leftover, |primary| {
+        if let Some(v) = corrupt {
+            let receipts = primary.cf_handle(RECEIPTS).unwrap();
+            primary
+                .put_cf(receipts, v.to_be_bytes(), [0xff, 1, 2])
+                .unwrap();
+        }
+    })
+}
+
+/// [`seed_result_of`] with the node's database changed by `edit` before the seed reads it.
+pub(crate) fn seed_result_edited(
+    history: &History,
+    extra: &[Substate],
+    leftover: &[(Table, Vec<u8>, Vec<u8>)],
+    edit: impl FnOnce(&DB),
+) -> String {
     let dir = tempfile::tempdir().unwrap();
     let (primary, _w) = write_node_full(&dir.path().join("node"), Some(3), false, extra, history);
-    if let Some(v) = corrupt {
-        let receipts = primary.cf_handle(RECEIPTS).unwrap();
-        primary
-            .put_cf(receipts, v.to_be_bytes(), [0xff, 1, 2])
-            .unwrap();
-    }
+    edit(&primary);
     drop(primary);
     let view = NodeDb::open_secondary(&dir.path().join("node"), &dir.path().join("sec")).unwrap();
     let store = Store::open(&dir.path().join("index"), true).unwrap();

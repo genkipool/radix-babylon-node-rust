@@ -78,3 +78,32 @@ fn an_undated_entry_falls_back_to_its_leaf_with_place_unknown() {
         (1, 1)
     );
 }
+
+#[test]
+fn a_store_that_refuses_the_order_row_fails_the_entry() {
+    use crate::chunked::CHUNK;
+    use radixd_index_store::{Batch, StoreError, Table};
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path(), false).unwrap();
+    let mut out = Chunked::new(&store);
+    // Two rows short of a chunk: the key row fills it to one short, the order row flushes it.
+    for i in 0..CHUNK - 2 {
+        out.push((Table::NfMint, i.to_be_bytes().to_vec(), Vec::new()))
+            .unwrap();
+    }
+    store.commit(&Batch::new(1, 1)).unwrap();
+    let result = write_entry(
+        &KV,
+        &[1; 40],
+        &[0; HEAD + 3],
+        UNDATED,
+        &mut out,
+        &mut Dated::default(),
+    );
+    assert!(matches!(
+        result,
+        Err(SeedFailure::Store(StoreError::AlreadyFollowing {
+            cursor: 1
+        }))
+    ));
+}

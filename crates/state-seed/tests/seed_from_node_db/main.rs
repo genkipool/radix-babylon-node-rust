@@ -54,6 +54,8 @@ mod kv;
 mod layout;
 mod lockers;
 mod metadata;
+mod metadata_builder;
+mod metadata_scan;
 mod mints;
 mod receipts;
 mod receipts_scan;
@@ -61,6 +63,7 @@ mod seed;
 mod supply;
 
 use builder::*;
+use metadata_builder::*;
 
 /// The "node": versions 1..=5 (5 is the tip, 3 ends an epoch), one account owning a fungible
 /// vault directly and a non-fungible vault through a key-value store.
@@ -95,6 +98,8 @@ struct History {
     minted_at: Vec<(u64, Vec<u64>)>,
     /// Receipts that create metadata entries (entity, key's SBOR), in that order.
     metadata_created_at: Vec<MetadataCreated>,
+    /// Receipts that update metadata entries (entity, key's SBOR): writes that create nothing.
+    metadata_updated_at: Vec<MetadataCreated>,
     /// Receipts that write the badge's id #1's data again (not a mint).
     data_updated_at: Vec<u64>,
     /// The main vault hangs from a component, not from the account: no change index covers it.
@@ -177,7 +182,12 @@ fn write_node_full(
         db.put_cf(
             cf(RECEIPTS),
             v.to_be_bytes(),
-            creating_metadata(receipt, &history.metadata_created_at, v),
+            creating_metadata(
+                receipt,
+                &history.metadata_created_at,
+                &history.metadata_updated_at,
+                v,
+            ),
         )
         .unwrap();
     }
