@@ -129,14 +129,8 @@ pub fn hand_over_password(
     catalog: &Catalog,
     read: &dyn Fn(&str) -> Result<String, crate::ReadError>,
 ) -> Result<(), String> {
-    let credential_set = java
-        .keystore_password_credential
-        .as_deref()
-        .is_some_and(|c| !c.is_empty());
+    // `radixd_config::check` refuses a credential set together with the prompt.
     if java.keystore_password_prompt == Some(true) {
-        if credential_set {
-            return Err(catalog.text("run-password-two-sources", &[("path", Arg::Text(path))]));
-        }
         let Some(file) = prompted_password_file(java, source) else {
             return Err(catalog.text("run-no-prompt", &[("path", Arg::Text(path))]));
         };
