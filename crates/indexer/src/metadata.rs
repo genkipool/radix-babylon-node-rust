@@ -6,61 +6,11 @@
 use radix_common::prelude::NodeId;
 use radixd_index_store::{
     Batch, MINT_PLACE_UNKNOWN, Table, kv_entry_value, nf_mint_order_key, nf_mint_value,
-    package_blueprint_touch_key, substate_key,
 };
-use radixd_ingest::{
-    blueprint_touches, global_entities_created, metadata_writes, storage_order_place,
-    substate_writes,
-};
-use radixd_ingest::{code_touches, original_codes};
+use radixd_ingest::{global_entities_created, metadata_writes, storage_order_place};
 use radixd_ledger_types::LedgerTransactionReceipt;
 
 use super::{IndexError, StretchState};
-
-/// One transaction's writes to the substates entity details read, each kept with its version
-/// (a deletion as an empty value).
-/// With them, the blueprints and code hashes each package's pages move first (see
-/// [`blueprint_touches`] and [`code_touches`]), and the original code written, once per hash.
-///
-/// # Errors
-/// [`IndexError::Substate`] when an original code substate does not decode.
-pub(super) fn index_substates(
-    batch: &mut Batch,
-    version: u64,
-    receipt: &LedgerTransactionReceipt,
-) -> Result<(), IndexError> {
-    for write in substate_writes(receipt) {
-        batch.put(
-            Table::Substate,
-            substate_key(write.node.as_bytes(), write.partition, &write.key, version),
-            write.value.unwrap_or_default(),
-        );
-    }
-    for (package, keys) in blueprint_touches(receipt) {
-        for (place, key) in (0u32..).zip(keys) {
-            batch.put(
-                Table::PackageBlueprintTouch,
-                package_blueprint_touch_key(package.as_bytes(), version, place),
-                key,
-            );
-        }
-    }
-    for (package, touches) in code_touches(receipt) {
-        for (place, touch) in (0u32..).zip(touches) {
-            batch.put(
-                Table::PackageCodeTouch,
-                package_blueprint_touch_key(package.as_bytes(), version, place),
-                [&touch.hash[..], &[u8::from(touch.deleted)]].concat(),
-            );
-        }
-    }
-    let codes = original_codes(receipt)
-        .map_err(|_| IndexError::Substate(version, "an original code entry".into()))?;
-    for (hash, code) in codes {
-        batch.put(Table::PackageCode, hash.to_vec(), code);
-    }
-    Ok(())
-}
 
 /// One transaction's metadata writes, and the global entities it created.
 pub(super) fn index_metadata(
@@ -130,8 +80,4 @@ pub(super) fn index_metadata(
 
 #[cfg(test)]
 #[path = "metadata_tests.rs"]
-mod tests;
-
-#[cfg(test)]
-#[path = "package_tests.rs"]
-mod package_tests;
+pub(crate) mod tests;

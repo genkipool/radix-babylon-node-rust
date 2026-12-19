@@ -8,6 +8,7 @@ pub use lockers::{Pair as LockerPair, locker_pair};
 mod metadata;
 mod pipeline;
 mod prune;
+mod substates;
 
 pub use pipeline::{
     DEFAULT_ROUND_WINDOW, Fed, Pipeline, PipelineError, ledger_round, round_at, rounds_known_from,

@@ -1,13 +1,15 @@
 #![allow(clippy::unwrap_used, reason = "test")]
 
-//! Packages' blueprint and code pages: what the indexer keeps for them.
+//! What the indexer keeps for entity details: each substate write with its version, and
+//! packages' blueprint and code pages.
 
 use radix_common::prelude::*;
 use radixd_index_store::{Store, Table};
 use radixd_ingest::Ancestry;
 use radixd_ledger_types::SubstateChangeAction::{Create, Delete, Update};
+use radixd_ledger_types::{LedgerTransactionReceipt, SubstateChangeAction};
 
-use super::tests::{commit, node, substate_receipt};
+use crate::metadata::tests::{commit, node, receipt};
 use crate::stretch_batch;
 
 #[test]
@@ -174,4 +176,83 @@ fn an_original_code_that_does_not_decode_stops_the_stretch() {
     let store = Store::open(dir.path(), false).unwrap();
     let err = stretch_batch(&[(7, r)], &mut Ancestry::default(), &store).unwrap_err();
     assert!(matches!(err, crate::IndexError::Substate(7, _)), "{err:?}");
+}
+
+/// A receipt writing `changes` to any substate (entity, partition, key, change).
+pub(super) fn substate_receipt(
+    changes: Vec<(NodeId, u8, SubstateKey, SubstateChangeAction)>,
+) -> LedgerTransactionReceipt {
+    let mut r = receipt(vec![]);
+    for (entity, partition, key, change) in changes {
+        r.state_changes
+            .substate_level_changes
+            .by_node_id
+            .entry(entity)
+            .or_insert_with(index_map_new)
+            .entry(PartitionNumber(partition))
+            .or_insert_with(index_map_new)
+            .insert(key, change);
+    }
+    r
+}
+
+#[test]
+fn details_substates_are_kept_with_each_write_s_version() {
+    let sv = |n: u8| scrypto_encode(&n).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path(), false).unwrap();
+    let component = node(EntityType::GlobalGenericComponent, 1);
+    // Not kept: an internal entity.
+    let internal = node(EntityType::InternalGenericComponent, 2);
+    let rule_key = scrypto_encode("k").unwrap();
+    commit(
+        &store,
+        &[
+            (
+                10,
+                substate_receipt(vec![
+                    (component, 64, SubstateKey::Field(0), Create { new: sv(1) }),
+                    (internal, 64, SubstateKey::Field(0), Create { new: sv(1) }),
+                    (
+                        component,
+                        6,
+                        SubstateKey::Map(rule_key.clone()),
+                        Create { new: sv(5) },
+                    ),
+                ]),
+            ),
+            (
+                11,
+                substate_receipt(vec![
+                    (
+                        component,
+                        64,
+                        SubstateKey::Field(0),
+                        Update {
+                            new: sv(2),
+                            previous: sv(1),
+                        },
+                    ),
+                    (
+                        component,
+                        6,
+                        SubstateKey::Map(rule_key.clone()),
+                        Delete { previous: sv(5) },
+                    ),
+                ]),
+            ),
+        ],
+    );
+    let rows = store.scan_prefix(Table::Substate, &[]).unwrap();
+    let at =
+        |p: u8, k: &[u8], v: u64| radixd_index_store::substate_key(component.as_bytes(), p, k, v);
+    assert_eq!(
+        rows,
+        [
+            (at(6, &rule_key, 10), sv(5)),
+            (at(6, &rule_key, 11), vec![]),
+            (at(64, &[0], 10), sv(1)),
+            (at(64, &[0], 11), sv(2)),
+        ]
+    );
 }

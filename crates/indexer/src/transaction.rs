@@ -106,7 +106,7 @@ pub(super) fn index_one(
         &mut entries.lockers,
     )?;
     metadata::index_metadata(batch, version, receipt, entries)?;
-    metadata::index_substates(batch, version, receipt)?;
+    substates::index_substates(batch, version, receipt)?;
     account_rules::index_account_rules(batch, version, receipt)?;
     super::supply::index_supply(batch, version, receipt, entries)?;
     let mut touched: IndexSet<NodeId> = index_set_new();
