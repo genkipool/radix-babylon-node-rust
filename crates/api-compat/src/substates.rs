@@ -13,7 +13,7 @@ use crate::nf_data::DataError;
 ///
 /// # Errors
 /// [`DataError`]: the store's, or a malformed row key.
-pub fn substate_at(
+pub(crate) fn substate_at(
     store: &Store,
     node: &NodeId,
     partition: u8,
@@ -34,7 +34,7 @@ pub fn substate_at(
 }
 
 /// A map entry: its key and the substate stored under it.
-pub type MapEntry = (Vec<u8>, Vec<u8>);
+pub(crate) type MapEntry = (Vec<u8>, Vec<u8>);
 /// A [`MapEntry`] with the version of its last write.
 pub(crate) type DatedEntry = (Vec<u8>, u64, Vec<u8>);
 
@@ -43,7 +43,7 @@ pub(crate) type DatedEntry = (Vec<u8>, u64, Vec<u8>);
 ///
 /// # Errors
 /// [`DataError`]: the store's, or a malformed row key.
-pub fn map_at(
+pub(crate) fn map_at(
     store: &Store,
     node: &NodeId,
     partition: u8,

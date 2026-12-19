@@ -23,7 +23,7 @@ use crate::details::access_rule_json;
 
 /// The Core API's `BlueprintDefinition`; `None` when an SBOR encoding fails (it cannot).
 #[must_use]
-pub fn definition_json(definition: &BlueprintDefinition) -> Option<Value> {
+pub(crate) fn definition_json(definition: &BlueprintDefinition) -> Option<Value> {
     let BlueprintDefinition {
         interface,
         function_exports,
@@ -242,7 +242,7 @@ fn scoped_type_id_json(ScopedTypeId(schema_hash, local): &ScopedTypeId) -> Optio
 
 /// The Core API's `AuthConfig`; `None` when an address in a rule does not encode.
 #[must_use]
-pub fn auth_config_json(enc: &AddressBech32Encoder, config: &AuthConfig) -> Option<Value> {
+pub(crate) fn auth_config_json(enc: &AddressBech32Encoder, config: &AuthConfig) -> Option<Value> {
     let (function_auth_type, function_rules) = match &config.function_auth {
         FunctionAuth::AllowAll => ("AllowAll", Value::Null),
         FunctionAuth::AccessRules(rules) => {
@@ -309,7 +309,7 @@ fn accessibility_json(accessibility: &MethodAccessibility) -> Value {
 /// The Gateway's `BlueprintRoyaltyConfig` (its own model, not raw: `method_rules` is left out
 /// when disabled, and a free method's `royalty_amount` too, as the API writes no nulls).
 #[must_use]
-pub fn royalty_config_json(config: &PackageRoyaltyConfig) -> Value {
+pub(crate) fn royalty_config_json(config: &PackageRoyaltyConfig) -> Value {
     match config {
         PackageRoyaltyConfig::Disabled => json!({"is_enabled": false}),
         PackageRoyaltyConfig::Enabled(rules) => {

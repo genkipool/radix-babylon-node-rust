@@ -213,7 +213,9 @@ impl Ancestry {
     }
 
     /// Records what is known from elsewhere (a state query) about a vault made before the
-    /// receipts seen: its global owner, the partition it is owned from, and its resource.
+    /// receipts seen: its global owner, the partition it is owned from, and its resource. Tests
+    /// only (feature `test-support`): the indexer learns vaults from receipts and the seed.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn seed_vault(&mut self, vault: NodeId, owner: Parent, resource: NodeId) {
         if self.parent(&vault).is_none() {
             self.parents.remember(vault, owner);

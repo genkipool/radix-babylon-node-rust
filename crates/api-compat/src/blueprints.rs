@@ -29,7 +29,7 @@ const ROYALTY_PARTITION: u8 = BLUEPRINT_DEFINITIONS_PARTITION + 2;
 
 /// `PackageBlueprintCollectionItem`. The Gateway writes no null field.
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct BlueprintItem {
+pub(crate) struct BlueprintItem {
     pub name: String,
     pub version: String,
     pub definition: Value,
@@ -47,7 +47,7 @@ pub struct BlueprintItem {
 
 /// `StatePackageBlueprintPageResponse`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct BlueprintPage {
+pub(crate) struct BlueprintPage {
     pub ledger_state: LedgerState,
     pub total_count: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -62,7 +62,7 @@ pub struct BlueprintPage {
 ///
 /// # Errors
 /// The store's, or a malformed row.
-pub fn blueprint_order(
+pub(crate) fn blueprint_order(
     store: &Store,
     package: &NodeId,
     at: u64,
@@ -118,7 +118,7 @@ fn entry_at<T: ScryptoDecode>(
 ///
 /// # Errors
 /// The store's, or a malformed row or substate.
-pub fn blueprint_item(
+pub(crate) fn blueprint_item(
     store: &Store,
     enc: &AddressBech32Encoder,
     package: &NodeId,
@@ -167,7 +167,7 @@ pub fn blueprint_item(
 ///
 /// # Errors
 /// The store's, or a malformed row or substate.
-pub fn blueprints_page(
+pub(crate) fn blueprints_page(
     store: &Store,
     enc: &AddressBech32Encoder,
     (package, address): (&NodeId, String),

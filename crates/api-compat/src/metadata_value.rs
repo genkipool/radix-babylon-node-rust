@@ -24,7 +24,7 @@ const INSTANT_MAX: i64 = 253_402_300_799;
 
 /// An instant as the Gateway writes it: to the second, clamped to the years 1583 to 9999.
 #[must_use]
-pub fn instant_text(seconds: i64) -> String {
+pub(crate) fn instant_text(seconds: i64) -> String {
     iso_millis(seconds.clamp(INSTANT_MIN, INSTANT_MAX) * 1000)
 }
 
@@ -73,7 +73,7 @@ fn texts<T: ToString>(values: &[T]) -> Vec<String> {
 
 /// A metadata value in the Gateway's `typed` shape; `None` when an address does not encode.
 #[must_use]
-pub fn typed(value: &MetadataValue, enc: &AddressBech32Encoder) -> Option<MetadataTyped> {
+pub(crate) fn typed(value: &MetadataValue, enc: &AddressBech32Encoder) -> Option<MetadataTyped> {
     use MetadataTyped as T;
     use MetadataValue as V;
     Some(match value {
@@ -181,7 +181,7 @@ fn typed_array(value: &MetadataValue, enc: &AddressBech32Encoder) -> Option<Meta
 /// A stored metadata value (`MetadataValue` SBOR with its prefix) as the Gateway writes it;
 /// `None` when it is not a metadata value (the Gateway fails such a read).
 #[must_use]
-pub fn metadata_item_value(
+pub(crate) fn metadata_item_value(
     raw: &[u8],
     enc: &AddressBech32Encoder,
 ) -> Option<EntityMetadataItemValue> {

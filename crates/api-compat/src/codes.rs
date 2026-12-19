@@ -18,7 +18,7 @@ use crate::substates::substate_at;
 
 /// `PackageCodeCollectionItem`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct CodeItem {
+pub(crate) struct CodeItem {
     pub vm_type: &'static str,
     pub code_hash_hex: String,
     pub code_hex: String,
@@ -26,7 +26,7 @@ pub struct CodeItem {
 
 /// `StatePackageCodePageResponse`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct CodePage {
+pub(crate) struct CodePage {
     pub ledger_state: LedgerState,
     pub total_count: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -41,7 +41,11 @@ pub struct CodePage {
 ///
 /// # Errors
 /// The store's, or a malformed row.
-pub fn code_order(store: &Store, package: &NodeId, at: u64) -> Result<Vec<[u8; 32]>, DataError> {
+pub(crate) fn code_order(
+    store: &Store,
+    package: &NodeId,
+    at: u64,
+) -> Result<Vec<[u8; 32]>, DataError> {
     let mut last: HashMap<[u8; 32], (u64, u32, bool)> = HashMap::new();
     for (row, value) in store.scan_prefix(Table::PackageCodeTouch, package.as_bytes())? {
         let tail = row
@@ -79,7 +83,7 @@ pub fn code_order(store: &Store, package: &NodeId, at: u64) -> Result<Vec<[u8; 3
 /// # Errors
 /// The store's; a malformed substate; or [`DataError::Malformed`] when the index holds no VM
 /// type or code for a hash its touches list (the indexer writes all three together).
-pub fn code_item(
+pub(crate) fn code_item(
     store: &Store,
     package: &NodeId,
     hash: &[u8; 32],
@@ -107,7 +111,7 @@ pub fn code_item(
 ///
 /// # Errors
 /// The store's, or a malformed row or substate.
-pub fn codes_page(
+pub(crate) fn codes_page(
     store: &Store,
     (package, address): (&NodeId, String),
     state: LedgerState,

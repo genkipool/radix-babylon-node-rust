@@ -15,7 +15,7 @@ use classes::{BASE, KINDS, SUBTYPES};
 
 /// Set (true) in a value read as the base type: one that named no subtype, which the toolkit
 /// then cannot encode.
-pub const BASE_MARK: &str = "$base";
+pub(crate) const BASE_MARK: &str = "$base";
 
 /// A loaded token tree with each token's line information.
 enum Node {

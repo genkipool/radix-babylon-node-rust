@@ -15,7 +15,13 @@ radixd-ledger-types = { version = "0.0.1", path = "../ledger-types" }
 radixd-ledger-source = { version = "0.0.1", path = "../ledger-source" }
 radix-common = { version = "=1.4.0", git = "https://github.com/radixdlt/radixdlt-scrypto", rev = "25e5fff46a7037d460f4f135647a8233e2360195" }
 
+[features]
+# Test helpers other crates' tests use; never on in a build.
+test-support = []
+
 [dev-dependencies]
+radixd-indexer = { path = ".", features = ["test-support"] }
+radixd-ingest = { version = "0.0.1", path = "../ingest", features = ["test-support"] }
 radixd-testdata = { version = "0.0.1", path = "../testdata" }
 radix-engine-interface = { version = "=1.4.0", git = "https://github.com/radixdlt/radixdlt-scrypto", rev = "25e5fff46a7037d460f4f135647a8233e2360195" }
 dhat = "0.3.3"

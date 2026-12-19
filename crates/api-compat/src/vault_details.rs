@@ -19,7 +19,7 @@ use crate::non_fungibles::held_ids;
 ///
 /// # Errors
 /// [`FungiblesError`]: the store's, a malformed row, or an address that does not encode.
-pub fn vault_details(
+pub(crate) fn vault_details(
     store: &Store,
     enc: &AddressBech32Encoder,
     vault: &NodeId,

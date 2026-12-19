@@ -37,8 +37,8 @@ mod roles;
 mod state_json;
 mod validator;
 mod vaults;
-pub use roles::role_assignments;
-pub use vaults::royalty_vault;
+pub(crate) use roles::role_assignments;
+pub(crate) use vaults::royalty_vault;
 
 const TYPE_INFO: u8 = 0;
 
@@ -58,7 +58,7 @@ const AUTH_TEMPLATES: u8 = 68;
 
 /// What the asked opt-ins add to a component's details.
 #[derive(Debug, Clone, Copy, Default)]
-pub struct DetailsOptIns {
+pub(crate) struct DetailsOptIns {
     pub royalty_config: bool,
     pub royalty_vault_balance: bool,
     pub package_royalty_vault_balance: bool,
@@ -73,7 +73,11 @@ fn encode(enc: &AddressBech32Encoder, node: &NodeId) -> Result<String, DataError
 ///
 /// # Errors
 /// [`DataError`].
-pub fn entity_info(store: &Store, node: &NodeId, at: u64) -> Result<Option<ObjectInfo>, DataError> {
+pub(crate) fn entity_info(
+    store: &Store,
+    node: &NodeId,
+    at: u64,
+) -> Result<Option<ObjectInfo>, DataError> {
     Ok(substate_at(store, node, TYPE_INFO, &[0], at)?.and_then(|row| object_info(&row)))
 }
 
@@ -82,7 +86,7 @@ pub fn entity_info(store: &Store, node: &NodeId, at: u64) -> Result<Option<Objec
 ///
 /// # Errors
 /// [`DataError`].
-pub fn entity_details(
+pub(crate) fn entity_details(
     store: &Store,
     enc: &AddressBech32Encoder,
     node: &NodeId,

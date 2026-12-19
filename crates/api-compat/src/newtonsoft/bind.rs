@@ -9,11 +9,11 @@ mod create;
 mod populate;
 mod subtypes;
 
-pub use subtypes::BASE_MARK;
+pub(crate) use subtypes::BASE_MARK;
 
 /// A property's .NET type, as far as reading it goes.
 #[derive(Debug, Clone, Copy)]
-pub enum Ty {
+pub(crate) enum Ty {
     /// `string`.
     Str,
     /// `int?`.
@@ -40,7 +40,7 @@ pub enum Ty {
 
 /// A model class of the Gateway's SDK.
 #[derive(Debug)]
-pub struct Class {
+pub(crate) struct Class {
     /// Its name in `RadixDlt.NetworkGateway.GatewayApiSdk.Model`.
     pub name: &'static str,
     /// Built by a constructor with parameters (no `[JsonConstructor]` default one): its
@@ -51,7 +51,7 @@ pub struct Class {
 
 /// A property: its JSON name, type, and whether it is `[DataMember(IsRequired = true)]`.
 #[derive(Debug)]
-pub struct Field {
+pub(crate) struct Field {
     pub name: &'static str,
     pub ty: Ty,
     pub required: bool,
@@ -101,7 +101,7 @@ impl Ty {
 /// # Errors
 /// Every error Newtonsoft raises reading the body, or "A non-empty request body is required."
 /// when it holds no model.
-pub fn bind(body: &[u8], class: &'static Class) -> Result<Value, Vec<(String, String)>> {
+pub(crate) fn bind(body: &[u8], class: &'static Class) -> Result<Value, Vec<(String, String)>> {
     let text = String::from_utf8_lossy(body);
     let mut binder = Binder {
         reader: Reader::new(&text),

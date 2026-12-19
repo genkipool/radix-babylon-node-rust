@@ -30,7 +30,7 @@ use crate::nf_data::{DataError, substitution_schema};
 use crate::sbor_json::programmatic_json;
 
 /// The most key definitions one page reads (the Gateway's `MaxDefinitionsLookupLimit`).
-pub const DEFINITIONS_READ_LIMIT: usize = 50_000;
+pub(crate) const DEFINITIONS_READ_LIMIT: usize = 50_000;
 
 /// Rows read from the index at a time while filling a page.
 const READ_BATCH: usize = 256;
@@ -83,7 +83,7 @@ fn sbor_value(
 ///
 /// # Errors
 /// The store's.
-pub fn kv_known(store: &Store, kv: &NodeId) -> Result<bool, StoreError> {
+pub(crate) fn kv_known(store: &Store, kv: &NodeId) -> Result<bool, StoreError> {
     Ok(store.lookup(Table::KvType, kv.as_bytes())?.is_some())
 }
 
@@ -118,7 +118,7 @@ pub(crate) fn entry_with(
 ///
 /// # Errors
 /// [`DataError`].
-pub fn count_at(store: &Store, kv: &NodeId, at: u64) -> Result<u64, DataError> {
+pub(crate) fn count_at(store: &Store, kv: &NodeId, at: u64) -> Result<u64, DataError> {
     count_in(store, Table::KvCount, kv, at)
 }
 
@@ -160,7 +160,7 @@ fn read_cursor(node: &NodeId, cursor: &str) -> Option<(Vec<u8>, bool)> {
 ///
 /// # Errors
 /// [`DataError`].
-pub fn keys_page(
+pub(crate) fn keys_page(
     store: &Store,
     enc: &AddressBech32Encoder,
     kv: &NodeId,
@@ -171,7 +171,7 @@ pub fn keys_page(
 }
 
 /// A page of keys: (`total_count`, items, next cursor).
-pub type KeysPage = (u64, Vec<KeyValueStoreKeyItem>, Option<String>);
+pub(crate) type KeysPage = (u64, Vec<KeyValueStoreKeyItem>, Option<String>);
 
 /// [`keys_page`], reading at most `read_limit` key definitions.
 fn keys_page_reading(
@@ -282,7 +282,7 @@ pub(crate) fn definitions_page<T>(
 ///
 /// # Errors
 /// [`DataError`].
-pub fn read_entries(
+pub(crate) fn read_entries(
     store: &Store,
     enc: &AddressBech32Encoder,
     kv: &NodeId,

@@ -33,7 +33,11 @@ pub(super) fn royalty_balance(
 ///
 /// # Errors
 /// [`DataError`].
-pub fn royalty_vault(store: &Store, node: &NodeId, at: u64) -> Result<Option<NodeId>, DataError> {
+pub(crate) fn royalty_vault(
+    store: &Store,
+    node: &NodeId,
+    at: u64,
+) -> Result<Option<NodeId>, DataError> {
     let partition = if node.entity_type() == Some(EntityType::GlobalPackage) {
         MAIN_FIELDS
     } else {

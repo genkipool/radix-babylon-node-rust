@@ -24,13 +24,13 @@ use crate::account_rules::dotnet_base64;
 use crate::model::LedgerState;
 
 /// A locker entry's key: locker ‖ account, as the indexer writes it.
-pub use radixd_indexer::locker_pair as pair;
+pub(crate) use radixd_indexer::locker_pair as pair;
 
 /// Whether the entry was defined (its account's first claim) at or before `version`.
 ///
 /// # Errors
 /// The store's.
-pub fn entry_defined(store: &Store, pair: &[u8], version: u64) -> Result<bool, StoreError> {
+pub(crate) fn entry_defined(store: &Store, pair: &[u8], version: u64) -> Result<bool, StoreError> {
     Ok(entry_defined_at(store, pair)?.is_some_and(|defined| defined <= version))
 }
 
@@ -38,7 +38,7 @@ pub fn entry_defined(store: &Store, pair: &[u8], version: u64) -> Result<bool, S
 ///
 /// # Errors
 /// The store's.
-pub fn entry_defined_at(store: &Store, pair: &[u8]) -> Result<Option<u64>, StoreError> {
+pub(crate) fn entry_defined_at(store: &Store, pair: &[u8]) -> Result<Option<u64>, StoreError> {
     Ok(store
         .lookup(Table::LockerEntry, pair)?
         .and_then(|row| row.get(..8).and_then(|b| b.try_into().ok()))
@@ -50,7 +50,7 @@ pub fn entry_defined_at(store: &Store, pair: &[u8]) -> Result<Option<u64>, Store
 /// then, within one transaction, as the node lists the claims: by locker, then by the claim's
 /// key in the node's database (the hash prefix of the SBOR-encoded account reference).
 #[must_use]
-pub fn definition_order(
+pub(crate) fn definition_order(
     defined: u64,
     locker: &NodeId,
     account: &NodeId,
@@ -63,7 +63,11 @@ pub fn definition_order(
 ///
 /// # Errors
 /// The store's.
-pub fn last_touch(store: &Store, pair: &[u8], version: u64) -> Result<Option<u64>, StoreError> {
+pub(crate) fn last_touch(
+    store: &Store,
+    pair: &[u8],
+    version: u64,
+) -> Result<Option<u64>, StoreError> {
     let probe = [pair, &version.to_be_bytes()].concat();
     Ok(store
         .last_at_or_before(Table::LockerTouch, &probe)?
@@ -74,7 +78,7 @@ pub fn last_touch(store: &Store, pair: &[u8], version: u64) -> Result<Option<u64
 
 /// One vault definition of an entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct VaultDefinition {
+pub(crate) struct VaultDefinition {
     pub version: u64,
     pub place: u32,
     pub resource: NodeId,
@@ -82,14 +86,14 @@ pub struct VaultDefinition {
 }
 
 /// The cursor's bound: (state version, id), each `i64::MAX` when not given.
-pub type Bound = (i64, i64);
+pub(crate) type Bound = (i64, i64);
 
 /// The entry's vault definitions at or before `version` and at or below `bound`, newest first,
 /// at most `take`.
 ///
 /// # Errors
 /// The store's, or a malformed row ([`StoreError`] is not used for it: such rows are skipped).
-pub fn definitions(
+pub(crate) fn definitions(
     store: &Store,
     pair: &[u8],
     version: u64,
@@ -129,7 +133,7 @@ pub fn definitions(
 ///
 /// # Errors
 /// The store's.
-pub fn balance_at(
+pub(crate) fn balance_at(
     store: &Store,
     vault: &NodeId,
     at: u64,
@@ -164,7 +168,7 @@ pub fn balance_at(
 /// does not read as `{"sv": long?, "id": long?}`; `None` when it is not base64 at all (the
 /// request's validator refuses it).
 #[must_use]
-pub fn read_bound(cursor: Option<&str>) -> Option<Bound> {
+pub(crate) fn read_bound(cursor: Option<&str>) -> Option<Bound> {
     const OPEN: Bound = (i64::MAX, i64::MAX);
     let Some(cursor) = cursor else {
         return Some(OPEN);
@@ -204,14 +208,14 @@ fn round_to_long(x: f64) -> Option<i64> {
 /// The cursor after a page whose next item is `next`: base64 of `{"sv":…,"id":…}`, as the
 /// Gateway writes its `StateAccountLockerAccountResourcesCursor`.
 #[must_use]
-pub fn bound_cursor(next: &VaultDefinition) -> String {
+pub(crate) fn bound_cursor(next: &VaultDefinition) -> String {
     STANDARD.encode(format!("{{\"sv\":{},\"id\":{}}}", next.version, next.place))
 }
 
 /// `AccountLockerVaultCollectionItem`: fungible (an amount) or non-fungible (a count).
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "type")]
-pub enum VaultItem {
+pub(crate) enum VaultItem {
     Fungible {
         amount: String,
         resource_address: String,
@@ -228,7 +232,7 @@ pub enum VaultItem {
 
 /// `StateAccountLockerPageVaultsResponse` (its `total_count` is never set: left out).
 #[derive(Debug, Clone, Serialize)]
-pub struct VaultsPage {
+pub(crate) struct VaultsPage {
     pub ledger_state: LedgerState,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next_cursor: Option<String>,
@@ -239,7 +243,7 @@ pub struct VaultsPage {
 
 /// `StateAccountLockersTouchedAtResponseItem`.
 #[derive(Debug, Clone, Serialize)]
-pub struct TouchedAtItem {
+pub(crate) struct TouchedAtItem {
     pub locker_address: String,
     pub account_address: String,
     pub last_touched_at_state_version: u64,
@@ -247,7 +251,7 @@ pub struct TouchedAtItem {
 
 /// `StateAccountLockersTouchedAtResponse`.
 #[derive(Debug, Clone, Serialize)]
-pub struct TouchedAtPage {
+pub(crate) struct TouchedAtPage {
     pub ledger_state: LedgerState,
     pub items: Vec<TouchedAtItem>,
 }

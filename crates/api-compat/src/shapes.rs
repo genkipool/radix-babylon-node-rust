@@ -8,7 +8,7 @@ use crate::validation::{Context, Failures, MAX_DETAILS_ADDRESSES, MAX_PAGE_SIZE}
 use serde_json::Value;
 
 /// A route's request: its model class and its validator.
-pub trait Shape {
+pub(crate) trait Shape {
     const CLASS: &'static Class;
     fn validate(request: &Value, cx: &Context<'_>, f: &mut Failures);
 }
@@ -17,7 +17,7 @@ pub trait Shape {
 ///
 /// # Errors
 /// The ModelState keys and errors the Gateway answers 400 with.
-pub fn read<T: Shape>(body: &[u8], cx: &Context<'_>) -> Result<Value, ModelErrors> {
+pub(crate) fn read<T: Shape>(body: &[u8], cx: &Context<'_>) -> Result<Value, ModelErrors> {
     let request = newtonsoft::bind(body, T::CLASS).map_err(newtonsoft::model_state_order)?;
     let mut failures = Failures::default();
     T::validate(&request, cx, &mut failures);
@@ -120,7 +120,7 @@ macro_rules! request {
     ($(#[$doc:meta])* $name:ident, $fields:expr, |$r:ident, $cx:ident, $f:ident| $body:block) => {
         $(#[$doc])*
         #[derive(Debug)]
-        pub struct $name;
+        pub(crate) struct $name;
 
         impl Shape for $name {
             const CLASS: &'static Class = &Class {
@@ -134,7 +134,7 @@ macro_rules! request {
 }
 
 mod non_fungibles;
-pub use non_fungibles::{
+pub(crate) use non_fungibles::{
     StateEntityNonFungibleIdsPageRequest, StateEntityNonFungibleResourceVaultsPageRequest,
     StateEntityNonFungiblesPageRequest, StateNonFungibleDataRequest, StateNonFungibleIdsRequest,
     StateNonFungibleLocationRequest,

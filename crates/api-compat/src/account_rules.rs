@@ -34,7 +34,7 @@ const CHUNK: usize = 4096;
 
 /// One of an account's two collections of rules.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Rules {
+pub(crate) enum Rules {
     ResourcePreferences,
     AuthorizedDepositors,
 }
@@ -57,7 +57,7 @@ impl Rules {
 
 /// An entry holding a value: its key's SBOR, its last write and its value's SBOR.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Rule {
+pub(crate) struct Rule {
     pub key: Vec<u8>,
     pub last_updated: u64,
     pub value: Vec<u8>,
@@ -67,7 +67,7 @@ pub struct Rule {
 ///
 /// # Errors
 /// The store's, or a malformed row.
-pub fn rules_at(
+pub(crate) fn rules_at(
     store: &Store,
     rules: Rules,
     account: &NodeId,
@@ -136,7 +136,7 @@ pub(crate) fn dotnet_base64(text: &str) -> Option<Vec<u8>> {
 /// object with `"o"` a 32-bit number (or a string holding one); `None` when it is not base64
 /// at all (the request's validator refuses it).
 #[must_use]
-pub fn read_offset(cursor: Option<&str>) -> Option<i32> {
+pub(crate) fn read_offset(cursor: Option<&str>) -> Option<i32> {
     let Some(cursor) = cursor else {
         return Some(0);
     };
@@ -158,7 +158,7 @@ pub fn read_offset(cursor: Option<&str>) -> Option<i32> {
 
 /// The Gateway's `OffsetCursor` for `offset`: base64 of `{"o":offset}`.
 #[must_use]
-pub fn offset_cursor(offset: i32) -> String {
+pub(crate) fn offset_cursor(offset: i32) -> String {
     STANDARD.encode(format!("{{\"o\":{offset}}}"))
 }
 
@@ -168,7 +168,11 @@ pub fn offset_cursor(offset: i32) -> String {
 /// items' range, the `total_count` written (0 when the page is empty: the Gateway takes it
 /// from the first row read) and the next cursor while `offset + limit` is below that count.
 #[must_use]
-pub fn page_bounds(offset: i32, limit: i32, total: usize) -> (usize, usize, u64, Option<String>) {
+pub(crate) fn page_bounds(
+    offset: i32,
+    limit: i32,
+    total: usize,
+) -> (usize, usize, u64, Option<String>) {
     let len = i64::try_from(total).unwrap_or(i64::MAX);
     let lower = i64::from(offset.wrapping_add(1)).max(1);
     let upper = i64::from(offset.wrapping_add(limit)).min(len);
@@ -188,7 +192,7 @@ pub fn page_bounds(offset: i32, limit: i32, total: usize) -> (usize, usize, u64,
 
 /// `AccountResourcePreferencesResponseItem`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct ResourcePreferenceItem {
+pub(crate) struct ResourcePreferenceItem {
     pub resource_address: String,
     pub resource_preference_rule: &'static str,
     pub last_updated_at_state_version: u64,
@@ -196,7 +200,7 @@ pub struct ResourcePreferenceItem {
 
 /// `AccountAuthorizedDepositorsResponseItem`: a resource badge, or a non-fungible one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct AuthorizedDepositorItem {
+pub(crate) struct AuthorizedDepositorItem {
     pub badge_type: &'static str,
     pub resource_address: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -213,7 +217,7 @@ fn encode(enc: &AddressBech32Encoder, address: &ResourceAddress) -> Result<Strin
 ///
 /// # Errors
 /// [`DataError::Malformed`] for a key or value that is not a preference's.
-pub fn preference_item(
+pub(crate) fn preference_item(
     enc: &AddressBech32Encoder,
     rule: &Rule,
 ) -> Result<ResourcePreferenceItem, DataError> {
@@ -235,7 +239,7 @@ pub fn preference_item(
 ///
 /// # Errors
 /// [`DataError::Malformed`] for a key that is not a badge.
-pub fn depositor_item(
+pub(crate) fn depositor_item(
     enc: &AddressBech32Encoder,
     rule: &Rule,
 ) -> Result<AuthorizedDepositorItem, DataError> {
@@ -260,7 +264,7 @@ pub fn depositor_item(
 /// `StateAccountResourcePreferencesPageResponse` and
 /// `StateAccountAuthorizedDepositorsPageResponse`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct AccountRulesPage<T> {
+pub(crate) struct AccountRulesPage<T> {
     pub ledger_state: LedgerState,
     pub total_count: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -275,7 +279,7 @@ pub struct AccountRulesPage<T> {
 ///
 /// # Errors
 /// The store's, a malformed row, or `item`'s.
-pub fn rules_page<T>(
+pub(crate) fn rules_page<T>(
     store: &Store,
     (rules, account): (Rules, Option<&NodeId>),
     address: String,

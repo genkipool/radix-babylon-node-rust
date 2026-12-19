@@ -24,18 +24,18 @@ use serde::Serialize;
 use crate::model::LedgerState;
 
 /// The Gateway API schema version these routes answer to.
-pub const OPEN_API_SCHEMA_VERSION: &str = "v1.10.6";
+pub(crate) const OPEN_API_SCHEMA_VERSION: &str = "v1.10.6";
 
 /// `GatewayStatusResponse`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct GatewayStatus {
+pub(crate) struct GatewayStatus {
     pub ledger_state: LedgerState,
     pub release_info: ReleaseInfo,
 }
 
 /// `GatewayInfoResponseReleaseInfo`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct ReleaseInfo {
+pub(crate) struct ReleaseInfo {
     pub release_version: String,
     pub open_api_schema_version: String,
     pub image_tag: String,
@@ -43,7 +43,7 @@ pub struct ReleaseInfo {
 
 /// The gateway status at `ledger_state`.
 #[must_use]
-pub fn gateway_status(ledger_state: LedgerState) -> GatewayStatus {
+pub(crate) fn gateway_status(ledger_state: LedgerState) -> GatewayStatus {
     let version = env!("CARGO_PKG_VERSION");
     GatewayStatus {
         ledger_state,
@@ -57,7 +57,7 @@ pub fn gateway_status(ledger_state: LedgerState) -> GatewayStatus {
 
 /// `NetworkConfigurationResponse`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct NetworkConfiguration {
+pub(crate) struct NetworkConfiguration {
     pub network_id: u8,
     pub network_name: String,
     pub well_known_addresses: InOrder,
@@ -65,7 +65,7 @@ pub struct NetworkConfiguration {
 
 /// A JSON object written in the order of its entries (the Gateway's order).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct InOrder(pub Vec<(&'static str, String)>);
+pub(crate) struct InOrder(pub Vec<(&'static str, String)>);
 
 impl Serialize for InOrder {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
@@ -77,7 +77,7 @@ impl Serialize for InOrder {
 ///
 /// # Errors
 /// An address that does not encode for the network.
-pub fn network_configuration(
+pub(crate) fn network_configuration(
     network: &NetworkDefinition,
 ) -> Result<NetworkConfiguration, radix_common::address::AddressBech32EncodeError> {
     let well_known: [(&str, NodeId); 31] = [

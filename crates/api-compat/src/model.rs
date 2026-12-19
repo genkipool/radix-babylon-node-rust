@@ -6,7 +6,7 @@ use serde::Serialize;
 
 mod metadata;
 
-pub use metadata::{
+pub(crate) use metadata::{
     EntityMetadataCollection, EntityMetadataItem, EntityMetadataItemValue,
     EntityMetadataPageResponse, MetadataGlobalId, MetadataPublicKey, MetadataPublicKeyHash,
     MetadataTyped,
@@ -81,7 +81,7 @@ pub struct VaultItem {
 
 /// `StateEntityNonFungiblesPageResponse`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct NonFungiblesPage {
+pub(crate) struct NonFungiblesPage {
     pub ledger_state: LedgerState,
     pub total_count: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -93,7 +93,7 @@ pub struct NonFungiblesPage {
 /// `NonFungibleResourcesCollectionItem`, by aggregation level.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "aggregation_level")]
-pub enum NonFungibleItem {
+pub(crate) enum NonFungibleItem {
     /// `NonFungibleResourcesCollectionItemGloballyAggregated`: `amount` is a count of ids.
     Global {
         resource_address: String,
@@ -109,7 +109,7 @@ pub enum NonFungibleItem {
 
 /// `StateEntityNonFungibleResourceVaultsPageResponse`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct NonFungibleResourceVaultsPage {
+pub(crate) struct NonFungibleResourceVaultsPage {
     pub ledger_state: LedgerState,
     pub total_count: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -121,7 +121,7 @@ pub struct NonFungibleResourceVaultsPage {
 
 /// `StateEntityNonFungibleIdsPageResponse`: one vault's ids, newest first.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct NonFungibleIdsPage {
+pub(crate) struct NonFungibleIdsPage {
     pub ledger_state: LedgerState,
     pub total_count: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -133,7 +133,7 @@ pub struct NonFungibleIdsPage {
 
 /// `NonFungibleResourcesCollectionItemVaultAggregatedVault`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct NonFungibleVaultsPage {
+pub(crate) struct NonFungibleVaultsPage {
     pub total_count: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next_cursor: Option<String>,
@@ -143,7 +143,7 @@ pub struct NonFungibleVaultsPage {
 /// `NonFungibleResourcesCollectionItemVaultAggregatedVaultItem`: `total_count` is the vault's
 /// count of ids; `items` (the ids, newest first) only with `non_fungible_include_nfids`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct NonFungibleVaultItem {
+pub(crate) struct NonFungibleVaultItem {
     pub total_count: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next_cursor: Option<String>,
@@ -155,14 +155,14 @@ pub struct NonFungibleVaultItem {
 
 /// `ScryptoSborValue`: a payload's hex and its programmatic JSON.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct ScryptoSborValue {
+pub(crate) struct ScryptoSborValue {
     pub raw_hex: String,
     pub programmatic_json: serde_json::Value,
 }
 
 /// `StateNonFungibleDetailsResponseItem`: one id's data, or that it was burned.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct NonFungibleDataItem {
+pub(crate) struct NonFungibleDataItem {
     pub is_burned: bool,
     pub non_fungible_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -172,7 +172,7 @@ pub struct NonFungibleDataItem {
 
 /// `StateNonFungibleDataResponse`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct NonFungibleDataResponse {
+pub(crate) struct NonFungibleDataResponse {
     pub ledger_state: LedgerState,
     pub resource_address: String,
     pub non_fungible_id_type: &'static str,
@@ -181,7 +181,7 @@ pub struct NonFungibleDataResponse {
 
 /// `StateNonFungibleLocationResponseItem`: where one id is, or that it was burned.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct NonFungibleLocationItem {
+pub(crate) struct NonFungibleLocationItem {
     pub non_fungible_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub owning_vault_address: Option<String>,
@@ -195,7 +195,7 @@ pub struct NonFungibleLocationItem {
 
 /// `StateNonFungibleLocationResponse`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct NonFungibleLocationPage {
+pub(crate) struct NonFungibleLocationPage {
     pub ledger_state: LedgerState,
     pub resource_address: String,
     pub non_fungible_ids: Vec<NonFungibleLocationItem>,
@@ -203,7 +203,7 @@ pub struct NonFungibleLocationPage {
 
 /// `StateNonFungibleIdsResponse`: a resource's ids in mint order.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct NonFungibleIdsResponse {
+pub(crate) struct NonFungibleIdsResponse {
     pub ledger_state: LedgerState,
     pub resource_address: String,
     pub non_fungible_ids: NonFungibleIdsCollection,
@@ -211,7 +211,7 @@ pub struct NonFungibleIdsResponse {
 
 /// `NonFungibleIdsCollection`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct NonFungibleIdsCollection {
+pub(crate) struct NonFungibleIdsCollection {
     pub total_count: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next_cursor: Option<String>,
@@ -220,14 +220,14 @@ pub struct NonFungibleIdsCollection {
 
 /// `StateKeyValueStoreKeysResponseItem`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct KeyValueStoreKeyItem {
+pub(crate) struct KeyValueStoreKeyItem {
     pub key: ScryptoSborValue,
     pub last_updated_at_state_version: u64,
 }
 
 /// `StateKeyValueStoreKeysResponse`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct KeyValueStoreKeysResponse {
+pub(crate) struct KeyValueStoreKeysResponse {
     pub ledger_state: LedgerState,
     pub key_value_store_address: String,
     pub total_count: u64,
@@ -238,7 +238,7 @@ pub struct KeyValueStoreKeysResponse {
 
 /// `StateKeyValueStoreDataResponseItem`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct KeyValueStoreDataItem {
+pub(crate) struct KeyValueStoreDataItem {
     pub key: ScryptoSborValue,
     pub value: ScryptoSborValue,
     pub last_updated_at_state_version: u64,
@@ -247,7 +247,7 @@ pub struct KeyValueStoreDataItem {
 
 /// `StateKeyValueStoreDataResponse`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct KeyValueStoreDataResponse {
+pub(crate) struct KeyValueStoreDataResponse {
     pub ledger_state: LedgerState,
     pub key_value_store_address: String,
     pub entries: Vec<KeyValueStoreDataItem>,
@@ -256,7 +256,7 @@ pub struct KeyValueStoreDataResponse {
 /// `FungibleResourcesCollection` and `NonFungibleResourcesCollection`: the items are the
 /// pages' items, each with the resource's `explicit_metadata` when asked for.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct ResourcesCollection {
+pub(crate) struct ResourcesCollection {
     pub total_count: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next_cursor: Option<String>,
@@ -265,7 +265,7 @@ pub struct ResourcesCollection {
 
 /// `StateEntityDetailsResponseItemAncestorIdentities`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct AncestorIdentities {
+pub(crate) struct AncestorIdentities {
     pub parent_address: String,
     pub owner_address: String,
     pub global_address: String,
@@ -274,7 +274,7 @@ pub struct AncestorIdentities {
 /// `StateEntityDetailsResponseItem`. `details` is one of the `StateEntityDetailsResponse*Details`
 /// shapes, told by its `type`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct StateEntityDetailsItem {
+pub(crate) struct StateEntityDetailsItem {
     pub address: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fungible_resources: Option<ResourcesCollection>,
@@ -291,7 +291,7 @@ pub struct StateEntityDetailsItem {
 
 /// `StateEntityDetailsResponse`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct StateEntityDetailsResponse {
+pub(crate) struct StateEntityDetailsResponse {
     pub ledger_state: LedgerState,
     pub items: Vec<StateEntityDetailsItem>,
 }

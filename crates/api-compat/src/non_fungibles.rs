@@ -34,7 +34,7 @@ use crate::model::{
 
 /// The request's choices.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct NonFungiblesRequest<'a> {
+pub(crate) struct NonFungiblesRequest<'a> {
     pub address: &'a str,
     /// `aggregation_level: Vault`.
     pub per_vault: bool,
@@ -48,7 +48,7 @@ pub struct NonFungiblesRequest<'a> {
 /// # Errors
 /// [`FungiblesError`]: a bad cursor, an address that does not encode, a count that is not a
 /// whole number of ids, or the store's.
-pub fn non_fungibles_page(
+pub(crate) fn non_fungibles_page(
     store: &Store,
     rows: Vec<VaultRow>,
     enc: &AddressBech32Encoder,
@@ -79,7 +79,7 @@ pub fn non_fungibles_page(
 ///
 /// # Errors
 /// As [`non_fungibles_page`].
-pub fn resource_vaults_page(
+pub(crate) fn resource_vaults_page(
     store: &Store,
     rows: Vec<VaultRow>,
     enc: &AddressBech32Encoder,
@@ -110,7 +110,7 @@ pub fn resource_vaults_page(
 ///
 /// # Errors
 /// As [`non_fungibles_page`].
-pub fn ids_page(
+pub(crate) fn ids_page(
     store: &Store,
     rows: &[VaultRow],
     enc: &AddressBech32Encoder,
@@ -214,7 +214,7 @@ const ID_READ: usize = 256;
 ///
 /// # Errors
 /// The store's, or a malformed row.
-pub fn held_ids(
+pub(crate) fn held_ids(
     store: &Store,
     vault: &NodeId,
     from: Option<Vec<u8>>,
@@ -263,7 +263,7 @@ fn step_back(key: &mut [u8]) -> bool {
 
 /// An id cursor back into the `nf_order` key it names, for `vault`.
 #[must_use]
-pub fn id_cursor_key(vault: &NodeId, cursor: &str) -> Option<Vec<u8>> {
+pub(crate) fn id_cursor_key(vault: &NodeId, cursor: &str) -> Option<Vec<u8>> {
     let place = crate::fungibles::cursor_bytes(cursor)?;
     (place.len() == 12).then(|| [vault.as_bytes(), &place[..]].concat())
 }

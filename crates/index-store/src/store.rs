@@ -15,10 +15,10 @@ const CURSOR_KEY: &[u8] = b"cursor";
 /// All memtables together, across every family. Without it each of the ~40 families keeps up
 /// to 2 × 64 MiB unflushed, so a node that writes a little at a time grows by its write rate
 /// (measured: ~1 MiB/h of RSS on mainnet) until each family reaches 64 MiB: several GiB at worst.
-pub const MEMTABLE_BUDGET: usize = 256 << 20;
+pub(crate) const MEMTABLE_BUDGET: usize = 256 << 20;
 /// All write-ahead logs together. A family that seldom writes keeps old logs alive until it
 /// flushes (67 logs, 6 GB, after a mainnet seed); past this size RocksDB flushes it.
-pub const WAL_BUDGET: u64 = 512 << 20;
+pub(crate) const WAL_BUDGET: u64 = 512 << 20;
 
 /// Why the store refused or failed.
 #[derive(Debug, Clone, PartialEq, Eq)]

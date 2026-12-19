@@ -9,15 +9,15 @@ use bech32::FromBase32;
 use serde_json::Value;
 
 /// `MaxPageSize`: the most ids or keys a lookup takes.
-pub const MAX_PAGE_SIZE: usize = 100;
+pub(crate) const MAX_PAGE_SIZE: usize = 100;
 /// `StateEntityDetailsMaxPageSize`.
-pub const MAX_DETAILS_ADDRESSES: usize = 20;
+pub(crate) const MAX_DETAILS_ADDRESSES: usize = 20;
 /// `ExplicitMetadataMaxItems`.
-pub const MAX_EXPLICIT_METADATA: usize = 20;
+pub(crate) const MAX_EXPLICIT_METADATA: usize = 20;
 
 /// What the rules need besides the request.
 #[derive(Debug, Clone, Copy)]
-pub struct Context<'a> {
+pub(crate) struct Context<'a> {
     /// The network's HRP suffix (`rdx`, `tdx_2_`).
     pub hrp_suffix: &'a str,
     /// Now, in milliseconds since 1970 (for "must not be in future").
@@ -26,7 +26,7 @@ pub struct Context<'a> {
 
 /// The failures found so far, in the order the rules ran.
 #[derive(Debug, Default)]
-pub struct Failures(pub Vec<(String, String)>);
+pub(crate) struct Failures(pub Vec<(String, String)>);
 
 impl Failures {
     fn add(&mut self, key: &str, message: impl Into<String>) {
@@ -35,7 +35,7 @@ impl Failures {
 
     /// `NotEmpty` and `RadixAddressValidator` on a required address (`json` its name in the
     /// request, `path` its property path, `words` its display name).
-    pub fn address(
+    pub(crate) fn address(
         &mut self,
         request: &Value,
         (json, path, words): (&str, &str, &str),
@@ -51,7 +51,13 @@ impl Failures {
     }
 
     /// `RadixAddressValidator` alone (null passes).
-    pub fn address_only(&mut self, request: &Value, json: &str, path: &str, cx: &Context<'_>) {
+    pub(crate) fn address_only(
+        &mut self,
+        request: &Value,
+        json: &str,
+        path: &str,
+        cx: &Context<'_>,
+    ) {
         if let Some(address) = request.get(json).and_then(Value::as_str) {
             self.radix_address(path, address, cx);
         }
@@ -76,7 +82,7 @@ impl Failures {
     }
 
     /// `RuleFor(x => x.AtLedgerState).SetValidator(LedgerStateSelectorValidator)`.
-    pub fn ledger_state(&mut self, request: &Value, cx: &Context<'_>) {
+    pub(crate) fn ledger_state(&mut self, request: &Value, cx: &Context<'_>) {
         let Some(selector) = request.get("at_ledger_state").filter(|v| v.is_object()) else {
             return;
         };
@@ -179,7 +185,7 @@ impl Failures {
     }
 
     /// `RuleFor(x => x.Cursor).Base64()`.
-    pub fn cursor(&mut self, request: &Value) {
+    pub(crate) fn cursor(&mut self, request: &Value) {
         if let Some(cursor) = request.get("cursor").and_then(Value::as_str)
             && !is_base64(cursor)
         {
@@ -188,7 +194,7 @@ impl Failures {
     }
 
     /// `PaginableRequestValidator`: a cursor wants a state version.
-    pub fn paginable(&mut self, request: &Value) {
+    pub(crate) fn paginable(&mut self, request: &Value) {
         let cursor = request.get("cursor").is_some_and(|c| !c.is_null());
         let version = request
             .get("at_ledger_state")
@@ -203,7 +209,7 @@ impl Failures {
     }
 
     /// `RuleFor(x => x.LimitPerPage).GreaterThan(0)`.
-    pub fn limit(&mut self, request: &Value) {
+    pub(crate) fn limit(&mut self, request: &Value) {
         if request
             .get("limit_per_page")
             .and_then(Value::as_i64)
@@ -214,7 +220,7 @@ impl Failures {
     }
 
     /// `RuleFor(x => x.AggregationLevel).IsInEnum()`.
-    pub fn level(&mut self, request: &Value) {
+    pub(crate) fn level(&mut self, request: &Value) {
         if let Some(n) = request.get("aggregation_level").and_then(Value::as_i64)
             && n != 1
             && n != 2
@@ -228,7 +234,7 @@ impl Failures {
 
     /// The opt-ins' `ExplicitMetadata` rule: at most 20 keys, each not blank and at most 100
     /// characters.
-    pub fn explicit_metadata(&mut self, request: &Value) {
+    pub(crate) fn explicit_metadata(&mut self, request: &Value) {
         let Some(keys) = request
             .get("opt_ins")
             .and_then(|o| o.get("explicit_metadata"))
@@ -266,7 +272,7 @@ impl Failures {
 
     /// `NotEmpty`, then the count (1 to `max`), then each item: a list of ids, keys or
     /// addresses. `item` checks one (its path given).
-    pub fn list(
+    pub(crate) fn list(
         &mut self,
         request: &Value,
         (json, path, words): (&str, &str, &str),
@@ -292,14 +298,14 @@ impl Failures {
     }
 
     /// `RuleForEach(...).NotEmpty()` on a list item.
-    pub fn not_empty_item(&mut self, path: &str, words: &str, value: &Value) {
+    pub(crate) fn not_empty_item(&mut self, path: &str, words: &str, value: &Value) {
         if value.as_str().is_none_or(|s| s.trim().is_empty()) {
             self.add(path, format!("'{words}' must not be empty."));
         }
     }
 
     /// One `keys` item: `NotNull`, then `StateKeyValueStoreDataRequestKeyItemValidator`.
-    pub fn key_item(&mut self, path: &str, value: &Value) {
+    pub(crate) fn key_item(&mut self, path: &str, value: &Value) {
         if value.is_null() {
             self.add(path, "'Keys' must not be empty.");
             return;
@@ -320,7 +326,7 @@ impl Failures {
 
     /// One `account_lockers` item: `NotEmpty`, then `AccountLockerAddressValidator` (each
     /// address `NotEmpty` and a `RadixAddressValidator`).
-    pub fn locker_pair(&mut self, path: &str, value: &Value, cx: &Context<'_>) {
+    pub(crate) fn locker_pair(&mut self, path: &str, value: &Value, cx: &Context<'_>) {
         if value.is_null() {
             self.add(path, "'Account Lockers' must not be empty.");
             return;
@@ -335,7 +341,7 @@ impl Failures {
     }
 
     /// One `addresses` item: `NotNull`, then `RadixAddressValidator`.
-    pub fn address_item(&mut self, path: &str, value: &Value, cx: &Context<'_>) {
+    pub(crate) fn address_item(&mut self, path: &str, value: &Value, cx: &Context<'_>) {
         match value.as_str() {
             None => self.add(path, "'Addresses' must not be empty."),
             Some(address) => self.radix_address(path, address, cx),
@@ -352,7 +358,7 @@ fn decode_radix_address(address: &str) -> Option<String> {
 
 /// `Convert.TryFromBase64String`: whitespace ignored, whole groups of four, at most two `=` and
 /// only at the end.
-pub fn is_base64(text: &str) -> bool {
+pub(crate) fn is_base64(text: &str) -> bool {
     let chars: Vec<u8> = text
         .bytes()
         .filter(|b| !matches!(b, b' ' | b'\t' | b'\r' | b'\n'))

@@ -32,11 +32,11 @@ use crate::model::EntityMetadataItem;
 use crate::nf_data::DataError;
 
 /// A page of metadata: (`total_count`, items, next cursor).
-pub type MetadataPage = (u64, Vec<EntityMetadataItem>, Option<String>);
+pub(crate) type MetadataPage = (u64, Vec<EntityMetadataItem>, Option<String>);
 
 /// What the Gateway's entity lookup finds for an address at a version.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Lookup {
+pub(crate) enum Lookup {
     /// An entity the ledger holds then: its metadata is read from the index.
     Exists,
     /// A pre-allocated account or identity not on the ledger then: [`pre_allocated_page`].
@@ -61,7 +61,7 @@ fn is_pre_allocated(entity: &NodeId) -> bool {
 ///
 /// # Errors
 /// The store's, or a malformed `global_entity` row.
-pub fn lookup(store: &Store, entity: &NodeId, at: u64) -> Result<Lookup, DataError> {
+pub(crate) fn lookup(store: &Store, entity: &NodeId, at: u64) -> Result<Lookup, DataError> {
     let exists = if entity.is_global() {
         match store.lookup(Table::GlobalEntity, entity.as_bytes())? {
             Some(row) => {
@@ -88,7 +88,7 @@ pub fn lookup(store: &Store, entity: &NodeId, at: u64) -> Result<Lookup, DataErr
 ///
 /// # Errors
 /// [`DataError`] (a stored value that is not a metadata value among them).
-pub fn metadata_page(
+pub(crate) fn metadata_page(
     store: &Store,
     enc: &AddressBech32Encoder,
     entity: &NodeId,
@@ -132,7 +132,10 @@ fn metadata_page_reading(
 /// ledger: `owner_keys` (the hash its address is made from) and `owner_badge` (its address as a
 /// bytes id, locked), both last updated at 0. `None` for another entity.
 #[must_use]
-pub fn pre_allocated_page(entity: &NodeId, enc: &AddressBech32Encoder) -> Option<MetadataPage> {
+pub(crate) fn pre_allocated_page(
+    entity: &NodeId,
+    enc: &AddressBech32Encoder,
+) -> Option<MetadataPage> {
     let hash: [u8; 29] = entity.as_bytes().get(1..)?.try_into().ok()?;
     let key_hash = match entity.entity_type()? {
         EntityType::GlobalPreallocatedSecp256k1Account

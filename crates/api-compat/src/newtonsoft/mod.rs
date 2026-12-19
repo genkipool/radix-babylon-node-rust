@@ -22,17 +22,17 @@ mod bind;
 mod dotnet;
 mod reader;
 
-pub use bind::{BASE_MARK, Class, Field, Ty, bind};
+pub(crate) use bind::{BASE_MARK, Class, Field, Ty, bind};
 
 /// ModelState keys and their errors, in the order the Gateway lists them.
-pub type ModelErrors = Vec<(String, Vec<String>)>;
+pub(crate) type ModelErrors = Vec<(String, Vec<String>)>;
 
 /// The Gateway's order of ModelState entries (`ModelStateDictionary`'s enumerator): a tree of
 /// key segments split before each `.` and `[`, children sorted by length and then by
 /// case-insensitive text, walked breadth first. Errors under one key keep their order, and keys
 /// that differ only in case share an entry (the first one's spelling).
 #[must_use]
-pub fn model_state_order(errors: Vec<(String, String)>) -> ModelErrors {
+pub(crate) fn model_state_order(errors: Vec<(String, String)>) -> ModelErrors {
     struct Node {
         segment: String,
         key: Option<String>,
@@ -126,6 +126,6 @@ mod tests;
 
 /// A `DateTime` the reader accepted, as milliseconds since 1970.
 #[must_use]
-pub fn date_ms(text: &str) -> Option<i64> {
+pub(crate) fn date_ms(text: &str) -> Option<i64> {
     dotnet::parse_date_time(text)
 }

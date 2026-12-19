@@ -14,7 +14,11 @@ use crate::nf_data::DataError;
 ///
 /// # Errors
 /// The store's, or a malformed row.
-pub fn supply_at(store: &Store, resource: &NodeId, at: u64) -> Result<Option<Supply>, DataError> {
+pub(crate) fn supply_at(
+    store: &Store,
+    resource: &NodeId,
+    at: u64,
+) -> Result<Option<Supply>, DataError> {
     if store
         .lookup(Table::Checkpoint, SUPPLY_FROM_GENESIS)?
         .is_none()
@@ -34,7 +38,7 @@ pub fn supply_at(store: &Store, resource: &NodeId, at: u64) -> Result<Option<Sup
 ///
 /// # Errors
 /// [`DataError::Malformed`] when more was burned than minted.
-pub fn put_supply(details: &mut Value, supply: Supply) -> Result<(), DataError> {
+pub(crate) fn put_supply(details: &mut Value, supply: Supply) -> Result<(), DataError> {
     let total = supply.total().ok_or(DataError::Malformed)?;
     details["total_supply"] = json!(token_string(total));
     details["total_minted"] = json!(token_string(supply.minted));

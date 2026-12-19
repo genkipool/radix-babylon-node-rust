@@ -34,7 +34,7 @@ fn module_name(module: ModuleId) -> &'static str {
 ///
 /// # Errors
 /// [`DataError`].
-pub fn role_assignments(
+pub(crate) fn role_assignments(
     store: &Store,
     enc: &AddressBech32Encoder,
     node: &NodeId,

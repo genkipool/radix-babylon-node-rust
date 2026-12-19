@@ -40,7 +40,7 @@ impl From<StoreError> for DataError {
 
 /// The Gateway's name for an id type.
 #[must_use]
-pub fn id_type_name(kind: NonFungibleIdType) -> &'static str {
+pub(crate) fn id_type_name(kind: NonFungibleIdType) -> &'static str {
     match kind {
         NonFungibleIdType::String => "String",
         NonFungibleIdType::Integer => "Integer",
@@ -53,7 +53,7 @@ pub fn id_type_name(kind: NonFungibleIdType) -> &'static str {
 ///
 /// # Errors
 /// [`DataError`].
-pub fn id_type(store: &Store, resource: &NodeId) -> Result<NonFungibleIdType, DataError> {
+pub(crate) fn id_type(store: &Store, resource: &NodeId) -> Result<NonFungibleIdType, DataError> {
     let row = store
         .lookup(Table::NfIdType, resource.as_bytes())?
         .ok_or(DataError::Malformed)?;
@@ -66,7 +66,7 @@ pub fn id_type(store: &Store, resource: &NodeId) -> Result<NonFungibleIdType, Da
 ///
 /// # Errors
 /// [`DataError`].
-pub fn data_schema(
+pub(crate) fn data_schema(
     store: &Store,
     resource: &NodeId,
 ) -> Result<(VersionedScryptoSchema, LocalTypeId), DataError> {
@@ -82,7 +82,7 @@ pub fn data_schema(
 ///
 /// # Errors
 /// [`DataError`].
-pub fn substitution_schema(
+pub(crate) fn substitution_schema(
     store: &Store,
     owner: &NodeId,
     substitution: &GenericSubstitution,
@@ -124,7 +124,7 @@ pub fn substitution_schema(
 ///
 /// # Errors
 /// [`DataError`]; [`DataError::Unknowable`] when an asked id's state at `at` is not known.
-pub fn read_data(
+pub(crate) fn read_data(
     store: &Store,
     enc: &AddressBech32Encoder,
     resource: &NodeId,

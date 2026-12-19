@@ -12,7 +12,7 @@ use radixd_ledger_types::RoundInfo;
 
 /// An `at_ledger_state` selector the request validation let through.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum At {
+pub(crate) enum At {
     Version(u64),
     /// Epoch and round: the round's first transaction (`IndexInRound == 0`).
     EpochRound(u64, u64),
@@ -24,7 +24,7 @@ pub enum At {
 
 /// Why a selector names no version this node can answer at.
 #[derive(Debug, PartialEq, Eq)]
-pub enum Unresolved {
+pub(crate) enum Unresolved {
     /// The Gateway's own words (`InvalidRequestException.FromOtherError`): past the ledger's
     /// end, or a round or epoch that has no transaction.
     Gateway(String),
@@ -47,7 +47,7 @@ impl From<StoreError> for Unresolved {
 ///
 /// # Errors
 /// [`Unresolved`].
-pub fn resolve(store: &Store, at: At, tip: u64) -> Result<u64, Unresolved> {
+pub(crate) fn resolve(store: &Store, at: At, tip: u64) -> Result<u64, Unresolved> {
     let rounds = Rounds { store };
     match at {
         At::Version(v) if v > tip => Err(Unresolved::Gateway(

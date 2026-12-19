@@ -149,7 +149,7 @@ pub struct EntityMetadataItem {
 
 /// `StateEntityMetadataPageResponse`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct EntityMetadataPageResponse {
+pub(crate) struct EntityMetadataPageResponse {
     pub ledger_state: LedgerState,
     pub total_count: u64,
     #[serde(skip_serializing_if = "Option::is_none")]

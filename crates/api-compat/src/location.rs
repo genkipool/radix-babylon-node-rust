@@ -14,15 +14,16 @@ use crate::model::NonFungibleLocationItem;
 
 /// Why a location does not read.
 #[derive(Debug)]
-pub enum LocationError {
-    Store(StoreError),
+pub(crate) enum LocationError {
+    /// The store failed to read (the routes answer 500 without its detail).
+    Store,
     /// A malformed `nf_location` row, or a vault without a parent row.
     Malformed,
 }
 
 impl From<StoreError> for LocationError {
-    fn from(e: StoreError) -> Self {
-        Self::Store(e)
+    fn from(_: StoreError) -> Self {
+        Self::Store
     }
 }
 
@@ -65,7 +66,7 @@ fn ancestors(store: &Store, vault: &NodeId) -> Result<(NodeId, NodeId), Location
 ///
 /// # Errors
 /// [`LocationError`].
-pub fn holder(store: &Store, vault: &NodeId) -> Result<Option<NodeId>, LocationError> {
+pub(crate) fn holder(store: &Store, vault: &NodeId) -> Result<Option<NodeId>, LocationError> {
     if parent(store, vault)?.is_none() {
         return Ok(None);
     }
@@ -77,7 +78,7 @@ pub fn holder(store: &Store, vault: &NodeId) -> Result<Option<NodeId>, LocationE
 ///
 /// # Errors
 /// [`LocationError`].
-pub fn locate(
+pub(crate) fn locate(
     store: &Store,
     enc: &AddressBech32Encoder,
     resource: &NodeId,

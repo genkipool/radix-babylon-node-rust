@@ -279,10 +279,11 @@ pub enum CommitError {
 }
 
 /// The ancestry as the tables hold it, all in memory (small ledgers and tests; mainnet uses
-/// [`store_backed_ancestry`]).
+/// [`store_backed_ancestry`]). Tests only (feature `test-support`).
 ///
 /// # Errors
 /// The store's, or a row that is not a node id and partition.
+#[cfg(any(test, feature = "test-support"))]
 pub fn restore_ancestry(
     store: &radixd_index_store::Store,
 ) -> Result<Ancestry, radixd_index_store::StoreError> {

@@ -25,7 +25,11 @@ const CURSOR_HEAD: usize = 12;
 ///
 /// # Errors
 /// The store's, or a malformed row.
-pub fn minted_count(store: &Store, resource: &NodeId, version: u64) -> Result<u64, FungiblesError> {
+pub(crate) fn minted_count(
+    store: &Store,
+    resource: &NodeId,
+    version: u64,
+) -> Result<u64, FungiblesError> {
     // Every key of a mint at or before `version` sorts below this one.
     let after = [
         resource.as_bytes(),
@@ -45,7 +49,7 @@ pub fn minted_count(store: &Store, resource: &NodeId, version: u64) -> Result<u6
 ///
 /// # Errors
 /// The store's.
-pub fn minted_page(
+pub(crate) fn minted_page(
     store: &Store,
     resource: &NodeId,
     version: u64,

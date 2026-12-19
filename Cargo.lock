@@ -1551,6 +1551,7 @@ dependencies = [
  "radix-common",
  "radix-engine-interface",
  "radixd-index-store",
+ "radixd-indexer",
  "radixd-ingest",
  "radixd-ledger-source",
  "radixd-ledger-types",
