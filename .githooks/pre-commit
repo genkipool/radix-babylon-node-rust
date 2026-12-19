@@ -8,6 +8,7 @@ mapfile -d '' -t staged < <(git diff --cached --name-only -z --diff-filter=ACMR)
 gitleaks git --pre-commit --staged --redact --no-banner --log-level error .
 ./scripts/qa/no-personal-data.sh
 ./scripts/qa/tracked-files.sh
+python3 -I ./scripts/qa/doc-links.py
 cargo fmt --all --check
 
 # Rust or Cargo changes: the code gates that need no tests. They read the working tree, as

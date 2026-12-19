@@ -113,7 +113,7 @@ loopback whatever `public_http` says.
 
 ```sh
 git config core.hooksPath .githooks   # pre-commit (~10 s): secrets, personal data, tracked files,
-                                      # format; with Rust changes also clippy, lint debt,
+                                      # doc links, format; with Rust changes also clippy, lint debt,
                                       # architecture, metrics, copied code, language, stubs
 ```
 
