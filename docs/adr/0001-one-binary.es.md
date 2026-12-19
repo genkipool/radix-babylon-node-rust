@@ -14,10 +14,12 @@ su versión, su configuración y su forma de fallar.
 
 Un solo ejecutable Rust se instala con dos nombres, como `busybox`: invocado como `radixd` es el
 servicio (`radixd run`, bajo systemd); invocado como `radix-cli` son las órdenes del operador
-(`ln -s radixd radix-cli`). La CLI y el servidor MCP nunca cambian el estado del servicio por su
-cuenta: envían una petición por el socket de administración (`/run/radixd/admin.sock`, modo
-0600, quien llama se identifica con `SO_PEERCRED`), y el servicio decide y lo anota en su
-registro de auditoría.
+(`ln -s radixd radix-cli`). Las operaciones del nodo (`node restart|stop|start`) y toda acción
+del servidor MCP nunca cambian el estado del servicio por su cuenta: envían una petición por el
+socket de administración (`/run/radixd/admin.sock`, modo 0600, quien llama se identifica con
+`SO_PEERCRED`), y el servicio decide y lo anota antes en su registro de auditoría. Las órdenes que
+editan ficheros (`config set`, `api set`, `update`, snapshots, `init`) actúan directamente, con
+los permisos de fichero del usuario que las ejecuta.
 
 ## Descartado
 

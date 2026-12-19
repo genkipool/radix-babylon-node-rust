@@ -14,9 +14,11 @@ Each has its own release, its own configuration and its own way to fail.
 
 One Rust executable is installed under two names, as `busybox` is: invoked as `radixd` it is
 the service (`radixd run`, under systemd); invoked as `radix-cli` it is the operator's
-commands (`ln -s radixd radix-cli`). The CLI and the MCP server never change the service's state
-themselves: they send a request over the admin socket (`/run/radixd/admin.sock`, mode 0600,
-caller identified by `SO_PEERCRED`), and the service decides and writes it to its audit log.
+commands (`ln -s radixd radix-cli`). Node operations (`node restart|stop|start`) and every MCP
+action never change the service's state themselves: they send a request over the admin socket
+(`/run/radixd/admin.sock`, mode 0600, caller identified by `SO_PEERCRED`), and the service
+decides and writes it to its audit log first. Commands that edit files (`config set`, `api set`,
+`update`, snapshots, `init`) act directly, with the file permissions of the user who runs them.
 
 ## Rejected
 

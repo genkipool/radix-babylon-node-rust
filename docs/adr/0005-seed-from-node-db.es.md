@@ -16,8 +16,9 @@ los 576 millones de versiones de mainnet (medido en un nodo completo de mainnet,
 Con el índice vacío, `radixd run` lanza un proceso hijo, `radixd index-seed`, que abre una sola
 vez la RocksDB del nodo como instancia secundaria de solo lectura (con su registro de escritura
 anticipada), lee el estado actual en una versión, escribe el índice en esa versión y termina.
-Después radixd sigue el stream desde esa versión. Una siembra fallida deja el índice vacío y se
-informa; nunca pasa a la génesis por su cuenta. `start = "genesis"` conserva el camino lento.
+Después radixd sigue el stream desde esa versión. Una siembra fallida no deja cursor, así que el
+índice no se sigue, y se informa; el siguiente arranque borra sus filas y vuelve a sembrar. Nunca
+pasa a la génesis por su cuenta. `start = "genesis"` conserva el camino lento.
 
 ## Descartado
 
@@ -36,10 +37,12 @@ informa; nunca pasa a la génesis por su cuenta. `start = "genesis"` conserva el
   tiene que pasar las pruebas de la siembra antes de que radixd la admita.
 - Lo que solo la historia puede dar (la suma de toda acuñación y quema) necesita los recibos del
   nodo desde la génesis; un nodo que los ha podado da solo el suministro actual.
-- El pico crece con el ledger: al ritmo medido, llega a 3 GiB en unos 3,8 años.
+- El pico crece con el ledger: desde el pico de 2230 MiB de una pasada, al ritmo medido, llega a
+  3 GiB en unos 3,8 años ([F2 §5](../phases/F2.es.md#5-limitaciones)).
 
 ## Cómo se comprueba
 
 `crates/state-seed/tests/seed_from_node_db/` construye bases del nodo con sus *column families* y
 comprueba cada tabla que escribe la siembra, y que una fila del nodo mal formada se rechaza. Que
-una siembra fallida no deja índice: `cli/src/index_service_tests.rs`.
+una siembra fallida no deja cursor, y sus filas se borran en el siguiente arranque:
+`cli/src/index_service_tests.rs`.

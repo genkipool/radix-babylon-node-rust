@@ -15,8 +15,9 @@ the 576 million versions of mainnet (measured on a mainnet full node, December 2
 When the index is empty, `radixd run` starts a child process, `radixd index-seed`, that opens
 the node's RocksDB once as a read-only secondary instance (with its write-ahead log), reads the
 current state at one version, writes the index at that version, and exits. radixd then follows
-the stream from that version. A failed seed leaves the index empty and is reported; it never
-falls back to genesis by itself. `start = "genesis"` keeps the slow path.
+the stream from that version. A failed seed leaves no cursor, so the index is not followed, and
+is reported; the next start deletes its rows and seeds again. It never falls back to genesis by
+itself. `start = "genesis"` keeps the slow path.
 
 ## Rejected
 
@@ -34,10 +35,12 @@ falls back to genesis by itself. `start = "genesis"` keeps the slow path.
   pass the seed tests before radixd supports it.
 - Rows that only history could give (the sum of every mint and burn) need the node's receipts
   from genesis; a node that pruned them gives the current supply only.
-- The peak grows with the ledger: at the measured growth it reaches 3 GiB in about 3.8 years.
+- The peak grows with the ledger: from the 2,230 MiB peak of one run, at the measured growth, it
+  reaches 3 GiB in about 3.8 years ([F2 §5](../phases/F2.md#5-limitations)).
 
 ## How it is checked
 
 `crates/state-seed/tests/seed_from_node_db/` builds node databases with the node's column
 families and checks every table the seed writes, and that a malformed node row is refused. A
-failed seed leaving no index behind: `cli/src/index_service_tests.rs`.
+failed seed leaving no cursor, and its rows deleted at the next start:
+`cli/src/index_service_tests.rs`.

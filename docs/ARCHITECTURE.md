@@ -54,7 +54,7 @@ flowchart LR
 | indexer | `crates/indexer`, `crates/index-store` | Turns verified receipts into one batch of index rows. The batch and the cursor are written in one atomic RocksDB write, so a crash never leaves half a batch. |
 | seed | `crates/state-seed` | Fills an empty index from the node's own database at its current version (measured on mainnet: 102 min, peak 2,143 MiB in the child process), instead of replaying the ledger from genesis. It runs once, in a child process, and opens the node's database read-only. Why: [ADR 0005](adr/0005-seed-from-node-db.md). |
 | Gateway-compatible API | `crates/api-compat` | Answers the Gateway's read routes (`/status/*`, `/state/*`, `/transaction/construction`) from the index, in the Gateway's exact JSON. |
-| administration | `crates/admin-core`, `crates/mcp`, `crates/cli` | `radix-cli` and the MCP server send requests over the admin socket. The service decides, and records every action in an audit log. |
+| administration | `crates/admin-core`, `crates/mcp`, `crates/cli` | `radix-cli node restart\|stop\|start` and every MCP action are requests over the admin socket: the service decides and records each one in an audit log first. Commands that edit files (`config set`, `api set`, `update`, snapshots, `init`) act directly, with the file permissions of the user who runs them. |
 | configuration and text | `crates/config`, `crates/i18n` | `radixd.toml` holds every radixd setting. Every sentence an operator reads comes from a language catalog. |
 | history export (prototype) | `crates/history-export` | `radix-cli export run` writes the N10a stream to Parquet segments. It is not part of `radixd run` yet (roadmap F4). |
 
@@ -128,6 +128,24 @@ sequenceDiagram
 | audit log | `/var/lib/radixd/admin-audit.jsonl` | node's user | No secrets; it records who asked for which action. |
 | configuration | `radixd.toml` | the operator | No: secrets go in credential files, never in the TOML. |
 
+## The Java node fork
+
+In Block A, `radixd` runs a small fork of `babylon-node` v1.4.x, kept on the branches `radixd-f1`
+and `radixd-f2` of [genkipool/babylon-node](https://github.com/genkipool/babylon-node). No
+release of the fork is published yet: build it from `radixd-f2` and give the result to
+`radix-cli init --dist=DIR`. `init --version=…` downloads the official release instead.
+
+| What the fork adds | Why | Without it (official release) |
+|---|---|---|
+| The N10a stream route, `/core/stream/ledger-transactions` with proofs ([ADR 0003](adr/0003-n10a-stream.md)) | The index's only source | The index cannot follow the ledger; turn it off with `index.enabled = false` |
+| `RADIX_NODE_KEYSTORE_PASSWORD_FILE` | The node reads the key's password from the credential file, so the password itself never sits in its environment (`[java] keystore_password_file`) | Leave that key unset: `radixd` hands the password itself to the node in its environment |
+| A validated cache of protocol updates and the external IP lookup off the start path | Start-up after the first start in under 2 s ([F1 §4](phases/F1.md#4-measurements-before-and-after)) | The node starts as slowly as before |
+| The WAL kept where the official build reads it | Either build opens the other's database | — |
+| History pruning that `radixd` turns on, with `history_pruning_status.json` | `radix-cli storage status` | No pruning progress is shown |
+
+`radix-cli update apply` installs official releases, which replace the fork until it is rebuilt
+on that release; `update check` says so.
+
 ## Why it is built this way
 
 Each choice that shapes this page, with the alternatives rejected and its costs, is an
@@ -138,4 +156,5 @@ Each choice that shapes this page, with the alternatives rejected and its costs,
 - F3–F7 (Block A): more Gateway routes, history in Parquet, iroh endpoints, and opening the APIs to
   others with per-client limits. See the [roadmap](../ROADMAP.md).
 - F8–F13 (Block B): the Java node is replaced, piece by piece, by Rust inside the same `radixd`
-  process. The command line, the configuration and the data stay the same.
+  process. The command line, the configuration and the data stay the same. F14 adds iroh/QUIC
+  between Rust nodes.

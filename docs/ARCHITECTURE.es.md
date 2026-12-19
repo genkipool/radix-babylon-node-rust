@@ -55,7 +55,7 @@ flowchart LR
 | indexador | `crates/indexer`, `crates/index-store` | Convierte los recibos verificados en un lote de filas del índice. El lote y el cursor se escriben en una sola escritura atómica de RocksDB, así que una caída nunca deja medio lote. |
 | siembra | `crates/state-seed` | Llena un índice vacío desde la base del propio nodo en su versión actual (medido en mainnet: 102 min, pico de 2.143 MiB en el proceso hijo), en vez de reproducir el ledger desde la génesis. Corre una vez, en un proceso hijo, y abre la base del nodo en solo lectura. Por qué: [ADR 0005](adr/0005-seed-from-node-db.es.md). |
 | API compatible con el Gateway | `crates/api-compat` | Responde las rutas de lectura del Gateway (`/status/*`, `/state/*`, `/transaction/construction`) desde el índice, con el JSON exacto del Gateway. |
-| administración | `crates/admin-core`, `crates/mcp`, `crates/cli` | `radix-cli` y el servidor MCP envían peticiones por el socket de administración. El servicio decide y anota cada acción en un registro de auditoría. |
+| administración | `crates/admin-core`, `crates/mcp`, `crates/cli` | `radix-cli node restart\|stop\|start` y toda acción del servidor MCP son peticiones por el socket de administración: el servicio decide y anota cada una antes en un registro de auditoría. Las órdenes que editan ficheros (`config set`, `api set`, `update`, snapshots, `init`) actúan directamente, con los permisos de fichero del usuario que las ejecuta. |
 | configuración y textos | `crates/config`, `crates/i18n` | `radixd.toml` guarda todos los ajustes de radixd. Cada frase que lee un operador sale de un catálogo de idioma. |
 | exportación del historial (prototipo) | `crates/history-export` | `radix-cli export run` escribe el stream N10a en segmentos Parquet. Todavía no forma parte de `radixd run` (hoja de ruta, F4). |
 
@@ -130,6 +130,24 @@ sequenceDiagram
 | registro de auditoría | `/var/lib/radixd/admin-audit.jsonl` | usuario del nodo | Sin secretos; anota quién pidió cada acción. |
 | configuración | `radixd.toml` | el operador | No: los secretos van en ficheros de credenciales, nunca en el TOML. |
 
+## El fork del nodo Java
+
+En el Bloque A, `radixd` ejecuta un fork pequeño de `babylon-node` v1.4.x, guardado en las ramas
+`radixd-f1` y `radixd-f2` de [genkipool/babylon-node](https://github.com/genkipool/babylon-node).
+Aún no hay versiones publicadas del fork: se compila desde `radixd-f2` y el resultado se pasa a
+`radix-cli init --dist=DIR`. `init --version=…` descarga en cambio la versión oficial.
+
+| Qué añade el fork | Para qué | Sin él (versión oficial) |
+|---|---|---|
+| La ruta del *stream* N10a, `/core/stream/ledger-transactions` con pruebas ([ADR 0003](adr/0003-n10a-stream.es.md)) | Es la única fuente del índice | El índice no puede seguir el ledger; se apaga con `index.enabled = false` |
+| `RADIX_NODE_KEYSTORE_PASSWORD_FILE` | El nodo lee la contraseña de la clave del fichero de credencial, así que la contraseña nunca está en su entorno (`[java] keystore_password_file`) | Dejar esa clave sin poner: `radixd` pasa la contraseña al nodo en su entorno |
+| Una caché validada de las actualizaciones de protocolo y la consulta de la IP externa fuera del arranque | Arranque, después del primero, en menos de 2 s ([F1 §4](phases/F1.es.md#4-mediciones-antes-y-después)) | El nodo arranca tan despacio como antes |
+| El WAL donde lo lee la versión oficial | Cada versión abre la base de datos de la otra | — |
+| Poda del historial que activa `radixd`, con `history_pruning_status.json` | `radix-cli storage status` | No se muestra el avance de la poda |
+
+`radix-cli update apply` instala versiones oficiales, que sustituyen al fork hasta que se vuelva a
+compilar sobre esa versión; `update check` lo avisa.
+
 ## Por qué está hecho así
 
 Cada elección que da forma a esta página, con las alternativas descartadas y lo que cuesta, es un
@@ -140,4 +158,5 @@ Cada elección que da forma a esta página, con las alternativas descartadas y l
 - F3–F7 (Bloque A): más rutas del Gateway, historial en Parquet, extremos iroh y abrir las APIs a
   otros con límites por cliente. Ver la [hoja de ruta](../ROADMAP.es.md).
 - F8–F13 (Bloque B): el nodo Java se sustituye, pieza a pieza, por Rust dentro del mismo proceso
-  `radixd`. La línea de órdenes, la configuración y los datos no cambian.
+  `radixd`. La línea de órdenes, la configuración y los datos no cambian. F14 añade iroh/QUIC
+  entre nodos Rust.

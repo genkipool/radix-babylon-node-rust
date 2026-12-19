@@ -1,8 +1,10 @@
 # Roadmap
 
-[Español](ROADMAP.es.md) · [README](README.md)
+[Español](ROADMAP.es.md) · [README](README.md) · [Docs](docs/README.md)
 
-Status as of 2026-12-09. Legend: ✅ done · 🔄 in progress · ⏳ not started.
+For anyone who wants to know what is done and what comes next.
+
+Status as of 2026-12-19. Legend: ✅ done · 🔄 in progress · ⏳ not started.
 
 ## Phases
 
@@ -20,7 +22,7 @@ Every phase closes only when the full QA (`scripts/qa/all.sh`) is green.
 |---|---|---|
 | F0 | Baseline measurements of real nodes, recordings of Gateway answers, project scaffolding | ✅ |
 | F1 | `radixd` as a single binary that installs, configures and supervises a lighter Java node, with memory under control | ✅ code done; 🔄 7-day endurance runs |
-| F2 | Ingestion and indexes: read and verify the ledger stream, derive balances, vaults and NFTs, seed the indexes from a node's state | 🔄 |
+| F2 | Ingestion and indexes: read and verify the ledger stream, derive balances, vaults and NFTs, seed the indexes from a node's state | ✅ (tag `f2-closed`) |
 | F3 | Gateway-compatible API (existing apps work by changing only the URL), transaction submission, public mode | 🔄 |
 | F4 | Export of the ledger history to Parquet with indexes, automatic upload to the operator's chosen storage, and an API over it | ⏳ |
 | F5 | iroh: access without certificates or open ports, P2P distribution of history segments, own relays | ⏳ |
@@ -47,38 +49,35 @@ Every phase closes only when the full QA (`scripts/qa/all.sh`) is green.
 - Recordings of real Gateway answers for every route the clients use, kept outside this repository
   and used as the conformance suite.
 
-### F1 (this branch, `main`)
-- Single `radixd` binary: `init`, `run`, `config`, `systemd`, `import`, `key info`, `doctor`,
-  `status`, `node`, `storage`, `api`, `update`, `ledger snapshot` (see `radixd help`).
-- Supervision of the Java node: start, health checks, clean stop, restart, update with automatic
-  roll-back, snapshots with manifests.
-- Hardened systemd unit (`systemd-analyze security`: 1.6 OK); `RemoveIPC` only for a user of the
-  node's own.
-- Memory: lighter Java profile measured on a mainnet full node copy at ~2.6–2.9 GiB against
-  9.5 GiB with the stock 16 GB heap; `radixd` itself ~12 MiB.
-- Admin socket and metrics bounded against slow or abusive clients.
-- Spanish and English messages.
-- QA: formatting, clippy, tests, coverage (100 % of new or changed code), mutation testing,
-  leak checks, supply chain, secrets, personal data and memory budget gates.
+### F1 (on `main`)
+- Single `radixd` binary that installs, configures, supervises and updates the Java node, with
+  snapshots, a hardened systemd unit, an admin socket, an MCP server and English and Spanish
+  messages. The commands are listed by `radixd help`.
+- The Java node's memory falls by about two thirds with a lighter profile; start-up after the
+  first start takes under 2 s on the mainnet test machine. Figures and method: [F1 §4](docs/phases/F1.md#4-measurements-before-and-after).
 
-Still open in F1: the 7-day endurance runs with an 8 GB and a 4.5 GB memory limit, and a 24 h
-memory sample with swap.
+Still open in F1: the 7-day endurance runs with an 8 GB and a 4.5 GB memory limit.
 
-### F2 and F3 (development branch, not yet published)
+### F2 (tag `f2-closed`)
 - Ledger stream reader with verification of hashes and signatures; fees, tips, fungible and
   non-fungible balances identical to the node's, from genesis.
-- Index store, indexer and sync pipeline; seeding the indexes from a node's state (a mainnet seed
-  takes about 1.5 h and under 2 GiB of memory).
-- Gateway-compatible routes, identical to the Gateway on the recorded answers; live, the only
-  differences left come from receipts the node has already pruned:
-  `status/*`, `state/entity/page/{fungibles,fungible-vaults,non-fungibles,non-fungible-vaults,non-fungible-vault/ids}`,
-  `state/non-fungible/{ids,data,location}`, `state/key-value-store/{keys,data}`,
-  `state/entity/page/metadata`, `transaction/construction`, and reads at past ledger versions.
-- `state/entity/details` for accounts, identities, components, pools, validators, account lockers
-  and resources; still missing: package code/blueprints/schemas, two-way dApp links and access
+- Index store, indexer and sync pipeline; an empty index is seeded from the node's database in a
+  child process. Figures: [F2 §4](docs/phases/F2.md#4-measurements-before-and-after).
+- Resource supply totals summed from every mint and burn event since genesis, equal to the
+  Gateway's for every mainnet resource ever minted or burned. A node that no longer keeps every
+  receipt answers `total_supply` from the resource's state and leaves out the fungibles'
+  `total_minted` and `total_burned`.
+
+### F3 (in progress, branch `f3`, not yet published)
+- Gateway-compatible API on loopback, identical to the Gateway on the recorded answers; live, the
+  only differences left come from receipts the node has already pruned. Routes served today:
+  - `status/gateway-status`, `status/network-configuration`, `transaction/construction`
+  - `state/entity/details` (accounts, identities, components, pools, validators, account lockers
+    and resources), `state/entity/page/{fungibles,fungible-vaults,non-fungibles,non-fungible-vaults,non-fungible-vault/ids,metadata}`
+  - `state/non-fungible/{ids,data,location}`, `state/key-value-store/{keys,data}`
+  - `state/package/page/{blueprints,codes}`
+  - `state/account/page/{resource-preferences,authorized-depositors}`,
+    `state/account-locker/page/vaults`, `state/account-lockers/touched-at`
+  - reads at past ledger versions (`at_ledger_state`).
+- Still missing in `state/entity/details`: package code, blueprints and schemas, two-way dApp links and access
   controller state.
-- Resource supply totals (`total_supply`, `total_minted`, `total_burned`) summed from every mint
-  and burn event since genesis: on mainnet all 48,882 resources minted or burned match the
-  Gateway exactly. A node that no longer keeps every receipt cannot sum them; it answers
-  `total_supply` from the resource's state and leaves out the fungibles' `total_minted` and
-  `total_burned`.

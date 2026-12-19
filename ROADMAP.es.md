@@ -1,8 +1,10 @@
 # Hoja de ruta
 
-[English](ROADMAP.md) · [README](README.es.md)
+[English](ROADMAP.md) · [README](README.es.md) · [Documentación](docs/README.es.md)
 
-Estado a 2026-12-09. Leyenda: ✅ hecho · 🔄 en curso · ⏳ sin empezar.
+Para quien quiera saber qué está hecho y qué viene después.
+
+Estado a 2026-12-19. Leyenda: ✅ hecho · 🔄 en curso · ⏳ sin empezar.
 
 ## Fases
 
@@ -20,7 +22,7 @@ Una fase solo se cierra con la QA completa (`scripts/qa/all.sh`) en verde .
 |---|---|---|
 | F0 | Mediciones de partida de nodos reales, grabaciones de respuestas del Gateway, andamiaje | ✅ |
 | F1 | `radixd` como binario único que instala, configura y supervisa un nodo Java más ligero, con la memoria controlada | ✅ código terminado; 🔄 pruebas de resistencia de 7 días |
-| F2 | Ingesta e índices: leer y verificar el *stream* del ledger, derivar saldos, vaults y NFT, sembrar los índices desde el estado de un nodo | 🔄 |
+| F2 | Ingesta e índices: leer y verificar el *stream* del ledger, derivar saldos, vaults y NFT, sembrar los índices desde el estado de un nodo | ✅ (etiqueta `f2-closed`) |
 | F3 | API compatible con el Gateway (las apps funcionan cambiando solo la URL), envío de transacciones, modo público | 🔄 |
 | F4 | Exportación del historial a Parquet con índices, subida automática al almacenamiento que elija cada operador y una API sobre ella | ⏳ |
 | F5 | iroh: acceso sin certificados ni puertos abiertos, distribución P2P de segmentos del historial, relés propios | ⏳ |
@@ -47,39 +49,36 @@ Una fase solo se cierra con la QA completa (`scripts/qa/all.sh`) en verde .
 - Grabaciones de respuestas reales del Gateway para cada ruta que usan los clientes; se guardan
   fuera de este repositorio y sirven de suite de conformidad.
 
-### F1 (esta rama, `main`)
-- Binario único `radixd`: `init`, `run`, `config`, `systemd`, `import`, `key info`, `doctor`,
-  `status`, `node`, `storage`, `api`, `update`, `ledger snapshot` (ver `radixd help`).
-- Supervisión del nodo Java: arranque, comprobaciones de salud, parada limpia, reinicio,
-  actualización con vuelta atrás automática y snapshots con manifiesto.
-- Unidad systemd endurecida (`systemd-analyze security`: 1,6 OK); `RemoveIPC` solo con un usuario
-  propio del nodo.
-- Memoria: perfil Java más ligero medido en una copia de un nodo completo de mainnet, en
-  ~2,6–2,9 GiB frente a 9,5 GiB con el montón de serie de 16 GB; `radixd` en sí, ~12 MiB.
-- Socket de administración y métricas acotados frente a clientes lentos o abusivos.
-- Mensajes en español e inglés.
-- QA: formato, clippy, pruebas, cobertura (100 % del código nuevo o cambiado), mutantes, fugas,
-  cadena de suministro, secretos, datos personales y presupuesto de memoria.
+### F1 (en `main`)
+- Binario único `radixd` que instala, configura, vigila y actualiza el nodo Java, con snapshots,
+  una unidad systemd endurecida, un socket de administración, un servidor MCP y mensajes en
+  español e inglés. Los comandos los lista `radixd help`.
+- La memoria del nodo Java baja unos dos tercios con un perfil más ligero; el arranque, después del
+  primero, tarda menos de 2 s en la máquina de pruebas de mainnet. Cifras y método:
+  [F1 §4](docs/phases/F1.es.md#4-mediciones-antes-y-después).
 
-Pendiente de F1: las pruebas de resistencia de 7 días con límites de 8 GB y 4,5 GB, y un muestreo
-de memoria de 24 h contando el swap.
+Pendiente de F1: las pruebas de resistencia de 7 días con límites de 8 GB y 4,5 GB.
 
-### F2 y F3 (rama de desarrollo, aún sin publicar)
+### F2 (etiqueta `f2-closed`)
 - Lector del *stream* del ledger con verificación de hashes y firmas; comisiones, propinas y saldos
   fungibles y no fungibles idénticos a los del nodo desde la génesis.
-- Almacén de índices, indexador y *pipeline* de sincronización; siembra de los índices desde el
-  estado de un nodo (en mainnet tarda ~1,5 h y usa menos de 2 GiB de memoria).
-- Rutas compatibles con el Gateway, idénticas a él en las respuestas grabadas; en vivo, las únicas
-  diferencias que quedan vienen de recibos que el nodo ya ha podado: `status/*`,
-  `state/entity/page/{fungibles,fungible-vaults,non-fungibles,non-fungible-vaults,non-fungible-vault/ids}`,
-  `state/non-fungible/{ids,data,location}`, `state/key-value-store/{keys,data}`,
-  `state/entity/page/metadata`, `transaction/construction` y lecturas en versiones anteriores del
-  ledger.
-- `state/entity/details` para cuentas, identidades, componentes, pools, validadores, account lockers
-  y recursos; falta: código/blueprints/esquemas de paquetes, enlaces dApp de doble sentido y estado
-  del access controller.
-- Totales de suministro de los recursos (`total_supply`, `total_minted`, `total_burned`) sumados de
-  todos los eventos de acuñación y quema desde la génesis: en mainnet, los 48 882 recursos acuñados
-  o quemados coinciden exactamente con el Gateway. Un nodo que ya no guarda todos los recibos no
-  puede sumarlos: responde `total_supply` desde el estado del recurso y omite `total_minted` y
-  `total_burned` de los fungibles.
+- Almacén de índices, indexador y *pipeline* de sincronización; un índice vacío se siembra desde la
+  base de datos del nodo en un proceso hijo. Cifras: [F2 §4](docs/phases/F2.es.md#4-mediciones-antes-y-después).
+- Totales de suministro de los recursos sumados de todos los eventos de acuñación y quema desde la
+  génesis, iguales a los del Gateway en todos los recursos de mainnet acuñados o quemados alguna
+  vez. Un nodo que ya no guarda todos los recibos responde `total_supply` desde el estado del
+  recurso y omite `total_minted` y `total_burned` de los fungibles.
+
+### F3 (en curso, rama `f3`, aún sin publicar)
+- API compatible con el Gateway en loopback, idéntica a él en las respuestas grabadas; en vivo, las
+  únicas diferencias que quedan vienen de recibos que el nodo ya ha podado. Rutas que sirve hoy:
+  - `status/gateway-status`, `status/network-configuration`, `transaction/construction`
+  - `state/entity/details` (cuentas, identidades, componentes, pools, validadores, account lockers
+    y recursos), `state/entity/page/{fungibles,fungible-vaults,non-fungibles,non-fungible-vaults,non-fungible-vault/ids,metadata}`
+  - `state/non-fungible/{ids,data,location}`, `state/key-value-store/{keys,data}`
+  - `state/package/page/{blueprints,codes}`
+  - `state/account/page/{resource-preferences,authorized-depositors}`,
+    `state/account-locker/page/vaults`, `state/account-lockers/touched-at`
+  - lecturas en versiones anteriores del ledger (`at_ledger_state`).
+- Falta en `state/entity/details`: código, blueprints y esquemas de paquetes, enlaces dApp de doble
+  sentido y estado del access controller.
