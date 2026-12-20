@@ -55,7 +55,7 @@ mod update_cmd;
 pub mod wal_layout;
 
 pub use config_cmd::load_config;
-use config_cmd::{config_get, config_set, report};
+use config_cmd::{config_check, config_get, config_set};
 pub use host::{
     AskError, CreateError, DEFAULT_CONFIG, Host, ReadError, WriteError, list_dir,
     replace_atomically, write_whole,
@@ -162,7 +162,9 @@ fn command(
         ),
         // Only commands that read the configuration look at the environment, so a bad variable
         // never stops `version` or `help`.
-        ["systemd", "unit", rest @ ..] => systemd_unit_args(name, rest, vars, catalog, host),
+        ["systemd", "unit", rest @ ..] => {
+            systemd_cmd::systemd_unit_args(name, rest, vars, catalog, host)
+        }
         ["init", rest @ ..] => init_cmd::init(name, rest, catalog, host),
         ["node", rest @ ..] => node_cmd::node_command(name, rest, vars, catalog, host),
         ["systemd", action @ ("start" | "stop" | "restart")] => {
@@ -228,17 +230,7 @@ fn command(
             config_set(key, value, DEFAULT_CONFIG, vars, catalog, host)
         }
         ["config", "set", key, value, path] => config_set(key, value, path, vars, catalog, host),
-        ["config", "check", path] => match load_config(path, vars, catalog, &|p| host.read(p)) {
-            Ok(checked) => {
-                let code = if checked.warnings.is_empty() {
-                    exit::OK
-                } else {
-                    exit::WARNING
-                };
-                Outcome::out(code, report(path, &checked, catalog))
-            }
-            Err(refused) => refused,
-        },
+        ["config", "check", path] => config_check(path, vars, catalog, host),
         [other, ..] => Outcome::err(
             exit::USAGE,
             line(catalog.text(
@@ -249,97 +241,6 @@ fn command(
     }
 }
 
-/// `systemd unit [--user=NAME] [--exclusive-user] [file]`.
-fn systemd_unit_args(
-    name: &str,
-    rest: &[&str],
-    vars: Vec<(OsString, OsString)>,
-    catalog: &Catalog,
-    host: &dyn Host,
-) -> Outcome {
-    let exclusive = rest.contains(&"--exclusive-user");
-    let (users, paths): (Vec<&str>, Vec<&str>) = rest
-        .iter()
-        .filter(|w| **w != "--exclusive-user")
-        .partition(|w| w.starts_with("--user="));
-    let user = users.first().map_or("radixd", |u| &u["--user=".len()..]);
-    let path = paths.first().copied().unwrap_or(DEFAULT_CONFIG);
-    if users.len() > 1 || paths.len() > 1 || user.is_empty() {
-        return Outcome::err(
-            exit::USAGE,
-            line(catalog.text("usage", &[("name", Arg::Text(name))])),
-        );
-    }
-    if !path.starts_with('/') {
-        // systemd runs the unit from `/`: a relative path would name another file.
-        return Outcome::err(
-            exit::USAGE,
-            line(catalog.text("systemd-absolute-path", &[("path", Arg::Text(path))])),
-        );
-    }
-    systemd_unit(path, user, exclusive, vars, catalog, host)
-}
-
-fn systemd_unit(
-    path: &str,
-    user: &str,
-    exclusive_user: bool,
-    vars: Vec<(OsString, OsString)>,
-    catalog: &Catalog,
-    host: &dyn Host,
-) -> Outcome {
-    let checked = match load_config(path, vars, catalog, &|p| host.read(p)) {
-        Ok(c) => c,
-        Err(refused) => return refused,
-    };
-    let java = &checked.config.java;
-    let mut writable = Vec::new();
-    if let Some(node_config) = java.config_file() {
-        match host.read(node_config) {
-            Ok(text) => writable.extend(node_config::read_properties(&text).db_location),
-            Err(e) => {
-                return Outcome::err(
-                    exit::CRITICAL,
-                    line(catalog.text(e.message_id(), &[("path", Arg::Text(node_config))])),
-                );
-            }
-        }
-    }
-    writable.extend(
-        java.working_dir()
-            .or_else(|| java.dist_dir())
-            .map(str::to_owned),
-    );
-    let archive = java.class_data_archive().map(str::to_owned);
-    let state_directory = archive.as_deref().is_some_and(install::in_state_dir);
-    if let Some(dir) = archive
-        .as_deref()
-        .filter(|_| !state_directory)
-        .and_then(|a| a.rsplit_once('/'))
-        .map(|(d, _)| d.to_owned())
-        .filter(|d| !d.is_empty())
-    {
-        writable.push(dir);
-    }
-    writable.extend(data_folder(checked.config.audit_log()));
-    // The service may change its own settings where the file's owner lets it (see `config_set`).
-    writable.extend(data_folder(path));
-    writable.dedup();
-    let prompt = catalog.text("keystore-prompt", &[]);
-    systemd_cmd::print_unit(&systemd_cmd::UnitSpec {
-        binary: install::RADIXD_BINARY,
-        config: path,
-        user,
-        stop_grace_seconds: checked.config.stop_grace_seconds(),
-        writable: &writable,
-        state_directory,
-        keystore_password_credential: java.keystore_password_credential(),
-        conflicts: init_shared::is_second_node_config(path).then_some(install::FIRST_UNIT),
-        ask_password: (java.keystore_password_prompt == Some(true)).then_some(prompt.as_str()),
-        exclusive_user,
-    })
-}
-
 pub(crate) fn count(n: usize) -> u64 {
     u64::try_from(n).unwrap_or(u64::MAX)
 }
@@ -347,14 +248,6 @@ pub(crate) fn count(n: usize) -> u64 {
 pub(crate) fn line(mut text: String) -> String {
     text.push('\n');
     text
-}
-
-/// The folder of `file`, when it is one a unit may open for writing: absolute and at least two
-/// levels deep, so `/etc` or `/var` themselves are never reopened, only a folder of their own.
-fn data_folder(file: &str) -> Option<String> {
-    let (dir, _) = file.rsplit_once('/')?;
-    (dir.starts_with('/') && dir.matches('/').count() >= 2 && !dir.contains("/../"))
-        .then(|| dir.to_owned())
 }
 
 #[cfg(test)]

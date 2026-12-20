@@ -176,7 +176,27 @@ fn refusal(path: &str, err: &ConfigError, catalog: &Catalog) -> String {
     }
 }
 
-pub(crate) fn report(path: &str, checked: &radixd_config::Checked, catalog: &Catalog) -> String {
+/// `config check FILE`: the settings in force and every warning; exit code WARNING when any.
+pub(crate) fn config_check(
+    path: &str,
+    vars: Vec<(OsString, OsString)>,
+    catalog: &Catalog,
+    host: &dyn Host,
+) -> Outcome {
+    match load_config(path, vars, catalog, &|p| host.read(p)) {
+        Ok(checked) => {
+            let code = if checked.warnings.is_empty() {
+                exit::OK
+            } else {
+                exit::WARNING
+            };
+            Outcome::out(code, report(path, &checked, catalog))
+        }
+        Err(refused) => refused,
+    }
+}
+
+fn report(path: &str, checked: &radixd_config::Checked, catalog: &Catalog) -> String {
     let mut out = line(catalog.text("config-ok", &[("path", Arg::Text(path))]));
     for (key, value) in radixd_config::effective(&checked.config) {
         let origin = origin_word(checked.origins.get(&key), catalog);

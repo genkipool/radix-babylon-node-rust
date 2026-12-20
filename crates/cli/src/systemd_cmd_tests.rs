@@ -111,6 +111,10 @@ fn systemd_unit_takes_the_grace_from_the_configuration_and_the_user_from_the_env
             "{bad:?}"
         );
     }
+    // systemd runs the unit from `/`, so a relative path would name another file.
+    let out = run(argv(&["b", "systemd", "unit", "conf/f"]), vec![], &c, &host);
+    assert_eq!(out.code, exit::USAGE);
+    assert!(out.stderr.contains("conf/f"), "{out:?}");
 }
 
 #[test]
@@ -188,18 +192,18 @@ fn the_unit_reopens_what_the_node_writes_under_protected_trees() {
 #[test]
 fn only_folders_of_their_own_are_opened_for_writing() {
     assert_eq!(
-        crate::data_folder("/etc/radixd/radixd.toml").as_deref(),
+        super::data_folder("/etc/radixd/radixd.toml").as_deref(),
         Some("/etc/radixd")
     );
     assert_eq!(
-        crate::data_folder("/var/lib/radixd/admin-audit.jsonl").as_deref(),
+        super::data_folder("/var/lib/radixd/admin-audit.jsonl").as_deref(),
         Some("/var/lib/radixd")
     );
-    assert_eq!(crate::data_folder("/etc/radixd.toml"), None);
-    assert_eq!(crate::data_folder("/radixd.toml"), None);
-    assert_eq!(crate::data_folder("radixd.toml"), None);
-    assert_eq!(crate::data_folder("conf/radixd.toml"), None);
-    assert_eq!(crate::data_folder("/etc/../x/y.toml"), None);
+    assert_eq!(super::data_folder("/etc/radixd.toml"), None);
+    assert_eq!(super::data_folder("/radixd.toml"), None);
+    assert_eq!(super::data_folder("radixd.toml"), None);
+    assert_eq!(super::data_folder("conf/radixd.toml"), None);
+    assert_eq!(super::data_folder("/etc/../x/y.toml"), None);
 }
 
 #[test]
