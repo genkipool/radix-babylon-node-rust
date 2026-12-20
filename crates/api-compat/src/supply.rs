@@ -3,7 +3,7 @@
 //! genesis (see `radixd_ingest::supply_changes`).
 
 use radix_common::prelude::NodeId;
-use radixd_index_store::{SUPPLY_FROM_GENESIS, Store, Table};
+use radixd_index_store::{SUPPLY_FROM_GENESIS, Store, Table, versioned_key};
 use radixd_ingest::{Supply, token_string};
 use serde_json::{Value, json};
 
@@ -25,7 +25,7 @@ pub(crate) fn supply_at(
     {
         return Ok(None);
     }
-    let probe = [resource.as_bytes(), &at.to_be_bytes()[..]].concat();
+    let probe = versioned_key(resource.as_bytes(), at);
     match store.last_at_or_before(Table::ResourceSupply, &probe)? {
         Some((key, value)) if key.starts_with(resource.as_bytes()) => Supply::from_bytes(&value)
             .map(Some)

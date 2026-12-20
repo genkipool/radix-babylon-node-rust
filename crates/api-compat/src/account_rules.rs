@@ -23,7 +23,9 @@ use radix_common::data::scrypto::scrypto_decode;
 use radix_common::prelude::{NodeId, ResourceAddress};
 use radix_engine_interface::blueprints::account::ResourcePreference;
 use radix_engine_interface::blueprints::resource::ResourceOrNonFungible;
-use radixd_index_store::{Store, Table, decode_first_seen_order_key, decode_kv_entry};
+use radixd_index_store::{
+    Store, Table, decode_first_seen_order_key, decode_kv_entry, map_entry_key,
+};
 use serde::Serialize;
 
 use crate::model::LedgerState;
@@ -93,7 +95,7 @@ pub(crate) fn rules_at(
             if !seen.insert(key.to_vec()) {
                 continue;
             }
-            let entry_key = [prefix, key, &version.to_be_bytes()[..]].concat();
+            let entry_key = map_entry_key(prefix, key, version);
             let entry = store
                 .lookup(entries, &entry_key)?
                 .ok_or(DataError::Malformed)?;

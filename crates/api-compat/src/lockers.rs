@@ -16,7 +16,10 @@ use base64::engine::general_purpose::STANDARD;
 use radix_common::crypto::hash;
 use radix_common::math::{Decimal, I192};
 use radix_common::prelude::NodeId;
-use radixd_index_store::{Store, StoreError, Table, decode_vault_balance, versioned_key};
+use radixd_index_store::{
+    Store, StoreError, Table, decode_locker_entry, decode_locker_vault_key,
+    decode_locker_vault_value, decode_vault_balance, decode_versioned_key, versioned_key,
+};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -41,8 +44,8 @@ pub(crate) fn entry_defined(store: &Store, pair: &[u8], version: u64) -> Result<
 pub(crate) fn entry_defined_at(store: &Store, pair: &[u8]) -> Result<Option<u64>, StoreError> {
     Ok(store
         .lookup(Table::LockerEntry, pair)?
-        .and_then(|row| row.get(..8).and_then(|b| b.try_into().ok()))
-        .map(u64::from_be_bytes))
+        .and_then(|row| decode_locker_entry(&row))
+        .map(|(defined, _)| defined))
 }
 
 /// Where the Gateway's `account_locker_entry_definition` rows stand, which `touched-at` reads
@@ -68,12 +71,9 @@ pub(crate) fn last_touch(
     pair: &[u8],
     version: u64,
 ) -> Result<Option<u64>, StoreError> {
-    let probe = [pair, &version.to_be_bytes()].concat();
     Ok(store
-        .last_at_or_before(Table::LockerTouch, &probe)?
-        .filter(|(k, _)| k.len() == probe.len() && k.starts_with(pair))
-        .and_then(|(k, _)| k.get(pair.len()..).and_then(|b| b.try_into().ok()))
-        .map(u64::from_be_bytes))
+        .last_at_or_before(Table::LockerTouch, &versioned_key(pair, version))?
+        .and_then(|(k, _)| decode_versioned_key(&k, pair)))
 }
 
 /// One vault definition of an entry.
@@ -104,16 +104,13 @@ pub(crate) fn definitions(
         .scan_prefix(Table::LockerVault, pair)?
         .into_iter()
         .filter_map(|(k, v)| {
-            let rest = k.get(pair.len()..)?;
-            let (written, place) = rest.split_first_chunk::<8>()?;
-            let place: [u8; 4] = place.try_into().ok()?;
-            let resource = NodeId(v.get(..NodeId::LENGTH)?.try_into().ok()?);
-            let vault = NodeId(v.get(NodeId::LENGTH..)?.try_into().ok()?);
+            let (_, version, place) = decode_locker_vault_key(&k)?;
+            let (resource, vault) = decode_locker_vault_value(&v)?;
             Some(VaultDefinition {
-                version: u64::from_be_bytes(*written),
-                place: u32::from_be_bytes(place),
-                resource,
-                vault,
+                version,
+                place,
+                resource: NodeId(resource),
+                vault: NodeId(vault),
             })
         })
         .filter(|d| {
@@ -154,10 +151,7 @@ pub(crate) fn balance_at(
     else {
         return Ok(None);
     };
-    let written = key
-        .get(NodeId::LENGTH..)
-        .and_then(|b| b.try_into().ok())
-        .map(u64::from_be_bytes);
+    let written = decode_versioned_key(&key, vault.as_bytes());
     let attos: Option<[u8; 24]> = balance.as_slice().try_into().ok();
     // A deleted vault has no balance then.
     Ok(written.zip(attos).map(|(w, a)| (decimal(a), w)))

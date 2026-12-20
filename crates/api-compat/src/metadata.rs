@@ -23,7 +23,7 @@ use radix_common::crypto::{Ed25519PublicKeyHash, PublicKeyHash, Secp256k1PublicK
 use radix_common::data::scrypto::scrypto_encode;
 use radix_common::prelude::{EntityType, NodeId, NonFungibleLocalId};
 use radix_engine_interface::object_modules::metadata::MetadataValue;
-use radixd_index_store::{Store, Table};
+use radixd_index_store::{Store, Table, decode_u64_value};
 use radixd_ingest::metadata_key_name;
 
 use crate::kv::{DEFINITIONS_READ_LIMIT, count_in, definitions_page};
@@ -65,9 +65,7 @@ pub(crate) fn lookup(store: &Store, entity: &NodeId, at: u64) -> Result<Lookup, 
     let exists = if entity.is_global() {
         match store.lookup(Table::GlobalEntity, entity.as_bytes())? {
             Some(row) => {
-                let created = <[u8; 8]>::try_from(row.as_slice())
-                    .map(u64::from_be_bytes)
-                    .map_err(|_| DataError::Malformed)?;
+                let created = decode_u64_value(&row).ok_or(DataError::Malformed)?;
                 created <= at
             }
             None => false,

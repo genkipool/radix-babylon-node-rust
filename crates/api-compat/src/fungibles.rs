@@ -29,7 +29,8 @@ use radix_common::address::AddressBech32Encoder;
 use radix_common::math::{CheckedAdd, Decimal, I192};
 use radix_common::types::{EntityType, NodeId};
 use radixd_index_store::{
-    Store, StoreError, Table, decode_entity_vault, decode_vault_balance, versioned_key,
+    Store, StoreError, Table, decode_entity_vault, decode_vault_balance, decode_versioned_key,
+    versioned_key,
 };
 
 use crate::model::{
@@ -184,11 +185,7 @@ pub fn vault_rows_at(
             continue;
         }
         let attos: [u8; 24] = balance.as_slice().try_into().map_err(|_| bad())?;
-        let last_updated = written
-            .get(NodeId::LENGTH..)
-            .and_then(|v| v.try_into().ok())
-            .map(u64::from_be_bytes)
-            .ok_or_else(bad)?;
+        let last_updated = decode_versioned_key(&written, vault.as_bytes()).ok_or_else(bad)?;
         rows.push(VaultRow {
             resource,
             vault,
