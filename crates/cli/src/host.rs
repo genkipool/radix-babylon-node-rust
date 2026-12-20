@@ -190,10 +190,7 @@ pub fn replace_atomically(path: &std::path::Path, text: &str) -> std::io::Result
 pub fn write_whole(path: &std::path::Path, text: &str, mode: u32) -> std::io::Result<()> {
     use std::io::Write as _;
     use std::os::unix::fs::OpenOptionsExt as _;
-    let dir = path
-        .parent()
-        .filter(|d| !d.as_os_str().is_empty())
-        .unwrap_or(std::path::Path::new("."));
+    let dir = folder_of(path);
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(".tmp");
     let tmp = std::path::PathBuf::from(tmp);
@@ -209,6 +206,13 @@ pub fn write_whole(path: &std::path::Path, text: &str, mode: u32) -> std::io::Re
     std::fs::File::open(dir)?.sync_all()
 }
 
+/// The folder that holds `path`: `.` for a bare file name, whose parent is empty.
+fn folder_of(path: &std::path::Path) -> &std::path::Path {
+    path.parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .unwrap_or(std::path::Path::new("."))
+}
+
 /// Gives `path` the owner and group of `like`, when they differ (only root can, and only root
 /// meets a file of another user it may write).
 fn keep_owner(path: &std::path::Path, like: &std::fs::Metadata) -> std::io::Result<()> {
@@ -218,6 +222,35 @@ fn keep_owner(path: &std::path::Path, like: &std::fs::Metadata) -> std::io::Resu
         return Ok(());
     }
     std::os::unix::fs::chown(path, Some(like.uid()), Some(like.gid()))
+}
+
+impl From<std::io::ErrorKind> for ReadError {
+    fn from(kind: std::io::ErrorKind) -> Self {
+        match kind {
+            std::io::ErrorKind::NotFound => Self::NotFound,
+            std::io::ErrorKind::PermissionDenied => Self::PermissionDenied,
+            std::io::ErrorKind::InvalidData => Self::NotText,
+            _ => Self::Other,
+        }
+    }
+}
+
+impl From<std::io::ErrorKind> for WriteError {
+    fn from(kind: std::io::ErrorKind) -> Self {
+        match kind {
+            std::io::ErrorKind::PermissionDenied => Self::PermissionDenied,
+            _ => Self::Other,
+        }
+    }
+}
+
+impl From<std::io::ErrorKind> for CreateError {
+    fn from(kind: std::io::ErrorKind) -> Self {
+        match kind {
+            std::io::ErrorKind::AlreadyExists => Self::Exists,
+            other => Self::Write(other.into()),
+        }
+    }
 }
 
 #[cfg(test)]

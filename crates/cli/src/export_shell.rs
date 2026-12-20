@@ -3,6 +3,7 @@
 use std::path::Path;
 use std::time::Duration;
 
+use radix_babylon_node_rust::export_args::ExportRun;
 use radix_babylon_node_rust::{Outcome, exit};
 use radixd_history_export::{
     LedgerPages, Manifest, Page, PageError, STREAM_PATH, SegmentOutcome, export_segment,
@@ -66,33 +67,25 @@ pub(crate) fn http_pages(core_api: &str, network: &str, retries: u32) -> impl Le
     }
 }
 
-pub(crate) struct ExportArgs<'a> {
-    pub core_api: &'a str,
-    pub network: &'a str,
-    pub out: &'a str,
-    pub max_segments: u64,
-    pub retries: u32,
-}
-
-pub(crate) fn run(args: &ExportArgs<'_>, catalog: &Catalog) -> Outcome {
-    let dir = Path::new(args.out);
+pub(crate) fn run(args: &ExportRun, catalog: &Catalog) -> Outcome {
+    let dir = Path::new(&args.out);
     let manifest_path = dir.join("manifest.json");
     let mut manifest = match std::fs::read_to_string(&manifest_path) {
         Ok(text) => match Manifest::parse(&text) {
             Ok(m) if m.network == args.network => m,
-            _ => return fail(catalog, "export-bad-manifest", args.out),
+            _ => return fail(catalog, "export-bad-manifest", &args.out),
         },
-        Err(_) => Manifest::new(args.network),
+        Err(_) => Manifest::new(&args.network),
     };
     if std::fs::create_dir_all(dir).is_err() {
-        return fail(catalog, "export-cannot-write", args.out);
+        return fail(catalog, "export-cannot-write", &args.out);
     }
-    let pages = http_pages(args.core_api, args.network, args.retries);
+    let pages = http_pages(&args.core_api, &args.network, args.retries);
     let mut written = 0;
     while written < args.max_segments {
         let index = manifest.next_index();
         let started = std::time::Instant::now();
-        match export_segment(&pages, dir, args.network, index, PAGE_LIMIT) {
+        match export_segment(&pages, dir, &args.network, index, PAGE_LIMIT) {
             Ok(SegmentOutcome::Written(entry)) => {
                 let line = catalog.text(
                     "export-segment",
@@ -107,14 +100,14 @@ pub(crate) fn run(args: &ExportArgs<'_>, catalog: &Catalog) -> Outcome {
                 if manifest.push(entry).is_err()
                     || write_manifest(&manifest_path, &manifest).is_err()
                 {
-                    return fail(catalog, "export-cannot-write", args.out);
+                    return fail(catalog, "export-cannot-write", &args.out);
                 }
                 written += 1;
             }
             Ok(SegmentOutcome::NotYetComplete) => break,
             Err(e) => {
                 eprintln!("{e:?}");
-                return fail(catalog, "export-failed", args.out);
+                return fail(catalog, "export-failed", &args.out);
             }
         }
     }

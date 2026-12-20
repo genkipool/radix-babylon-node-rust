@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use radix_babylon_node_rust::{Launch, Outcome, exit, service_rules, wal_layout};
+use radix_babylon_node_rust::{Launch, Outcome, ReadError, exit, service_rules, wal_layout};
 use radixd_i18n::{Arg, Catalog};
 use radixd_supervisor::{Action, Event, Health, Policy, Supervisor, parse_health};
 
@@ -191,9 +191,7 @@ impl Runner<'_> {
     /// Reads the file again: hot settings apply now, the rest are listed as waiting for a
     /// restart. A file that no longer checks changes nothing.
     fn reload(&mut self) {
-        let read = |p: &str| {
-            std::fs::read_to_string(p).map_err(|e| service_rules::read_error_of(e.kind()))
-        };
+        let read = |p: &str| std::fs::read_to_string(p).map_err(|e| ReadError::from(e.kind()));
         let vars = std::env::vars_os().collect();
         let new = match radix_babylon_node_rust::load_config(self.path, vars, self.catalog, &read) {
             Ok(checked) => checked.config,

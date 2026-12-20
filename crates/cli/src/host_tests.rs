@@ -76,3 +76,37 @@ fn a_whole_write_creates_with_its_mode_replaces_and_leaves_no_temporary() {
     assert!(write_whole(&dir.join("none/x"), "1", 0o600).is_err());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn each_system_error_names_what_the_operator_can_act_on() {
+    use std::io::ErrorKind as K;
+    assert_eq!(ReadError::from(K::NotFound), ReadError::NotFound);
+    assert_eq!(
+        ReadError::from(K::PermissionDenied),
+        ReadError::PermissionDenied
+    );
+    assert_eq!(ReadError::from(K::InvalidData), ReadError::NotText);
+    assert_eq!(ReadError::from(K::Interrupted), ReadError::Other);
+    assert_eq!(
+        WriteError::from(K::PermissionDenied),
+        WriteError::PermissionDenied
+    );
+    assert_eq!(WriteError::from(K::StorageFull), WriteError::Other);
+    assert_eq!(CreateError::from(K::AlreadyExists), CreateError::Exists);
+    assert_eq!(
+        CreateError::from(K::PermissionDenied),
+        CreateError::Write(WriteError::PermissionDenied)
+    );
+    assert_eq!(
+        CreateError::from(K::StorageFull),
+        CreateError::Write(WriteError::Other)
+    );
+}
+
+#[test]
+fn a_bare_file_name_is_in_the_current_folder() {
+    use std::path::Path;
+    assert_eq!(folder_of(Path::new("manifest.json")), Path::new("."));
+    assert_eq!(folder_of(Path::new("out/manifest.json")), Path::new("out"));
+    assert_eq!(folder_of(Path::new("/manifest.json")), Path::new("/"));
+}
