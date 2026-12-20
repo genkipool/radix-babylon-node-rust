@@ -80,3 +80,20 @@ fn set_key_names_a_hiding_variable_spelled_in_any_case() {
     assert_eq!(e.checked.config.serve_mode(), ServeMode::Private);
     assert_eq!(e.hidden_by.as_deref(), Some("RADIXD_Iroh__Serve"));
 }
+
+#[test]
+fn a_value_is_a_literal_only_when_the_whole_trimmed_text_is_one() {
+    let grace = |raw| {
+        let env = [("RADIXD_JAVA__STOP_GRACE_SECONDS", raw)];
+        check(MINIMAL_FULL, env).map(|c| c.config.stop_grace_seconds())
+    };
+    assert_eq!(grace(" 45 "), Ok(45));
+    // A second line or a comment makes it text, never 45 with its tail dropped.
+    assert!(grace("45\nnetwork = \"mainnet\"").is_err());
+    assert!(grace("45 # comment").is_err());
+    let e = set_key(MINIMAL_FULL, "java.stop_grace_seconds", " 45 ", &[]).unwrap();
+    assert_eq!(e.checked.config.stop_grace_seconds(), 45);
+    assert!(set_key(MINIMAL_FULL, "java.stop_grace_seconds", "45\n# c", &[]).is_err());
+    let e = set_key(MINIMAL_FULL, "network", "stokenet", &[]).unwrap();
+    assert_eq!(e.checked.config.network, Network::Stokenet);
+}
