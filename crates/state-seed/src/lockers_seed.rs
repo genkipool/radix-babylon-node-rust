@@ -8,7 +8,11 @@
 use std::collections::BTreeSet;
 
 use radix_common::prelude::NodeId;
-use radixd_index_store::{Store, Table, decode_first_seen, decode_kv_entry, decode_vault_balance};
+use radixd_index_store::{
+    Store, Table, decode_first_seen, decode_kv_entry, decode_locker_entry, decode_vault_balance,
+    decode_versioned_key, locker_entry_value, locker_vault_key, locker_vault_value, versioned_key,
+};
+use radixd_indexer::locker_pair;
 use radixd_ingest::{ACCOUNT_CLAIMS_PARTITION, LockerClaim, owned_node, referenced_node};
 
 use crate::chunked::Chunked;
@@ -19,12 +23,12 @@ use crate::{SeedFailure, SeedReport};
 /// A claim's rows: its entry, dated `created`, and its store's owner.
 #[must_use]
 pub(crate) fn claim_rows(claim: &LockerClaim, created: u64) -> [SeedRow; 2] {
-    let pair = [claim.locker.as_bytes(), claim.account.as_bytes()].concat();
+    let pair = locker_pair(&claim.locker, &claim.account).to_vec();
     [
         (
             Table::LockerEntry,
             pair.clone(),
-            [&created.to_be_bytes()[..], claim.store.as_bytes()].concat(),
+            locker_entry_value(created, claim.store.as_bytes()),
         ),
         (Table::LockerOf, claim.store.as_bytes().to_vec(), pair),
     ]
@@ -60,11 +64,7 @@ pub(crate) fn write_lockers(store: &Store, report: &mut SeedReport) -> Result<()
     let mut out = Chunked::new(store);
     for (pair, value) in entries {
         report.locker_entries += 1;
-        let Some(kv) = value
-            .get(8..8 + NodeId::LENGTH)
-            .and_then(|b| b.try_into().ok())
-            .map(NodeId)
-        else {
+        let Some(kv) = decode_locker_entry(&value).map(|(_, kv)| NodeId(kv)) else {
             continue;
         };
         let mut touches = BTreeSet::new();
@@ -90,14 +90,14 @@ pub(crate) fn write_lockers(store: &Store, report: &mut SeedReport) -> Result<()
             };
             out.push((
                 Table::LockerVault,
-                [&pair[..], &first.to_be_bytes(), &place.to_be_bytes()].concat(),
-                [resource.as_bytes(), vault.as_bytes()].concat(),
+                locker_vault_key(&pair, first, place),
+                locker_vault_value(resource.as_bytes(), vault.as_bytes()),
             ))?;
             out.push((Table::LockerOf, vault.as_bytes().to_vec(), pair.clone()))?;
             report.locker_vaults += 1;
             for (k, _) in &writes {
-                if let Some(v) = k.get(key_row.len()..).and_then(|b| b.try_into().ok()) {
-                    touches.insert(u64::from_be_bytes(v));
+                if let Some(v) = decode_versioned_key(k, &key_row) {
+                    touches.insert(v);
                 }
             }
             if let Some((_, updated)) = store
@@ -111,7 +111,7 @@ pub(crate) fn write_lockers(store: &Store, report: &mut SeedReport) -> Result<()
         for version in touches {
             out.push((
                 Table::LockerTouch,
-                [&pair[..], &version.to_be_bytes()].concat(),
+                versioned_key(&pair, version),
                 Vec::new(),
             ))?;
             report.locker_touches += 1;

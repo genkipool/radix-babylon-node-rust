@@ -12,7 +12,7 @@
 use std::collections::HashMap;
 
 use radix_common::prelude::NodeId;
-use radixd_index_store::{SUPPLY_FROM_GENESIS, Store, Table};
+use radixd_index_store::{SUPPLY_FROM_GENESIS, Store, Table, versioned_key};
 use radixd_ingest::{Supply, supply_changes};
 
 use crate::SeedFailure;
@@ -89,7 +89,7 @@ pub fn seed_supply(
         }
         out.push((
             Table::ResourceSupply,
-            [resource.as_bytes(), &version.to_be_bytes()[..]].concat(),
+            versioned_key(resource.as_bytes(), *version),
             supply.to_bytes().to_vec(),
         ))?;
     }

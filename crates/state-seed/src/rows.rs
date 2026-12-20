@@ -5,6 +5,7 @@ use radix_common::prelude::{NodeId, ScopedTypeId, scrypto_encode};
 use radixd_index_store::{
     PLACE_UNKNOWN, Store, Table, blueprint_type_key, first_seen_value, map_entry_key,
     nf_data_value, nf_entry_value, nf_location_value, nf_order_key, nf_order_value, substate_key,
+    u64_value,
 };
 use radixd_ingest::vault_id_changes;
 
@@ -39,7 +40,7 @@ fn global_row(
         out.push((
             Table::GlobalEntity,
             entity.as_bytes().to_vec(),
-            created.to_be_bytes().to_vec(),
+            u64_value(created),
         ))?;
     }
     Ok(())

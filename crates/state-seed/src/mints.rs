@@ -3,7 +3,9 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use radixd_index_store::{Store, StoreError, Table, decode_first_seen, first_seen_value};
+use radixd_index_store::{
+    Store, StoreError, Table, decode_first_seen, first_seen_value, versioned_key,
+};
 use radixd_ingest::{minted_ids, nf_data_writes};
 
 use crate::chunked::{Chunked, pieces};
@@ -169,7 +171,7 @@ pub(super) fn verify_mint_versions(
 /// The move of an id's data row (`nf_mint` key `key`) from its leaf's version to its last real
 /// write.
 fn data_move(key: &[u8], leaf: u64, real: u64) -> (Table, Vec<u8>, Vec<u8>) {
-    let at = |v: u64| [key, &v.to_be_bytes()[..]].concat();
+    let at = |v: u64| versioned_key(key, v);
     (Table::NfData, at(leaf), at(real))
 }
 

@@ -2,7 +2,9 @@
 //! holding a value.
 
 use radix_common::prelude::NodeId;
-use radixd_index_store::{PLACE_UNKNOWN, first_seen_value, kv_entry_value};
+use radixd_index_store::{
+    PLACE_UNKNOWN, first_seen_value, kv_entry_value, u64_value, versioned_key,
+};
 use radixd_ingest::AUTHORIZED_DEPOSITORS_PARTITION;
 
 use super::Dated;
@@ -63,8 +65,8 @@ pub(super) fn count_row(
     tally.counts += 1;
     out.push((
         table,
-        [store.as_bytes(), &tip.to_be_bytes()[..]].concat(),
-        count.to_be_bytes().to_vec(),
+        versioned_key(store.as_bytes(), tip),
+        u64_value(count),
     ))?;
     Ok(())
 }

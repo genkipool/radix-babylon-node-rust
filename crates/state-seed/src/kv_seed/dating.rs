@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use radixd_index_store::{PLACE_UNKNOWN, first_seen_order_key, first_seen_value};
+use radixd_index_store::{PLACE_UNKNOWN, first_seen_order_key, first_seen_value, versioned_key};
 use radixd_ingest::storage_order_place;
 use radixd_ledger_types::LedgerTransactionReceipt;
 
@@ -83,11 +83,7 @@ pub(super) fn write_entry(
         ),
         Vec::new(),
     ))?;
-    out.push((
-        of.entry,
-        [key, &last.to_be_bytes()[..]].concat(),
-        entry.to_vec(),
-    ))?;
+    out.push((of.entry, versioned_key(key, last), entry.to_vec()))?;
     Ok(())
 }
 
