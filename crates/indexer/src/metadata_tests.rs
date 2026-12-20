@@ -307,3 +307,29 @@ fn a_global_entity_is_kept_with_the_version_that_created_it() {
         Some(20u64.to_be_bytes().to_vec())
     );
 }
+
+#[test]
+fn an_update_to_a_key_the_index_never_saw_is_its_first_sighting() {
+    // An index that starts after the key was made (seeded mid-chain) first sees it at an
+    // update; the Gateway defines a key at any write to it, not only at its creation.
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path(), false).unwrap();
+    let c = node(EntityType::GlobalAccount, 5);
+    let update = Update {
+        new: stored(Some(2)),
+        previous: stored(Some(1)),
+    };
+    commit(&store, &[(50, receipt(vec![(c, "late", update)]))]);
+    let row = store
+        .lookup(
+            Table::MetadataKey,
+            &[c.as_bytes(), &key("late")[..]].concat(),
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(decode_first_seen(&row), Some((50, 0)));
+    let orders = store
+        .scan_prefix(Table::MetadataKeyOrder, c.as_bytes())
+        .unwrap();
+    assert_eq!(orders.len(), 1);
+}

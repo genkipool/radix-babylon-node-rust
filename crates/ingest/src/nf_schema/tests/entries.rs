@@ -139,8 +139,9 @@ fn kv_writes_give_each_entry_s_value_lock_creation_and_count_change() {
             },
         ),
     ]);
-    let w = |store, n, value: Option<u8>, locked, created, delta| KvWrite {
-        store,
+    let w = |store, n, value: Option<u8>, locked, created, delta| MapWrite {
+        node: store,
+        partition: KV_ENTRIES_PARTITION,
         key: key(n),
         value: value.map(|v| vec![0x5c, 0x07, v]),
         locked,

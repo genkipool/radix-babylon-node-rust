@@ -1,6 +1,7 @@
 //! The writes of one transaction: ids, locations, mints, key-value entries and data.
 
 use super::*;
+use crate::maps::{KeyRule, index_map_writes};
 
 /// The writes of one transaction.
 pub(super) fn index_one(
@@ -225,53 +226,9 @@ fn index_kv(
     version: u64,
     receipt: &LedgerTransactionReceipt,
     entries: &mut StretchState<'_>,
-) -> Result<Vec<KvWrite>, IndexError> {
-    let mut deltas: Vec<(NodeId, i64)> = Vec::new();
-    let mut place = 0u32;
+) -> Result<Vec<MapWrite>, IndexError> {
     let writes = kv_writes(receipt).map_err(|e| IndexError::Changes(version, e))?;
-    for write in &writes {
-        let store_key = [write.store.as_bytes(), &write.key[..]].concat();
-        batch.put(
-            Table::KvEntry,
-            map_entry_key(write.store.as_bytes(), &write.key, version),
-            kv_entry_value(write.value.as_deref(), write.locked),
-        );
-        if write.created && !entries.kv_key_known(&store_key, version)? {
-            batch.put(
-                Table::KvKey,
-                store_key.clone(),
-                first_seen_value(version, place),
-            );
-            batch.put(
-                Table::KvKeyOrder,
-                first_seen_order_key(write.store.as_bytes(), version, place, &write.key),
-                Vec::new(),
-            );
-            entries.kv_keys.insert(store_key);
-            place += 1;
-        }
-        if write.delta != 0 {
-            match deltas.iter_mut().find(|(s, _)| *s == write.store) {
-                Some((_, d)) => *d += i64::from(write.delta),
-                None => deltas.push((write.store, i64::from(write.delta))),
-            }
-        }
-    }
-    for (kv, delta) in deltas {
-        if delta == 0 {
-            continue;
-        }
-        let before = entries.kv_count(&kv, version)?;
-        let after = before
-            .checked_add_signed(delta)
-            .ok_or_else(|| IndexError::Store(version, format!("{kv:?}: count below zero")))?;
-        entries.kv_counts.insert(kv, after);
-        batch.put(
-            Table::KvCount,
-            versioned_key(kv.as_bytes(), version),
-            u64_value(after),
-        );
-    }
+    index_map_writes(batch, version, KeyRule::Kv, &writes, entries)?;
     for (kv, types) in kv_type_writes(receipt) {
         batch.put(
             Table::KvType,

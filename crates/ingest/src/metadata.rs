@@ -11,26 +11,11 @@ use radix_common::prelude::*;
 use radixd_ledger_types::{LedgerTransactionReceipt, SubstateChangeAction};
 
 use crate::ChangeError;
+use crate::map_writes::{Deletes, MapSource, MapWrite, map_writes};
 use crate::nf_schema::{NotAnEntry, entry_parts};
 
 /// The metadata module's partition (`METADATA_BASE_PARTITION`).
 pub const METADATA_PARTITION: u8 = 2;
-
-/// One write to an entity's metadata entry, from a receipt.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MetadataWrite {
-    pub entity: NodeId,
-    /// The entry's key as stored: its name's SBOR (with its prefix).
-    pub key: Vec<u8>,
-    /// The `MetadataValue` after the write (SBOR with its prefix, the version wrapper taken
-    /// off); `None` when the entry was removed.
-    pub value: Option<Vec<u8>>,
-    pub locked: bool,
-    /// The entry's substate was created by this write.
-    pub created: bool,
-    /// The change in the entity's count of entries holding a value: -1, 0 or 1.
-    pub delta: i8,
-}
 
 /// A stored metadata entry's value without its version wrapper: the `MetadataValue` SBOR.
 ///
@@ -66,48 +51,24 @@ pub fn metadata_key_name(key: &[u8]) -> Option<String> {
     scrypto_decode::<String>(key).ok()
 }
 
-/// What one transaction wrote to metadata entries, in the receipt's order. Deletions of a
-/// whole substate are left out, as the Gateway leaves them out.
+/// Global entities' metadata entries: a removed substate is not a write (the Gateway leaves it
+/// out).
+const METADATA: MapSource = MapSource {
+    owner: NodeId::is_global,
+    partitions: &[METADATA_PARTITION],
+    entry: metadata_entry,
+    deletes: Deletes::Skip,
+    counted: true,
+};
+
+/// What one transaction wrote to metadata entries, in the receipt's order: each value is the
+/// `MetadataValue` without its version wrapper. Deletions of a whole substate are left out, as
+/// the Gateway leaves them out.
 ///
 /// # Errors
 /// An entry whose key is not a map key, or whose value is not a metadata entry.
-pub fn metadata_writes(
-    receipt: &LedgerTransactionReceipt,
-) -> Result<Vec<MetadataWrite>, ChangeError> {
-    let mut out = Vec::new();
-    for (entity, partitions) in &receipt.state_changes.substate_level_changes.by_node_id {
-        if !entity.is_global() {
-            continue;
-        }
-        let Some(entries) = partitions.get(&PartitionNumber(METADATA_PARTITION)) else {
-            continue;
-        };
-        let bad = || ChangeError::UndecodableId(*entity);
-        for (key, change) in entries {
-            let SubstateKey::Map(key) = key else {
-                return Err(bad());
-            };
-            let (new, previous) = match change {
-                SubstateChangeAction::Create { new } => (new, None),
-                SubstateChangeAction::Update { new, previous } => (new, Some(previous)),
-                SubstateChangeAction::Delete { .. } => continue,
-            };
-            let (value, locked) = metadata_entry(new).map_err(|_| bad())?;
-            let held_before = match previous {
-                None => false,
-                Some(previous) => metadata_entry(previous).map_err(|_| bad())?.0.is_some(),
-            };
-            out.push(MetadataWrite {
-                entity: *entity,
-                key: key.clone(),
-                delta: i8::from(value.is_some()) - i8::from(held_before),
-                value,
-                locked,
-                created: previous.is_none(),
-            });
-        }
-    }
-    Ok(out)
+pub fn metadata_writes(receipt: &LedgerTransactionReceipt) -> Result<Vec<MapWrite>, ChangeError> {
+    map_writes(receipt, &METADATA)
 }
 
 /// The global entities one transaction created: those whose `TypeInfo` (field 0 of partition

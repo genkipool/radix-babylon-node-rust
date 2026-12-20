@@ -103,7 +103,7 @@ fn settle_at_leaves<'c, 's>(
         top: None,
         tally: Dated::default(),
     };
-    for piece in pieces(store, of.key) {
+    for piece in pieces(store, of.tables.key) {
         let mut by_leaf: BTreeMap<u64, Vec<Row>> = BTreeMap::new();
         for (key, value) in piece? {
             let leaf = value
@@ -111,7 +111,7 @@ fn settle_at_leaves<'c, 's>(
                 .and_then(|v| <[u8; 8]>::try_from(v).ok())
                 .map(u64::from_be_bytes)
                 .ok_or_else(|| {
-                    SeedFailure::NodeLayout(format!("a malformed {:?} value", of.key))
+                    SeedFailure::NodeLayout(format!("a malformed {:?} value", of.tables.key))
                 })?;
             by_leaf.entry(leaf).or_default().push((key, value));
         }
@@ -198,8 +198,8 @@ fn scan_back(
 /// index was changed under the seed.
 fn seeded_row(store: &Store, of: &Collection, key: &[u8]) -> Result<Vec<u8>, SeedFailure> {
     store
-        .lookup(of.key, key)?
-        .ok_or_else(|| SeedFailure::NodeLayout(format!("a {:?} row went missing", of.key)))
+        .lookup(of.tables.key, key)?
+        .ok_or_else(|| SeedFailure::NodeLayout(format!("a {:?} row went missing", of.tables.key)))
 }
 
 /// The version that created `entity`, from the `global_entity` row this seed wrote.

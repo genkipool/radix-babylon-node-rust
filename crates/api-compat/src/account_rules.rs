@@ -20,9 +20,8 @@ use radix_common::data::scrypto::scrypto_decode;
 use radix_common::prelude::{NodeId, ResourceAddress};
 use radix_engine_interface::blueprints::account::ResourcePreference;
 use radix_engine_interface::blueprints::resource::ResourceOrNonFungible;
-use radixd_index_store::{
-    Store, Table, decode_first_seen_order_key, decode_kv_entry, map_entry_key,
-};
+use radixd_index_store::{Store, decode_first_seen_order_key, decode_kv_entry, map_entry_key};
+use radixd_indexer::{AUTHORIZED_DEPOSITORS_MAP, MapTables, RESOURCE_PREFERENCES_MAP};
 use serde::Serialize;
 
 use crate::model::LedgerState;
@@ -40,17 +39,11 @@ pub(crate) enum Rules {
 }
 
 impl Rules {
-    /// The collection's order and entry tables.
-    const fn tables(self) -> (Table, Table) {
+    /// The collection's tables.
+    const fn map(self) -> &'static MapTables {
         match self {
-            Self::ResourcePreferences => (
-                Table::ResourcePreferenceOrder,
-                Table::ResourcePreferenceEntry,
-            ),
-            Self::AuthorizedDepositors => (
-                Table::AuthorizedDepositorOrder,
-                Table::AuthorizedDepositorEntry,
-            ),
+            Self::ResourcePreferences => &RESOURCE_PREFERENCES_MAP,
+            Self::AuthorizedDepositors => &AUTHORIZED_DEPOSITORS_MAP,
         }
     }
 }
@@ -73,7 +66,11 @@ pub(crate) fn rules_at(
     account: &NodeId,
     at: u64,
 ) -> Result<Vec<Rule>, DataError> {
-    let (order, entries) = rules.tables();
+    let MapTables {
+        order,
+        entry: entries,
+        ..
+    } = *rules.map();
     let prefix = account.as_bytes();
     // Every row of a write at or before `at`: past any place and key of that version.
     let mut from = [prefix, &at.to_be_bytes()[..], &[0xff; 68]].concat();

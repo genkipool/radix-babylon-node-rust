@@ -36,7 +36,7 @@ pub(super) fn write_entry(
 ) -> Result<(), SeedFailure> {
     let entry = provisional
         .get(HEAD..)
-        .ok_or_else(|| SeedFailure::NodeLayout(format!("a malformed {:?} value", of.key)))?;
+        .ok_or_else(|| SeedFailure::NodeLayout(format!("a malformed {:?} value", of.tables.key)))?;
     let last = match dating.last {
         Some(last) if last == dating.leaf => {
             tally.versions_confirmed += 1;
@@ -62,11 +62,11 @@ pub(super) fn write_entry(
         }
     };
     let (node, item) = key.split_at_checked(30).ok_or_else(|| {
-        SeedFailure::NodeLayout(format!("a {:?} key is not a node and a key", of.key))
+        SeedFailure::NodeLayout(format!("a {:?} key is not a node and a key", of.tables.key))
     })?;
-    out.push((of.key, key.to_vec(), first_seen_value(first, place)))?;
+    out.push((of.tables.key, key.to_vec(), first_seen_value(first, place)))?;
     out.push((
-        of.order,
+        of.tables.order,
         first_seen_order_key(
             node,
             first,
@@ -83,7 +83,7 @@ pub(super) fn write_entry(
         ),
         Vec::new(),
     ))?;
-    out.push((of.entry, versioned_key(key, last), entry.to_vec()))?;
+    out.push((of.tables.entry, versioned_key(key, last), entry.to_vec()))?;
     Ok(())
 }
 

@@ -12,6 +12,7 @@ mod ancestry;
 mod balances;
 mod entity_changes;
 mod lockers;
+mod map_writes;
 mod metadata;
 mod nf_changes;
 mod nf_schema;
@@ -20,8 +21,8 @@ mod substates;
 mod supply;
 
 pub use account_rules::{
-    AUTHORIZED_DEPOSITORS_PARTITION, AccountRuleWrite, RESOURCE_PREFERENCES_PARTITION,
-    account_rule_writes, is_account,
+    AUTHORIZED_DEPOSITORS_PARTITION, RESOURCE_PREFERENCES_PARTITION, account_rule_writes,
+    is_account,
 };
 pub use ancestry::{Ancestry, AncestryError, AncestryLookup, Learned, Parent, vault_resource};
 pub use balances::{
@@ -34,8 +35,9 @@ pub use lockers::{
     ACCOUNT_CLAIMS_PARTITION, LockerClaim, locker_claim, locker_claims, owned_node,
     referenced_node, vault_balance_writes,
 };
+pub use map_writes::MapWrite;
 pub use metadata::{
-    METADATA_PARTITION, MetadataWrite, global_entities_created, metadata_entry, metadata_key_name,
+    METADATA_PARTITION, global_entities_created, metadata_entry, metadata_key_name,
     metadata_writes, unversioned,
 };
 pub use nf_changes::{
@@ -43,7 +45,7 @@ pub use nf_changes::{
     non_fungible_changes, vault_id_changes,
 };
 pub use nf_schema::{
-    BLUEPRINT_DEFINITIONS_PARTITION, DataWrite, KV_ENTRIES_PARTITION, KvWrite, NotAnEntry,
+    BLUEPRINT_DEFINITIONS_PARTITION, DataWrite, KV_ENTRIES_PARTITION, NotAnEntry,
     SCHEMAS_PARTITION, blueprint_definition, blueprint_definition_key, blueprint_type,
     blueprint_type_writes, blueprint_types, data_type, entry_parts, entry_payload, entry_value,
     id_type, kv_type_writes, kv_types, kv_writes, nf_data_type_writes, nf_data_writes,

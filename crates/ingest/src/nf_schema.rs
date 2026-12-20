@@ -19,7 +19,7 @@ use crate::ChangeError;
 mod writes;
 
 pub use writes::{
-    KvWrite, blueprint_type_writes, kv_type_writes, kv_writes, nf_data_type_writes, nf_data_writes,
+    blueprint_type_writes, kv_type_writes, kv_writes, nf_data_type_writes, nf_data_writes,
     nf_id_type_writes, schema_writes,
 };
 

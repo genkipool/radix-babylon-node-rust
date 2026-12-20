@@ -1,69 +1,23 @@
 //! The schema, data and key-value writes a transaction's receipt makes.
 
 use super::*;
+use crate::map_writes::{Deletes, MapSource, MapWrite, map_writes};
 
-/// One write to a key-value store's entry, from a receipt.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct KvWrite {
-    pub store: NodeId,
-    /// The key's SBOR (with its prefix).
-    pub key: Vec<u8>,
-    /// The value after the write; `None` when the entry was removed or emptied.
-    pub value: Option<Vec<u8>>,
-    pub locked: bool,
-    /// The entry's substate was created by this write (a key seen for the first time, unless
-    /// it was removed before).
-    pub created: bool,
-    /// The change in the store's count of entries holding a value: -1, 0 or 1.
-    pub delta: i8,
-}
+/// Key-value stores' entries: a removed substate is a write of no value.
+const KV: MapSource = MapSource {
+    owner: |node| node.entity_type() == Some(EntityType::InternalKeyValueStore),
+    partitions: &[KV_ENTRIES_PARTITION],
+    entry: entry_parts,
+    deletes: Deletes::Record,
+    counted: true,
+};
 
 /// What one transaction wrote to key-value stores, in the receipt's order.
 ///
 /// # Errors
 /// An entry whose key is not a map key or whose value is not an entry.
-pub fn kv_writes(receipt: &LedgerTransactionReceipt) -> Result<Vec<KvWrite>, ChangeError> {
-    let mut out = Vec::new();
-    for (store, partitions) in &receipt.state_changes.substate_level_changes.by_node_id {
-        if store.entity_type() != Some(EntityType::InternalKeyValueStore) {
-            continue;
-        }
-        let Some(entries) = partitions.get(&PartitionNumber(KV_ENTRIES_PARTITION)) else {
-            continue;
-        };
-        let bad = || ChangeError::UndecodableId(*store);
-        let held = |bytes: &[u8]| {
-            entry_parts(bytes)
-                .map(|(p, _)| p.is_some())
-                .map_err(|_| bad())
-        };
-        for (key, change) in entries {
-            let SubstateKey::Map(key) = key else {
-                return Err(bad());
-            };
-            let (value, locked, created, before) = match change {
-                SubstateChangeAction::Create { new } => {
-                    let (value, locked) = entry_parts(new).map_err(|_| bad())?;
-                    (value, locked, true, false)
-                }
-                SubstateChangeAction::Update { new, previous } => {
-                    let (value, locked) = entry_parts(new).map_err(|_| bad())?;
-                    (value, locked, false, held(previous)?)
-                }
-                SubstateChangeAction::Delete { previous } => (None, false, false, held(previous)?),
-            };
-            let delta = i8::from(value.is_some()) - i8::from(before);
-            out.push(KvWrite {
-                store: *store,
-                key: key.clone(),
-                value,
-                locked,
-                created,
-                delta,
-            });
-        }
-    }
-    Ok(out)
+pub fn kv_writes(receipt: &LedgerTransactionReceipt) -> Result<Vec<MapWrite>, ChangeError> {
+    map_writes(receipt, &KV)
 }
 
 /// The written value of a create or an update; `None` for a delete.

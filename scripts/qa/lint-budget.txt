@@ -1,2 +1,2 @@
 # count<TAB>lint; may only shrink. Regenerate: scripts/qa/lint-budget.sh --update
-254	missing_docs
+248	missing_docs

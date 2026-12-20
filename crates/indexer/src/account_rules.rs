@@ -5,30 +5,13 @@
 //! and each entry's last write.
 
 use radixd_index_store::{
-    Batch, Table, first_seen_order_key, first_seen_value, kv_entry_value, map_entry_key,
+    Batch, first_seen_order_key, first_seen_value, kv_entry_value, map_entry_key,
 };
-use radixd_ingest::{AUTHORIZED_DEPOSITORS_PARTITION, account_rule_writes};
+use radixd_ingest::account_rule_writes;
 use radixd_ledger_types::LedgerTransactionReceipt;
 
 use super::IndexError;
-
-/// The tables of one collection: last write, order, entries.
-#[must_use]
-pub(super) const fn tables(partition: u8) -> (Table, Table, Table) {
-    if partition == AUTHORIZED_DEPOSITORS_PARTITION {
-        (
-            Table::AuthorizedDepositor,
-            Table::AuthorizedDepositorOrder,
-            Table::AuthorizedDepositorEntry,
-        )
-    } else {
-        (
-            Table::ResourcePreference,
-            Table::ResourcePreferenceOrder,
-            Table::ResourcePreferenceEntry,
-        )
-    }
-}
+use super::maps::account_rules_map;
 
 /// One transaction's writes to accounts' resource preferences and authorized depositors.
 pub(super) fn index_account_rules(
@@ -38,17 +21,17 @@ pub(super) fn index_account_rules(
 ) -> Result<(), IndexError> {
     let writes = account_rule_writes(receipt).map_err(|e| IndexError::Changes(version, e))?;
     for (place, write) in (0u32..).zip(writes) {
-        let (last, order, entry) = tables(write.partition);
-        let account = write.account.as_bytes();
+        let of = account_rules_map(write.partition);
+        let account = write.node.as_bytes();
         let key = [account, &write.key[..]].concat();
-        batch.put(last, key.clone(), first_seen_value(version, place));
+        batch.put(of.key, key.clone(), first_seen_value(version, place));
         batch.put(
-            order,
+            of.order,
             first_seen_order_key(account, version, place, &write.key),
             Vec::new(),
         );
         batch.put(
-            entry,
+            of.entry,
             map_entry_key(account, &write.key, version),
             kv_entry_value(write.value.as_deref(), write.locked),
         );

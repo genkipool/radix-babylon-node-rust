@@ -4,7 +4,12 @@
 
 mod account_rules;
 mod lockers;
+mod maps;
 pub use lockers::{Pair as LockerPair, locker_pair};
+pub use maps::{
+    AUTHORIZED_DEPOSITORS_MAP, KV_MAP, METADATA_MAP, MapTables, RESOURCE_PREFERENCES_MAP,
+    account_rules_map,
+};
 mod metadata;
 mod pipeline;
 mod prune;
@@ -16,12 +21,11 @@ pub use pipeline::{
 };
 
 use radix_common::prelude::*;
-use radixd_index_store::kv_entry_value;
 use radixd_index_store::{
     Batch, CREATION_ORDER_UNKNOWN, SUPPLY_FROM_GENESIS, Store, Table, blueprint_type_key,
     decode_nf_entry, decode_u64_value, entity_vault_value, first_seen_order_key, first_seen_value,
     map_entry_key, nf_data_value, nf_entry_value, nf_location_value, nf_order_key, nf_order_value,
-    u64_value, vault_balance_value, versioned_key,
+    vault_balance_value, versioned_key,
 };
 use radixd_ingest::{
     Ancestry, AncestryError, ChangeError, FeeError, blueprint_type_writes, burned_ids,
@@ -29,7 +33,7 @@ use radixd_ingest::{
     nf_data_writes, nf_id_type_writes, non_fungible_changes, non_fungible_vault_changes,
     schema_writes, tip_paid, vault_creation_order, vault_id_changes,
 };
-use radixd_ingest::{KvWrite, Supply, SupplyError, kv_type_writes, kv_writes};
+use radixd_ingest::{MapWrite, Supply, SupplyError, kv_type_writes, kv_writes};
 use radixd_ledger_types::LedgerTransactionReceipt;
 
 mod supply;
@@ -65,14 +69,10 @@ struct StretchState<'a> {
     written: HashMap<Vec<u8>, (u64, u32, bool)>,
     /// Each resource's count of minted ids after this stretch's mints so far.
     minted: HashMap<NodeId, u64>,
-    /// Key-value store keys (store ‖ key) first seen in this stretch.
-    kv_keys: HashSet<Vec<u8>>,
-    /// Each key-value store's count of entries holding a value, after this stretch so far.
-    kv_counts: HashMap<NodeId, u64>,
-    /// Metadata keys (entity ‖ key) first seen in this stretch.
-    meta_keys: HashSet<Vec<u8>>,
-    /// Each entity's count of metadata entries holding a value, after this stretch so far.
-    meta_counts: HashMap<NodeId, u64>,
+    /// Key-value stores' keys and counts learned in this stretch.
+    kv: maps::MapState,
+    /// Metadata's keys and counts learned in this stretch.
+    metadata: maps::MapState,
     /// Account lockers' entries, stores and vaults learned in this stretch.
     lockers: lockers::Lockers,
     /// Each resource's supply totals after this stretch so far.
@@ -88,16 +88,19 @@ impl StretchState<'_> {
         self.count(&self.minted, Table::NfMintOrder, resource, version)
     }
 
-    /// Whether a key-value store key (store ‖ key) was seen before: in this stretch or in the
-    /// index.
-    fn kv_key_known(&self, key: &[u8], version: u64) -> Result<bool, IndexError> {
-        self.key_known(&self.kv_keys, Table::KvKey, key, version)
+    /// What this stretch learned of a counted map collection.
+    const fn map(&self, rule: maps::KeyRule) -> &maps::MapState {
+        match rule {
+            maps::KeyRule::Kv => &self.kv,
+            maps::KeyRule::Metadata => &self.metadata,
+        }
     }
 
-    /// A key-value store's count of entries holding a value before the next write: this
-    /// stretch's, or its last `kv_count` row's.
-    fn kv_count(&self, kv: &NodeId, version: u64) -> Result<u64, IndexError> {
-        self.count(&self.kv_counts, Table::KvCount, kv, version)
+    const fn map_mut(&mut self, rule: maps::KeyRule) -> &mut maps::MapState {
+        match rule {
+            maps::KeyRule::Kv => &mut self.kv,
+            maps::KeyRule::Metadata => &mut self.metadata,
+        }
     }
 
     /// Whether `key` was seen before: in this stretch (`seen`) or in `table`.
@@ -185,10 +188,8 @@ pub fn stretch_batch(
         store,
         written: HashMap::new(),
         minted: HashMap::new(),
-        kv_keys: HashSet::new(),
-        kv_counts: HashMap::new(),
-        meta_keys: HashSet::new(),
-        meta_counts: HashMap::new(),
+        kv: maps::MapState::default(),
+        metadata: maps::MapState::default(),
         lockers: lockers::Lockers::default(),
         supplies: HashMap::new(),
         supply_known: supply::known(store, &mut batch, *first)?,

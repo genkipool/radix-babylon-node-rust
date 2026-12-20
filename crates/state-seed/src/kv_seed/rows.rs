@@ -37,9 +37,9 @@ pub(super) fn entry_rows(
     }
     counting.get_or_insert((store, 0)).1 += u64::from(value.is_some());
     tally.entries += 1;
-    let leaf = node.upsert_version(tip, (node_key(&store), of.partition, sort))?;
+    let leaf = node.upsert_version(tip, (node_key(&store), of.tables.partition, sort))?;
     out.push((
-        of.key,
+        of.tables.key,
         [store.as_bytes(), &key[..]].concat(),
         [
             first_seen_value(leaf, PLACE_UNKNOWN),
@@ -59,7 +59,8 @@ pub(super) fn count_row(
     out: &mut Chunked<'_>,
     tally: &mut Dated,
 ) -> Result<(), SeedFailure> {
-    let (Some((store, count)), Some(table)) = (count.filter(|(_, c)| *c > 0), of.count) else {
+    let (Some((store, count)), Some(table)) = (count.filter(|(_, c)| *c > 0), of.tables.count)
+    else {
         return Ok(());
     };
     tally.counts += 1;

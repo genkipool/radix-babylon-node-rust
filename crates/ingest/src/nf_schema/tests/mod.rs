@@ -7,11 +7,12 @@ use radix_engine_interface::types::{BlueprintInfo, ObjectInfo, ObjectType, Outer
 use radixd_ledger_types::{LedgerTransactionReceipt, SubstateChangeAction};
 
 use super::{
-    KvWrite, NotAnEntry, TypeInfoSubstate, blueprint_type, blueprint_type_writes, blueprint_types,
+    NotAnEntry, TypeInfoSubstate, blueprint_type, blueprint_type_writes, blueprint_types,
     data_type, entry_parts, entry_payload, entry_value, id_type, kv_type_writes, kv_types,
     kv_writes, nf_data_type_writes, nf_data_writes, nf_id_type_writes, schema_entry, schema_writes,
 };
 use crate::tests::{node, receipt};
+use crate::{KV_ENTRIES_PARTITION, MapWrite};
 
 mod data;
 mod definitions;

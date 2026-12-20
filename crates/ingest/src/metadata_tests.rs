@@ -5,11 +5,11 @@ use radix_engine_interface::object_modules::metadata::MetadataValue;
 use radixd_ledger_types::{LedgerTransactionReceipt, SubstateChangeAction};
 
 use super::{
-    METADATA_PARTITION, MetadataWrite, global_entities_created, metadata_entry, metadata_key_name,
+    METADATA_PARTITION, global_entities_created, metadata_entry, metadata_key_name,
     metadata_writes, unversioned,
 };
-use crate::NotAnEntry;
 use crate::tests::{node, receipt};
+use crate::{MapWrite, NotAnEntry};
 
 /// A metadata entry substate as the engine stores it: `KeyValueEntrySubstate::V1` holding
 /// `VersionedMetadataEntry::V1(value)` (`None`: removed), and its lock.
@@ -165,8 +165,9 @@ fn metadata_writes_follow_the_gateway_s_processor() {
         ),
     ]);
     let write =
-        |entity, name: &str, value: Option<&MetadataValue>, locked, created, delta| MetadataWrite {
-            entity,
+        |entity, name: &str, value: Option<&MetadataValue>, locked, created, delta| MapWrite {
+            node: entity,
+            partition: METADATA_PARTITION,
             key: key(name),
             value: value.map(raw),
             locked,

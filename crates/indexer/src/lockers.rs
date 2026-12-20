@@ -10,7 +10,7 @@ use radixd_index_store::{
     Store, StoreError, Table, locker_entry_value, locker_vault_key, locker_vault_value,
     versioned_key,
 };
-use radixd_ingest::{KvWrite, locker_claims, owned_node, referenced_node, vault_balance_writes};
+use radixd_ingest::{MapWrite, locker_claims, owned_node, referenced_node, vault_balance_writes};
 use radixd_ledger_types::LedgerTransactionReceipt;
 
 use super::IndexError;
@@ -75,7 +75,7 @@ pub(super) fn bad(version: u64) -> impl Fn(StoreError) -> IndexError {
 pub(super) fn index_lockers(
     batch: &mut Batch,
     (version, receipt): (u64, &LedgerTransactionReceipt),
-    kv: &[KvWrite],
+    kv: &[MapWrite],
     store: &Store,
     seen: &mut Lockers,
 ) -> Result<(), IndexError> {
@@ -104,7 +104,7 @@ pub(super) fn index_lockers(
         let Some(value) = &write.value else {
             continue;
         };
-        let Some(key) = seen.entry_of(store, &write.store, version)? else {
+        let Some(key) = seen.entry_of(store, &write.node, version)? else {
             continue;
         };
         let (Some(resource), Some(vault)) = (referenced_node(&write.key), owned_node(value)) else {

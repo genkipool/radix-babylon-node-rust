@@ -5,9 +5,10 @@ use radix_engine_interface::blueprints::account::ResourcePreference;
 use radixd_ledger_types::{LedgerTransactionReceipt, SubstateChangeAction};
 
 use super::{
-    AUTHORIZED_DEPOSITORS_PARTITION, AccountRuleWrite, RESOURCE_PREFERENCES_PARTITION,
-    account_rule_writes, is_account,
+    AUTHORIZED_DEPOSITORS_PARTITION, RESOURCE_PREFERENCES_PARTITION, account_rule_writes,
+    is_account,
 };
+use crate::MapWrite;
 use crate::tests::{node, receipt};
 
 /// A single-versioned entry as the engine stores it: `KeyValueEntrySubstate::V1` holding
@@ -99,13 +100,14 @@ fn creations_updates_and_removals_are_kept_in_order_deletions_left_out() {
         ),
     ]);
     let writes = account_rule_writes(&r).unwrap();
-    let write = |partition, key, value, created| AccountRuleWrite {
-        account,
+    let write = |partition, key, value, created| MapWrite {
+        node: account,
         partition,
         key,
         value,
         locked: false,
         created,
+        delta: 0,
     };
     assert_eq!(
         writes,

@@ -21,7 +21,7 @@ fn store_with(rows: &[(Table, &[u8], &[u8])]) -> (tempfile::TempDir, Store) {
 
 #[test]
 fn a_seeded_row_comes_back_and_a_missing_one_is_a_layout_failure() {
-    let (_dir, store) = store_with(&[(KV.key, &[1; 40], &[7, 7])]);
+    let (_dir, store) = store_with(&[(KV.tables.key, &[1; 40], &[7, 7])]);
     assert_eq!(seeded_row(&store, &KV, &[1; 40]).unwrap(), [7, 7]);
     let gone = seeded_row(&store, &KV, &[2; 40]);
     assert!(matches!(gone, Err(SeedFailure::NodeLayout(m)) if m.contains("went missing")));

@@ -10,9 +10,10 @@
 //! write in a transaction first).
 
 use radix_common::prelude::*;
-use radixd_ledger_types::{LedgerTransactionReceipt, SubstateChangeAction};
+use radixd_ledger_types::LedgerTransactionReceipt;
 
 use crate::ChangeError;
+use crate::map_writes::{Deletes, MapSource, MapWrite, map_writes};
 use crate::metadata::metadata_entry;
 
 /// The account's resource preferences (`AccountCollection::ResourcePreferenceKeyValue`).
@@ -33,66 +34,29 @@ pub fn is_account(node: &NodeId) -> bool {
     )
 }
 
-/// One write to an account's resource preference or authorized depositor, from a receipt.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AccountRuleWrite {
-    pub account: NodeId,
-    /// [`RESOURCE_PREFERENCES_PARTITION`] or [`AUTHORIZED_DEPOSITORS_PARTITION`].
-    pub partition: u8,
-    /// The entry's key as stored (its SBOR, with the prefix).
-    pub key: Vec<u8>,
-    /// The value after the write (SBOR with its prefix, the version wrapper taken off);
-    /// `None` when the entry was removed.
-    pub value: Option<Vec<u8>>,
-    pub locked: bool,
-    /// The entry's substate was created by this write.
-    pub created: bool,
-}
+/// Accounts' resource preferences, then authorized depositors: a removed substate is not a
+/// write (the Gateway leaves it out), and entries are not counted.
+const ACCOUNT_RULES: MapSource = MapSource {
+    owner: is_account,
+    partitions: &[
+        RESOURCE_PREFERENCES_PARTITION,
+        AUTHORIZED_DEPOSITORS_PARTITION,
+    ],
+    entry: metadata_entry,
+    deletes: Deletes::Skip,
+    counted: false,
+};
 
 /// What one transaction wrote to accounts' resource preferences and authorized depositors, in
-/// the receipt's order. Deletions of a whole substate are left out, as the Gateway leaves them
-/// out.
+/// the receipt's order: each value is the entry's without its version wrapper. Deletions of a
+/// whole substate are left out, as the Gateway leaves them out.
 ///
 /// # Errors
 /// An entry whose key is not a map key, or whose value is not a single-versioned entry.
 pub fn account_rule_writes(
     receipt: &LedgerTransactionReceipt,
-) -> Result<Vec<AccountRuleWrite>, ChangeError> {
-    let mut out = Vec::new();
-    for (account, partitions) in &receipt.state_changes.substate_level_changes.by_node_id {
-        if !is_account(account) {
-            continue;
-        }
-        for partition in [
-            RESOURCE_PREFERENCES_PARTITION,
-            AUTHORIZED_DEPOSITORS_PARTITION,
-        ] {
-            let Some(entries) = partitions.get(&PartitionNumber(partition)) else {
-                continue;
-            };
-            let bad = || ChangeError::UndecodableId(*account);
-            for (key, change) in entries {
-                let SubstateKey::Map(key) = key else {
-                    return Err(bad());
-                };
-                let (new, created) = match change {
-                    SubstateChangeAction::Create { new } => (new, true),
-                    SubstateChangeAction::Update { new, .. } => (new, false),
-                    SubstateChangeAction::Delete { .. } => continue,
-                };
-                let (value, locked) = metadata_entry(new).map_err(|_| bad())?;
-                out.push(AccountRuleWrite {
-                    account: *account,
-                    partition,
-                    key: key.clone(),
-                    value,
-                    locked,
-                    created,
-                });
-            }
-        }
-    }
-    Ok(out)
+) -> Result<Vec<MapWrite>, ChangeError> {
+    map_writes(receipt, &ACCOUNT_RULES)
 }
 
 #[cfg(test)]
