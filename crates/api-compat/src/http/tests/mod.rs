@@ -32,12 +32,7 @@ mod resources;
 mod rules;
 mod tip;
 
-pub(super) fn node(kind: EntityType, n: u32) -> NodeId {
-    let mut bytes = [0u8; NodeId::LENGTH];
-    bytes[0] = kind as u8;
-    bytes[1..5].copy_from_slice(&n.to_be_bytes());
-    NodeId(bytes)
-}
+pub(super) use radixd_ledger_types::test_support::test_node_be as node;
 
 /// An index at version 50 in epoch 9, round 4 (its round update at 47, the first it has), with
 /// one account holding 1.5 of one resource (vault created at 12, written at 40) and a

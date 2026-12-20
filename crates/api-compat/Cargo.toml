@@ -29,6 +29,7 @@ hyper-util = { version = "0.1.21", default-features = false, features = ["tokio"
 tower = { version = "0.5.3", default-features = false, features = ["util"] }
 
 [dev-dependencies]
+radixd-ledger-types = { version = "0.0.1", path = "../ledger-types", features = ["test-support"] }
 radixd-testdata = { version = "0.0.1", path = "../testdata" }
 ureq = { version = "3.6.0", default-features = false }
 tempfile = "3"

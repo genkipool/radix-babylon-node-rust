@@ -4,6 +4,7 @@
 //! `RADIXD_FUZZ_CASES` raises the number of cases.
 
 use radix_common::prelude::*;
+use radixd_ledger_types::test_support::add_change;
 use radixd_ledger_types::{
     LedgerTransactionReceipt, SubstateChangeAction, VersionedLedgerTransactionReceipt,
     decode_receipt,
@@ -47,19 +48,9 @@ fn seed() -> LedgerTransactionReceipt {
         xrd_burn("0.5"),
     ]);
     vault_write(&mut r, vault, "10", "8.5");
-    let mut fields = index_map_new();
-    fields.insert(
-        SubstateKey::Field(0),
-        SubstateChangeAction::Create {
-            new: scrypto_encode(&(Own(vault),)).unwrap_or_default(),
-        },
-    );
-    r.state_changes
-        .substate_level_changes
-        .by_node_id
-        .entry(account)
-        .or_insert_with(index_map_new)
-        .insert(PartitionNumber(64), fields);
+    let own = scrypto_encode(&(Own(vault),)).unwrap_or_default();
+    let create = SubstateChangeAction::Create { new: own };
+    add_change(&mut r, (account, 64, SubstateKey::Field(0), create));
     r
 }
 

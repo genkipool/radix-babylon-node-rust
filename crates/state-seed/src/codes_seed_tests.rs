@@ -2,12 +2,10 @@
 
 use radix_common::prelude::*;
 use radixd_index_store::{Table, package_touch_key};
-use radixd_ledger_types::{
-    ByPartition, BySubstate, LedgerStateChanges, LedgerTransactionOutcome,
-    LedgerTransactionReceipt, SubstateChangeAction,
-};
+use radixd_ledger_types::{LedgerTransactionReceipt, SubstateChangeAction};
 
 use super::{Dated, touch_rows};
+use radixd_ledger_types::test_support::receipt_with;
 
 fn package(n: u8) -> NodeId {
     let mut bytes = [n; NodeId::LENGTH];
@@ -18,37 +16,15 @@ fn package(n: u8) -> NodeId {
 /// A receipt writing, in `package`'s partition 69, the code hashes `bytes` in that order (a
 /// deletion for those `deleted`).
 fn receipt(package: NodeId, writes: &[(u8, bool)]) -> LedgerTransactionReceipt {
-    let mut r = LedgerTransactionReceipt {
-        outcome: LedgerTransactionOutcome::Success,
-        state_changes: LedgerStateChanges {
-            partition_level_changes: ByPartition {
-                by_node_id: index_map_new(),
-            },
-            substate_level_changes: BySubstate {
-                by_node_id: index_map_new(),
-            },
-        },
-        application_events: vec![],
-    };
-    for &(b, deleted) in writes {
+    receipt_with(writes.iter().map(|&(b, deleted)| {
         let change = if deleted {
             SubstateChangeAction::Delete { previous: vec![0] }
         } else {
             SubstateChangeAction::Create { new: vec![0] }
         };
-        r.state_changes
-            .substate_level_changes
-            .by_node_id
-            .entry(package)
-            .or_insert_with(index_map_new)
-            .entry(PartitionNumber(69))
-            .or_insert_with(index_map_new)
-            .insert(
-                SubstateKey::Map(scrypto_encode(&Hash([b; 32])).unwrap()),
-                change,
-            );
-    }
-    r
+        let key = SubstateKey::Map(scrypto_encode(&Hash([b; 32])).unwrap());
+        (package, 69, key, change)
+    }))
 }
 
 #[test]

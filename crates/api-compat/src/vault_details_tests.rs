@@ -97,11 +97,7 @@ fn recorded_vault_details_come_out_the_same() {
     assert_eq!((fungible, non_fungible), (42, 228));
 }
 
-fn node(kind: EntityType, n: u8) -> NodeId {
-    let mut bytes = [n; NodeId::LENGTH];
-    bytes[0] = kind as u8;
-    NodeId(bytes)
-}
+use radixd_ledger_types::test_support::test_node as node;
 
 /// Ids only when asked, the cursor after a full page, `None` where the index cannot tell,
 /// and a resource row of the wrong length refused.

@@ -1,5 +1,3 @@
-use radixd_ledger_types::{ByPartition, BySubstate, LedgerStateChanges, LedgerTransactionOutcome};
-
 use super::*;
 
 mod balances;
@@ -9,33 +7,14 @@ mod malformed_rows;
 mod mints_data;
 mod supply;
 
-fn empty_receipt() -> LedgerTransactionReceipt {
-    LedgerTransactionReceipt {
-        outcome: LedgerTransactionOutcome::Success,
-        state_changes: LedgerStateChanges {
-            partition_level_changes: ByPartition {
-                by_node_id: index_map_new(),
-            },
-            substate_level_changes: BySubstate {
-                by_node_id: index_map_new(),
-            },
-        },
-        application_events: vec![],
-    }
-}
-
-fn node(kind: EntityType, n: u8) -> NodeId {
-    let mut bytes = [n; NodeId::LENGTH];
-    bytes[0] = kind as u8;
-    NodeId(bytes)
-}
+use radixd_ledger_types::test_support::{
+    add_change, empty_receipt, receipt_with, test_node as node,
+};
 
 /// A receipt moving ids `(n, deposited)` in and out of `vault`.
 fn ids(vault: NodeId, changes: &[(u64, bool)]) -> LedgerTransactionReceipt {
     use radixd_ledger_types::SubstateChangeAction::{Create, Delete};
-    let mut r = empty_receipt();
-    let mut keys = index_map_new();
-    for (n, deposited) in changes {
+    receipt_with(changes.iter().map(|(n, deposited)| {
         let key = SubstateKey::Map(scrypto_encode(&NonFungibleLocalId::integer(*n)).unwrap());
         let unit = vec![0x5c, 0x21, 0x00];
         let change = if *deposited {
@@ -43,15 +22,8 @@ fn ids(vault: NodeId, changes: &[(u64, bool)]) -> LedgerTransactionReceipt {
         } else {
             Delete { previous: unit }
         };
-        keys.insert(key, change);
-    }
-    let mut parts = index_map_new();
-    parts.insert(PartitionNumber(65), keys);
-    r.state_changes
-        .substate_level_changes
-        .by_node_id
-        .insert(vault, parts);
-    r
+        (vault, 65, key, change)
+    }))
 }
 
 /// (first seen, place, held, id) of the vault's ids, newest first.
@@ -84,22 +56,15 @@ fn burn(resource: NodeId, n: u64) -> LedgerTransactionReceipt {
         }],
     })
     .unwrap();
-    let mut r = empty_receipt();
-    let mut keys = index_map_new();
-    keys.insert(
+    receipt_with([(
+        resource,
+        65,
         SubstateKey::Map(scrypto_encode(&NonFungibleLocalId::integer(n)).unwrap()),
         Update {
             new: tombstone,
             previous: vec![0x5c, 0x21, 0x00],
         },
-    );
-    let mut parts = index_map_new();
-    parts.insert(PartitionNumber(65), keys);
-    r.state_changes
-        .substate_level_changes
-        .by_node_id
-        .insert(resource, parts);
-    r
+    )])
 }
 
 /// Adds to `receipt` a blueprint definition of `package` naming `ticket`, and `nft`'s
@@ -195,14 +160,15 @@ fn kv_receipt(
 ) -> LedgerTransactionReceipt {
     let mut r = empty_receipt();
     for (kv, key, change) in changes {
-        r.state_changes
-            .substate_level_changes
-            .by_node_id
-            .entry(kv)
-            .or_insert_with(index_map_new)
-            .entry(PartitionNumber(64))
-            .or_insert_with(index_map_new)
-            .insert(SubstateKey::Map(scrypto_encode(&key).unwrap()), change);
+        add_change(
+            &mut r,
+            (
+                kv,
+                64,
+                SubstateKey::Map(scrypto_encode(&key).unwrap()),
+                change,
+            ),
+        );
     }
     r
 }
@@ -278,23 +244,16 @@ fn kv_entry(value: Option<u8>) -> Vec<u8> {
 
 /// A receipt minting `ns` of `resource`, in that order (created data entries).
 fn mint(resource: NodeId, ns: &[u64]) -> LedgerTransactionReceipt {
-    let mut r = empty_receipt();
-    let mut keys = index_map_new();
-    for n in ns {
-        keys.insert(
+    receipt_with(ns.iter().map(|n| {
+        (
+            resource,
+            65,
             SubstateKey::Map(scrypto_encode(&NonFungibleLocalId::integer(*n)).unwrap()),
             radixd_ledger_types::SubstateChangeAction::Create {
                 new: kv_entry(Some(1)),
             },
-        );
-    }
-    let mut parts = index_map_new();
-    parts.insert(PartitionNumber(65), keys);
-    r.state_changes
-        .substate_level_changes
-        .by_node_id
-        .insert(resource, parts);
-    r
+        )
+    }))
 }
 
 /// A fungible vault's balance field holding `amount`, as the engine encodes it:
@@ -319,14 +278,5 @@ fn balance(
     vault: NodeId,
     change: radixd_ledger_types::SubstateChangeAction,
 ) -> LedgerTransactionReceipt {
-    let mut r = empty_receipt();
-    let mut fields = index_map_new();
-    fields.insert(SubstateKey::Field(0), change);
-    let mut parts = index_map_new();
-    parts.insert(PartitionNumber(64), fields);
-    r.state_changes
-        .substate_level_changes
-        .by_node_id
-        .insert(vault, parts);
-    r
+    receipt_with([(vault, 64, SubstateKey::Field(0), change)])
 }

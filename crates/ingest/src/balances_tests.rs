@@ -1,27 +1,21 @@
 use radix_common::prelude::*;
 use radixd_ledger_types::LedgerTransactionReceipt;
+use radixd_ledger_types::test_support::receipt_with;
 
 use super::{
     BalanceError, VaultChange, fungible_vault_changes, fungible_vault_deltas,
     non_fungible_vault_changes, vault_creation_order,
 };
-use crate::tests::{balance_bytes, dec, node, receipt};
+use crate::tests::{balance_bytes, dec, node};
 
 fn with_vault_changes(
     changes: Vec<(NodeId, radixd_ledger_types::SubstateChangeAction)>,
 ) -> LedgerTransactionReceipt {
-    let mut r = receipt(vec![]);
-    for (vault, change) in changes {
-        let mut fields = index_map_new();
-        fields.insert(SubstateKey::Field(0), change);
-        let mut parts = index_map_new();
-        parts.insert(PartitionNumber(64), fields);
-        r.state_changes
-            .substate_level_changes
-            .by_node_id
-            .insert(vault, parts);
-    }
-    r
+    receipt_with(
+        changes
+            .into_iter()
+            .map(|(vault, change)| (vault, 64, SubstateKey::Field(0), change)),
+    )
 }
 
 #[test]

@@ -21,6 +21,7 @@ radix-engine-interface = { version = "=1.4.0", git = "https://github.com/radixdl
 rocksdb = { version = "=0.24.0", default-features = false, features = ["zstd", "bindgen-runtime"] }
 
 [dev-dependencies]
+radixd-ledger-types = { version = "0.0.1", path = "../ledger-types", features = ["test-support"] }
 tempfile = "3"
 radixd-ledger-source = { version = "0.0.1", path = "../ledger-source" }
 radixd-testdata = { version = "0.0.1", path = "../testdata" }

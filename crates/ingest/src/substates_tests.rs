@@ -5,22 +5,12 @@ use radixd_ledger_types::{LedgerTransactionReceipt, SubstateChangeAction};
 
 use super::{SubstateWrite, kept, substate_writes};
 use crate::tests::{node, receipt};
+use radixd_ledger_types::test_support::receipt_with;
 
 fn writing(
     changes: Vec<(NodeId, u8, SubstateKey, SubstateChangeAction)>,
 ) -> LedgerTransactionReceipt {
-    let mut r = receipt(vec![]);
-    for (n, partition, key, change) in changes {
-        r.state_changes
-            .substate_level_changes
-            .by_node_id
-            .entry(n)
-            .or_insert_with(index_map_new)
-            .entry(PartitionNumber(partition))
-            .or_insert_with(index_map_new)
-            .insert(key, change);
-    }
-    r
+    receipt_with(changes)
 }
 
 #[test]

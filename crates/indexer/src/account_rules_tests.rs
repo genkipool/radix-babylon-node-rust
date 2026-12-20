@@ -7,18 +7,12 @@ use radixd_index_store::{
 };
 use radixd_ingest::{AUTHORIZED_DEPOSITORS_PARTITION, Ancestry, RESOURCE_PREFERENCES_PARTITION};
 use radixd_ledger_types::SubstateChangeAction::{Create, Delete, Update};
-use radixd_ledger_types::{
-    ByPartition, BySubstate, LedgerStateChanges, LedgerTransactionOutcome,
-    LedgerTransactionReceipt, SubstateChangeAction,
-};
+use radixd_ledger_types::{LedgerTransactionReceipt, SubstateChangeAction};
 
 use crate::stretch_batch;
 
-fn node(kind: EntityType, n: u8) -> NodeId {
-    let mut bytes = [n; NodeId::LENGTH];
-    bytes[0] = kind as u8;
-    NodeId(bytes)
-}
+use radixd_ledger_types::test_support::receipt_with;
+use radixd_ledger_types::test_support::test_node as node;
 
 fn resource(n: u8) -> Vec<u8> {
     let address =
@@ -51,29 +45,13 @@ fn stored(value: Option<&[u8]>) -> Vec<u8> {
 type Change = (NodeId, u8, Vec<u8>, SubstateChangeAction);
 
 fn receipt(changes: Vec<Change>) -> LedgerTransactionReceipt {
-    let mut r = LedgerTransactionReceipt {
-        outcome: LedgerTransactionOutcome::Success,
-        state_changes: LedgerStateChanges {
-            partition_level_changes: ByPartition {
-                by_node_id: index_map_new(),
-            },
-            substate_level_changes: BySubstate {
-                by_node_id: index_map_new(),
-            },
-        },
-        application_events: vec![],
-    };
-    for (account, partition, key, change) in changes {
-        r.state_changes
-            .substate_level_changes
-            .by_node_id
-            .entry(account)
-            .or_insert_with(index_map_new)
-            .entry(PartitionNumber(partition))
-            .or_insert_with(index_map_new)
-            .insert(SubstateKey::Map(key), change);
-    }
-    r
+    receipt_with(
+        changes
+            .into_iter()
+            .map(|(account, partition, key, change)| {
+                (account, partition, SubstateKey::Map(key), change)
+            }),
+    )
 }
 
 /// The account's order rows, newest first: (version, place, key).

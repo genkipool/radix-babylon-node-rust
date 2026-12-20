@@ -12,10 +12,8 @@ use std::sync::Arc;
 use radix_common::prelude::*;
 use radixd_index_store::Store;
 use radixd_indexer::{index_and_commit, store_backed_ancestry};
-use radixd_ledger_types::{
-    ByPartition, BySubstate, LedgerStateChanges, LedgerTransactionOutcome,
-    LedgerTransactionReceipt, SubstateChangeAction,
-};
+use radixd_ledger_types::test_support::{add_change, empty_receipt};
+use radixd_ledger_types::{LedgerTransactionReceipt, SubstateChangeAction};
 
 #[global_allocator]
 static ALLOC: dhat::Alloc = dhat::Alloc;
@@ -30,33 +28,13 @@ fn id(kind: EntityType, n: u64) -> NodeId {
 }
 
 fn create(r: &mut LedgerTransactionReceipt, at: NodeId, partition: u8, value: Vec<u8>) {
-    let mut keys = index_map_new();
-    keys.insert(
-        SubstateKey::Field(0),
-        SubstateChangeAction::Create { new: value },
-    );
-    r.state_changes
-        .substate_level_changes
-        .by_node_id
-        .entry(at)
-        .or_insert_with(index_map_new)
-        .insert(PartitionNumber(partition), keys);
+    let new = SubstateChangeAction::Create { new: value };
+    add_change(r, (at, partition, SubstateKey::Field(0), new));
 }
 
 /// Version `v`: account `v % 50` gets a new vault of one of three resources, with a balance.
 fn receipt(v: u64) -> LedgerTransactionReceipt {
-    let mut r = LedgerTransactionReceipt {
-        outcome: LedgerTransactionOutcome::Success,
-        state_changes: LedgerStateChanges {
-            partition_level_changes: ByPartition {
-                by_node_id: index_map_new(),
-            },
-            substate_level_changes: BySubstate {
-                by_node_id: index_map_new(),
-            },
-        },
-        application_events: vec![],
-    };
+    let mut r = empty_receipt();
     let account = id(EntityType::GlobalAccount, v % 50);
     let vault = id(EntityType::InternalFungibleVault, v);
     let resource = id(EntityType::GlobalFungibleResourceManager, v % 3);

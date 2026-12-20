@@ -1,6 +1,7 @@
 //! Metadata as the node stores it and as receipts write it.
 
 use super::*;
+use radixd_ledger_types::test_support::add_change;
 
 /// `receipt` with the metadata entries `created` lists for `version` created and those
 /// `updated` lists updated (holding a value, unlocked: what is written does not matter to the
@@ -28,14 +29,11 @@ pub(crate) fn creating_metadata(
         .chain(updated.into_iter().map(|entry| (entry, false)));
     for ((entity, key), create) in actions {
         let new = metadata_entry_bytes(Some("x"), false);
-        r.state_changes
-            .substate_level_changes
-            .by_node_id
-            .entry(entity)
-            .or_insert_with(index_map_new)
-            .entry(PartitionNumber(2))
-            .or_insert_with(index_map_new)
-            .insert(
+        add_change(
+            &mut r,
+            (
+                entity,
+                2,
                 SubstateKey::Map(key),
                 if create {
                     SubstateChangeAction::Create { new }
@@ -45,7 +43,8 @@ pub(crate) fn creating_metadata(
                         new,
                     }
                 },
-            );
+            ),
+        );
     }
     scrypto_encode(&VersionedLedgerTransactionReceipt::from(r)).unwrap()
 }

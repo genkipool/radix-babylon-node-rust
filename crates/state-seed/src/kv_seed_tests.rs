@@ -2,10 +2,7 @@
 
 use radix_common::prelude::*;
 use radixd_index_store::PLACE_UNKNOWN;
-use radixd_ledger_types::{
-    ByPartition, BySubstate, LedgerStateChanges, LedgerTransactionOutcome,
-    LedgerTransactionReceipt, SubstateChangeAction,
-};
+use radixd_ledger_types::{LedgerTransactionReceipt, SubstateChangeAction};
 
 use radixd_ingest::storage_order_place;
 
@@ -14,11 +11,8 @@ use super::dating::{Dating, apply, receipt_writes};
 use super::verify::date_from_creations;
 use crate::pending::{Budget, Pending, PendingTag};
 
-fn node(kind: EntityType, n: u8) -> NodeId {
-    let mut bytes = [n; NodeId::LENGTH];
-    bytes[0] = kind as u8;
-    NodeId(bytes)
-}
+use radixd_ledger_types::test_support::test_node as node;
+use radixd_ledger_types::test_support::{add_change, receipt_with};
 
 /// An entry holding `u8` `v`.
 fn entry(v: u8) -> Vec<u8> {
@@ -42,29 +36,14 @@ fn entry(v: u8) -> Vec<u8> {
 }
 
 fn receipt(changes: Vec<(NodeId, u8, SubstateChangeAction)>) -> LedgerTransactionReceipt {
-    let mut r = LedgerTransactionReceipt {
-        outcome: LedgerTransactionOutcome::Failure,
-        state_changes: LedgerStateChanges {
-            partition_level_changes: ByPartition {
-                by_node_id: index_map_new(),
-            },
-            substate_level_changes: BySubstate {
-                by_node_id: index_map_new(),
-            },
-        },
-        application_events: vec![],
-    };
-    for (kv, key, change) in changes {
-        r.state_changes
-            .substate_level_changes
-            .by_node_id
-            .entry(kv)
-            .or_insert_with(index_map_new)
-            .entry(PartitionNumber(64))
-            .or_insert_with(index_map_new)
-            .insert(SubstateKey::Map(scrypto_encode(&key).unwrap()), change);
-    }
-    r
+    receipt_with(changes.into_iter().map(|(kv, key, change)| {
+        (
+            kv,
+            64,
+            SubstateKey::Map(scrypto_encode(&key).unwrap()),
+            change,
+        )
+    }))
 }
 
 fn item(kv: &NodeId, key: u8) -> Vec<u8> {
@@ -247,14 +226,10 @@ fn every_write_to_an_account_s_rules_gives_its_place_and_dates_its_last_write() 
         // Deleted outright: not a write the Gateway sees.
         (66, 4, Delete { previous: entry(4) }),
     ] {
-        r.state_changes
-            .substate_level_changes
-            .by_node_id
-            .entry(account)
-            .or_insert_with(index_map_new)
-            .entry(PartitionNumber(partition))
-            .or_insert_with(index_map_new)
-            .insert(SubstateKey::Map(key(n)), change);
+        add_change(
+            &mut r,
+            (account, partition, SubstateKey::Map(key(n)), change),
+        );
     }
     let item = |n: u8| [account.as_bytes(), &key(n)[..]].concat();
     let preferences = receipt_writes(&RESOURCE_PREFERENCES, &r, 7).unwrap();

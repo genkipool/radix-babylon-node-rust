@@ -17,7 +17,6 @@ src	crates/state-seed/src/blueprints_seed.rs	crates/state-seed/src/codes_seed.rs
 src	crates/state-seed/src/verify_versions.rs	crates/state-seed/src/verify_versions.rs	1	before the gate: the F1/F2 refactoring rounds remove it
 tests	crates/admin-core/src/fuzz_tests.rs	crates/cli/src/parser_fuzz_tests.rs	1	before the gate: the F1/F2 refactoring rounds remove it
 tests	crates/admin-core/src/fuzz_tests.rs	crates/ingest/src/fuzz_tests.rs	1	before the gate: the F1/F2 refactoring rounds remove it
-tests	crates/api-compat/src/fungibles/tests/mod.rs	crates/api-compat/src/non_fungibles/tests/mod.rs	1	before the gate: the F1/F2 refactoring rounds remove it
 tests	crates/api-compat/src/http/packages/tests.rs	crates/api-compat/src/http/tests/mod.rs	2	before the gate: the F1/F2 refactoring rounds remove it
 tests	crates/api-compat/src/http/tests/ids.rs	crates/api-compat/src/nf_data_tests.rs	1	before the gate: the F1/F2 refactoring rounds remove it
 tests	crates/api-compat/src/http/tests/kv.rs	crates/api-compat/src/http/tests/metadata.rs	1	before the gate: the F1/F2 refactoring rounds remove it

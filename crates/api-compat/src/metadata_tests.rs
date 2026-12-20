@@ -11,11 +11,7 @@ use serde_json::json;
 
 use super::{Lookup, lookup, metadata_page, metadata_page_reading, pre_allocated_page};
 
-fn node(kind: EntityType, n: u8) -> NodeId {
-    let mut bytes = [n; NodeId::LENGTH];
-    bytes[0] = kind as u8;
-    NodeId(bytes)
-}
+use radixd_ledger_types::test_support::test_node as node;
 
 fn key(name: &str) -> Vec<u8> {
     scrypto_encode(&name.to_string()).unwrap()

@@ -6,11 +6,7 @@ use super::*;
 mod fields;
 mod nodes;
 
-fn node(kind: EntityType, n: u8) -> NodeId {
-    let mut id = [n; NodeId::LENGTH];
-    id[0] = kind as u8;
-    NodeId(id)
-}
+use radixd_ledger_types::test_support::test_node as node;
 
 /// A `substates` key as the node writes it.
 fn db_key(node: &NodeId, partition: u8, sort: &[u8]) -> Vec<u8> {

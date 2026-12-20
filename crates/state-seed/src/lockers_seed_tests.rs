@@ -8,11 +8,7 @@ use super::{claim_rows, write_lockers};
 use crate::SeedReport;
 use crate::chunked::Chunked;
 
-fn node(kind: EntityType, n: u8) -> NodeId {
-    let mut bytes = [n; NodeId::LENGTH];
-    bytes[0] = kind as u8;
-    NodeId(bytes)
-}
+use radixd_ledger_types::test_support::test_node as node;
 
 #[test]
 fn each_entry_gets_its_stores_vaults_and_last_touches() {

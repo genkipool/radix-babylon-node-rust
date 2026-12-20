@@ -5,11 +5,7 @@ use radixd_index_store::{Store, Table};
 
 use super::global_root;
 
-fn node(kind: EntityType, n: u8) -> NodeId {
-    let mut bytes = [n; NodeId::LENGTH];
-    bytes[0] = kind as u8;
-    NodeId(bytes)
-}
+use radixd_ledger_types::test_support::test_node as node;
 
 /// The global root of `of` in a store holding `parents` (child, `parent` row value).
 fn root_of(of: &NodeId, parents: &[(NodeId, Vec<u8>)]) -> Option<NodeId> {

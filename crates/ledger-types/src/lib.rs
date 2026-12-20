@@ -19,6 +19,8 @@ mod accumulator;
 mod merkle;
 mod proofs;
 mod round;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
 mod verify;
 
 pub use accumulator::EpochAccumulator;

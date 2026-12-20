@@ -30,11 +30,7 @@ use radixd_index_store::{Table, substate_key};
 use super::*;
 use crate::substates::map_at;
 
-fn node(kind: EntityType, n: u8) -> NodeId {
-    let mut bytes = [n; 30];
-    bytes[0] = kind as u8;
-    NodeId(bytes)
-}
+use radixd_ledger_types::test_support::test_node as node;
 
 fn value_of(v: &impl ScryptoEncode) -> ScryptoValue {
     scrypto_decode(&scrypto_encode(v).unwrap()).unwrap()

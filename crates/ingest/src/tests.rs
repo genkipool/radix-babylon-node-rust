@@ -1,18 +1,12 @@
 use radix_common::prelude::*;
 use radix_engine_interface::api::ModuleId;
 use radix_engine_interface::types::{Emitter, EventTypeIdentifier};
-use radixd_ledger_types::{
-    ApplicationEvent, ByPartition, BySubstate, LedgerStateChanges, LedgerTransactionOutcome,
-    LedgerTransactionReceipt,
-};
+use radixd_ledger_types::{ApplicationEvent, LedgerTransactionOutcome, LedgerTransactionReceipt};
 
 use super::{AmountEvent, FeeError, PayFeeEvent, fee_paid, network_fee_shares, tip_paid};
 
-pub(crate) fn node(kind: EntityType, n: u8) -> NodeId {
-    let mut bytes = [n; NodeId::LENGTH];
-    bytes[0] = kind as u8;
-    NodeId(bytes)
-}
+use radixd_ledger_types::test_support::empty_receipt;
+pub(crate) use radixd_ledger_types::test_support::test_node as node;
 
 pub(crate) fn event(emitter: Emitter, name: &str, data: Vec<u8>) -> ApplicationEvent {
     ApplicationEvent {
@@ -32,15 +26,8 @@ pub(crate) fn pay_event(vault: NodeId, amount: &str) -> ApplicationEvent {
 pub(crate) fn receipt(events: Vec<ApplicationEvent>) -> LedgerTransactionReceipt {
     LedgerTransactionReceipt {
         outcome: LedgerTransactionOutcome::Failure,
-        state_changes: LedgerStateChanges {
-            partition_level_changes: ByPartition {
-                by_node_id: index_map_new(),
-            },
-            substate_level_changes: BySubstate {
-                by_node_id: index_map_new(),
-            },
-        },
         application_events: events,
+        ..empty_receipt()
     }
 }
 

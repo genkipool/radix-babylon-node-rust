@@ -9,7 +9,8 @@ use super::{
     is_account,
 };
 use crate::MapWrite;
-use crate::tests::{node, receipt};
+use crate::tests::node;
+use radixd_ledger_types::test_support::receipt_with;
 
 /// A single-versioned entry as the engine stores it: `KeyValueEntrySubstate::V1` holding
 /// `V1(value)` (`None`: removed), and its lock.
@@ -38,18 +39,11 @@ pub(crate) fn stored(value: Option<Vec<u8>>, locked: bool) -> Vec<u8> {
 }
 
 fn writing(changes: Vec<(NodeId, u8, Vec<u8>, SubstateChangeAction)>) -> LedgerTransactionReceipt {
-    let mut r = receipt(vec![]);
-    for (n, partition, key, change) in changes {
-        r.state_changes
-            .substate_level_changes
-            .by_node_id
-            .entry(n)
-            .or_insert_with(index_map_new)
-            .entry(PartitionNumber(partition))
-            .or_insert_with(index_map_new)
-            .insert(SubstateKey::Map(key), change);
-    }
-    r
+    receipt_with(
+        changes
+            .into_iter()
+            .map(|(n, partition, key, change)| (n, partition, SubstateKey::Map(key), change)),
+    )
 }
 
 fn resource(n: u8) -> Vec<u8> {
@@ -167,20 +161,14 @@ fn an_entry_that_is_not_one_is_refused() {
     )]);
     assert!(account_rule_writes(&r).is_err());
     // A field key where a resource's entry belongs.
-    let mut r = receipt(vec![]);
-    let mut entries = index_map_new();
-    entries.insert(
+    let r = receipt_with([(
+        account,
+        RESOURCE_PREFERENCES_PARTITION,
         SubstateKey::Field(0),
         SubstateChangeAction::Create {
             new: stored(None, false),
         },
-    );
-    r.state_changes
-        .substate_level_changes
-        .by_node_id
-        .entry(account)
-        .or_insert_with(index_map_new)
-        .insert(PartitionNumber(RESOURCE_PREFERENCES_PARTITION), entries);
+    )]);
     assert_eq!(
         account_rule_writes(&r),
         Err(crate::ChangeError::UndecodableId(account))

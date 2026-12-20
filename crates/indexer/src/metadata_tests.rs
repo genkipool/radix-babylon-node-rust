@@ -7,18 +7,12 @@ use radixd_index_store::{
 };
 use radixd_ingest::{Ancestry, METADATA_PARTITION};
 use radixd_ledger_types::SubstateChangeAction::{Create, Delete, Update};
-use radixd_ledger_types::{
-    ByPartition, BySubstate, LedgerStateChanges, LedgerTransactionOutcome,
-    LedgerTransactionReceipt, SubstateChangeAction,
-};
+use radixd_ledger_types::{LedgerTransactionReceipt, SubstateChangeAction};
 
 use crate::stretch_batch;
 
-pub(crate) fn node(kind: EntityType, n: u8) -> NodeId {
-    let mut bytes = [n; NodeId::LENGTH];
-    bytes[0] = kind as u8;
-    NodeId(bytes)
-}
+pub(crate) use radixd_ledger_types::test_support::test_node as node;
+use radixd_ledger_types::test_support::{add_change, empty_receipt};
 
 fn key(name: &str) -> Vec<u8> {
     scrypto_encode(name).unwrap()
@@ -55,27 +49,17 @@ fn stored(v: Option<u8>) -> Vec<u8> {
 pub(crate) fn receipt(
     changes: Vec<(NodeId, &str, SubstateChangeAction)>,
 ) -> LedgerTransactionReceipt {
-    let mut r = LedgerTransactionReceipt {
-        outcome: LedgerTransactionOutcome::Success,
-        state_changes: LedgerStateChanges {
-            partition_level_changes: ByPartition {
-                by_node_id: index_map_new(),
-            },
-            substate_level_changes: BySubstate {
-                by_node_id: index_map_new(),
-            },
-        },
-        application_events: vec![],
-    };
+    let mut r = empty_receipt();
     for (entity, name, change) in changes {
-        r.state_changes
-            .substate_level_changes
-            .by_node_id
-            .entry(entity)
-            .or_insert_with(index_map_new)
-            .entry(PartitionNumber(METADATA_PARTITION))
-            .or_insert_with(index_map_new)
-            .insert(SubstateKey::Map(key(name)), change);
+        add_change(
+            &mut r,
+            (
+                entity,
+                METADATA_PARTITION,
+                SubstateKey::Map(key(name)),
+                change,
+            ),
+        );
     }
     r
 }
@@ -276,19 +260,17 @@ fn a_global_entity_is_kept_with_the_version_that_created_it() {
     let creating = |nodes: &[NodeId]| {
         let mut r = receipt(vec![]);
         for n in nodes {
-            r.state_changes
-                .substate_level_changes
-                .by_node_id
-                .entry(*n)
-                .or_insert_with(index_map_new)
-                .entry(PartitionNumber(0))
-                .or_insert_with(index_map_new)
-                .insert(
+            add_change(
+                &mut r,
+                (
+                    *n,
+                    0,
                     SubstateKey::Field(0),
                     Create {
                         new: scrypto_encode(&()).unwrap(),
                     },
-                );
+                ),
+            );
         }
         r
     };

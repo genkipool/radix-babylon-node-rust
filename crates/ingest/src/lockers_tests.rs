@@ -8,21 +8,11 @@ use super::{
     referenced_node, vault_balance_writes,
 };
 use crate::account_rules::tests::stored;
-use crate::tests::{node, receipt};
+use crate::tests::node;
+use radixd_ledger_types::test_support::receipt_with;
 
 fn with(changes: Vec<(NodeId, u8, SubstateKey, SubstateChangeAction)>) -> LedgerTransactionReceipt {
-    let mut r = receipt(vec![]);
-    for (n, partition, key, change) in changes {
-        r.state_changes
-            .substate_level_changes
-            .by_node_id
-            .entry(n)
-            .or_insert_with(index_map_new)
-            .entry(PartitionNumber(partition))
-            .or_insert_with(index_map_new)
-            .insert(key, change);
-    }
-    r
+    receipt_with(changes)
 }
 
 fn reference(n: &NodeId) -> Vec<u8> {

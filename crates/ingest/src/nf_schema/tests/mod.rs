@@ -11,8 +11,9 @@ use super::{
     data_type, entry_parts, entry_payload, entry_value, id_type, kv_type_writes, kv_types,
     kv_writes, nf_data_type_writes, nf_data_writes, nf_id_type_writes, schema_entry, schema_writes,
 };
-use crate::tests::{node, receipt};
+use crate::tests::node;
 use crate::{KV_ENTRIES_PARTITION, MapWrite};
+use radixd_ledger_types::test_support::receipt_with;
 
 mod data;
 mod definitions;
@@ -89,18 +90,7 @@ struct Badge {
 fn writing(
     changes: Vec<(NodeId, u8, SubstateKey, SubstateChangeAction)>,
 ) -> LedgerTransactionReceipt {
-    let mut r = receipt(vec![]);
-    for (n, partition, key, change) in changes {
-        r.state_changes
-            .substate_level_changes
-            .by_node_id
-            .entry(n)
-            .or_insert_with(index_map_new)
-            .entry(PartitionNumber(partition))
-            .or_insert_with(index_map_new)
-            .insert(key, change);
-    }
-    r
+    receipt_with(changes)
 }
 
 /// A package's blueprint definition entry (`V1(BlueprintDefinition)`) naming `types`.

@@ -2,18 +2,12 @@
 
 use radix_common::prelude::*;
 use radixd_index_store::{Batch, Store, Table, package_touch_key, substate_key};
-use radixd_ledger_types::{
-    ByPartition, BySubstate, LedgerStateChanges, LedgerTransactionOutcome,
-    LedgerTransactionReceipt, SubstateChangeAction,
-};
+use radixd_ledger_types::{LedgerTransactionReceipt, SubstateChangeAction};
 
 use super::{Dated, last_writes, touch_rows};
 
-fn node(kind: EntityType, n: u8) -> NodeId {
-    let mut bytes = [n; NodeId::LENGTH];
-    bytes[0] = kind as u8;
-    NodeId(bytes)
-}
+use radixd_ledger_types::test_support::receipt_with;
+use radixd_ledger_types::test_support::test_node as node;
 
 fn bp(name: &str) -> Vec<u8> {
     scrypto_encode(name).unwrap()
@@ -21,32 +15,10 @@ fn bp(name: &str) -> Vec<u8> {
 
 /// A receipt creating, in `package`'s partition 65, the blueprints `names` in that order.
 fn receipt(package: NodeId, names: &[&str]) -> LedgerTransactionReceipt {
-    let mut r = LedgerTransactionReceipt {
-        outcome: LedgerTransactionOutcome::Success,
-        state_changes: LedgerStateChanges {
-            partition_level_changes: ByPartition {
-                by_node_id: index_map_new(),
-            },
-            substate_level_changes: BySubstate {
-                by_node_id: index_map_new(),
-            },
-        },
-        application_events: vec![],
-    };
-    for name in names {
-        r.state_changes
-            .substate_level_changes
-            .by_node_id
-            .entry(package)
-            .or_insert_with(index_map_new)
-            .entry(PartitionNumber(65))
-            .or_insert_with(index_map_new)
-            .insert(
-                SubstateKey::Map(bp(name)),
-                SubstateChangeAction::Create { new: vec![0] },
-            );
-    }
-    r
+    receipt_with(names.iter().map(|name| {
+        let create = SubstateChangeAction::Create { new: vec![0] };
+        (package, 65, SubstateKey::Map(bp(name)), create)
+    }))
 }
 
 #[test]

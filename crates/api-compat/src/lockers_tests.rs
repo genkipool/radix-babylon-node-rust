@@ -11,11 +11,7 @@ use super::{
     last_touch, pair, read_bound, round_to_long,
 };
 
-fn node(kind: EntityType, n: u8) -> NodeId {
-    let mut bytes = [n; NodeId::LENGTH];
-    bytes[0] = kind as u8;
-    NodeId(bytes)
-}
+use radixd_ledger_types::test_support::test_node as node;
 
 fn put(store: &Store, rows: Vec<(Table, Vec<u8>, Vec<u8>)>) {
     let mut batch = Batch::new(1, 1);

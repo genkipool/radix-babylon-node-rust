@@ -12,11 +12,7 @@ use super::{count_at, keys_page, keys_page_reading, kv_known, read_entries};
 
 const HASH: SchemaHash = SchemaHash(Hash([9; 32]));
 
-fn node(kind: EntityType, n: u8) -> NodeId {
-    let mut bytes = [n; NodeId::LENGTH];
-    bytes[0] = kind as u8;
-    NodeId(bytes)
-}
+use radixd_ledger_types::test_support::test_node as node;
 
 fn key(n: u8) -> Vec<u8> {
     scrypto_encode(&n).unwrap()

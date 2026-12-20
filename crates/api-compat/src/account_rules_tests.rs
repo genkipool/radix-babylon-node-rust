@@ -11,11 +11,7 @@ use super::{Rule, Rules, depositor_item, preference_item, rules_at, rules_page};
 use crate::model::LedgerState;
 use crate::paging::offset_cursor;
 
-fn node(kind: EntityType, n: u8) -> NodeId {
-    let mut bytes = [n; NodeId::LENGTH];
-    bytes[0] = kind as u8;
-    NodeId(bytes)
-}
+use radixd_ledger_types::test_support::test_node as node;
 
 fn resource(n: u8) -> ResourceAddress {
     ResourceAddress::new_or_panic(node(EntityType::GlobalFungibleResourceManager, n).0)

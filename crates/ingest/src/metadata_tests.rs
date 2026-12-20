@@ -10,6 +10,7 @@ use super::{
 };
 use crate::tests::{node, receipt};
 use crate::{MapWrite, NotAnEntry};
+use radixd_ledger_types::test_support::{add_change, receipt_with};
 
 /// A metadata entry substate as the engine stores it: `KeyValueEntrySubstate::V1` holding
 /// `VersionedMetadataEntry::V1(value)` (`None`: removed), and its lock.
@@ -42,18 +43,11 @@ fn key(name: &str) -> Vec<u8> {
 }
 
 fn writing(changes: Vec<(NodeId, u8, &str, SubstateChangeAction)>) -> LedgerTransactionReceipt {
-    let mut r = receipt(vec![]);
-    for (n, partition, name, change) in changes {
-        r.state_changes
-            .substate_level_changes
-            .by_node_id
-            .entry(n)
-            .or_insert_with(index_map_new)
-            .entry(PartitionNumber(partition))
-            .or_insert_with(index_map_new)
-            .insert(SubstateKey::Map(key(name)), change);
-    }
-    r
+    receipt_with(
+        changes.into_iter().map(|(n, partition, name, change)| {
+            (n, partition, SubstateKey::Map(key(name)), change)
+        }),
+    )
 }
 
 #[test]
@@ -207,21 +201,14 @@ fn metadata_writes_refuse_what_is_not_an_entry() {
         },
     )]);
     assert!(metadata_writes(&bad_previous).is_err());
-    let mut field_key = receipt(vec![]);
-    field_key
-        .state_changes
-        .substate_level_changes
-        .by_node_id
-        .entry(account)
-        .or_insert_with(index_map_new)
-        .entry(PartitionNumber(METADATA_PARTITION))
-        .or_insert_with(index_map_new)
-        .insert(
-            SubstateKey::Field(0),
-            Create {
-                new: stored(None, false),
-            },
-        );
+    let field_key = receipt_with([(
+        account,
+        METADATA_PARTITION,
+        SubstateKey::Field(0),
+        Create {
+            new: stored(None, false),
+        },
+    )]);
     assert!(metadata_writes(&field_key).is_err());
 }
 
@@ -234,14 +221,7 @@ fn global_entities_created_are_those_whose_type_info_a_receipt_creates() {
     let component = node(EntityType::GlobalGenericComponent, 4);
     let mut r = receipt(vec![]);
     let mut put = |n: NodeId, partition: u8, field: u8, change: SubstateChangeAction| {
-        r.state_changes
-            .substate_level_changes
-            .by_node_id
-            .entry(n)
-            .or_insert_with(index_map_new)
-            .entry(PartitionNumber(partition))
-            .or_insert_with(index_map_new)
-            .insert(SubstateKey::Field(field), change);
+        add_change(&mut r, (n, partition, SubstateKey::Field(field), change));
     };
     put(pool, 0, 0, Create { new: vec![1] });
     // Not creations: an internal node, an updated TypeInfo, another field or partition.

@@ -4,10 +4,7 @@ use radix_common::prelude::*;
 use radixd_index_store::{Batch, Store, Table};
 use radixd_ingest::{ACCOUNT_CLAIMS_PARTITION, KV_ENTRIES_PARTITION, kv_writes};
 use radixd_ledger_types::SubstateChangeAction::{Create, Update};
-use radixd_ledger_types::{
-    ByPartition, BySubstate, LedgerStateChanges, LedgerTransactionOutcome,
-    LedgerTransactionReceipt, SubstateChangeAction,
-};
+use radixd_ledger_types::{LedgerTransactionReceipt, SubstateChangeAction};
 
 use super::{Lockers, index_lockers};
 
@@ -22,11 +19,8 @@ fn stretch(store: &Store, receipts: &[(u64, LedgerTransactionReceipt)]) {
     store.commit(&batch).unwrap();
 }
 
-fn node(kind: EntityType, n: u8) -> NodeId {
-    let mut bytes = [n; NodeId::LENGTH];
-    bytes[0] = kind as u8;
-    NodeId(bytes)
-}
+use radixd_ledger_types::test_support::receipt_with;
+use radixd_ledger_types::test_support::test_node as node;
 
 /// A key-value entry as the engine stores it: `KeyValueEntrySubstate::V1` holding `value`
 /// (`versioned`: wrapped in `V1`, as a blueprint's collection stores it), unlocked.
@@ -68,29 +62,7 @@ fn own(n: &NodeId) -> Vec<u8> {
 type Change = (NodeId, u8, SubstateKey, SubstateChangeAction);
 
 fn receipt(changes: Vec<Change>) -> LedgerTransactionReceipt {
-    let mut r = LedgerTransactionReceipt {
-        outcome: LedgerTransactionOutcome::Success,
-        state_changes: LedgerStateChanges {
-            partition_level_changes: ByPartition {
-                by_node_id: index_map_new(),
-            },
-            substate_level_changes: BySubstate {
-                by_node_id: index_map_new(),
-            },
-        },
-        application_events: vec![],
-    };
-    for (n, partition, key, change) in changes {
-        r.state_changes
-            .substate_level_changes
-            .by_node_id
-            .entry(n)
-            .or_insert_with(index_map_new)
-            .entry(PartitionNumber(partition))
-            .or_insert_with(index_map_new)
-            .insert(key, change);
-    }
-    r
+    receipt_with(changes)
 }
 
 fn claim(locker: NodeId, account: NodeId, kv: NodeId) -> Change {

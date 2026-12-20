@@ -1,4 +1,5 @@
 use super::*;
+use radixd_ledger_types::test_support::{add_change, empty_receipt};
 
 #[test]
 fn kv_entries_keep_their_history_first_sighting_and_the_store_s_count() {
@@ -157,17 +158,15 @@ fn a_new_key_value_store_s_types_are_kept() {
     })
     .unwrap();
     let mut r = empty_receipt();
-    r.state_changes
-        .substate_level_changes
-        .by_node_id
-        .entry(kv)
-        .or_insert_with(index_map_new)
-        .entry(PartitionNumber(0))
-        .or_insert_with(index_map_new)
-        .insert(
+    add_change(
+        &mut r,
+        (
+            kv,
+            0,
             SubstateKey::Field(0),
             radixd_ledger_types::SubstateChangeAction::Create { new: info },
-        );
+        ),
+    );
     store
         .commit(&stretch_batch(&[(10, r)], &mut Ancestry::default(), &store).unwrap())
         .unwrap();

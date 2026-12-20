@@ -9,8 +9,9 @@ use radixd_ingest::Ancestry;
 use radixd_ledger_types::SubstateChangeAction::{Create, Delete, Update};
 use radixd_ledger_types::{LedgerTransactionReceipt, SubstateChangeAction};
 
-use crate::metadata::tests::{commit, node, receipt};
+use crate::metadata::tests::{commit, node};
 use crate::stretch_batch;
+use radixd_ledger_types::test_support::receipt_with;
 
 #[test]
 fn each_transaction_s_blueprint_writes_are_kept_in_the_gateway_s_order() {
@@ -181,18 +182,7 @@ fn an_original_code_that_does_not_decode_stops_the_stretch() {
 pub(super) fn substate_receipt(
     changes: Vec<(NodeId, u8, SubstateKey, SubstateChangeAction)>,
 ) -> LedgerTransactionReceipt {
-    let mut r = receipt(vec![]);
-    for (entity, partition, key, change) in changes {
-        r.state_changes
-            .substate_level_changes
-            .by_node_id
-            .entry(entity)
-            .or_insert_with(index_map_new)
-            .entry(PartitionNumber(partition))
-            .or_insert_with(index_map_new)
-            .insert(key, change);
-    }
-    r
+    receipt_with(changes)
 }
 
 #[test]

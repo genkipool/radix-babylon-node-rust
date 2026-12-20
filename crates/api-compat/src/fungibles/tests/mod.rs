@@ -22,12 +22,7 @@ mod amounts;
 mod pages;
 mod recorded;
 
-fn node(kind: EntityType, n: u32) -> NodeId {
-    let mut bytes = [0u8; NodeId::LENGTH];
-    bytes[0] = kind as u8;
-    bytes[1..5].copy_from_slice(&n.to_be_bytes());
-    NodeId(bytes)
-}
+use radixd_ledger_types::test_support::test_node_be as node;
 
 fn state() -> LedgerState {
     LedgerState {
