@@ -359,10 +359,7 @@ fn systemd_unit(
         stop_grace_seconds: checked.config.stop_grace_seconds(),
         writable: &writable,
         state_directory,
-        keystore_password_credential: java
-            .keystore_password_credential
-            .as_deref()
-            .filter(|c| !c.is_empty()),
+        keystore_password_credential: java.keystore_password_credential(),
         conflicts: init_shared::is_second_node_config(path).then_some(init_shared::FIRST_UNIT),
         ask_password: (java.keystore_password_prompt == Some(true)).then_some(prompt.as_str()),
         exclusive_user,

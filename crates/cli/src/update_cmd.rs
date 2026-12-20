@@ -159,7 +159,7 @@ fn prepare(
         ];
         return Err(fail(exit::USAGE, catalog, "release-not-on-network", &args));
     }
-    let old_dist = config.java.dist_dir.clone().unwrap_or_default();
+    let old_dist = config.java.dist_dir().unwrap_or_default().to_owned();
     let health_url = config.health_url().to_owned();
     let running = running_version(&health_url, host);
     if running.as_deref() == Some(version) && old_dist.trim_end_matches('/').ends_with(version) {
@@ -172,7 +172,11 @@ fn prepare(
             line(catalog.text("update-already", &args)),
         ));
     }
-    let env_path = config.java.environment_file.clone().unwrap_or_default();
+    let env_path = config
+        .java
+        .environment_file()
+        .unwrap_or_default()
+        .to_owned();
     let read = |p: &str| {
         host.read(p).map_err(|e| {
             fail(

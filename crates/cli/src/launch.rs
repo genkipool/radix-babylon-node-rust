@@ -140,11 +140,7 @@ pub fn hand_over_password(
         return add_keystore_password(launch, &typed, source.inherited)
             .map_err(|e| launch_refusal(path, &e, catalog));
     }
-    if java
-        .keystore_password_credential
-        .as_deref()
-        .is_none_or(str::is_empty)
-    {
+    if java.keystore_password_credential().is_none() {
         return Ok(());
     }
     let Some(dir) = source.credentials else {
