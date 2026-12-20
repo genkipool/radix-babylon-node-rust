@@ -19,7 +19,7 @@ mod config_cmd;
 mod doctor_cmd;
 mod doctor_index;
 mod doctor_system;
-mod files;
+mod host;
 mod import_cmd;
 mod init_cmd;
 mod init_cred;
@@ -52,7 +52,7 @@ pub mod wal_layout;
 
 pub use config_cmd::load_config;
 use config_cmd::{config_get, config_set, report};
-pub use files::{
+pub use host::{
     AskError, CreateError, DEFAULT_CONFIG, Host, ReadError, WriteError, list_dir,
     replace_atomically, write_whole,
 };
@@ -63,8 +63,8 @@ pub use launch::{
 pub use mcp_cmd::HostTools;
 pub use metrics_http::{
     MAX_REQUEST_HEAD, MetricsRoute, host_allowed, http_response, metrics_body, metrics_route,
-    node_api_urls, node_db_dir, node_metrics_url,
 };
+pub use node_config::{NodeConfig, read_properties};
 pub use reload::{Reload, plan_reload};
 
 /// Exit statuses fixed for scripts.
@@ -125,7 +125,7 @@ pub fn run(
     argv: Vec<OsString>,
     vars: Vec<(OsString, OsString)>,
     catalog: &Catalog,
-    files: &dyn Host,
+    host: &dyn Host,
 ) -> Outcome {
     let name = program_name(argv.first());
     let Some(words) = argv
@@ -138,7 +138,7 @@ pub fn run(
         return Outcome::err(exit::USAGE, line(catalog.text("arg-not-text", &[])));
     };
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
-    command(&name, &words, vars, catalog, files)
+    command(&name, &words, vars, catalog, host)
 }
 
 /// The `RADIXD_…` variables as text. Others are dropped unread, whatever their encoding; one of
@@ -167,7 +167,7 @@ fn command(
     args: &[&str],
     vars: Vec<(OsString, OsString)>,
     catalog: &Catalog,
-    files: &dyn Host,
+    host: &dyn Host,
 ) -> Outcome {
     match args {
         ["version" | "--version" | "-V"] => Outcome::out(
@@ -186,16 +186,16 @@ fn command(
         ),
         // Only commands that read the configuration look at the environment, so a bad variable
         // never stops `version` or `help`.
-        ["systemd", "unit", rest @ ..] => systemd_unit_args(name, rest, vars, catalog, files),
-        ["init", rest @ ..] => init_cmd::init(name, rest, catalog, files),
-        ["node", rest @ ..] => node_cmd::node_command(name, rest, vars, catalog, files),
+        ["systemd", "unit", rest @ ..] => systemd_unit_args(name, rest, vars, catalog, host),
+        ["init", rest @ ..] => init_cmd::init(name, rest, catalog, host),
+        ["node", rest @ ..] => node_cmd::node_command(name, rest, vars, catalog, host),
         ["systemd", action @ ("start" | "stop" | "restart")] => {
-            service_cmd::systemd_action(name, action, None, vars, catalog, files)
+            service_cmd::systemd_action(name, action, None, vars, catalog, host)
         }
         ["systemd", action @ ("start" | "stop" | "restart"), kind] => {
             match kind.strip_prefix("--type=") {
                 Some(kind) => {
-                    service_cmd::systemd_action(name, action, Some(kind), vars, catalog, files)
+                    service_cmd::systemd_action(name, action, Some(kind), vars, catalog, host)
                 }
                 None => Outcome::err(
                     exit::USAGE,
@@ -203,58 +203,56 @@ fn command(
                 ),
             }
         }
-        ["doctor"] => doctor_cmd::doctor(false, None, vars, catalog, files),
-        ["doctor", "--report", out] => report_cmd::report(out, None, &vars, catalog, files),
+        ["doctor"] => doctor_cmd::doctor(false, None, vars, catalog, host),
+        ["doctor", "--report", out] => report_cmd::report(out, None, &vars, catalog, host),
         ["doctor", "--report", out, path] => {
-            report_cmd::report(out, Some(path), &vars, catalog, files)
+            report_cmd::report(out, Some(path), &vars, catalog, host)
         }
-        ["doctor", "--json"] => doctor_cmd::doctor(true, None, vars, catalog, files),
-        ["doctor", "--json", path] => doctor_cmd::doctor(true, Some(path), vars, catalog, files),
-        ["doctor", path] => doctor_cmd::doctor(false, Some(path), vars, catalog, files),
-        ["storage", "status"] => storage_cmd::storage_status(false, None, vars, catalog, files),
+        ["doctor", "--json"] => doctor_cmd::doctor(true, None, vars, catalog, host),
+        ["doctor", "--json", path] => doctor_cmd::doctor(true, Some(path), vars, catalog, host),
+        ["doctor", path] => doctor_cmd::doctor(false, Some(path), vars, catalog, host),
+        ["storage", "status"] => storage_cmd::storage_status(false, None, vars, catalog, host),
         ["storage", "status", "--json"] => {
-            storage_cmd::storage_status(true, None, vars, catalog, files)
+            storage_cmd::storage_status(true, None, vars, catalog, host)
         }
         ["storage", "status", "--json", path] => {
-            storage_cmd::storage_status(true, Some(path), vars, catalog, files)
+            storage_cmd::storage_status(true, Some(path), vars, catalog, host)
         }
         ["storage", "status", path] => {
-            storage_cmd::storage_status(false, Some(path), vars, catalog, files)
+            storage_cmd::storage_status(false, Some(path), vars, catalog, host)
         }
-        ["key", "info"] => key_cmd::key_info(None, vars, catalog, files),
-        ["key", "info", path] => key_cmd::key_info(Some(path), vars, catalog, files),
-        ["import"] => import_cmd::import(None, catalog, files),
+        ["key", "info"] => key_cmd::key_info(None, vars, catalog, host),
+        ["key", "info", path] => key_cmd::key_info(Some(path), vars, catalog, host),
+        ["import"] => import_cmd::import(None, catalog, host),
         ["import", unit] if unit.starts_with("--unit=") => {
-            import_cmd::import(Some(&unit["--unit=".len()..]), catalog, files)
+            import_cmd::import(Some(&unit["--unit=".len()..]), catalog, host)
         }
-        ["status"] => status_cmd::status(false, DEFAULT_CONFIG, vars, catalog, files),
-        ["status", "--json"] => status_cmd::status(true, DEFAULT_CONFIG, vars, catalog, files),
-        ["status", path] => status_cmd::status(false, path, vars, catalog, files),
-        ["status", "--json", path] => status_cmd::status(true, path, vars, catalog, files),
-        ["update", "check"] => update_check::update_check(DEFAULT_CONFIG, vars, catalog, files),
-        ["update", "check", path] => update_check::update_check(path, vars, catalog, files),
-        ["update", "apply", rest @ ..] => {
-            update_cmd::update_apply(name, rest, vars, catalog, files)
-        }
+        ["status"] => status_cmd::status(false, DEFAULT_CONFIG, vars, catalog, host),
+        ["status", "--json"] => status_cmd::status(true, DEFAULT_CONFIG, vars, catalog, host),
+        ["status", path] => status_cmd::status(false, path, vars, catalog, host),
+        ["status", "--json", path] => status_cmd::status(true, path, vars, catalog, host),
+        ["update", "check"] => update_check::update_check(DEFAULT_CONFIG, vars, catalog, host),
+        ["update", "check", path] => update_check::update_check(path, vars, catalog, host),
+        ["update", "apply", rest @ ..] => update_cmd::update_apply(name, rest, vars, catalog, host),
         ["ledger", "snapshot", "create", rest @ ..] => {
-            snapshot_cmd::snapshot_create(name, rest, vars, catalog, files)
+            snapshot_cmd::snapshot_create(name, rest, vars, catalog, host)
         }
         ["ledger", "snapshot", "verify", manifest] => {
-            snapshot_cmd::snapshot_verify(manifest, catalog, files)
+            snapshot_cmd::snapshot_verify(manifest, catalog, host)
         }
         ["ledger", "snapshot", "fetch", rest @ ..] => {
-            snapshot_fetch::fetch(name, rest, vars, catalog, files)
+            snapshot_fetch::fetch(name, rest, vars, catalog, host)
         }
-        ["api", "set", rest @ ..] => api_cmd::api_set(rest, vars, catalog, files),
-        ["api"] => api_cmd::api_list(DEFAULT_CONFIG, vars, catalog, files),
-        ["api", path] => api_cmd::api_list(path, vars, catalog, files),
-        ["config", "get", key] => config_get(key, DEFAULT_CONFIG, vars, catalog, files),
-        ["config", "get", key, path] => config_get(key, path, vars, catalog, files),
+        ["api", "set", rest @ ..] => api_cmd::api_set(rest, vars, catalog, host),
+        ["api"] => api_cmd::api_list(DEFAULT_CONFIG, vars, catalog, host),
+        ["api", path] => api_cmd::api_list(path, vars, catalog, host),
+        ["config", "get", key] => config_get(key, DEFAULT_CONFIG, vars, catalog, host),
+        ["config", "get", key, path] => config_get(key, path, vars, catalog, host),
         ["config", "set", key, value] => {
-            config_set(key, value, DEFAULT_CONFIG, vars, catalog, files)
+            config_set(key, value, DEFAULT_CONFIG, vars, catalog, host)
         }
-        ["config", "set", key, value, path] => config_set(key, value, path, vars, catalog, files),
-        ["config", "check", path] => match load_config(path, vars, catalog, &|p| files.read(p)) {
+        ["config", "set", key, value, path] => config_set(key, value, path, vars, catalog, host),
+        ["config", "check", path] => match load_config(path, vars, catalog, &|p| host.read(p)) {
             Ok(checked) => {
                 let code = if checked.warnings.is_empty() {
                     exit::OK
@@ -281,7 +279,7 @@ fn systemd_unit_args(
     rest: &[&str],
     vars: Vec<(OsString, OsString)>,
     catalog: &Catalog,
-    files: &dyn Host,
+    host: &dyn Host,
 ) -> Outcome {
     let exclusive = rest.contains(&"--exclusive-user");
     let (users, paths): (Vec<&str>, Vec<&str>) = rest
@@ -303,7 +301,7 @@ fn systemd_unit_args(
             line(catalog.text("systemd-absolute-path", &[("path", Arg::Text(path))])),
         );
     }
-    systemd_unit(path, user, exclusive, vars, catalog, files)
+    systemd_unit(path, user, exclusive, vars, catalog, host)
 }
 
 fn systemd_unit(
@@ -312,16 +310,16 @@ fn systemd_unit(
     exclusive_user: bool,
     vars: Vec<(OsString, OsString)>,
     catalog: &Catalog,
-    files: &dyn Host,
+    host: &dyn Host,
 ) -> Outcome {
-    let checked = match load_config(path, vars, catalog, &|p| files.read(p)) {
+    let checked = match load_config(path, vars, catalog, &|p| host.read(p)) {
         Ok(c) => c,
         Err(refused) => return refused,
     };
     let java = &checked.config.java;
     let mut writable = Vec::new();
     if let Some(node_config) = java.config_file() {
-        match files.read(node_config) {
+        match host.read(node_config) {
             Ok(text) => writable.extend(node_config::read_properties(&text).db_location),
             Err(e) => {
                 return Outcome::err(

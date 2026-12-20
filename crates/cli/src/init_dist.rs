@@ -3,7 +3,7 @@
 //! network has to be trusted. The download goes to a work folder; only a release whose two files
 //! match is moved to `DIR/dist/VERSION`, so a tree found there has been checked before.
 
-use crate::files::Host;
+use crate::host::Host;
 use crate::init_cmd::{Stop, run, step_failed};
 
 /// An official release `init` can fetch: the sha256 of its Java distribution and of its native

@@ -10,7 +10,7 @@ use std::fmt::Write as _;
 use radixd_i18n::{Arg, Catalog};
 use radixd_mcp::Tools as _;
 
-use crate::files::Host;
+use crate::host::Host;
 use crate::mcp_cmd::HostTools;
 use crate::node_config::read_properties;
 use crate::redact::redact;

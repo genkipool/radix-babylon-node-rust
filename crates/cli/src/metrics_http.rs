@@ -94,27 +94,6 @@ pub fn metrics_body(own: &str, node: Option<&str>) -> String {
     out
 }
 
-/// Where the Java node serves its metrics, from its `.config` text (empty when unreadable: the
-/// node's defaults then apply).
-#[must_use]
-pub fn node_metrics_url(node_config: &str) -> String {
-    crate::node_config::read_properties(node_config).metrics_url()
-}
-
-/// The node's Core API and System API base URLs (`http://host:port`), from its `.config`'s text,
-/// for the index to follow.
-#[must_use]
-pub fn node_api_urls(node_config: &str) -> (String, String) {
-    let node = crate::node_config::read_properties(node_config);
-    (node.core_api(), node.system_api())
-}
-
-/// The node's own database named by its `.config` (`db.location/state_manager`), if any.
-#[must_use]
-pub fn node_db_dir(node_config: &str) -> Option<String> {
-    crate::node_config::read_properties(node_config).state_manager_dir()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -192,17 +171,5 @@ mod tests {
         assert!(metrics_body("", Some("node 2\n")).ends_with("up 1\nnode 2\n"));
         assert!(metrics_body("", Some("")).ends_with("up 1\n"));
         assert!(metrics_body("", None).ends_with("radixd_node_metrics_up 0\n"));
-    }
-
-    #[test]
-    fn the_node_s_url_comes_from_its_config() {
-        assert_eq!(
-            node_metrics_url(""),
-            "http://127.0.0.1:3335/prometheus/metrics"
-        );
-        assert_eq!(
-            node_metrics_url("api.prometheus.port=9100\n"),
-            "http://127.0.0.1:9100/prometheus/metrics"
-        );
     }
 }

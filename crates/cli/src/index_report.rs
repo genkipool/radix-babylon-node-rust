@@ -46,17 +46,17 @@ pub(crate) fn start_reported(
     if !config.index_enabled() {
         return None;
     }
-    let (core_api, system_api) = radix_babylon_node_rust::node_api_urls(node_config);
+    let node = radix_babylon_node_rust::read_properties(node_config);
     let settings = Settings {
         network: config.network,
         dir: config.index_dir().to_owned(),
         api_bind: config.index_api_bind().to_owned(),
         api_hosts: config.index_api_hosts().to_vec(),
         api_read_threads: usize::from(config.index_api_read_threads()),
-        core_api,
-        system_api,
+        core_api: node.core_api(),
+        system_api: node.system_api(),
         start: config.index_start(),
-        node_db: radix_babylon_node_rust::node_db_dir(node_config),
+        node_db: node.state_manager_dir(),
         seeder: Seeder::this_binary(),
     };
     let dir = Arg::Text(&settings.dir);

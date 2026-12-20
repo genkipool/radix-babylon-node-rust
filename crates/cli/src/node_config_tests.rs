@@ -104,6 +104,10 @@ fn the_metrics_url_follows_the_prometheus_api() {
         read_properties("").metrics_url(),
         "http://127.0.0.1:3335/prometheus/metrics"
     );
+    assert_eq!(
+        read_properties("api.prometheus.port=9100\n").metrics_url(),
+        "http://127.0.0.1:9100/prometheus/metrics"
+    );
     let c = read_properties("api.prometheus.bind_address=192.0.2.4\napi.prometheus.port=3337\n");
     assert_eq!(c.metrics_url(), "http://192.0.2.4:3337/prometheus/metrics");
     for (bind, host) in [

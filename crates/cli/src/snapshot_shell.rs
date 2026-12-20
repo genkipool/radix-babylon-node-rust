@@ -2,7 +2,7 @@
 //! single command cannot express. Paths and program names reach them only as positional
 //! arguments (`bash -c SCRIPT bash ARG…`), never inside the script text.
 
-use crate::files::Host;
+use crate::host::Host;
 
 /// `$1` ledger directory, `$2` archive to write. Prints the archive's sha256, then its size.
 pub(crate) const PACK: &str = r#"set -euo pipefail

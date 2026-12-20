@@ -1,4 +1,5 @@
-//! Reading and replacing files, behind a trait so commands are testable without a disk.
+//! The machine the commands act on (files, HTTP, the administration socket, programs, time,
+//! randomness), behind one trait so commands are testable without a machine.
 
 /// Why a file could not be read, as the operator can act on it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,7 +47,7 @@ impl WriteError {
     }
 }
 
-/// Reading and replacing files: the real ones in the binary, in memory in the tests.
+/// The machine the commands act on: the real one in the binary, a fake in the tests.
 pub trait Host {
     /// The whole file.
     ///
@@ -220,5 +221,5 @@ fn keep_owner(path: &std::path::Path, like: &std::fs::Metadata) -> std::io::Resu
 }
 
 #[cfg(test)]
-#[path = "files_tests.rs"]
+#[path = "host_tests.rs"]
 mod tests;

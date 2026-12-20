@@ -7,7 +7,7 @@ use std::ffi::OsString;
 use radixd_i18n::{Arg, Catalog};
 use serde_json::{Value, json};
 
-use crate::files::Host;
+use crate::host::Host;
 use crate::node_config::read_properties;
 use crate::{DEFAULT_CONFIG, Outcome, exit, line, load_config};
 

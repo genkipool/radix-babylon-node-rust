@@ -13,9 +13,9 @@ pub(crate) fn config_get(
     path: &str,
     vars: Vec<(OsString, OsString)>,
     catalog: &Catalog,
-    files: &dyn Host,
+    host: &dyn Host,
 ) -> Outcome {
-    let checked = match load_config(path, vars, catalog, &|p| files.read(p)) {
+    let checked = match load_config(path, vars, catalog, &|p| host.read(p)) {
         Ok(c) => c,
         Err(refused) => return refused,
     };
@@ -40,7 +40,7 @@ pub(crate) fn config_set(
     path: &str,
     vars: Vec<(OsString, OsString)>,
     catalog: &Catalog,
-    files: &dyn Host,
+    host: &dyn Host,
 ) -> Outcome {
     let env = match prefixed_env(vars) {
         Ok(env) => env,
@@ -51,7 +51,7 @@ pub(crate) fn config_set(
             );
         }
     };
-    let text = match files.read(path) {
+    let text = match host.read(path) {
         Ok(t) => t,
         Err(e) => {
             return Outcome::err(
@@ -65,7 +65,7 @@ pub(crate) fn config_set(
         Ok(e) => e,
         Err(err) => return Outcome::err(exit::CRITICAL, line(refusal(path, &err, catalog))),
     };
-    if let Err(e) = files.replace(path, &edited.text) {
+    if let Err(e) = host.replace(path, &edited.text) {
         return Outcome::err(
             exit::CRITICAL,
             line(catalog.text(e.message_id(), &[("path", Arg::Text(path))])),

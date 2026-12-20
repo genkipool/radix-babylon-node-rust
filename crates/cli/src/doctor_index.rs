@@ -5,7 +5,7 @@
 use radixd_config::{Config, IndexStart};
 
 use crate::doctor_cmd::{Finding, Level, finding};
-use crate::files::Host;
+use crate::host::Host;
 
 /// The file every `RocksDB` database has once it holds anything.
 const DB_MARKER: &str = "CURRENT";

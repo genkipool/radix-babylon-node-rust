@@ -6,7 +6,7 @@
 use radixd_admin_core::{Request, encode, parse_status};
 use radixd_i18n::{Arg, Catalog};
 
-use crate::files::Host;
+use crate::host::Host;
 use crate::init_cmd::{Stop, run};
 use crate::{DEFAULT_CONFIG, Outcome, exit, line, load_config};
 

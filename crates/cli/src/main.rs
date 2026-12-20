@@ -27,7 +27,7 @@ fn read_file(path: &str) -> Result<String, ReadError> {
         .map_err(|e| radix_babylon_node_rust::service_rules::read_error_of(e.kind()))
 }
 
-/// The real file system. A replacement is atomic: the new text goes to a temporary file in the
+/// The real machine. A file replacement is atomic: the new text goes to a temporary file in the
 /// same directory with the old file's permissions, is synced, the old file is kept as `.bak`, and
 /// the temporary file is renamed over it; a crash leaves either the old or the new file.
 struct RealHost;

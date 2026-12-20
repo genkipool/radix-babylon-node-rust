@@ -10,7 +10,7 @@ use std::ffi::OsString;
 
 use radixd_i18n::{Arg, Catalog};
 
-use crate::files::Host;
+use crate::host::Host;
 use crate::service_cmd::systemd_action;
 use crate::snapshot_cmd::{Target, check_archive, fail, gigabytes};
 use crate::snapshot_manifest::{Packing, STATE_DIR, archive_url, is_sha256, parse_manifest};

@@ -45,13 +45,13 @@ pub(crate) fn api_list(
     path: &str,
     vars: Vec<(OsString, OsString)>,
     catalog: &Catalog,
-    files: &dyn Host,
+    host: &dyn Host,
 ) -> Outcome {
-    let checked = match load_config(path, vars, catalog, &|p| files.read(p)) {
+    let checked = match load_config(path, vars, catalog, &|p| host.read(p)) {
         Ok(c) => c,
         Err(refused) => return refused,
     };
-    let node_text = match node_config_text(&checked.config, catalog, files) {
+    let node_text = match node_config_text(&checked.config, catalog, host) {
         Ok(t) => t,
         Err(refused) => return refused,
     };
@@ -81,12 +81,12 @@ pub(crate) fn api_list(
 fn node_config_text(
     config: &radixd_config::Config,
     catalog: &Catalog,
-    files: &dyn Host,
+    host: &dyn Host,
 ) -> Result<String, Outcome> {
     let Some(node_path) = config.java.config_file() else {
         return Err(fail(exit::CRITICAL, catalog, "api-no-node-config", &[]));
     };
-    files.read(node_path).map_err(|e| {
+    host.read(node_path).map_err(|e| {
         fail(
             exit::CRITICAL,
             catalog,
@@ -101,7 +101,7 @@ pub(crate) fn api_set(
     words: &[&str],
     vars: Vec<(OsString, OsString)>,
     catalog: &Catalog,
-    files: &dyn Host,
+    host: &dyn Host,
 ) -> Outcome {
     let Some(req) = parse_set(words) else {
         return fail(exit::USAGE, catalog, "api-set-usage", &[]);
@@ -117,18 +117,18 @@ pub(crate) fn api_set(
             );
         }
     };
-    let checked = match load_config(req.path, vars, catalog, &|p| files.read(p)) {
+    let checked = match load_config(req.path, vars, catalog, &|p| host.read(p)) {
         Ok(c) => c,
         Err(refused) => return refused,
     };
-    let node_text = match node_config_text(&checked.config, catalog, files) {
+    let node_text = match node_config_text(&checked.config, catalog, host) {
         Ok(t) => t,
         Err(refused) => return refused,
     };
     let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
     let ports = Ports::of(&node_text, checked.config.metrics_bind());
     if req.api == METRICS {
-        set_metrics(&req, &ports, &env, catalog, files)
+        set_metrics(&req, &ports, &env, catalog, host)
     } else if let Some((_, default)) = NODE_APIS.iter().find(|(a, _)| *a == req.api) {
         let node_path = checked.config.java.config_file().unwrap_or_default();
         let current = node_listen(&node_text, req.api, *default);
@@ -150,7 +150,7 @@ pub(crate) fn api_set(
             config: &checked.config,
             env: &env,
         };
-        set.apply(&req, &new, catalog, files)
+        set.apply(&req, &new, catalog, host)
     } else {
         fail(
             exit::USAGE,
@@ -216,7 +216,7 @@ fn set_metrics(
     ports: &Ports,
     env: &[(&str, &str)],
     catalog: &Catalog,
-    files: &dyn Host,
+    host: &dyn Host,
 ) -> Outcome {
     let current = ports
         .0
@@ -232,14 +232,7 @@ fn set_metrics(
     if let Some(taken_by) = ports.taken(new.port, METRICS) {
         return port_taken(&new, taken_by, catalog);
     }
-    match write_toml(
-        req.path,
-        "metrics.bind",
-        &new.address(),
-        env,
-        catalog,
-        files,
-    ) {
+    match write_toml(req.path, "metrics.bind", &new.address(), env, catalog, host) {
         Ok(()) => done(req, req.path, &new, catalog),
         Err(refused) => refused,
     }
@@ -251,9 +244,9 @@ fn write_toml(
     value: &str,
     env: &[(&str, &str)],
     catalog: &Catalog,
-    files: &dyn Host,
+    host: &dyn Host,
 ) -> Result<(), Outcome> {
-    let text = files.read(path).map_err(|e| {
+    let text = host.read(path).map_err(|e| {
         fail(
             exit::CRITICAL,
             catalog,
@@ -269,7 +262,7 @@ fn write_toml(
             &[("path", Arg::Text(path))],
         )
     })?;
-    files.replace(path, &edited.text).map_err(|e| {
+    host.replace(path, &edited.text).map_err(|e| {
         fail(
             exit::CRITICAL,
             catalog,
@@ -292,13 +285,13 @@ impl NodeSet<'_> {
         req: &Request<'_>,
         new: &Listen,
         catalog: &Catalog,
-        files: &dyn Host,
+        host: &dyn Host,
     ) -> Outcome {
         let bind_key = format!("api.{}.bind_address", req.api);
         let port_key = format!("api.{}.port", req.api);
         let text = set_property(self.node_text, &bind_key, &new.host);
         let text = set_property(&text, &port_key, &new.port.to_string());
-        if let Err(e) = files.replace(self.node_path, &text) {
+        if let Err(e) = host.replace(self.node_path, &text) {
             return fail(
                 exit::CRITICAL,
                 catalog,
@@ -318,7 +311,7 @@ impl NodeSet<'_> {
                 &new_url,
                 self.env,
                 catalog,
-                files,
+                host,
             ) {
                 Ok(()) => out.stdout.push_str(&line(
                     catalog.text("api-health-followed", &[("url", Arg::Text(&new_url))]),

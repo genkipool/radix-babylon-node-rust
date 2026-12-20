@@ -6,7 +6,7 @@
 
 use radixd_i18n::{Arg, Catalog};
 
-use crate::files::Host;
+use crate::host::Host;
 use crate::init_cred::{Tpm2, keystore_credential};
 use crate::init_dist::{Release, fetch, known_versions, release, release_dir};
 use crate::init_files::{InitNetwork, InitSpec, InitType, environment, node_config, radixd_toml};

@@ -7,7 +7,7 @@
 use radixd_config::{Network, NodeType};
 
 use crate::DEFAULT_CONFIG;
-use crate::files::Host;
+use crate::host::Host;
 use crate::init_cmd::Stop;
 use crate::init_files::{InitNetwork, InitType, SharedLedger};
 

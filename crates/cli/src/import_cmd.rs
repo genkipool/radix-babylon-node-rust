@@ -11,7 +11,7 @@ use std::fmt::Write as _;
 
 use radixd_i18n::{Arg, Catalog};
 
-use crate::files::Host;
+use crate::host::Host;
 use crate::node_config::{self, NodeConfig};
 use crate::{DEFAULT_CONFIG, Outcome, exit, line};
 
@@ -26,13 +26,13 @@ pub(crate) const UNIT_DIRS: [&str; 4] = [
 ];
 
 /// The node units on this machine, by path, in the order of [`UNIT_DIRS`] and then by name.
-pub(crate) fn node_units(files: &dyn Host) -> Vec<String> {
+pub(crate) fn node_units(host: &dyn Host) -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
     for dir in UNIT_DIRS {
-        for name in files.list(dir) {
+        for name in host.list(dir) {
             let path = format!("{dir}/{name}");
             let is_node = name.ends_with(".service")
-                && files.read(&path).is_ok_and(|t| parse_unit(&t).is_ok());
+                && host.read(&path).is_ok_and(|t| parse_unit(&t).is_ok());
             // A unit in /etc overrides one of the same name in the package directories.
             if is_node && !found.iter().any(|f| f.ends_with(&format!("/{name}"))) {
                 found.push(path);
@@ -258,15 +258,15 @@ struct Found {
 }
 
 /// Reads a unit and its node's `.config`; the error is a message id and the path it names.
-fn read_unit(path: &str, files: &dyn Host) -> Result<Found, (&'static str, String)> {
-    let text = files
+fn read_unit(path: &str, host: &dyn Host) -> Result<Found, (&'static str, String)> {
+    let text = host
         .read(path)
         .map_err(|e| (e.message_id(), path.to_owned()))?;
     let unit = parse_unit(&text).map_err(|e| (e.message_id(), path.to_owned()))?;
     let config_path = unit
         .node_config_path()
         .map_err(|e| (e.message_id(), path.to_owned()))?;
-    let node = files
+    let node = host
         .read(&config_path)
         .map(|t| node_config::read_properties(&t))
         .map_err(|e| (e.message_id(), config_path.clone()))?;
@@ -280,8 +280,8 @@ fn read_unit(path: &str, files: &dyn Host) -> Result<Found, (&'static str, Strin
 
 /// The node radixd already runs here (`/etc/radixd/radixd.toml`): its network and whether it is
 /// a validator. A second unit of the other type is imported beside it.
-fn first_imported(files: &dyn Host) -> Option<(&'static str, bool)> {
-    let text = files.read(DEFAULT_CONFIG).ok()?;
+fn first_imported(host: &dyn Host) -> Option<(&'static str, bool)> {
+    let text = host.read(DEFAULT_CONFIG).ok()?;
     let config = radixd_config::check(&text, std::iter::empty()).ok()?.config;
     let network = config.network.name();
     Some((
@@ -295,16 +295,16 @@ fn first_imported(files: &dyn Host) -> Option<(&'static str, bool)> {
 fn find(
     unit_path: Option<&str>,
     first: Option<(&str, bool)>,
-    files: &dyn Host,
+    host: &dyn Host,
 ) -> Result<Found, (&'static str, String)> {
     if let Some(p) = unit_path {
-        return read_unit(p, files);
+        return read_unit(p, host);
     }
-    let candidates = node_units(files);
+    let candidates = node_units(host);
     if let Some((_, validator)) = first {
         return candidates
             .iter()
-            .filter_map(|p| read_unit(p, files).ok())
+            .filter_map(|p| read_unit(p, host).ok())
             .find(|f| f.node.validator != validator)
             .ok_or((
                 ImportError::AlreadyImported.message_id(),
@@ -315,21 +315,21 @@ fn find(
     // operator's choice.
     match candidates.as_slice() {
         [] => Err((ImportError::NoUnit.message_id(), String::new())),
-        [path] => read_unit(path, files),
+        [path] => read_unit(path, host),
         several => Err((ImportError::SeveralUnits.message_id(), several.join(", "))),
     }
 }
 
 /// The command: finds and reads the unit and the node's `.config`, prints the file.
-pub(crate) fn import(unit_path: Option<&str>, catalog: &Catalog, files: &dyn Host) -> Outcome {
+pub(crate) fn import(unit_path: Option<&str>, catalog: &Catalog, host: &dyn Host) -> Outcome {
     let refuse = |(id, path): (&str, String)| {
         Outcome::err(
             exit::CRITICAL,
             line(catalog.text(id, &[("path", Arg::Text(&path))])),
         )
     };
-    let first = first_imported(files);
-    let found = match find(unit_path, first, files) {
+    let first = first_imported(host);
+    let found = match find(unit_path, first, host) {
         Ok(f) => f,
         Err(e) => return refuse(e),
     };

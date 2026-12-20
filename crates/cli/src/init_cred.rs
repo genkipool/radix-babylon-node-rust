@@ -1,7 +1,7 @@
 //! The keystore password `init` makes: random, never on a command line or shown, kept where only
 //! systemd reads it, and sealed to the TPM2 when the node type allows (see [`Tpm2`]).
 
-use crate::files::Host;
+use crate::host::Host;
 use crate::init_cmd::{Stop, run, step_failed};
 use crate::init_files::InitSpec;
 use crate::launch::KEYSTORE_PASSWORD_CREDENTIAL;

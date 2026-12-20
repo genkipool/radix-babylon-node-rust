@@ -3,7 +3,7 @@
 
 /// The values radixd reads from the node's `.config`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct NodeConfig {
+pub struct NodeConfig {
     /// `network.id`.
     pub(crate) network_id: Option<u32>,
     /// `consensus.validator_address` is set.
@@ -36,7 +36,7 @@ pub(crate) const DEFAULT_P2P_PORT: u16 = 30000;
 /// Reads the properties. As in Java, `#` and `!` start comments, `=` or `:` separate key and
 /// value, and a later key wins.
 #[must_use]
-pub(crate) fn read_properties(text: &str) -> NodeConfig {
+pub fn read_properties(text: &str) -> NodeConfig {
     let mut out = NodeConfig::default();
     for line in text.lines().map(str::trim) {
         if line.is_empty() || line.starts_with('#') || line.starts_with('!') {
@@ -76,7 +76,8 @@ pub(crate) fn read_properties(text: &str) -> NodeConfig {
 impl NodeConfig {
     /// The node's own database, `db.location/state_manager` (`node_rust_environment.rs` at
     /// v1.4.0.0), if `db.location` is set.
-    pub(crate) fn state_manager_dir(&self) -> Option<String> {
+    #[must_use]
+    pub fn state_manager_dir(&self) -> Option<String> {
         self.db_location
             .as_ref()
             .map(|db| format!("{}/state_manager", db.trim_end_matches('/')))
@@ -113,7 +114,7 @@ impl NodeConfig {
     /// The System API's base URL (`http://host:port`), on loopback when it listens on every
     /// address.
     #[must_use]
-    pub(crate) fn system_api(&self) -> String {
+    pub fn system_api(&self) -> String {
         let host = reach(self.system_bind.as_deref());
         let port = self.system_port.unwrap_or(DEFAULT_SYSTEM_PORT);
         format!("http://{host}:{port}")
@@ -122,7 +123,7 @@ impl NodeConfig {
     /// The Core API's base URL (`http://host:port`), which the index follows, on loopback when it
     /// listens on every address.
     #[must_use]
-    pub(crate) fn core_api(&self) -> String {
+    pub fn core_api(&self) -> String {
         let bind = self
             .api_binds
             .iter()
@@ -134,7 +135,7 @@ impl NodeConfig {
 
     /// The node's metrics, on loopback when the API listens on every address.
     #[must_use]
-    pub(crate) fn metrics_url(&self) -> String {
+    pub fn metrics_url(&self) -> String {
         let bind = self
             .api_binds
             .iter()

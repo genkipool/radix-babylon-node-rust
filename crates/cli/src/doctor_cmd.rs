@@ -10,7 +10,7 @@ use radixd_i18n::{Arg, Catalog};
 use crate::doctor_system::{
     clock_finding, memory_findings, open_files_finding, p2p_finding, peers_finding,
 };
-use crate::files::Host;
+use crate::host::Host;
 use crate::launch::KEYSTORE_PASSWORD_VAR;
 use crate::node_config::{self, NodeConfig};
 use crate::{DEFAULT_CONFIG, Outcome, exit, line, load_config};

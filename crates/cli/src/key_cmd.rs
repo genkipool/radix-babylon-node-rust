@@ -5,7 +5,7 @@ use std::ffi::OsString;
 
 use radixd_i18n::{Arg, Catalog};
 
-use crate::files::Host;
+use crate::host::Host;
 use crate::system_url::system_route;
 use crate::{DEFAULT_CONFIG, Outcome, exit, line, load_config};
 
@@ -23,15 +23,15 @@ pub(crate) fn key_info(
     path: Option<&str>,
     vars: Vec<(OsString, OsString)>,
     catalog: &Catalog,
-    files: &dyn Host,
+    host: &dyn Host,
 ) -> Outcome {
     let path = path.unwrap_or(DEFAULT_CONFIG);
-    let checked = match load_config(path, vars, catalog, &|p| files.read(p)) {
+    let checked = match load_config(path, vars, catalog, &|p| host.read(p)) {
         Ok(c) => c,
         Err(refused) => return refused,
     };
     let url = system_route(checked.config.health_url(), "identity");
-    let Some((key, address)) = files.get(&url).as_deref().and_then(parse_identity) else {
+    let Some((key, address)) = host.get(&url).as_deref().and_then(parse_identity) else {
         return Outcome::err(
             exit::CRITICAL,
             line(catalog.text("key-info-unreachable", &[("url", Arg::Text(&url))])),
