@@ -361,6 +361,8 @@ impl Store {
 mod clear;
 #[path = "store_keys.rs"]
 mod keys;
+#[path = "store_versioned.rs"]
+mod versioned;
 
 #[cfg(test)]
 #[path = "store_tests.rs"]
@@ -382,9 +384,6 @@ impl Seeker<'_> {
     /// RocksDB's.
     pub fn last_at_or_before(&mut self, key: &[u8]) -> Result<Option<Row>, StoreError> {
         self.0.seek_for_prev(key);
-        match (self.0.key(), self.0.value()) {
-            (Some(k), Some(v)) => Ok(Some((k.to_vec(), v.to_vec()))),
-            _ => self.0.status().map(|()| None).map_err(StoreError::from),
-        }
+        self.row()
     }
 }
