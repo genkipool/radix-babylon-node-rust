@@ -183,23 +183,15 @@ fn command(
                 ),
             }
         }
-        ["doctor"] => doctor_cmd::doctor(false, None, vars, catalog, host),
         ["doctor", "--report", out] => report_cmd::report(out, None, &vars, catalog, host),
         ["doctor", "--report", out, path] => {
             report_cmd::report(out, Some(path), &vars, catalog, host)
         }
-        ["doctor", "--json"] => doctor_cmd::doctor(true, None, vars, catalog, host),
-        ["doctor", "--json", path] => doctor_cmd::doctor(true, Some(path), vars, catalog, host),
-        ["doctor", path] => doctor_cmd::doctor(false, Some(path), vars, catalog, host),
-        ["storage", "status"] => storage_cmd::storage_status(false, None, vars, catalog, host),
-        ["storage", "status", "--json"] => {
-            storage_cmd::storage_status(true, None, vars, catalog, host)
+        ["doctor", rest @ ..] if let Some((json, path)) = json_and_path(rest) => {
+            doctor_cmd::doctor(json, path, vars, catalog, host)
         }
-        ["storage", "status", "--json", path] => {
-            storage_cmd::storage_status(true, Some(path), vars, catalog, host)
-        }
-        ["storage", "status", path] => {
-            storage_cmd::storage_status(false, Some(path), vars, catalog, host)
+        ["storage", "status", rest @ ..] if let Some((json, path)) = json_and_path(rest) => {
+            storage_cmd::storage_status(json, path, vars, catalog, host)
         }
         ["key", "info"] => key_cmd::key_info(None, vars, catalog, host),
         ["key", "info", path] => key_cmd::key_info(Some(path), vars, catalog, host),
@@ -207,10 +199,9 @@ fn command(
         ["import", unit] if unit.starts_with("--unit=") => {
             import_cmd::import(Some(&unit["--unit=".len()..]), catalog, host)
         }
-        ["status"] => status_cmd::status(false, DEFAULT_CONFIG, vars, catalog, host),
-        ["status", "--json"] => status_cmd::status(true, DEFAULT_CONFIG, vars, catalog, host),
-        ["status", path] => status_cmd::status(false, path, vars, catalog, host),
-        ["status", "--json", path] => status_cmd::status(true, path, vars, catalog, host),
+        ["status", rest @ ..] if let Some((json, path)) = json_and_path(rest) => {
+            status_cmd::status(json, path.unwrap_or(DEFAULT_CONFIG), vars, catalog, host)
+        }
         ["update", "check"] => update_check::update_check(DEFAULT_CONFIG, vars, catalog, host),
         ["update", "check", path] => update_check::update_check(path, vars, catalog, host),
         ["update", "apply", rest @ ..] => update_cmd::update_apply(name, rest, vars, catalog, host),
@@ -241,6 +232,16 @@ fn command(
             )),
         ),
     }
+}
+
+/// The arguments of a command that takes an optional `--json` and an optional configuration
+/// path, in either order: whether `--json` was given, and the path. `None` when anything else is
+/// there (a second path, `--json` twice).
+fn json_and_path<'a>(rest: &[&'a str]) -> Option<(bool, Option<&'a str>)> {
+    let json = rest.iter().filter(|a| **a == "--json").count();
+    let mut paths = rest.iter().copied().filter(|a| *a != "--json");
+    let path = paths.next();
+    (json <= 1 && paths.next().is_none()).then_some((json == 1, path))
 }
 
 pub(crate) fn count(n: usize) -> u64 {

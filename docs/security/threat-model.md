@@ -137,7 +137,8 @@ The attacker-controlled parsers are fuzzed by deterministic mutation tests that 
 on the pinned stable toolchain: valid inputs mutated byte by byte (inserted JSON structure, path
 steps, odd numbers, non-ASCII), 20,000 cases per parser by default and more with
 `RADIXD_FUZZ_CASES`, each checking that nothing panics and that whatever is accepted keeps its
-promise. Covered in F1: `radixd.toml` and its overrides, the MCP JSON-RPC handler, the admin request
+promise. They share one seeded generator (`radixd_testdata::fuzz`), so a failing input comes back
+on the next run. Covered in F1: `radixd.toml` and its overrides, the MCP JSON-RPC handler, the admin request
 line, the snapshot manifest and archive listing, the Core API tip and the release JSON. F2 adds the
 N10a pages (`ledger-source`), the receipts and the substates and events inside them (`ingest`), and
 the request bodies of the Gateway-compatible API (`api-compat`, 1,000,000 cases checked in 33 s). F3

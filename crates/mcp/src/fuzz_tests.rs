@@ -5,60 +5,8 @@
 use serde_json::{Value, json};
 
 use super::*;
-
-struct Fake;
-
-impl Tools for Fake {
-    fn config_writable(&self) -> bool {
-        true
-    }
-    fn status(&self) -> Result<Value, String> {
-        Ok(json!({ "schema": 1, "phase": "running" }))
-    }
-    fn config(&self) -> Result<Value, String> {
-        Err("unreadable".to_owned())
-    }
-    fn storage(&self) -> Result<Value, String> {
-        Ok(json!({ "schema": 1 }))
-    }
-    fn doctor(&self) -> Result<Value, String> {
-        Ok(json!({ "schema": 1 }))
-    }
-    fn sync(&self) -> Result<Value, String> {
-        Ok(json!({ "versions_behind": 0 }))
-    }
-    fn peers(&self) -> Result<Value, String> {
-        Ok(json!({ "peers": 3 }))
-    }
-    fn metrics(&self, prefix: &str) -> Result<Value, String> {
-        Ok(json!({ "prefix": prefix }))
-    }
-    fn act(&self, _op: &Operation) -> Result<Value, String> {
-        Err("refused".to_owned())
-    }
-}
-
-/// xorshift64*: small, fast and the same on every machine.
-pub(crate) struct Rng(u64);
-
-impl Rng {
-    pub(crate) fn next(&mut self) -> u64 {
-        self.0 ^= self.0 >> 12;
-        self.0 ^= self.0 << 25;
-        self.0 ^= self.0 >> 27;
-        self.0.wrapping_mul(0x2545_f491_4f6c_dd1d)
-    }
-    pub(crate) fn below(&mut self, n: usize) -> usize {
-        usize::try_from(self.next() % (n.max(1) as u64)).unwrap_or(0)
-    }
-}
-
-pub(crate) fn cases() -> usize {
-    std::env::var("RADIXD_FUZZ_CASES")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(20_000)
-}
+use crate::test_support::FakeTools;
+use radixd_testdata::fuzz::{CASES, Rng, cases};
 
 const CORPUS: &[&str] = &[
     r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"#,
@@ -178,9 +126,9 @@ fn check(line: &str, answer: Option<&str>) {
 #[test]
 fn mutated_requests_never_panic_and_always_get_a_well_formed_answer() {
     let mut rng = Rng(0x5eed_1234_abcd_0001);
-    for _ in 0..cases() {
+    for _ in 0..cases(CASES) {
         let line = mutate(&mut rng);
-        let answer = handle(&line, &Fake);
+        let answer = handle(&line, &FakeTools::running());
         check(&line, answer.as_deref());
     }
 }
@@ -188,16 +136,15 @@ fn mutated_requests_never_panic_and_always_get_a_well_formed_answer() {
 #[test]
 fn random_bytes_and_oversized_lines_are_refused_cleanly() {
     let mut rng = Rng(0x5eed_1234_abcd_0002);
-    for _ in 0..cases() / 4 {
-        let len = rng.below(200);
-        let bytes: Vec<u8> = (0..len).map(|_| (rng.next() & 0xff) as u8).collect();
+    for _ in 0..cases(CASES) / 4 {
+        let bytes = rng.vec(200);
         let line = String::from_utf8_lossy(&bytes).into_owned();
-        check(&line, handle(&line, &Fake).as_deref());
+        check(&line, handle(&line, &FakeTools::running()).as_deref());
     }
     let long = format!(
         r#"{{"jsonrpc":"2.0","id":1,"method":"{}"}}"#,
         "x".repeat(MAX_LINE_BYTES)
     );
-    let answer = handle(&long, &Fake).unwrap_or_default();
+    let answer = handle(&long, &FakeTools::running()).unwrap_or_default();
     assert!(answer.contains("line too long"));
 }

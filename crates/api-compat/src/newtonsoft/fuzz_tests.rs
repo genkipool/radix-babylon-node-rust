@@ -7,21 +7,7 @@
 use std::time::{Duration, Instant};
 
 use super::*;
-
-/// xorshift64*: small, fast and the same on every machine.
-struct Rng(u64);
-
-impl Rng {
-    fn next(&mut self) -> u64 {
-        self.0 ^= self.0 >> 12;
-        self.0 ^= self.0 << 25;
-        self.0 ^= self.0 >> 27;
-        self.0.wrapping_mul(0x2545_f491_4f6c_dd1d)
-    }
-    fn below(&mut self, n: usize) -> usize {
-        usize::try_from(self.next() % (n.max(1) as u64)).unwrap_or(0)
-    }
-}
+use radixd_testdata::fuzz::{CASES, Rng, cases};
 
 /// What a mutation inserts: JSON structure, escapes, comments, the reader's constructors and
 /// literals, a huge exponent and a byte that is not UTF-8.
@@ -60,8 +46,8 @@ fn mutate(rng: &mut Rng, body: &str) -> String {
             1 if at < b.len() => {
                 b.remove(at);
             }
-            _ if at < b.len() => b[at] = rng.next().to_le_bytes()[0],
-            _ => b.push(rng.next().to_le_bytes()[0]),
+            _ if at < b.len() => b[at] = rng.byte(),
+            _ => b.push(rng.byte()),
         }
     }
     String::from_utf8_lossy(&b).into_owned()
@@ -79,10 +65,7 @@ fn mutated_recorded_bodies_are_read_or_refused_never_a_panic() {
         .filter(|(route, _)| read_for(route, "{}").is_some())
         .collect();
     assert!(bodies.len() > 500, "{} recorded bodies", bodies.len());
-    let cases = std::env::var("RADIXD_FUZZ_CASES")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(20_000);
+    let cases = cases(CASES);
     let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
     let (mut read, mut refused) = (0usize, 0usize);
     for i in 0..cases {

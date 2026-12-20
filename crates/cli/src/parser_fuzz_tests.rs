@@ -6,28 +6,7 @@
 
 use crate::snapshot_manifest::{foreign_entry, is_sha256, parse_manifest, tip};
 use crate::update_check::{parse_latest, version_numbers};
-
-/// xorshift64*: small, fast and the same on every machine.
-struct Rng(u64);
-
-impl Rng {
-    fn next(&mut self) -> u64 {
-        self.0 ^= self.0 >> 12;
-        self.0 ^= self.0 << 25;
-        self.0 ^= self.0 >> 27;
-        self.0.wrapping_mul(0x2545_f491_4f6c_dd1d)
-    }
-    fn below(&mut self, n: usize) -> usize {
-        usize::try_from(self.next() % (n.max(1) as u64)).unwrap_or(0)
-    }
-}
-
-fn cases() -> usize {
-    std::env::var("RADIXD_FUZZ_CASES")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(20_000)
-}
+use radixd_testdata::fuzz::{CASES, Rng, cases};
 
 /// Pieces an attacker would try: JSON structure, path steps, odd numbers and non-ASCII.
 const PIECES: &[&str] = &[
@@ -69,7 +48,7 @@ fn mutate(rng: &mut Rng, text: &str) -> String {
         1 if at < chars.len() => {
             chars.remove(at);
         }
-        _ if at < chars.len() => chars[at] = char::from(b' ' + (rng.next() % 95) as u8),
+        _ if at < chars.len() => chars[at] = char::from(b' ' + (rng.next_u64() % 95) as u8),
         _ => {}
     }
     chars.into_iter().collect()
@@ -94,7 +73,7 @@ const MANIFEST: &str = r#"{"format":1,"network":"stokenet","node_version":"v1.4.
 fn an_accepted_manifest_names_one_archive_beside_it_with_a_real_sha256() {
     let mut rng = Rng(0x5eed_0001);
     assert!(parse_manifest(MANIFEST).is_some());
-    for _ in 0..cases() {
+    for _ in 0..cases(CASES) {
         let text = mutated(&mut rng, MANIFEST);
         if let Some(m) = parse_manifest(&text) {
             assert!(!m.archive.name.contains('/'), "{text}");
@@ -120,7 +99,7 @@ fn stays_inside(listing: &str) -> bool {
 fn an_accepted_listing_never_leaves_the_database_folder() {
     let mut rng = Rng(0x5eed_0002);
     assert_eq!(foreign_entry(LISTING), None);
-    for _ in 0..cases() {
+    for _ in 0..cases(CASES) {
         let listing = mutated(&mut rng, LISTING);
         match foreign_entry(&listing) {
             None => assert!(stays_inside(&listing), "{listing:?}"),
@@ -137,7 +116,7 @@ fn the_tip_and_the_latest_release_never_panic_and_keep_their_shape() {
     let mut rng = Rng(0x5eed_0003);
     assert_eq!(tip(TIP), Some((7, "ff".to_owned())));
     assert!(parse_latest(LATEST).is_some());
-    for _ in 0..cases() {
+    for _ in 0..cases(CASES) {
         let _ = tip(&mutated(&mut rng, TIP));
         let text = mutated(&mut rng, LATEST);
         if let Some((tag, date)) = parse_latest(&text) {

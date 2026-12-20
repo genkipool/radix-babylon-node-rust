@@ -13,6 +13,7 @@ serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 
 [dev-dependencies]
+radixd-testdata.workspace = true
 dhat.workspace = true
 
 [lints]

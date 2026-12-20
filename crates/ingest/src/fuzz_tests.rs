@@ -15,28 +15,7 @@ use crate::{
     Ancestry, entity_changes, fee_paid, fungible_vault_changes, non_fungible_changes,
     non_fungible_vaults_touched, tip_paid,
 };
-
-/// xorshift64*: small, fast and the same on every machine.
-struct Rng(u64);
-
-impl Rng {
-    fn next(&mut self) -> u64 {
-        self.0 ^= self.0 >> 12;
-        self.0 ^= self.0 << 25;
-        self.0 ^= self.0 >> 27;
-        self.0.wrapping_mul(0x2545_f491_4f6c_dd1d)
-    }
-    fn below(&mut self, n: usize) -> usize {
-        usize::try_from(self.next() % (n.max(1) as u64)).unwrap_or(0)
-    }
-}
-
-fn cases() -> usize {
-    std::env::var("RADIXD_FUZZ_CASES")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(20_000)
-}
+use radixd_testdata::fuzz::{CASES, Rng, cases};
 
 /// A receipt with fee events, a finalization, a vault write and an owned vault.
 fn seed() -> LedgerTransactionReceipt {
@@ -63,11 +42,11 @@ fn mutate(rng: &mut Rng, bytes: &mut Vec<u8>) {
             }
             1 if !bytes.is_empty() => {
                 let i = rng.below(bytes.len());
-                bytes[i] = rng.next() as u8;
+                bytes[i] = rng.next_u64() as u8;
             }
             2 => {
                 let i = rng.below(bytes.len() + 1);
-                bytes.insert(i, rng.next() as u8);
+                bytes.insert(i, rng.next_u64() as u8);
             }
             _ if !bytes.is_empty() => {
                 bytes.truncate(rng.below(bytes.len()));
@@ -129,7 +108,7 @@ fn mutated_receipt_bytes_never_panic() {
     assert!(decode_receipt(&bytes).is_ok(), "the seed decodes");
     let mut rng = Rng(0x5eed_f2f2);
     let mut decoded = 0;
-    for _ in 0..cases() {
+    for _ in 0..cases(CASES) {
         let mut b = bytes.clone();
         mutate(&mut rng, &mut b);
         if let Ok(r) = decode_receipt(&b) {
@@ -143,7 +122,7 @@ fn mutated_receipt_bytes_never_panic() {
     );
     eprintln!(
         "{decoded} of {} mutants decoded and went through every derivation",
-        cases()
+        cases(CASES)
     );
 }
 
@@ -183,7 +162,7 @@ fn mutated_real_receipts_never_panic() {
     }
     let mut rng = Rng(0x7ea1_f2f2);
     let mut decoded = 0;
-    for _ in 0..cases() {
+    for _ in 0..cases(CASES) {
         let mut b = seeds[rng.below(seeds.len())].clone();
         mutate(&mut rng, &mut b);
         if let Ok(r) = decode_receipt(&b) {
@@ -194,7 +173,7 @@ fn mutated_real_receipts_never_panic() {
     assert!(decoded > 0, "some mutants still decode");
     eprintln!(
         "{decoded} of {} mutants of {} real receipts decoded and went through every derivation",
-        cases(),
+        cases(CASES),
         seeds.len()
     );
 }
@@ -203,7 +182,7 @@ fn mutated_real_receipts_never_panic() {
 fn mutated_payloads_inside_a_good_receipt_never_panic() {
     let base = seed();
     let mut rng = Rng(0xf2f2_5eed);
-    for _ in 0..cases() {
+    for _ in 0..cases(CASES) {
         let mut r = base.clone();
         for e in &mut r.application_events {
             if rng.below(2) == 0 {

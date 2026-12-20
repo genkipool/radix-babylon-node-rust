@@ -12,6 +12,7 @@ publish.workspace = true
 rocksdb = { workspace = true, features = ["zstd", "bindgen-runtime"] }
 
 [dev-dependencies]
+radixd-testdata.workspace = true
 tempfile.workspace = true
 
 [lints]

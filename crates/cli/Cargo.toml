@@ -46,6 +46,7 @@ name = "radixd"
 path = "src/main.rs"
 
 [dev-dependencies]
+radixd-testdata.workspace = true
 base64.workspace = true
 rocksdb = { workspace = true, features = ["zstd", "bindgen-runtime"] }
 serde_json.workspace = true

@@ -1,3 +1,4 @@
+use radixd_testdata::fuzz::{CASES, Rng, cases};
 use serde_json::{Value, json};
 
 use super::*;
@@ -189,10 +190,6 @@ fn the_cursor_walks_page_by_page_and_stays_put_on_a_refusal() {
 /// Deterministic mutation of a valid page: whatever is accepted keeps every promise.
 #[test]
 fn mutated_pages_never_panic_and_accepted_ones_are_contiguous() {
-    let cases: u64 = std::env::var("RADIXD_FUZZ_CASES")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(20_000);
     let seed = page(5, 9, Some(8), &[5, 6, 7]);
     let inserts: [&[u8]; 8] = [
         b"0",
@@ -204,33 +201,39 @@ fn mutated_pages_never_panic_and_accepted_ones_are_contiguous() {
         b"\"",
         b"\xff",
     ];
-    let mut state: u64 = 0x9e37_79b9_7f4a_7c15;
-    for _ in 0..cases {
-        state ^= state << 13;
-        state ^= state >> 7;
-        state ^= state << 17;
+    let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
+    let (mut accepted, mut refused) = (0usize, 0usize);
+    for _ in 0..cases(CASES) {
         let mut body = seed.clone();
-        let at = usize::try_from(state % body.len() as u64).unwrap_or(0);
-        match state % 3 {
-            0 => body[at] = (state >> 8) as u8,
+        let at = rng.below(body.len());
+        match rng.below(3) {
+            0 => body[at] = rng.byte(),
             1 => {
                 body.remove(at);
             }
             _ => {
-                let what = inserts[usize::try_from((state >> 16) % 8).unwrap_or(0)];
+                let what = rng.pick(&inserts);
                 body.splice(at..at, what.iter().copied());
             }
         }
-        if let Ok(p) = parse_page(&body, 5, 3, MAX) {
-            let versions: Vec<u64> = p.transactions.iter().map(|t| t.state_version).collect();
-            let want: Vec<u64> = (5..5 + versions.len() as u64).collect();
-            assert_eq!(versions, want);
-            assert!(versions.iter().all(|&v| v <= p.max_ledger_state_version));
-            if let (Some(&l), Some(n)) = (versions.last(), p.next_state_version) {
-                assert_eq!(n, l + 1);
-            }
+        let Ok(p) = parse_page(&body, 5, 3, MAX) else {
+            refused += 1;
+            continue;
+        };
+        accepted += 1;
+        let versions: Vec<u64> = p.transactions.iter().map(|t| t.state_version).collect();
+        let want: Vec<u64> = (5..5 + versions.len() as u64).collect();
+        assert_eq!(versions, want);
+        assert!(versions.iter().all(|&v| v <= p.max_ledger_state_version));
+        if let (Some(&l), Some(n)) = (versions.last(), p.next_state_version) {
+            assert_eq!(n, l + 1);
         }
     }
+    // Both outcomes are reached, so the mutations are neither all fatal nor all harmless.
+    assert!(
+        accepted > 0 && refused > 0,
+        "accepted {accepted}, refused {refused}"
+    );
 }
 
 /// A real page saved from a node (`RADIXD_N10A_PAGE`, with the start and limit it was asked

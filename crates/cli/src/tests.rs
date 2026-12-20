@@ -297,6 +297,22 @@ fn each_short_form_reaches_its_command() {
             "Usage: r <command>",
         ),
         (&["r", "init"], exit::USAGE, "Usage: r <command>"),
+        // An import argument that is not `--unit=`, and a second path or `--json` twice.
+        (
+            &["r", "import", "full"],
+            exit::USAGE,
+            "Unknown command: import",
+        ),
+        (
+            &["r", "status", "a", "b"],
+            exit::USAGE,
+            "Unknown command: status",
+        ),
+        (
+            &["r", "doctor", "--json", "--json"],
+            exit::USAGE,
+            "Unknown command: doctor",
+        ),
         (
             &["r", "update", "apply"],
             exit::USAGE,
@@ -327,4 +343,16 @@ fn each_short_form_reaches_its_command() {
         );
         assert!(out.stderr.starts_with(starts), "{argv:?}: {}", out.stderr);
     }
+}
+
+#[test]
+fn json_and_path_takes_each_at_most_once_in_either_order() {
+    assert_eq!(json_and_path(&[]), Some((false, None)));
+    assert_eq!(json_and_path(&["--json"]), Some((true, None)));
+    assert_eq!(json_and_path(&["p"]), Some((false, Some("p"))));
+    assert_eq!(json_and_path(&["--json", "p"]), Some((true, Some("p"))));
+    assert_eq!(json_and_path(&["p", "--json"]), Some((true, Some("p"))));
+    assert_eq!(json_and_path(&["--json", "--json"]), None);
+    assert_eq!(json_and_path(&["p", "q"]), None);
+    assert_eq!(json_and_path(&["--json", "p", "q"]), None);
 }

@@ -320,6 +320,10 @@ fn error(id: &Value, code: i64, message: &str, data: Option<Value>) -> String {
     json!({ "jsonrpc": "2.0", "id": id, "error": err }).to_string()
 }
 
+/// Test helpers for this crate's tests and its integration tests; never on in a build.
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
+
 #[cfg(test)]
 mod tests;
 

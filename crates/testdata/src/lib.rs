@@ -1,8 +1,11 @@
 //! Real node data for tests. A small mainnet corpus lives in the repository
 //! (`testdata/mainnet/`, zstd-compressed JSON cut by `scripts/testdata/mainnet-corpus.py`) so the
 //! tests that need real receipts run on every `cargo test`; an environment variable points the
-//! same tests at larger data saved from a node (`scripts/qa/real-data-tests.sh`).
+//! same tests at larger data saved from a node (`scripts/qa/real-data-tests.sh`). The fuzz tests
+//! share their seeded generator from [`fuzz`].
 #![warn(missing_docs)]
+
+pub mod fuzz;
 
 use std::path::PathBuf;
 

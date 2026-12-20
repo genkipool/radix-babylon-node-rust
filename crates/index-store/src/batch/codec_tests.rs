@@ -2,27 +2,7 @@
 //! random inputs, and each decoder against its encoder.
 
 use super::*;
-
-/// A small xorshift: the same inputs every run, without a dependency.
-struct Rng(u64);
-
-impl Rng {
-    fn next(&mut self) -> u64 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        self.0
-    }
-
-    fn bytes<const N: usize>(&mut self) -> [u8; N] {
-        std::array::from_fn(|_| self.next().to_le_bytes()[0])
-    }
-
-    fn tail(&mut self) -> Vec<u8> {
-        let len = usize::try_from(self.next() % 40).unwrap();
-        (0..len).map(|_| self.next().to_le_bytes()[0]).collect()
-    }
-}
+use radixd_testdata::fuzz::Rng;
 
 #[test]
 fn every_layout_matches_its_hand_written_bytes_and_decodes_back() {
@@ -30,8 +10,8 @@ fn every_layout_matches_its_hand_written_bytes_and_decodes_back() {
     for _ in 0..2_000 {
         let (node, other) = (rng.bytes::<30>(), rng.bytes::<30>());
         let entry = rng.bytes::<60>();
-        let key = rng.tail();
-        let (version, place) = (rng.next(), u32::try_from(rng.next() >> 32).unwrap());
+        let key = rng.vec(40);
+        let (version, place) = (rng.next_u64(), u32::try_from(rng.next_u64() >> 32).unwrap());
 
         let versioned = versioned_key(&key, version);
         assert_eq!(versioned, [&key[..], &version.to_be_bytes()].concat());

@@ -149,7 +149,8 @@ Los analizadores controlados por un atacante se someten a pruebas deterministas 
 corren en cada pasada de QA con la toolchain estable fijada: entradas válidas mutadas byte a byte
 (estructura JSON insertada, pasos de ruta, números extremos, no ASCII), 20 000 casos por analizador
 por defecto y más con `RADIXD_FUZZ_CASES`, comprobando que nada entra en pánico y que todo lo
-aceptado cumple sus invariantes. Cubierto en F1: `radixd.toml` y sus sobrescrituras, el manejador
+aceptado cumple sus invariantes. Comparten un único generador con semilla fija
+(`radixd_testdata::fuzz`), así que una entrada que falla vuelve a salir en la siguiente pasada. Cubierto en F1: `radixd.toml` y sus sobrescrituras, el manejador
 JSON-RPC de MCP, la línea de petición del socket de administración, el manifiesto y listado de
 archivos de snapshot, la punta de la Core API y el JSON de *releases*. F2 añade las páginas N10a
 (`ledger-source`), los recibos y los *substates* y eventos que contienen (`ingest`) y los cuerpos de

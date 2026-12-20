@@ -17,4 +17,5 @@ toml_edit = "0.25.21"
 workspace = true
 
 [dev-dependencies]
+radixd-testdata.workspace = true
 serde_json.workspace = true

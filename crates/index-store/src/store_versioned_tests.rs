@@ -2,22 +2,7 @@
 
 use super::versions_end;
 use crate::{Batch, Store, Table};
-
-/// A small xorshift: the same tables every run, without a dependency.
-struct Rng(u64);
-
-impl Rng {
-    fn next(&mut self) -> u64 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        self.0
-    }
-
-    fn pick<T: Copy>(&mut self, from: &[T]) -> T {
-        from[usize::try_from(self.next() % from.len() as u64).unwrap()]
-    }
-}
+use radixd_testdata::fuzz::Rng;
 
 /// Prefixes of one length (as a table's nodes are), the all-0xff one included.
 const PREFIXES: [[u8; 2]; 4] = [[0, 0], [7, 0xff], [8, 0], [0xff, 0xff]];
@@ -41,8 +26,8 @@ fn last_versioned_is_the_last_row_of_the_prefix_at_or_before_the_version() {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(dir.path(), false).unwrap();
         let mut rows = std::collections::BTreeMap::new();
-        for n in 0..rng.next() % 12 {
-            let tail = &[0u8, 1, 0xff][..usize::try_from(rng.next() % 4).unwrap()];
+        for n in 0..rng.next_u64() % 12 {
+            let tail = &[0u8, 1, 0xff][..usize::try_from(rng.next_u64() % 4).unwrap()];
             let key = [
                 &rng.pick(&PREFIXES)[..],
                 &rng.pick(&VERSIONS).to_be_bytes(),

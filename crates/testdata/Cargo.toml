@@ -1,6 +1,6 @@
 [package]
 name = "radixd-testdata"
-description = "Test-only access to the small mainnet corpus in testdata/mainnet and to larger real node data."
+description = "Test-only access to the small mainnet corpus in testdata/mainnet and to larger real node data, and the seeded generator the fuzz tests share."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

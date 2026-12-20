@@ -4,28 +4,7 @@
 
 use crate::tests::{FakeNode, segment};
 use crate::{Finding, LedgerPages, Manifest, SegmentWriter, read_rows, rows, verify};
-
-/// xorshift64*: small, fast and the same on every machine.
-struct Rng(u64);
-
-impl Rng {
-    fn next(&mut self) -> u64 {
-        self.0 ^= self.0 >> 12;
-        self.0 ^= self.0 << 25;
-        self.0 ^= self.0 >> 27;
-        self.0.wrapping_mul(0x2545_f491_4f6c_dd1d)
-    }
-    fn below(&mut self, n: usize) -> usize {
-        usize::try_from(self.next() % (n.max(1) as u64)).unwrap_or(0)
-    }
-}
-
-fn cases(default: usize) -> usize {
-    std::env::var("RADIXD_FUZZ_CASES")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(default)
-}
+use radixd_testdata::fuzz::{CASES, Rng, cases};
 
 /// Flips, overwrites, drops or repeats a few bytes; text kept as bytes so any byte can appear.
 fn mutate(rng: &mut Rng, input: &[u8]) -> Vec<u8> {
@@ -34,7 +13,7 @@ fn mutate(rng: &mut Rng, input: &[u8]) -> Vec<u8> {
         let at = rng.below(out.len());
         match rng.below(4) {
             0 => out[at] ^= 1 << rng.below(8),
-            1 => out[at] = (rng.next() & 0xff) as u8,
+            1 => out[at] = rng.byte(),
             2 => {
                 let end = (at + rng.below(16)).min(out.len());
                 out.drain(at..end);
@@ -60,7 +39,7 @@ fn mutated_manifests_are_refused_or_read_never_a_panic() {
     }
     let text = manifest.to_json();
     let mut rng = Rng(0x2545_f491_4f6c_dd1d);
-    for _ in 0..cases(20_000) {
+    for _ in 0..cases(CASES) {
         let bytes = mutate(&mut rng, text.as_bytes());
         let Ok(text) = std::str::from_utf8(&bytes) else {
             continue;
@@ -95,7 +74,7 @@ fn mutated_segments_are_reported_by_verify_never_a_panic() {
         .unwrap();
     assert_eq!(verify(dir.path(), &manifest, None, 0), []);
     let mut rng = Rng(0x0123_4567_89ab_cdef);
-    for _ in 0..cases(20_000) / 4 {
+    for _ in 0..cases(CASES) / 4 {
         let mutated = mutate(&mut rng, &clean);
         if mutated == clean {
             continue;
