@@ -5,6 +5,7 @@
 //! message. The messages are FluentValidation's defaults with the display name it derives from
 //! the property ("'Limit Per Page' must be greater than '0'."), or the validators' own.
 
+use crate::paging::is_base64;
 use bech32::FromBase32;
 use serde_json::Value;
 
@@ -354,23 +355,6 @@ fn decode_radix_address(address: &str) -> Option<String> {
     let (hrp, data, variant) = bech32::decode(address).ok()?;
     let bytes = Vec::<u8>::from_base32(&data).ok()?;
     (!bytes.is_empty() && variant == bech32::Variant::Bech32m).then_some(hrp)
-}
-
-/// `Convert.TryFromBase64String`: whitespace ignored, whole groups of four, at most two `=` and
-/// only at the end.
-pub(crate) fn is_base64(text: &str) -> bool {
-    let chars: Vec<u8> = text
-        .bytes()
-        .filter(|b| !matches!(b, b' ' | b'\t' | b'\r' | b'\n'))
-        .collect();
-    if !chars.len().is_multiple_of(4) || !text.is_ascii() {
-        return false;
-    }
-    let padding = chars.iter().rev().take_while(|b| **b == b'=').count();
-    padding <= 2
-        && chars[..chars.len() - padding]
-            .iter()
-            .all(|b| b.is_ascii_alphanumeric() || *b == b'+' || *b == b'/')
 }
 
 #[cfg(test)]

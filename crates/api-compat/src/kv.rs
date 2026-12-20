@@ -131,12 +131,12 @@ pub(crate) fn count_in(
 /// A next cursor: whether it starts at its row (0) or past it (1), then the row's key past the
 /// store.
 fn cursor_text(past: bool, row: &[u8]) -> String {
-    crate::fungibles::cursor_text(&[&[u8::from(past)][..], row].concat())
+    crate::paging::cursor_text(&[&[u8::from(past)][..], row].concat())
 }
 
 /// A cursor read back: (its row's full key, whether to start past it).
 fn read_cursor(node: &NodeId, cursor: &str) -> Option<(Vec<u8>, bool)> {
-    let bytes = crate::fungibles::cursor_bytes(cursor)?;
+    let bytes = crate::paging::cursor_bytes(cursor)?;
     let (&past, rest) = bytes.split_first()?;
     // First sighting (8) and place (4), then a key.
     if past > 1 || rest.len() <= 12 {

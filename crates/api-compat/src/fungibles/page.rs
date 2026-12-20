@@ -1,6 +1,7 @@
 //! Building a page from an entity's vault rows: ordering, slicing and the cursors.
 
 use super::*;
+use crate::paging::{cursor_bytes, cursor_text};
 
 /// A resource's or a vault's place in the order, newest first: (first seen, node id).
 pub(crate) type OrderKey = ((u64, u32), NodeId);
@@ -183,20 +184,6 @@ pub(crate) fn encode_cursor(key: &OrderKey) -> String {
         ]
         .concat(),
     )
-}
-
-/// A cursor of this index's: its bytes in base64, a text the Gateway's `Base64` rule takes.
-pub(crate) fn cursor_text(bytes: &[u8]) -> String {
-    use base64::Engine as _;
-    base64::engine::general_purpose::STANDARD.encode(bytes)
-}
-
-/// The bytes of a cursor [`cursor_text`] wrote (`None` for any other text).
-pub(crate) fn cursor_bytes(cursor: &str) -> Option<Vec<u8>> {
-    use base64::Engine as _;
-    base64::engine::general_purpose::STANDARD
-        .decode(cursor)
-        .ok()
 }
 
 fn decode_cursor(cursor: &str) -> Option<OrderKey> {

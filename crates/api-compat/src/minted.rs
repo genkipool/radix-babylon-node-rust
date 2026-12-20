@@ -56,7 +56,7 @@ pub(crate) fn minted_page(
         None => prefix.to_vec(),
         // A cursor that is not one of this route's starts at the first page, as the Gateway
         // reads a cursor it cannot decode.
-        Some(cursor) => match crate::fungibles::cursor_bytes(cursor) {
+        Some(cursor) => match crate::paging::cursor_bytes(cursor) {
             Some(rest) if rest.len() > CURSOR_HEAD => [prefix, &rest[..]].concat(),
             _ => prefix.to_vec(),
         },
@@ -71,7 +71,7 @@ pub(crate) fn minted_page(
             break;
         }
         if ids.len() == limit {
-            next = key.get(prefix.len()..).map(crate::fungibles::cursor_text);
+            next = key.get(prefix.len()..).map(crate::paging::cursor_text);
             break;
         }
         let id: NonFungibleLocalId = scrypto_decode(id).map_err(|_| bad())?;

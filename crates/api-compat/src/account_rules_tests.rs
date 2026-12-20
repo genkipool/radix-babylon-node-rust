@@ -1,7 +1,5 @@
 #![allow(clippy::unwrap_used, reason = "test")]
 
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD;
 use radix_common::address::AddressBech32Encoder;
 use radix_common::network::NetworkDefinition;
 use radix_common::prelude::*;
@@ -9,11 +7,9 @@ use radix_engine_interface::blueprints::account::ResourcePreference;
 use radix_engine_interface::blueprints::resource::ResourceOrNonFungible;
 use radixd_index_store::{Batch, Store, Table, first_seen_order_key, kv_entry_value};
 
-use super::{
-    Rule, Rules, depositor_item, offset_cursor, page_bounds, preference_item, read_offset,
-    rules_at, rules_page,
-};
+use super::{Rule, Rules, depositor_item, preference_item, rules_at, rules_page};
 use crate::model::LedgerState;
+use crate::paging::offset_cursor;
 
 fn node(kind: EntityType, n: u8) -> NodeId {
     let mut bytes = [n; NodeId::LENGTH];
@@ -120,58 +116,6 @@ fn reads_past_a_chunk_of_rows_give_each_entry_once() {
     assert_eq!(got, vec![(key(3), 5000), (key(2), 4999), (key(1), 4998)]);
     let got = order(&rules_at(&store, Rules::ResourcePreferences, &account, 4).unwrap());
     assert_eq!(got, vec![(key(2), 4), (key(1), 3), (key(3), 2)]);
-}
-
-#[test]
-fn cursors_are_read_as_the_gateway_reads_its_offset_cursor() {
-    let b64 = |s: &str| STANDARD.encode(s);
-    assert_eq!(read_offset(None), Some(0));
-    assert_eq!(read_offset(Some("")), Some(0));
-    assert_eq!(read_offset(Some("  ")), Some(0));
-    assert_eq!(read_offset(Some(&b64(r#"{"o":5}"#))), Some(5));
-    assert_eq!(read_offset(Some(&offset_cursor(200))), Some(200));
-    assert_eq!(offset_cursor(100), b64(r#"{"o":100}"#));
-    // Base64 that is not an offset cursor reads as none.
-    for odd in [
-        r#"{"x":5}"#,
-        "[1]",
-        "not json",
-        r#"{"o":4294967296}"#,
-        r#"{"o":1.5}"#,
-    ] {
-        assert_eq!(read_offset(Some(&b64(odd))), Some(0), "{odd}");
-    }
-    assert_eq!(read_offset(Some(&b64(r#"{"o":"7"}"#))), Some(7));
-    assert_eq!(read_offset(Some(&b64(r#"{"o":-3}"#))), Some(-3));
-    // .NET leaves whitespace out of base64; it wants the padding.
-    let spaced = format!(" {} ", b64(r#"{"o":5}"#));
-    assert_eq!(read_offset(Some(&spaced)), Some(5));
-    assert_eq!(read_offset(Some("zz")), None);
-    assert_eq!(read_offset(Some("AAA")), None);
-    assert_eq!(read_offset(Some("AAAA")), Some(0));
-}
-
-#[test]
-fn pages_are_cut_as_the_gateway_s_array_slice() {
-    // (offset, limit, total) -> (start, end, total_count, next offset)
-    let cut = |o, l, t| {
-        let (s, e, c, next) = page_bounds(o, l, t);
-        (s, e, c, next.map(|n| read_offset(Some(&n)).unwrap()))
-    };
-    assert_eq!(cut(0, 100, 3), (0, 3, 3, None));
-    assert_eq!(cut(0, 2, 3), (0, 2, 3, Some(2)));
-    assert_eq!(cut(2, 2, 3), (2, 3, 3, None));
-    // Nothing on the page: the count is 0 too.
-    assert_eq!(cut(3, 2, 3), (0, 0, 0, None));
-    assert_eq!(cut(0, 100, 0), (0, 0, 0, None));
-    // An offset below 0 is cut at the first entry.
-    assert_eq!(cut(-1, 2, 3), (0, 1, 3, Some(1)));
-    // Nothing on it either, yet a cursor: `offset + limit` is below the count, 0.
-    assert_eq!(cut(-5, 2, 3), (0, 0, 0, Some(-3)));
-    // C# adds in 32 bits: past i32::MAX the sums wrap, and the page is empty.
-    let (s, e, c, next) = cut(i32::MAX - 1, 100, 3);
-    assert_eq!((s, e, c), (0, 0, 0));
-    assert_eq!(next, Some((i32::MAX - 1).wrapping_add(100)));
 }
 
 #[test]

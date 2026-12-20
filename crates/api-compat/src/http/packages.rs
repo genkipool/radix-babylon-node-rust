@@ -14,7 +14,6 @@ use radix_common::types::{EntityType, NodeId};
 use serde_json::Value;
 
 use super::kv::state_for_entities;
-use crate::account_rules::read_offset;
 use crate::blueprints::blueprints_page;
 use crate::codes::codes_page;
 use crate::http::ApiState;
@@ -25,6 +24,7 @@ use crate::http::reads::{Answer, bad_cursor, blocking};
 use crate::metadata::{Lookup, lookup};
 use crate::model::LedgerState;
 use crate::nf_data::DataError;
+use crate::paging::read_offset;
 use crate::shapes;
 
 const PACKAGE_ADDRESS: AddressField = ("package_address", "PackageAddress", "Package Address");

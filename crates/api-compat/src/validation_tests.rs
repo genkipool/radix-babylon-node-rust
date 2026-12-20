@@ -19,16 +19,6 @@ fn one(path: &str, message: &str) -> Vec<(String, String)> {
 }
 
 #[test]
-fn base64_is_checked_as_dotnet_checks_it() {
-    for good in ["", "AAAA", "AA==", "A A=\n=", "ab+/"] {
-        assert!(is_base64(good), "{good}");
-    }
-    for bad in ["00", "zz", "A===", "AA=A", "ab-_", "AAAÁ"] {
-        assert!(!is_base64(bad), "{bad}");
-    }
-}
-
-#[test]
 fn addresses_are_bech32m_of_this_network() {
     let address = |v: serde_json::Value| {
         run(|f| {

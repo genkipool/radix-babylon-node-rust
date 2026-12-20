@@ -232,7 +232,7 @@ pub(crate) fn held_ids(
             if held {
                 if ids.len() == n {
                     let place = key.get(prefix.len()..).ok_or_else(bad)?;
-                    return Ok((ids, Some(crate::fungibles::cursor_text(place))));
+                    return Ok((ids, Some(crate::paging::cursor_text(place))));
                 }
                 let id: NonFungibleLocalId = scrypto_decode(id).map_err(|_| bad())?;
                 ids.push(id.to_string());
@@ -264,7 +264,7 @@ fn step_back(key: &mut [u8]) -> bool {
 /// An id cursor back into the `nf_order` key it names, for `vault`.
 #[must_use]
 pub(crate) fn id_cursor_key(vault: &NodeId, cursor: &str) -> Option<Vec<u8>> {
-    let place = crate::fungibles::cursor_bytes(cursor)?;
+    let place = crate::paging::cursor_bytes(cursor)?;
     (place.len() == 12).then(|| [vault.as_bytes(), &place[..]].concat())
 }
 

@@ -23,8 +23,8 @@ use radixd_index_store::{
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::account_rules::dotnet_base64;
 use crate::model::LedgerState;
+use crate::paging::dotnet_base64;
 
 /// A locker entry's key: locker ‖ account, as the indexer writes it.
 pub(crate) use radixd_indexer::locker_pair as pair;

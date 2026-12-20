@@ -15,7 +15,7 @@ use radixd_ingest::is_account;
 use serde::Serialize;
 
 use super::kv::state_for_entities;
-use crate::account_rules::{Rule, Rules, depositor_item, preference_item, read_offset, rules_page};
+use crate::account_rules::{Rule, Rules, depositor_item, preference_item, rules_page};
 use crate::http::ApiState;
 use crate::http::entity_routes::parse_limit;
 use crate::http::errors::{entity_not_found, internal, invalid_entity};
@@ -23,6 +23,7 @@ use crate::http::parse::{AddressField, parse_address, parse_body, parse_paging, 
 use crate::http::reads::{Answer, bad_cursor, blocking};
 use crate::metadata::{Lookup, lookup};
 use crate::nf_data::DataError;
+use crate::paging::read_offset;
 use crate::shapes;
 
 const ACCOUNT_ADDRESS: AddressField = ("account_address", "AccountAddress", "Account Address");

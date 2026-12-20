@@ -18,10 +18,10 @@ use radixd_ingest::{
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::account_rules::page_bounds;
 use crate::blueprint_json::{auth_config_json, definition_json, royalty_config_json};
 use crate::model::LedgerState;
 use crate::nf_data::DataError;
+use crate::paging::page_bounds;
 use crate::substates::substate_at;
 
 const DEPENDENCIES_PARTITION: u8 = BLUEPRINT_DEFINITIONS_PARTITION + 1;
