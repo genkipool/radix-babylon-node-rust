@@ -2,10 +2,10 @@
 
 use radix_common::address::AddressBech32Encoder;
 use radix_common::data::scrypto::ScryptoValue;
-use radix_common::math::{Decimal, I192};
+use radix_common::math::Decimal;
 use radix_common::prelude::NodeId;
 use radix_common::types::EntityType;
-use radixd_index_store::{Store, Table, decode_vault_balance, versioned_key};
+use radixd_index_store::Store;
 use serde_json::{Value, json};
 
 use super::state_json::node_of;
@@ -56,25 +56,10 @@ pub(crate) fn royalty_vault(
         .ok_or(DataError::Malformed)
 }
 
-/// A vault's amount at `at`: from its balance history, or its current balance when that was
-/// written at or before `at`; `None` when the index cannot tell.
+/// A vault's amount at `at` ([`crate::lockers::balance_at`]); `None` when the index cannot tell
+/// or the vault was deleted by then.
 fn vault_amount_at(store: &Store, vault: &NodeId, at: u64) -> Result<Option<Decimal>, DataError> {
-    let probe = versioned_key(vault.as_bytes(), at);
-    if let Some((_, balance)) = store
-        .last_at_or_before(Table::VaultHistory, &probe)?
-        .filter(|(k, _)| k.starts_with(vault.as_bytes()))
-    {
-        let attos: [u8; 24] = balance
-            .as_slice()
-            .try_into()
-            .map_err(|_| DataError::Malformed)?;
-        return Ok(Some(Decimal::from_attos(I192::from_le_bytes(&attos))));
-    }
-    let Some(row) = store.lookup(Table::VaultBalance, vault.as_bytes())? else {
-        return Ok(None);
-    };
-    let (attos, written) = decode_vault_balance(&row).ok_or(DataError::Malformed)?;
-    Ok((written <= at).then(|| Decimal::from_attos(I192::from_le_bytes(&attos))))
+    Ok(crate::lockers::balance_at(store, vault, at)?.map(|(amount, _)| amount))
 }
 
 /// The Core API's `EntityReference` of an internal vault.

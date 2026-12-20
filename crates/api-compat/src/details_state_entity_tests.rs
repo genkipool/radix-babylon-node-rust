@@ -183,6 +183,18 @@ fn a_component_s_royalty_vault_balance_is_shown_and_an_unreadable_rule_skipped()
         .unwrap()
         .unwrap();
     assert!(details.get("royalty_vault_balance").is_none());
+    // A vault deleted by then has no balance: left out, not an error.
+    store
+        .seed(&[(
+            Table::VaultHistory,
+            radixd_index_store::versioned_key(vault.as_bytes(), 3),
+            Vec::new(),
+        )])
+        .unwrap();
+    let details = entity_details(&store, &enc, &component, 3, opt_ins)
+        .unwrap()
+        .unwrap();
+    assert!(details.get("royalty_vault_balance").is_none());
 }
 
 /// A substate that is not a versioned field gives no payload.
