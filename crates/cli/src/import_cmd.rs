@@ -13,6 +13,7 @@ use radixd_config::{Network, NodeType};
 use radixd_i18n::{Arg, Catalog};
 
 use crate::host::Host;
+use crate::install::CLASS_DATA_ARCHIVE;
 use crate::node_config::{self, NodeConfig};
 use crate::{DEFAULT_CONFIG, Outcome, exit, line};
 
@@ -42,11 +43,6 @@ pub(crate) fn node_units(host: &dyn Host) -> Vec<String> {
     }
     found
 }
-
-/// The directory systemd makes for the service with `StateDirectory=radixd`.
-pub(crate) const STATE_DIRECTORY: &str = "/var/lib/radixd/";
-/// Where an imported node keeps its class data archive.
-pub(crate) const CLASS_DATA_ARCHIVE: &str = "/var/lib/radixd/classes.jsa";
 
 /// How the old unit starts the node.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

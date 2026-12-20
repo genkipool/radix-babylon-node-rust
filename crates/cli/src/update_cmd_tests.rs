@@ -237,12 +237,6 @@ fn a_variable_that_is_not_text_stops_update() {
 
 #[test]
 fn the_second_node_s_unit_is_the_one_restarted() {
-    assert_eq!(
-        Service::of("/etc/radixd/validator.toml"),
-        Some(Service::Second("validator"))
-    );
-    assert_eq!(Service::of(crate::DEFAULT_CONFIG), Some(Service::First));
-    assert_eq!(Service::of("/tmp/x.toml"), None);
     let h = host("full", Some("v1.4.0.0"));
     let text = h.get(crate::DEFAULT_CONFIG);
     h.files

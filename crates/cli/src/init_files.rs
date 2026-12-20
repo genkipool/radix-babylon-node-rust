@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 
 use radixd_config::{Network, NodeType};
 
-use crate::import_cmd::CLASS_DATA_ARCHIVE;
+use crate::install::{CLASS_DATA_ARCHIVE, Service};
 
 /// The seed nodes, one `radix://` address per line of the network's list. `init` sets up only
 /// the public networks; a local network has none.
@@ -75,19 +75,11 @@ impl InitSpec {
         }
     }
 
-    /// Its `radixd.toml`.
-    pub(crate) fn toml_path(&self) -> String {
+    /// The service it installs: the first node, or a second one beside it sharing its ledger.
+    pub(crate) const fn service(&self) -> Service {
         match self.shared {
-            None => crate::DEFAULT_CONFIG.to_owned(),
-            Some(_) => format!("/etc/radixd/{}.toml", self.node_type.name()),
-        }
-    }
-
-    /// Its systemd unit, without `.service`.
-    pub(crate) fn unit_name(&self) -> String {
-        match self.shared {
-            None => "radixd".to_owned(),
-            Some(_) => format!("radixd-{}", self.node_type.name()),
+            None => Service::First,
+            Some(_) => Service::Second(self.node_type),
         }
     }
 }

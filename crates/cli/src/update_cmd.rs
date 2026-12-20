@@ -11,14 +11,12 @@ use std::ffi::OsString;
 use radixd_i18n::{Arg, Catalog};
 
 use crate::init_dist::{fetch, known_versions, release};
+use crate::install::{STATE_DIR, Service};
 use crate::service_cmd::systemd_action;
 use crate::update_check::{running_version, version_numbers};
 use crate::{Host, Outcome, exit, line, load_config, prefixed_env};
 
 const LIBRARY_FLAG: &str = "-Djava.library.path=";
-/// Where releases go when the running distribution is not in a `…/dist/<version>` folder (a node
-/// installed by `babylonnode`).
-const FALLBACK_BASE: &str = "/var/lib/radixd";
 
 /// The first folder of the library path in the environment file's text, and where it sits.
 pub(crate) fn library_dir(env: &str) -> Option<(usize, &str)> {
@@ -35,7 +33,8 @@ pub(crate) fn release_base(dist: &str) -> String {
         Some((parent, _)) if parent.ends_with("/dist") => {
             parent.trim_end_matches("/dist").to_owned()
         }
-        _ => FALLBACK_BASE.to_owned(),
+        // Not in a `…/dist/<version>` folder (a node installed by `babylonnode`).
+        _ => STATE_DIR.to_owned(),
     }
 }
 
@@ -48,38 +47,6 @@ struct Paths {
     env: String,
     /// `None` for the first node, the type for the second (`systemd --type`).
     kind: Option<&'static str>,
-}
-
-/// The unit that runs a configuration: the first node's, or the second node's by its type.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Service {
-    First,
-    Second(&'static str),
-}
-
-impl Service {
-    /// The service of a configuration path, or `None` for a file no unit runs.
-    pub(crate) fn of(path: &str) -> Option<Self> {
-        match path {
-            crate::DEFAULT_CONFIG => Some(Self::First),
-            "/etc/radixd/full.toml" => Some(Self::Second("full")),
-            "/etc/radixd/validator.toml" => Some(Self::Second("validator")),
-            _ => None,
-        }
-    }
-
-    /// The `--type` `systemd restart` takes.
-    pub(crate) fn kind(self) -> Option<&'static str> {
-        match self {
-            Self::First => None,
-            Self::Second(k) => Some(k),
-        }
-    }
-
-    pub(crate) fn unit(self) -> String {
-        self.kind()
-            .map_or_else(|| "radixd".to_owned(), |k| format!("radixd-{k}"))
-    }
 }
 
 /// Everything checked before anything is downloaded or changed.
@@ -282,7 +249,7 @@ fn switch(
 /// Whether the service's user can run the release's `bin/core` and read its library; a unit
 /// without a `User=` runs as root, who can.
 fn node_user_can_open(dist: &str, service: Service, host: &dyn Host) -> bool {
-    let unit = service.unit();
+    let unit = service.unit_name();
     let Some(user) = host
         .command("systemctl", &["show", "-p", "User", "--value", &unit])
         .map(|u| u.trim().to_owned())

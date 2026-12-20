@@ -16,7 +16,7 @@ MODEL = "crates/config/src/model.rs"
 DEFAULTS = "crates/config/src/model/defaults.rs"
 PAGES = ("docs/CONFIGURATION.md", "docs/CONFIGURATION.es.md")
 # Constants that live elsewhere but are defaults a page may quote: (file, constant).
-EXTRA_CONSTANTS = (("crates/cli/src/import_cmd.rs", "CLASS_DATA_ARCHIVE"),)
+EXTRA_CONSTANTS = (("crates/cli/src/install.rs", "CLASS_DATA_ARCHIVE"),)
 # The key whose row must show each constant's value.
 KEY_OF = {
     "DEFAULT_METRICS_BIND": "metrics.bind",

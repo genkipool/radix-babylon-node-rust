@@ -26,6 +26,7 @@ mod init_cred;
 mod init_dist;
 mod init_files;
 mod init_shared;
+mod install;
 mod key_cmd;
 mod launch;
 mod mcp_cmd;
@@ -335,9 +336,7 @@ fn systemd_unit(
             .map(str::to_owned),
     );
     let archive = java.class_data_archive().map(str::to_owned);
-    let state_directory = archive
-        .as_deref()
-        .is_some_and(|a| a.starts_with(import_cmd::STATE_DIRECTORY));
+    let state_directory = archive.as_deref().is_some_and(install::in_state_dir);
     if let Some(dir) = archive
         .as_deref()
         .filter(|_| !state_directory)
@@ -353,14 +352,14 @@ fn systemd_unit(
     writable.dedup();
     let prompt = catalog.text("keystore-prompt", &[]);
     systemd_cmd::print_unit(&systemd_cmd::UnitSpec {
-        binary: init_cmd::RADIXD_BINARY,
+        binary: install::RADIXD_BINARY,
         config: path,
         user,
         stop_grace_seconds: checked.config.stop_grace_seconds(),
         writable: &writable,
         state_directory,
         keystore_password_credential: java.keystore_password_credential(),
-        conflicts: init_shared::is_second_node_config(path).then_some(init_shared::FIRST_UNIT),
+        conflicts: init_shared::is_second_node_config(path).then_some(install::FIRST_UNIT),
         ask_password: (java.keystore_password_prompt == Some(true)).then_some(prompt.as_str()),
         exclusive_user,
     })

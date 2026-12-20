@@ -11,20 +11,14 @@ use crate::host::Host;
 use crate::init_cred::{Tpm2, keystore_credential};
 use crate::init_dist::{Release, fetch, known_versions, release, release_dir};
 use crate::init_files::{InitSpec, environment, node_config, radixd_toml};
-use crate::init_shared::{FIRST_UNIT, first_node};
+use crate::init_shared::first_node;
+use crate::install::{FIRST_UNIT, RADIXD_BINARY};
 use crate::launch::KEYSTORE_PASSWORD_CREDENTIAL;
 use crate::systemd_cmd::{UnitSpec, unit};
 use crate::{Outcome, exit, line};
 
 /// Where `init` puts the node's files by default.
 const DEFAULT_DIR: &str = "/srv/radixd";
-
-/// The unit file of `spec`'s node.
-fn unit_path(spec: &InitSpec) -> String {
-    format!("/etc/systemd/system/{}.service", spec.unit_name())
-}
-/// The binary the unit runs.
-pub(crate) const RADIXD_BINARY: &str = "/usr/local/bin/radixd";
 
 /// A refusal or a failed step: its message id and the one argument it names.
 pub(crate) type Stop = (&'static str, &'static str, String);
@@ -157,7 +151,7 @@ fn steps(
     ask: Option<&str>,
     host: &dyn Host,
 ) -> Result<(Vec<String>, bool), Stop> {
-    let (toml, unit_file) = (spec.toml_path(), unit_path(spec));
+    let (toml, unit_file) = (spec.service().config_path(), spec.service().unit_path());
     for taken in [&toml, &unit_file] {
         if host.mode(taken).is_some() {
             return Err(("init-exists", "path", taken.clone()));
@@ -309,10 +303,10 @@ pub(crate) fn init(name: &str, args: &[&str], catalog: &Catalog, host: &dyn Host
     let ours = [
         spec.file("node.config"),
         spec.file("environment"),
-        spec.toml_path(),
+        spec.service().config_path(),
         spec.file(KEYSTORE_PASSWORD_CREDENTIAL),
         spec.file(&format!("{KEYSTORE_PASSWORD_CREDENTIAL}.cred")),
-        unit_path(&spec),
+        spec.service().unit_path(),
     ];
     let exists = |p: &str| host.mode(p).is_some() || host.read(p).is_ok();
     let before: Vec<bool> = ours.iter().map(|p| exists(p)).collect();

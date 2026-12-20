@@ -105,7 +105,7 @@ fn wanted(
 pub(crate) fn work_dir(ledger: &str) -> String {
     match ledger.rsplit_once('/') {
         Some((parent, _)) if !parent.is_empty() => format!("{parent}/snapshot-download"),
-        _ => "/var/lib/radixd/snapshot-download".to_owned(),
+        _ => format!("{}/snapshot-download", crate::install::STATE_DIR),
     }
 }
 

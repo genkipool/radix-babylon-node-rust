@@ -6,8 +6,11 @@
 use radixd_admin_core::{Request, encode, parse_status};
 use radixd_i18n::{Arg, Catalog};
 
+use radixd_config::NodeType;
+
 use crate::host::Host;
 use crate::init_cmd::{Stop, run};
+use crate::install::Service;
 use crate::{DEFAULT_CONFIG, Outcome, exit, line, load_config};
 
 /// How long `systemd start` waits for the node to answer: 120 checks, 5 seconds apart. A node
@@ -22,19 +25,21 @@ fn target(kind: Option<&str>, host: &dyn Host) -> Result<(String, String, bool),
     let Some(kind) = kind else {
         return Ok(first());
     };
-    let second = format!("/etc/radixd/{kind}.toml");
-    if matches!(kind, "full" | "validator") && host.read(&second).is_ok() {
-        return Ok((format!("radixd-{kind}"), second, true));
+    let no_type = || ("systemd-no-type", "type", kind.to_owned());
+    let node_type: NodeType = kind.parse().map_err(|_| no_type())?;
+    let second = Service::Second(node_type);
+    if host.read(&second.config_path()).is_ok() {
+        return Ok((second.unit_name(), second.config_path(), true));
     }
-    let first_kind = host
+    let first_type = host
         .read(DEFAULT_CONFIG)
         .ok()
         .and_then(|t| radixd_config::check(&t, std::iter::empty()).ok())
-        .map(|c| c.config.node_type.name());
-    if first_kind == Some(kind) {
+        .map(|c| c.config.node_type);
+    if first_type == Some(node_type) {
         return Ok(first());
     }
-    Err(("systemd-no-type", "type", kind.to_owned()))
+    Err(no_type())
 }
 
 pub(crate) fn systemd_action(

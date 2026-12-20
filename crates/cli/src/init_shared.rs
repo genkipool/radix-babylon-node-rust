@@ -10,15 +10,12 @@ use crate::DEFAULT_CONFIG;
 use crate::host::Host;
 use crate::init_cmd::Stop;
 use crate::init_files::SharedLedger;
-
-/// The unit of the node already installed.
-pub(crate) const FIRST_UNIT: &str = "radixd.service";
-const FIRST_UNIT_PATH: &str = "/etc/systemd/system/radixd.service";
+use crate::install::Service;
 
 /// Whether `path` is a second node's configuration (`/etc/radixd/full.toml` or `validator.toml`),
 /// whose unit must conflict with the first node's.
 pub(crate) fn is_second_node_config(path: &str) -> bool {
-    matches!(path, "/etc/radixd/full.toml" | "/etc/radixd/validator.toml")
+    matches!(Service::of(path), Some(Service::Second(_)))
 }
 
 /// What the second node takes from the first.
@@ -68,11 +65,12 @@ pub(crate) fn first_node(
         .read(&node_file)
         .map_err(|e| (e.message_id(), "path", node_file.clone()))?;
     let ledger = shared_ledger(&node_text).ok_or(("init-no-ledger", "path", node_file))?;
+    let first_unit = Service::First.unit_path();
     let user = host
-        .read(FIRST_UNIT_PATH)
+        .read(&first_unit)
         .ok()
         .and_then(|unit| setting(&unit, "User").map(str::to_owned))
-        .ok_or(("init-no-unit-user", "path", FIRST_UNIT_PATH.to_owned()))?;
+        .ok_or(("init-no-unit-user", "path", first_unit))?;
     Ok(Some(FirstNode { ledger, user, dir }))
 }
 

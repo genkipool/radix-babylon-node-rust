@@ -77,8 +77,8 @@ fn a_mainnet_validator_keeps_the_indexes_and_the_built_in_genesis() {
     ] {
         assert_eq!(value(&text, key), Some("true"));
     }
-    assert_eq!(s.toml_path(), "/etc/radixd/radixd.toml");
-    assert_eq!(s.unit_name(), "radixd");
+    assert_eq!(s.service().config_path(), "/etc/radixd/radixd.toml");
+    assert_eq!(s.service().unit_name(), "radixd");
 }
 
 #[test]
@@ -103,8 +103,8 @@ fn a_node_sharing_a_ledger_has_its_own_files_and_the_first_ones_flags() {
         value(&text, "db.account_change_index.enable"),
         Some("false")
     );
-    assert_eq!(s.toml_path(), "/etc/radixd/validator.toml");
-    assert_eq!(s.unit_name(), "radixd-validator");
+    assert_eq!(s.service().config_path(), "/etc/radixd/validator.toml");
+    assert_eq!(s.service().unit_name(), "radixd-validator");
     let toml = radixd_toml(&s, Some("/srv/radixd/validator-keystore-password.cred"));
     assert!(toml.contains("config_file = \"/srv/radixd/validator-node.config\""));
     assert!(toml.contains("environment_file = \"/srv/radixd/validator-environment\""));

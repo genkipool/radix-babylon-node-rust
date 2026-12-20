@@ -20,7 +20,10 @@ fn machine(first_type: &str, node_config: &str, unit: &str) -> FakeHost {
         )),
     );
     f.insert(NODE_CONFIG.to_owned(), Ok(node_config.to_owned()));
-    f.insert(FIRST_UNIT_PATH.to_owned(), Ok(unit.to_owned()));
+    f.insert(
+        "/etc/systemd/system/radixd.service".to_owned(),
+        Ok(unit.to_owned()),
+    );
     f.insert(
         "/opt/node/bin/core".to_owned(),
         Ok("#!/bin/sh\n".to_owned()),

@@ -10,6 +10,7 @@ use radixd_i18n::{Arg, Catalog};
 
 use crate::api_listen::node_listen;
 use crate::host::Host;
+use crate::install::Service;
 use crate::node_config::read_properties;
 use crate::service_cmd::systemd_action;
 use crate::snapshot_manifest::{
@@ -18,7 +19,6 @@ use crate::snapshot_manifest::{
 };
 use crate::snapshot_shell::{bytes, list, pack, sha256};
 use crate::update_check::running_version;
-use crate::update_cmd::Service;
 use crate::{Outcome, exit, line, load_config};
 
 pub(crate) fn fail(code: u8, catalog: &Catalog, id: &str, args: &[(&str, Arg<'_>)]) -> Outcome {
@@ -84,7 +84,7 @@ impl Target {
     }
 
     pub(crate) fn active(&self, host: &dyn Host) -> bool {
-        let unit = self.service.unit();
+        let unit = self.service.unit_name();
         host.command("systemctl", &["is-active", "--quiet", &unit])
             .is_some()
     }
