@@ -19,9 +19,9 @@ use radix_common::prelude::*;
 use radixd_index_store::kv_entry_value;
 use radixd_index_store::{
     Batch, CREATION_ORDER_UNKNOWN, SUPPLY_FROM_GENESIS, Store, Table, blueprint_type_key,
-    decode_nf_entry, entity_vault_value, first_seen_order_key, first_seen_value, map_entry_key,
-    nf_data_value, nf_entry_value, nf_location_value, nf_order_key, nf_order_value,
-    vault_balance_value, vault_history_key,
+    decode_nf_entry, decode_u64_value, entity_vault_value, first_seen_order_key, first_seen_value,
+    map_entry_key, nf_data_value, nf_entry_value, nf_location_value, nf_order_key, nf_order_value,
+    u64_value, vault_balance_value, versioned_key,
 };
 use radixd_ingest::{
     Ancestry, AncestryError, ChangeError, FeeError, blueprint_type_writes, burned_ids,
@@ -131,17 +131,14 @@ impl StretchState<'_> {
             return Ok(*count);
         }
         // Past every key of the node: its versions are all below u64::MAX.
-        let after = [node.as_bytes(), &[0xff; 8][..]].concat();
+        let after = versioned_key(node.as_bytes(), u64::MAX);
         match self
             .store
             .last_at_or_before(table, &after)
             .map_err(bad(version))?
         {
-            Some((key, value)) if key.starts_with(node.as_bytes()) => value
-                .as_slice()
-                .try_into()
-                .map(u64::from_be_bytes)
-                .map_err(|_| IndexError::Store(version, format!("malformed {table:?} row"))),
+            Some((key, value)) if key.starts_with(node.as_bytes()) => decode_u64_value(&value)
+                .ok_or_else(|| IndexError::Store(version, format!("malformed {table:?} row"))),
             _ => Ok(0),
         }
     }
@@ -168,7 +165,7 @@ fn attos(amount: Decimal) -> [u8; 24] {
 }
 
 fn entity_tx_key(entity: &NodeId, version: u64) -> Vec<u8> {
-    [entity.as_bytes(), &version.to_be_bytes()].concat()
+    versioned_key(entity.as_bytes(), version)
 }
 
 /// One batch for consecutive transactions `(state version, receipt)`. `store` is the index the

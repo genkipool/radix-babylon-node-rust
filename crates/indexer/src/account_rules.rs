@@ -4,7 +4,9 @@
 //! transaction's writes, in the order table read newest first; each entry after each write;
 //! and each entry's last write.
 
-use radixd_index_store::{Batch, Table, first_seen_order_key, first_seen_value, kv_entry_value};
+use radixd_index_store::{
+    Batch, Table, first_seen_order_key, first_seen_value, kv_entry_value, map_entry_key,
+};
 use radixd_ingest::{AUTHORIZED_DEPOSITORS_PARTITION, account_rule_writes};
 use radixd_ledger_types::LedgerTransactionReceipt;
 
@@ -47,7 +49,7 @@ pub(super) fn index_account_rules(
         );
         batch.put(
             entry,
-            [&key[..], &version.to_be_bytes()].concat(),
+            map_entry_key(account, &write.key, version),
             kv_entry_value(write.value.as_deref(), write.locked),
         );
     }

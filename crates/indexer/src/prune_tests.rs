@@ -3,7 +3,7 @@
 use radixd_index_store::{Batch, Store, Table};
 use radixd_ledger_types::RoundInfo;
 
-use radixd_index_store::vault_history_key;
+use radixd_index_store::versioned_key;
 
 use std::sync::Arc;
 
@@ -89,13 +89,13 @@ fn store_with_history(dir: &std::path::Path) -> Store {
     let store = Store::open(dir, false).unwrap();
     let (a, b) = ([1u8; 30], [2u8; 30]);
     store
-        .seed(&[(Table::VaultHistory, vault_history_key(&a, 5), vec![5])])
+        .seed(&[(Table::VaultHistory, versioned_key(&a, 5), vec![5])])
         .unwrap();
     let mut batch = Batch::new(1, 45);
     for (vault, v) in [(a, 20u64), (b, 25), (a, 30), (a, 45)] {
         batch.put(
             Table::VaultHistory,
-            vault_history_key(&vault, v),
+            versioned_key(&vault, v),
             vec![u8::try_from(v).unwrap()],
         );
         batch.put(
@@ -129,11 +129,8 @@ fn history_out_of_the_window_goes_but_each_vault_keeps_its_balance_at_the_floor(
             .map(|(k, _)| k)
             .collect()
     };
-    assert_eq!(
-        keys(&a),
-        [vault_history_key(&a, 30), vault_history_key(&a, 45)]
-    );
-    assert_eq!(keys(&b), [vault_history_key(&b, 25)]);
+    assert_eq!(keys(&a), [versioned_key(&a, 30), versioned_key(&a, 45)]);
+    assert_eq!(keys(&b), [versioned_key(&b, 25)]);
     // The entries before the floor are gone; 45's stays for later.
     let entries: Vec<u64> = store
         .scan_prefix(Table::HistoryByVersion, b"")
@@ -156,7 +153,7 @@ fn an_entry_whose_vault_has_no_row_goes_alone() {
     let entry = [&10u64.to_be_bytes()[..], &d[..]].concat();
     let rows = [
         (Table::HistoryByVersion, entry.clone(), Vec::new()),
-        (Table::VaultHistory, vault_history_key(&d, 40), vec![40]),
+        (Table::VaultHistory, versioned_key(&d, 40), vec![40]),
     ];
     store.seed(&rows).unwrap();
     assert_eq!(
@@ -199,14 +196,14 @@ fn history_is_never_cut_past_the_first_version_still_readable() {
     batch.put(Table::TxFee, 31u64.to_be_bytes().to_vec(), vec![1]);
     for v in [25u64, 31] {
         let value = vec![u8::try_from(v).unwrap()];
-        batch.put(Table::VaultHistory, vault_history_key(&c, v), value);
+        batch.put(Table::VaultHistory, versioned_key(&c, v), value);
         let entry = [&v.to_be_bytes()[..], &c[..]].concat();
         batch.put(Table::HistoryByVersion, entry, Vec::new());
     }
     store.commit(&batch).unwrap();
     let balance_at = |v: u64| {
         store
-            .last_at_or_before(Table::VaultHistory, &vault_history_key(&c, v))
+            .last_at_or_before(Table::VaultHistory, &versioned_key(&c, v))
             .unwrap()
             .filter(|(k, _)| k.starts_with(&c))
             .map(|(_, value)| value)

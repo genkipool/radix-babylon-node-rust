@@ -29,7 +29,7 @@ use radix_common::address::AddressBech32Encoder;
 use radix_common::math::{CheckedAdd, Decimal, I192};
 use radix_common::types::{EntityType, NodeId};
 use radixd_index_store::{
-    Store, StoreError, Table, decode_entity_vault, decode_vault_balance, vault_history_key,
+    Store, StoreError, Table, decode_entity_vault, decode_vault_balance, versioned_key,
 };
 
 use crate::model::{
@@ -172,7 +172,7 @@ pub fn vault_rows_at(
         if created.0 > version {
             continue;
         }
-        let at = vault_history_key(vault.as_bytes(), version);
+        let at = versioned_key(vault.as_bytes(), version);
         let Some((written, balance)) = history
             .last_at_or_before(&at)?
             .filter(|(k, _)| k.starts_with(vault.as_bytes()))

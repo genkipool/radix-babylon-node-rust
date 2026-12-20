@@ -163,7 +163,7 @@ fn a_component_s_royalty_vault_balance_is_shown_and_an_unreadable_rule_skipped()
             ),
             (
                 Table::VaultHistory,
-                radixd_index_store::vault_history_key(vault.as_bytes(), 1),
+                radixd_index_store::versioned_key(vault.as_bytes(), 1),
                 Decimal::from(5).attos().to_le_bytes().to_vec(),
             ),
         ])

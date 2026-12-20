@@ -12,7 +12,7 @@ use radix_common::network::NetworkDefinition;
 use radix_common::types::{EntityType, NodeId};
 use radixd_index_store::{
     Batch, Store, Table, entity_vault_value, nf_order_key, nf_order_value, vault_balance_value,
-    vault_history_key,
+    versioned_key,
 };
 use radixd_indexer::seed_end;
 use radixd_ledger_types::{LedgerHashes, RoundInfo};

@@ -9,7 +9,7 @@ use radix_common::network::NetworkDefinition;
 use radix_common::prelude::NonFungibleLocalId;
 use radix_common::types::{EntityType, NodeId};
 use radixd_index_store::{
-    Batch, Store, Table, nf_order_key, nf_order_value, vault_balance_value, vault_history_key,
+    Batch, Store, Table, nf_order_key, nf_order_value, vault_balance_value, versioned_key,
 };
 use serde_json::Value;
 
@@ -125,7 +125,7 @@ fn ids_when_asked_none_where_unknown_and_a_bad_row_refused() {
     );
     b.put(
         Table::VaultHistory,
-        vault_history_key(vault.as_bytes(), 20),
+        versioned_key(vault.as_bytes(), 20),
         attos(Decimal::from(3)).to_vec(),
     );
     for i in 0..101u32 {

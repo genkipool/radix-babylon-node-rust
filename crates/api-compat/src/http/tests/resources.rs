@@ -50,7 +50,7 @@ fn an_earlier_version_reads_non_fungible_counts_from_history_but_not_ids() {
     for (version, n) in [(30u64, 2u64), (51, 5)] {
         rows.put(
             Table::VaultHistory,
-            vault_history_key(nf_vault.as_bytes(), version),
+            versioned_key(nf_vault.as_bytes(), version),
             count(n).to_vec(),
         );
     }

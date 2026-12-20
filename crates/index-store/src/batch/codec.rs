@@ -14,10 +14,32 @@ pub fn decode_vault_balance(value: &[u8]) -> Option<([u8; 24], u64)> {
     Some((*attos, u64::from_be_bytes(version)))
 }
 
-/// A `vault_history` key: the vault ‖ the version its balance was written at.
+/// A versioned key: the prefix ‖ the version (8, big-endian). The layout of `VaultHistory`
+/// (vault ‖ version), `EntityTx`, `LockerTouch`, `ResourceSupply` and the count tables.
 #[must_use]
-pub fn vault_history_key(vault: &[u8], version: u64) -> Vec<u8> {
-    [vault, &version.to_be_bytes()].concat()
+pub fn versioned_key(prefix: &[u8], version: u64) -> Vec<u8> {
+    [prefix, &version.to_be_bytes()].concat()
+}
+
+/// The version of a [`versioned_key`] under `prefix`; `None` when the key is not exactly
+/// `prefix` ‖ 8 bytes.
+#[must_use]
+pub fn decode_versioned_key(key: &[u8], prefix: &[u8]) -> Option<u64> {
+    let version: [u8; 8] = key.strip_prefix(prefix)?.try_into().ok()?;
+    Some(u64::from_be_bytes(version))
+}
+
+/// A value that is one number (8, big-endian): a count (`KvCount`, `MetadataCount`) or a
+/// version (`GlobalEntity`).
+#[must_use]
+pub fn u64_value(n: u64) -> Vec<u8> {
+    n.to_be_bytes().to_vec()
+}
+
+/// A [`u64_value`] back; `None` when it is not 8 bytes.
+#[must_use]
+pub fn decode_u64_value(value: &[u8]) -> Option<u64> {
+    value.try_into().ok().map(u64::from_be_bytes)
 }
 
 /// An `nf_location` value: in `vault` since `version`, or burned at `version` (`None`).
@@ -218,3 +240,54 @@ pub fn decode_nf_order_value(value: &[u8]) -> Option<(bool, &[u8])> {
 pub fn substate_key(node: &[u8], partition: u8, key: &[u8], version: u64) -> Vec<u8> {
     [node, &[partition], key, &version.to_be_bytes()].concat()
 }
+
+/// A `LockerEntry` value: the version of the account's first claim ‖ the key-value store
+/// holding the entry's vaults.
+#[must_use]
+pub fn locker_entry_value(defined: u64, store: &[u8]) -> Vec<u8> {
+    [&defined.to_be_bytes()[..], store].concat()
+}
+
+/// A `LockerEntry` value back into (defining version, store); `None` when malformed.
+#[must_use]
+pub fn decode_locker_entry(value: &[u8]) -> Option<(u64, [u8; 30])> {
+    let (defined, store) = value.split_first_chunk::<8>()?;
+    Some((u64::from_be_bytes(*defined), store.try_into().ok()?))
+}
+
+/// A `LockerVault` key: the entry (locker ‖ account) ‖ the version ‖ the place among that
+/// transaction's writes to lockers' vaults.
+#[must_use]
+pub fn locker_vault_key(entry: &[u8], version: u64, place: u32) -> Vec<u8> {
+    [entry, &version.to_be_bytes(), &place.to_be_bytes()].concat()
+}
+
+/// A `LockerVault` key back into (entry, version, place); `None` when malformed.
+#[must_use]
+pub fn decode_locker_vault_key(key: &[u8]) -> Option<([u8; 60], u64, u32)> {
+    let (entry, rest) = key.split_first_chunk::<60>()?;
+    let (version, place) = rest.split_first_chunk::<8>()?;
+    let place: [u8; 4] = place.try_into().ok()?;
+    Some((
+        *entry,
+        u64::from_be_bytes(*version),
+        u32::from_be_bytes(place),
+    ))
+}
+
+/// A `LockerVault` value: the resource ‖ the vault.
+#[must_use]
+pub fn locker_vault_value(resource: &[u8], vault: &[u8]) -> Vec<u8> {
+    [resource, vault].concat()
+}
+
+/// A `LockerVault` value back into (resource, vault); `None` when malformed.
+#[must_use]
+pub fn decode_locker_vault_value(value: &[u8]) -> Option<([u8; 30], [u8; 30])> {
+    let (resource, vault) = value.split_first_chunk::<30>()?;
+    Some((*resource, vault.try_into().ok()?))
+}
+
+#[cfg(test)]
+#[path = "codec_tests.rs"]
+mod tests;

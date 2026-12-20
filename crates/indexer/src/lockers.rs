@@ -6,7 +6,10 @@
 use std::collections::BTreeSet;
 
 use radix_common::prelude::*;
-use radixd_index_store::{Store, StoreError, Table};
+use radixd_index_store::{
+    Store, StoreError, Table, locker_entry_value, locker_vault_key, locker_vault_value,
+    versioned_key,
+};
 use radixd_ingest::{KvWrite, locker_claims, owned_node, referenced_node, vault_balance_writes};
 use radixd_ledger_types::LedgerTransactionReceipt;
 
@@ -84,7 +87,7 @@ pub(super) fn index_lockers(
             batch.put(
                 Table::LockerEntry,
                 key.to_vec(),
-                [&version.to_be_bytes()[..], claim.store.as_bytes()].concat(),
+                locker_entry_value(version, claim.store.as_bytes()),
             );
             seen.entries.insert(key);
         }
@@ -109,8 +112,8 @@ pub(super) fn index_lockers(
         };
         batch.put(
             Table::LockerVault,
-            [&key[..], &version.to_be_bytes(), &place.to_be_bytes()].concat(),
-            [resource.as_bytes(), vault.as_bytes()].concat(),
+            locker_vault_key(&key, version, place),
+            locker_vault_value(resource.as_bytes(), vault.as_bytes()),
         );
         place += 1;
         batch.put(Table::LockerOf, vault.as_bytes().to_vec(), key.to_vec());
@@ -123,11 +126,7 @@ pub(super) fn index_lockers(
         }
     }
     for key in touched {
-        batch.put(
-            Table::LockerTouch,
-            [&key[..], &version.to_be_bytes()].concat(),
-            Vec::new(),
-        );
+        batch.put(Table::LockerTouch, versioned_key(&key, version), Vec::new());
     }
     Ok(())
 }

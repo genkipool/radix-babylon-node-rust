@@ -6,6 +6,7 @@
 use radix_common::prelude::NodeId;
 use radixd_index_store::{
     Batch, PLACE_UNKNOWN, Table, first_seen_order_key, first_seen_value, kv_entry_value,
+    map_entry_key, u64_value, versioned_key,
 };
 use radixd_ingest::{global_entities_created, metadata_writes, storage_order_place};
 use radixd_ledger_types::LedgerTransactionReceipt;
@@ -23,7 +24,7 @@ pub(super) fn index_metadata(
         batch.put(
             Table::GlobalEntity,
             entity.as_bytes().to_vec(),
-            version.to_be_bytes().to_vec(),
+            u64_value(version),
         );
     }
     let mut deltas: Vec<(NodeId, i64)> = Vec::new();
@@ -32,7 +33,7 @@ pub(super) fn index_metadata(
         let entity_key = [write.entity.as_bytes(), &write.key[..]].concat();
         batch.put(
             Table::MetadataEntry,
-            [&entity_key[..], &version.to_be_bytes()].concat(),
+            map_entry_key(write.entity.as_bytes(), &write.key, version),
             kv_entry_value(write.value.as_deref(), write.locked),
         );
         // The Gateway adds a definition for any write to a key it has not seen.
@@ -71,8 +72,8 @@ pub(super) fn index_metadata(
         entries.meta_counts.insert(entity, after);
         batch.put(
             Table::MetadataCount,
-            [entity.as_bytes(), &version.to_be_bytes()[..]].concat(),
-            after.to_be_bytes().to_vec(),
+            versioned_key(entity.as_bytes(), version),
+            u64_value(after),
         );
     }
     Ok(())

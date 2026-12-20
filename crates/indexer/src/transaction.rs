@@ -48,7 +48,7 @@ pub(super) fn index_one(
                 );
                 batch.put(
                     Table::VaultHistory,
-                    vault_history_key(vault.as_bytes(), version),
+                    versioned_key(vault.as_bytes(), version),
                     attos(amount).to_vec(),
                 );
                 batch.put(
@@ -61,7 +61,7 @@ pub(super) fn index_one(
                 batch.delete(Table::VaultBalance, vault.as_bytes().to_vec());
                 batch.put(
                     Table::VaultHistory,
-                    vault_history_key(vault.as_bytes(), version),
+                    versioned_key(vault.as_bytes(), version),
                     Vec::new(),
                 );
                 batch.put(
@@ -233,7 +233,7 @@ fn index_kv(
         let store_key = [write.store.as_bytes(), &write.key[..]].concat();
         batch.put(
             Table::KvEntry,
-            [&store_key[..], &version.to_be_bytes()].concat(),
+            map_entry_key(write.store.as_bytes(), &write.key, version),
             kv_entry_value(write.value.as_deref(), write.locked),
         );
         if write.created && !entries.kv_key_known(&store_key, version)? {
@@ -268,8 +268,8 @@ fn index_kv(
         entries.kv_counts.insert(kv, after);
         batch.put(
             Table::KvCount,
-            [kv.as_bytes(), &version.to_be_bytes()[..]].concat(),
-            after.to_be_bytes().to_vec(),
+            versioned_key(kv.as_bytes(), version),
+            u64_value(after),
         );
     }
     for (kv, types) in kv_type_writes(receipt) {

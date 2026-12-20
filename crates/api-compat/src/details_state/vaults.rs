@@ -5,7 +5,7 @@ use radix_common::data::scrypto::ScryptoValue;
 use radix_common::math::{Decimal, I192};
 use radix_common::prelude::NodeId;
 use radix_common::types::EntityType;
-use radixd_index_store::{Store, Table, decode_vault_balance, vault_history_key};
+use radixd_index_store::{Store, Table, decode_vault_balance, versioned_key};
 use serde_json::{Value, json};
 
 use super::state_json::node_of;
@@ -59,7 +59,7 @@ pub(crate) fn royalty_vault(
 /// A vault's amount at `at`: from its balance history, or its current balance when that was
 /// written at or before `at`; `None` when the index cannot tell.
 fn vault_amount_at(store: &Store, vault: &NodeId, at: u64) -> Result<Option<Decimal>, DataError> {
-    let probe = vault_history_key(vault.as_bytes(), at);
+    let probe = versioned_key(vault.as_bytes(), at);
     if let Some((_, balance)) = store
         .last_at_or_before(Table::VaultHistory, &probe)?
         .filter(|(k, _)| k.starts_with(vault.as_bytes()))

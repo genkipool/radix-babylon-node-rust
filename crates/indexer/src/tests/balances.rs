@@ -44,14 +44,14 @@ fn every_balance_write_and_a_deletion_go_into_the_vault_s_history() {
         history,
         vec![
             (
-                vault_history_key(vault.as_bytes(), 10),
+                versioned_key(vault.as_bytes(), 10),
                 attos(Decimal::from(5)).to_vec()
             ),
             (
-                vault_history_key(vault.as_bytes(), 11),
+                versioned_key(vault.as_bytes(), 11),
                 attos(Decimal::from(7)).to_vec()
             ),
-            (vault_history_key(vault.as_bytes(), 12), Vec::new()),
+            (versioned_key(vault.as_bytes(), 12), Vec::new()),
         ]
     );
     assert_eq!(

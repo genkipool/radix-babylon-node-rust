@@ -11,7 +11,7 @@ impl StretchState<'_> {
             return Ok(*supply);
         }
         // Past every key of the resource: its versions are all below u64::MAX.
-        let after = [resource.as_bytes(), &[0xff; 8][..]].concat();
+        let after = versioned_key(resource.as_bytes(), u64::MAX);
         match self
             .store
             .last_at_or_before(Table::ResourceSupply, &after)
@@ -69,7 +69,7 @@ pub(super) fn index_supply(
         entries.supplies.insert(resource, after);
         batch.put(
             Table::ResourceSupply,
-            [resource.as_bytes(), &version.to_be_bytes()[..]].concat(),
+            versioned_key(resource.as_bytes(), version),
             after.to_bytes().to_vec(),
         );
     }

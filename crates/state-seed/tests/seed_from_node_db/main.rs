@@ -29,7 +29,7 @@ use radix_transactions::model::{
 use radix_transactions::model::{LedgerTransaction, RoundUpdateTransactionV1, TransactionPayload};
 use radixd_index_store::{
     CREATION_ORDER_UNKNOWN, Store, StoreError, Table, decode_vault_balance, entity_vault_value,
-    nf_location_value, nf_order_key, nf_order_value, vault_balance_value, vault_history_key,
+    nf_location_value, nf_order_key, nf_order_value, vault_balance_value, versioned_key,
 };
 use radixd_indexer::{Pipeline, ledger_round};
 use radixd_ledger_types::{

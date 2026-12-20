@@ -78,7 +78,7 @@ fn a_seed_reads_a_fixed_view_and_the_pipeline_resumes_at_the_epoch_start() {
     assert_eq!(
         store.scan_prefix(Table::VaultHistory, w.vault.as_bytes()),
         Ok(vec![(
-            vault_history_key(w.vault.as_bytes(), 2),
+            versioned_key(w.vault.as_bytes(), 2),
             w.amount.attos().to_le_bytes().to_vec()
         )])
     );

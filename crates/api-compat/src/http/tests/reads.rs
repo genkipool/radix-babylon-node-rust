@@ -140,12 +140,12 @@ fn an_earlier_version_of_a_changed_entity_reads_from_history_or_is_refused() {
     let three = radix_common::math::Decimal::from(3).attos().to_le_bytes();
     rows.put(
         Table::VaultHistory,
-        vault_history_key(gone.as_bytes(), 35),
+        versioned_key(gone.as_bytes(), 35),
         three.to_vec(),
     );
     rows.put(
         Table::VaultHistory,
-        vault_history_key(gone.as_bytes(), 51),
+        versioned_key(gone.as_bytes(), 51),
         Vec::new(),
     );
     store.commit(&rows).unwrap();

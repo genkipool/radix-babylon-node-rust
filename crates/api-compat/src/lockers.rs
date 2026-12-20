@@ -16,7 +16,7 @@ use base64::engine::general_purpose::STANDARD;
 use radix_common::crypto::hash;
 use radix_common::math::{Decimal, I192};
 use radix_common::prelude::NodeId;
-use radixd_index_store::{Store, StoreError, Table, decode_vault_balance, vault_history_key};
+use radixd_index_store::{Store, StoreError, Table, decode_vault_balance, versioned_key};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -147,7 +147,7 @@ pub(crate) fn balance_at(
     {
         return Ok(Some((decimal(attos), written)));
     }
-    let probe = vault_history_key(vault.as_bytes(), at);
+    let probe = versioned_key(vault.as_bytes(), at);
     let Some((key, balance)) = store
         .last_at_or_before(Table::VaultHistory, &probe)?
         .filter(|(k, _)| k.len() == probe.len() && k.starts_with(vault.as_bytes()))

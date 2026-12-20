@@ -19,7 +19,7 @@
 
 use std::collections::HashSet;
 
-use radixd_index_store::{Store, Table, vault_history_key};
+use radixd_index_store::{Store, Table, versioned_key};
 
 use crate::PipelineError;
 use crate::pipeline::rounds_known_from;
@@ -110,7 +110,7 @@ pub(crate) fn history_to_prune(
             continue;
         }
         let Some((kept, _)) = store
-            .last_at_or_before(Table::VaultHistory, &vault_history_key(&vault, floor))
+            .last_at_or_before(Table::VaultHistory, &versioned_key(&vault, floor))
             .map_err(store_err)?
             .filter(|(k, _)| k.starts_with(&vault))
         else {
@@ -119,7 +119,7 @@ pub(crate) fn history_to_prune(
         for key in store
             .keys_between(
                 Table::VaultHistory,
-                &vault_history_key(&vault, 0),
+                &versioned_key(&vault, 0),
                 &kept,
                 usize::MAX,
             )

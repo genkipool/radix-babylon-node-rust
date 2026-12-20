@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use radix_common::prelude::NodeId;
 use radixd_index_store::{
     PLACE_UNKNOWN, Store, Table, decode_entity_vault, decode_first_seen, decode_vault_balance,
-    entity_vault_value, first_seen_order_key, vault_history_key,
+    entity_vault_value, first_seen_order_key, versioned_key,
 };
 use radixd_ingest::{storage_order_place, vault_creation_order};
 
@@ -87,7 +87,7 @@ pub(super) fn write_history_base(store: &Store) -> Result<(), SeedFailure> {
                 .ok_or_else(|| SeedFailure::NodeLayout("a malformed vault_balance value".into()))?;
             out.push((
                 Table::VaultHistory,
-                vault_history_key(&vault, version),
+                versioned_key(&vault, version),
                 attos.to_vec(),
             ))?;
         }

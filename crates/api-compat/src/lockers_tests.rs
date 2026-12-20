@@ -4,7 +4,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use radix_common::math::Decimal;
 use radix_common::prelude::{EntityType, NodeId};
-use radixd_index_store::{Batch, Store, Table, vault_balance_value, vault_history_key};
+use radixd_index_store::{Batch, Store, Table, vault_balance_value, versioned_key};
 
 use super::{
     VaultDefinition, balance_at, bound_cursor, definition_order, definitions, entry_defined,
@@ -110,7 +110,7 @@ fn entries_touches_definitions_and_balances() {
             ),
             (
                 Table::VaultHistory,
-                vault_history_key(v1.as_bytes(), 10),
+                versioned_key(v1.as_bytes(), 10),
                 attos(1).to_vec(),
             ),
         ],
