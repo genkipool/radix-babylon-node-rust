@@ -36,10 +36,6 @@ fn parse_set<'a>(words: &[&'a str]) -> Option<Request<'a>> {
     })
 }
 
-fn fail(code: u8, catalog: &Catalog, id: &str, args: &[(&str, Arg<'_>)]) -> Outcome {
-    Outcome::err(code, line(catalog.text(id, args)))
-}
-
 /// `api [PATH]`: where every API listens, and whether the network can reach it.
 pub(crate) fn api_list(
     path: &str,
@@ -84,10 +80,15 @@ fn node_config_text(
     host: &dyn Host,
 ) -> Result<String, Outcome> {
     let Some(node_path) = config.java.config_file() else {
-        return Err(fail(exit::CRITICAL, catalog, "api-no-node-config", &[]));
+        return Err(Outcome::refused(
+            exit::CRITICAL,
+            catalog,
+            "api-no-node-config",
+            &[],
+        ));
     };
     host.read(node_path).map_err(|e| {
-        fail(
+        Outcome::refused(
             exit::CRITICAL,
             catalog,
             e.message_id(),
@@ -104,12 +105,12 @@ pub(crate) fn api_set(
     host: &dyn Host,
 ) -> Outcome {
     let Some(req) = parse_set(words) else {
-        return fail(exit::USAGE, catalog, "api-set-usage", &[]);
+        return Outcome::refused(exit::USAGE, catalog, "api-set-usage", &[]);
     };
     let env = match prefixed_env(vars.clone()) {
         Ok(env) => env,
         Err(bad) => {
-            return fail(
+            return Outcome::refused(
                 exit::CRITICAL,
                 catalog,
                 "env-not-text",
@@ -152,7 +153,7 @@ pub(crate) fn api_set(
         };
         set.apply(&req, &new, catalog, host)
     } else {
-        fail(
+        Outcome::refused(
             exit::USAGE,
             catalog,
             "api-unknown",
@@ -162,7 +163,7 @@ pub(crate) fn api_set(
 }
 
 fn bad_address(req: &Request<'_>, catalog: &Catalog) -> Outcome {
-    fail(
+    Outcome::refused(
         exit::USAGE,
         catalog,
         "api-bad-address",
@@ -185,7 +186,7 @@ fn unchanged(req: &Request<'_>, new: &Listen, catalog: &Catalog) -> Outcome {
 }
 
 fn port_taken(new: &Listen, owner: &str, catalog: &Catalog) -> Outcome {
-    fail(
+    Outcome::refused(
         exit::USAGE,
         catalog,
         "api-port-taken",
@@ -227,7 +228,7 @@ fn set_metrics(
         return bad_address(req, catalog);
     };
     if !new.is_local() {
-        return fail(exit::USAGE, catalog, "api-metrics-local-only", &[]);
+        return Outcome::refused(exit::USAGE, catalog, "api-metrics-local-only", &[]);
     }
     if let Some(taken_by) = ports.taken(new.port, METRICS) {
         return port_taken(&new, taken_by, catalog);
@@ -247,7 +248,7 @@ fn write_toml(
     host: &dyn Host,
 ) -> Result<(), Outcome> {
     let text = host.read(path).map_err(|e| {
-        fail(
+        Outcome::refused(
             exit::CRITICAL,
             catalog,
             e.message_id(),
@@ -255,7 +256,7 @@ fn write_toml(
         )
     })?;
     let edited = radixd_config::set_key(&text, key, value, env).map_err(|_| {
-        fail(
+        Outcome::refused(
             exit::CRITICAL,
             catalog,
             "api-config-refused",
@@ -263,7 +264,7 @@ fn write_toml(
         )
     })?;
     host.replace(path, &edited.text).map_err(|e| {
-        fail(
+        Outcome::refused(
             exit::CRITICAL,
             catalog,
             e.message_id(),
@@ -292,7 +293,7 @@ impl NodeSet<'_> {
         let text = set_property(self.node_text, &bind_key, &new.host);
         let text = set_property(&text, &port_key, &new.port.to_string());
         if let Err(e) = host.replace(self.node_path, &text) {
-            return fail(
+            return Outcome::refused(
                 exit::CRITICAL,
                 catalog,
                 e.message_id(),

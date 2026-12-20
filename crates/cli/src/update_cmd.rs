@@ -39,10 +39,6 @@ pub(crate) fn release_base(dist: &str) -> String {
     }
 }
 
-fn fail(code: u8, catalog: &Catalog, id: &str, args: &[(&str, Arg<'_>)]) -> Outcome {
-    Outcome::err(code, line(catalog.text(id, args)))
-}
-
 struct Paths {
     toml: String,
     env: String,
@@ -88,10 +84,10 @@ fn prepare(
     let (version, path) = match rest.as_slice() {
         [v] => (*v, crate::DEFAULT_CONFIG),
         [v, p] => (*v, *p),
-        _ => return Err(fail(exit::USAGE, catalog, "update-usage", &[])),
+        _ => return Err(Outcome::refused(exit::USAGE, catalog, "update-usage", &[])),
     };
     let service = Service::of(path).ok_or_else(|| {
-        fail(
+        Outcome::refused(
             exit::USAGE,
             catalog,
             "update-not-a-service",
@@ -100,7 +96,7 @@ fn prepare(
     })?;
     let release = release(version).ok_or_else(|| {
         let known = known_versions();
-        fail(
+        Outcome::refused(
             exit::USAGE,
             catalog,
             "update-unknown-version",
@@ -111,7 +107,7 @@ fn prepare(
         )
     })?;
     let env_vars = prefixed_env(vars.clone()).map_err(|bad| {
-        fail(
+        Outcome::refused(
             exit::CRITICAL,
             catalog,
             "env-not-text",
@@ -125,7 +121,12 @@ fn prepare(
             ("version", Arg::Text(version)),
             ("network", Arg::Text(network)),
         ];
-        return Err(fail(exit::USAGE, catalog, "release-not-on-network", &args));
+        return Err(Outcome::refused(
+            exit::USAGE,
+            catalog,
+            "release-not-on-network",
+            &args,
+        ));
     }
     let old_dist = config.java.dist_dir().unwrap_or_default().to_owned();
     let health_url = config.health_url().to_owned();
@@ -147,7 +148,7 @@ fn prepare(
         .to_owned();
     let read = |p: &str| {
         host.read(p).map_err(|e| {
-            fail(
+            Outcome::refused(
                 exit::CRITICAL,
                 catalog,
                 e.message_id(),
@@ -163,29 +164,15 @@ fn prepare(
             ("path", Arg::Text(library.unwrap_or("-"))),
             ("env", Arg::Text(&env_path)),
         ];
-        return Err(fail(
+        return Err(Outcome::refused(
             exit::USAGE,
             catalog,
             "update-library-elsewhere",
             &args,
         ));
     }
-    if config.node_type == radixd_config::NodeType::Validator && !yes {
-        return Err(fail(
-            exit::USAGE,
-            catalog,
-            "update-validator-needs-yes",
-            &[],
-        ));
-    }
-    let older = running
-        .as_deref()
-        .and_then(version_numbers)
-        .is_some_and(|r| version_numbers(version) < Some(r));
-    if older && !yes {
-        let args = [("version", Arg::Text(version))];
-        return Err(fail(exit::USAGE, catalog, "update-older-needs-yes", &args));
-    }
+    let validator = config.node_type == radixd_config::NodeType::Validator;
+    needs_yes(version, running.as_deref(), validator, yes, catalog)?;
     Ok(Prepared {
         version: version.to_owned(),
         release,
@@ -203,6 +190,36 @@ fn prepare(
     })
 }
 
+/// A validator, or a release older than the running one, is switched only with `--yes`.
+fn needs_yes(
+    version: &str,
+    running: Option<&str>,
+    validator: bool,
+    yes: bool,
+    catalog: &Catalog,
+) -> Result<(), Outcome> {
+    if yes {
+        return Ok(());
+    }
+    if validator {
+        let id = "update-validator-needs-yes";
+        return Err(Outcome::refused(exit::USAGE, catalog, id, &[]));
+    }
+    let older = running
+        .and_then(version_numbers)
+        .is_some_and(|r| version_numbers(version) < Some(r));
+    if older {
+        let args = [("version", Arg::Text(version))];
+        return Err(Outcome::refused(
+            exit::USAGE,
+            catalog,
+            "update-older-needs-yes",
+            &args,
+        ));
+    }
+    Ok(())
+}
+
 /// Downloads, switches, restarts, and goes back when the node does not come back on it.
 fn switch(
     name: &str,
@@ -214,12 +231,12 @@ fn switch(
     let new_dist = match fetch(p.release, &release_base(&p.old_dist), host) {
         Ok(d) => d,
         Err((id, key, value)) => {
-            return fail(exit::CRITICAL, catalog, id, &[(key, Arg::Text(&value))]);
+            return Outcome::refused(exit::CRITICAL, catalog, id, &[(key, Arg::Text(&value))]);
         }
     };
     if !node_user_can_open(&new_dist, p.service, host) {
         let args = [("path", Arg::Text(&new_dist))];
-        return fail(exit::CRITICAL, catalog, "update-not-for-user", &args);
+        return Outcome::refused(exit::CRITICAL, catalog, "update-not-for-user", &args);
     }
     let env: Vec<(&str, &str)> = p
         .env_vars
@@ -229,7 +246,7 @@ fn switch(
     let Ok(new_toml) = radixd_config::set_key(&p.toml_text, "java.dist_dir", &new_dist, &env)
     else {
         let args = [("path", Arg::Text(&p.paths.toml))];
-        return fail(exit::CRITICAL, catalog, "api-config-refused", &args);
+        return Outcome::refused(exit::CRITICAL, catalog, "api-config-refused", &args);
     };
     let new_env = with_library(&p.env_text, &new_dist);
     if let Err(refused) = write_both(&p.paths, &new_toml.text, &new_env, catalog, host) {
@@ -297,7 +314,7 @@ fn write_both(
 ) -> Result<(), Outcome> {
     for (path, text) in [(&paths.env, env), (&paths.toml, toml)] {
         host.replace(path, text).map_err(|e| {
-            fail(
+            Outcome::refused(
                 exit::CRITICAL,
                 catalog,
                 e.message_id(),
@@ -327,7 +344,7 @@ fn roll_back(
             ("path", Arg::Text(&p.paths.toml)),
             ("env", Arg::Text(&p.paths.env)),
         ];
-        fail(exit::CRITICAL, catalog, "update-rollback-failed", &args)
+        Outcome::refused(exit::CRITICAL, catalog, "update-rollback-failed", &args)
     };
     if let Err(refused) = write_both(&p.paths, &p.toml_text, &p.env_text, catalog, host) {
         return hand(refused.stderr.trim());
@@ -341,7 +358,7 @@ fn roll_back(
         ("old", Arg::Text(&p.old_dist)),
         ("reason", Arg::Text(&reason)),
     ];
-    fail(exit::CRITICAL, catalog, "update-rolled-back", &args)
+    Outcome::refused(exit::CRITICAL, catalog, "update-rolled-back", &args)
 }
 
 #[cfg(test)]

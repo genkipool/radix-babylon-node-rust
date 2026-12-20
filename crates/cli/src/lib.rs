@@ -34,6 +34,7 @@ mod mcp_reads;
 mod metrics_http;
 mod node_cmd;
 mod node_config;
+mod outcome;
 mod redact;
 mod reload;
 mod report_cmd;
@@ -68,6 +69,7 @@ pub use metrics_http::{
     MAX_REQUEST_HEAD, MetricsRoute, host_allowed, http_response, metrics_body, metrics_route,
 };
 pub use node_config::{NodeConfig, read_properties};
+pub use outcome::Outcome;
 pub use reload::{Reload, plan_reload};
 
 /// Exit statuses fixed for scripts.
@@ -80,35 +82,6 @@ pub mod exit {
     pub const CRITICAL: u8 = 2;
     /// The command line itself is wrong (`EX_USAGE`).
     pub const USAGE: u8 = 64;
-}
-
-/// What the process should print and exit with.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Outcome {
-    /// Exit status, one of [`exit`].
-    pub code: u8,
-    /// For standard output.
-    pub stdout: String,
-    /// For standard error.
-    pub stderr: String,
-}
-
-impl Outcome {
-    pub(crate) fn out(code: u8, stdout: String) -> Self {
-        Self {
-            code,
-            stdout,
-            stderr: String::new(),
-        }
-    }
-
-    pub(crate) fn err(code: u8, stderr: String) -> Self {
-        Self {
-            code,
-            stdout: String::new(),
-            stderr,
-        }
-    }
 }
 
 /// The name the binary was invoked as, without its directory: decides service or CLI wording.
@@ -138,7 +111,7 @@ pub fn run(
         .collect::<Result<Vec<String>, _>>()
         .ok()
     else {
-        return Outcome::err(exit::USAGE, line(catalog.text("arg-not-text", &[])));
+        return Outcome::refused(exit::USAGE, catalog, "arg-not-text", &[]);
     };
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
     command(&name, &words, vars, catalog, host)

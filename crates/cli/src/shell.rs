@@ -36,24 +36,14 @@ pub(crate) fn run(
     ];
     for (signal, flag) in signals {
         if signal_hook::flag::register(signal, Arc::clone(flag)).is_err() {
-            return Outcome {
-                code: exit::CRITICAL,
-                stdout: String::new(),
-                stderr: format!("{}\n", catalog.text("run-no-signals", &[])),
-            };
+            return Outcome::refused(exit::CRITICAL, catalog, "run-no-signals", &[]);
         }
     }
     let admin = match crate::admin_server::AdminServer::bind(socket) {
         Ok(a) => a,
         Err(_) => {
-            return Outcome {
-                code: exit::CRITICAL,
-                stdout: String::new(),
-                stderr: format!(
-                    "{}\n",
-                    catalog.text("run-no-socket", &[("socket", Arg::Text(socket))])
-                ),
-            };
+            let args = [("socket", Arg::Text(socket))];
+            return Outcome::refused(exit::CRITICAL, catalog, "run-no-socket", &args);
         }
     };
     // The node's `.config` names its API ports; unreadable, the node's defaults apply.
@@ -104,11 +94,7 @@ pub(crate) fn run(
 }
 
 fn done() -> Outcome {
-    Outcome {
-        code: exit::OK,
-        stdout: String::new(),
-        stderr: String::new(),
-    }
+    Outcome::out(exit::OK, String::new())
 }
 
 struct Runner<'a> {

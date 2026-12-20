@@ -12,7 +12,7 @@ use radixd_i18n::{Arg, Catalog};
 
 use crate::host::Host;
 use crate::service_cmd::systemd_action;
-use crate::snapshot_cmd::{Target, check_archive, fail};
+use crate::snapshot_cmd::{Target, check_archive};
 use crate::snapshot_manifest::{Packing, STATE_DIR, archive_url, is_sha256, parse_manifest};
 use crate::snapshot_shell::unpack;
 use crate::steps::sha256;
@@ -119,14 +119,14 @@ pub(crate) fn fetch(
     host: &dyn Host,
 ) -> Outcome {
     let Some((from, sha, yes, path)) = words_of(words) else {
-        return fail(exit::USAGE, catalog, "snapshot-usage", &[]);
+        return Outcome::refused(exit::USAGE, catalog, "snapshot-usage", &[]);
     };
     let t = match Target::of(path, vars.clone(), catalog, host) {
         Ok(t) => t,
         Err(o) => return o,
     };
     let refused = |(id, value): (&str, String)| {
-        fail(exit::CRITICAL, catalog, id, &[("value", Arg::Text(&value))])
+        Outcome::refused(exit::CRITICAL, catalog, id, &[("value", Arg::Text(&value))])
     };
     let w = match wanted(from, sha, t.network, host) {
         Ok(w) => w,
@@ -137,7 +137,7 @@ pub(crate) fn fetch(
     if host.free_bytes(&t.ledger).is_some_and(|f| f < w.room) {
         let gb = gigabytes(w.room);
         let args = [("path", Arg::Text(&t.ledger)), ("gb", Arg::Decimal(&gb))];
-        return fail(exit::CRITICAL, catalog, "snapshot-no-room", &args);
+        return Outcome::refused(exit::CRITICAL, catalog, "snapshot-no-room", &args);
     }
     if sha256(host, &file).as_deref() != Some(w.sha256.as_str()) {
         let mut args = CURL.to_vec();
@@ -194,7 +194,7 @@ fn install(
         if was_active {
             let _ = systemd_action(name, "start", kind, vars, catalog, host);
         }
-        return fail(exit::CRITICAL, catalog, "snapshot-install-failed", &[]);
+        return Outcome::refused(exit::CRITICAL, catalog, "snapshot-install-failed", &[]);
     }
     let kept = if had_state { aside.as_str() } else { "-" };
     let args = [("old", Arg::Text(kept))];
@@ -222,7 +222,7 @@ fn install(
     } else {
         "snapshot-rollback-failed"
     };
-    fail(exit::CRITICAL, catalog, id, &args)
+    Outcome::refused(exit::CRITICAL, catalog, id, &args)
 }
 
 #[cfg(test)]

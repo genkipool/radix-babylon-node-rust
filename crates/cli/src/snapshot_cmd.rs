@@ -23,10 +23,6 @@ use crate::system_url::running_version;
 use crate::units::gigabytes;
 use crate::{Outcome, exit, line, load_config};
 
-pub(crate) fn fail(code: u8, catalog: &Catalog, id: &str, args: &[(&str, Arg<'_>)]) -> Outcome {
-    Outcome::err(code, line(catalog.text(id, args)))
-}
-
 /// The node a configuration runs, as `ledger snapshot` needs it.
 #[derive(Debug)]
 pub(crate) struct Target {
@@ -47,7 +43,7 @@ impl Target {
     ) -> Result<Self, Outcome> {
         let service = Service::of(path).ok_or_else(|| {
             let args = [("path", Arg::Text(path))];
-            fail(exit::USAGE, catalog, "snapshot-not-a-service", &args)
+            Outcome::refused(exit::USAGE, catalog, "snapshot-not-a-service", &args)
         })?;
         let config = load_config(path, vars, catalog, &|p| host.read(p))?.config;
         let node_path = config
@@ -55,7 +51,7 @@ impl Target {
             .config_file()
             .map(str::to_owned)
             .ok_or_else(|| {
-                fail(
+                Outcome::refused(
                     exit::CRITICAL,
                     catalog,
                     "snapshot-no-node-config",
@@ -64,11 +60,11 @@ impl Target {
             })?;
         let node_text = host.read(&node_path).map_err(|e| {
             let args = [("path", Arg::Text(&node_path))];
-            fail(exit::CRITICAL, catalog, e.message_id(), &args)
+            Outcome::refused(exit::CRITICAL, catalog, e.message_id(), &args)
         })?;
         let ledger = read_properties(&node_text).db_location.ok_or_else(|| {
             let args = [("path", Arg::Text(&node_path))];
-            fail(exit::CRITICAL, catalog, "snapshot-no-ledger", &args)
+            Outcome::refused(exit::CRITICAL, catalog, "snapshot-no-ledger", &args)
         })?;
         let mut core = node_listen(&node_text, "core", 3333);
         match core.host.as_str() {
@@ -126,7 +122,7 @@ pub(crate) fn snapshot_create(
     let (out_dir, path) = match rest.as_slice() {
         [o] => (*o, crate::DEFAULT_CONFIG),
         [o, p] => (*o, *p),
-        _ => return fail(exit::USAGE, catalog, "snapshot-usage", &[]),
+        _ => return Outcome::refused(exit::USAGE, catalog, "snapshot-usage", &[]),
     };
     let t = match Target::of(path, vars.clone(), catalog, host) {
         Ok(t) => t,
@@ -136,26 +132,26 @@ pub(crate) fn snapshot_create(
     let in_ledger = out_dir == t.ledger || out_dir.starts_with(&format!("{}/", t.ledger));
     if in_ledger || host.mode(out_dir).is_none() {
         let args = [("path", Arg::Text(out_dir))];
-        return fail(exit::USAGE, catalog, "snapshot-bad-folder", &args);
+        return Outcome::refused(exit::USAGE, catalog, "snapshot-bad-folder", &args);
     }
     if !has_program(host, "zstd") {
         let args = [("program", Arg::Text("zstd"))];
-        return fail(exit::CRITICAL, catalog, "snapshot-needs-program", &args);
+        return Outcome::refused(exit::CRITICAL, catalog, "snapshot-needs-program", &args);
     }
     let state = format!("{}/{STATE_DIR}", t.ledger);
     let unpacked = bytes(host, &state).unwrap_or(0);
     if host.free_bytes(out_dir).is_some_and(|free| free < unpacked) {
         let gb = gigabytes(unpacked);
         let args = [("path", Arg::Text(out_dir)), ("gb", Arg::Decimal(&gb))];
-        return fail(exit::CRITICAL, catalog, "snapshot-no-room", &args);
+        return Outcome::refused(exit::CRITICAL, catalog, "snapshot-no-room", &args);
     }
     let (Some((version, root)), Some(node_version)) =
         (t.tip(host), running_version(&t.health_url, host))
     else {
-        return fail(exit::CRITICAL, catalog, "snapshot-no-tip", &[]);
+        return Outcome::refused(exit::CRITICAL, catalog, "snapshot-no-tip", &[]);
     };
     if !yes {
-        return fail(exit::USAGE, catalog, "snapshot-create-needs-yes", &[]);
+        return Outcome::refused(exit::USAGE, catalog, "snapshot-create-needs-yes", &[]);
     }
     let archive = archive_name(t.network, version);
     let archive_path = format!("{out_dir}/{archive}");
@@ -173,7 +169,7 @@ pub(crate) fn snapshot_create(
     let down = host.now_unix().saturating_sub(started);
     if let Some(Err(e)) = layout {
         let id = crate::wal_layout::refusal(&e, "snapshot-wal-in-use", "snapshot-wal-conflict");
-        return fail(
+        return Outcome::refused(
             exit::CRITICAL,
             catalog,
             id,
@@ -182,7 +178,7 @@ pub(crate) fn snapshot_create(
     }
     let Some((sha, archive_bytes)) = packed else {
         let _ = host.command("rm", &["-f", &archive_path]);
-        return fail(exit::CRITICAL, catalog, "snapshot-pack-failed", &[]);
+        return Outcome::refused(exit::CRITICAL, catalog, "snapshot-pack-failed", &[]);
     };
     let manifest = Manifest {
         format: FORMAT,
@@ -206,7 +202,7 @@ pub(crate) fn snapshot_create(
         .is_none()
     {
         let args = [("path", Arg::Text(&manifest_path))];
-        return fail(exit::CRITICAL, catalog, "snapshot-write-failed", &args);
+        return Outcome::refused(exit::CRITICAL, catalog, "snapshot-write-failed", &args);
     }
     let gb = gigabytes(archive_bytes);
     let args = [
@@ -251,16 +247,16 @@ pub(crate) fn snapshot_verify(manifest_path: &str, catalog: &Catalog, host: &dyn
         Ok(t) => t,
         Err(e) => {
             let args = [("path", Arg::Text(manifest_path))];
-            return fail(exit::CRITICAL, catalog, e.message_id(), &args);
+            return Outcome::refused(exit::CRITICAL, catalog, e.message_id(), &args);
         }
     };
     let Some(m) = parse_manifest(&text) else {
         let args = [("path", Arg::Text(manifest_path))];
-        return fail(exit::CRITICAL, catalog, "snapshot-bad-manifest", &args);
+        return Outcome::refused(exit::CRITICAL, catalog, "snapshot-bad-manifest", &args);
     };
     let archive = crate::snapshot_manifest::archive_url(manifest_path, &m.archive.name);
     if let Err((id, value)) = check_archive(host, &archive, &m.archive.sha256) {
-        return fail(exit::CRITICAL, catalog, id, &[("value", Arg::Text(&value))]);
+        return Outcome::refused(exit::CRITICAL, catalog, id, &[("value", Arg::Text(&value))]);
     }
     let args = [
         ("path", Arg::Text(&archive)),

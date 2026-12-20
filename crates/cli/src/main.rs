@@ -215,11 +215,7 @@ fn main() -> ExitCode {
             }
         }
         // Only reachable if a catalog compiled into the binary is broken; the tests load each.
-        Err(err) => Outcome {
-            code: exit::CRITICAL,
-            stdout: String::new(),
-            stderr: format!("{err}\n"),
-        },
+        Err(err) => Outcome::err(exit::CRITICAL, format!("{err}\n")),
     };
     // A closed pipe is not worth a panic; the exit status still says what happened.
     let _ = std::io::stdout().write_all(outcome.stdout.as_bytes());
@@ -283,11 +279,7 @@ fn serve(path: Option<&OsString>, catalog: &Catalog) -> Outcome {
 }
 
 fn refuse(text: String) -> Outcome {
-    Outcome {
-        code: exit::CRITICAL,
-        stdout: String::new(),
-        stderr: format!("{text}\n"),
-    }
+    Outcome::err(exit::CRITICAL, format!("{text}\n"))
 }
 
 /// `radix-cli mcp [config]`: the MCP server on stdin/stdout, one JSON line each way.
@@ -320,11 +312,7 @@ fn mcp(path: Option<&OsString>, catalog: &Catalog) -> Outcome {
             break;
         }
     }
-    Outcome {
-        code: exit::OK,
-        stdout: String::new(),
-        stderr: String::new(),
-    }
+    Outcome::out(exit::OK, String::new())
 }
 
 /// `export run --core-api URL --network NAME --out DIR [--max-segments N]`.

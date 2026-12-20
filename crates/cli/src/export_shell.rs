@@ -118,17 +118,11 @@ pub(crate) fn run(args: &ExportArgs<'_>, catalog: &Catalog) -> Outcome {
             }
         }
     }
-    Outcome {
-        code: exit::OK,
-        stdout: format!(
-            "{}\n",
-            catalog.text(
-                "export-done",
-                &[("segments", Arg::Count(manifest.next_index()))]
-            )
-        ),
-        stderr: String::new(),
-    }
+    let segments = [("segments", Arg::Count(manifest.next_index()))];
+    Outcome::out(
+        exit::OK,
+        format!("{}\n", catalog.text("export-done", &segments)),
+    )
 }
 
 fn write_manifest(path: &Path, manifest: &Manifest) -> std::io::Result<()> {
@@ -136,11 +130,7 @@ fn write_manifest(path: &Path, manifest: &Manifest) -> std::io::Result<()> {
 }
 
 fn fail(catalog: &Catalog, id: &str, dir: &str) -> Outcome {
-    Outcome {
-        code: exit::CRITICAL,
-        stdout: String::new(),
-        stderr: format!("{}\n", catalog.text(id, &[("dir", Arg::Text(dir))])),
-    }
+    Outcome::refused(exit::CRITICAL, catalog, id, &[("dir", Arg::Text(dir))])
 }
 
 /// Where and for which network `export verify` may give the node permission to prune.
@@ -213,22 +203,15 @@ pub(crate) fn verify_export(
         ));
         stdout.push('\n');
     }
-    Outcome {
-        code: if findings.is_empty() {
-            exit::OK
-        } else {
-            exit::CRITICAL
-        },
-        stdout,
-        stderr: String::new(),
-    }
+    let code = if findings.is_empty() {
+        exit::OK
+    } else {
+        exit::CRITICAL
+    };
+    Outcome::out(code, stdout)
 }
 
 fn refuse_allow(catalog: &Catalog, id: &str, args: &[(&str, &str)]) -> Outcome {
     let args: Vec<(&str, Arg<'_>)> = args.iter().map(|(k, v)| (*k, Arg::Text(v))).collect();
-    Outcome {
-        code: exit::CRITICAL,
-        stdout: String::new(),
-        stderr: format!("{}\n", catalog.text(id, &args)),
-    }
+    Outcome::refused(exit::CRITICAL, catalog, id, &args)
 }
