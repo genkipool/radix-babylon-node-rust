@@ -8,7 +8,7 @@
 use std::collections::BTreeSet;
 
 use radix_common::prelude::NodeId;
-use radixd_index_store::{Store, Table, decode_kv_entry, decode_nf_mint, decode_vault_balance};
+use radixd_index_store::{Store, Table, decode_first_seen, decode_kv_entry, decode_vault_balance};
 use radixd_ingest::{ACCOUNT_CLAIMS_PARTITION, LockerClaim, owned_node, referenced_node};
 
 use crate::chunked::Chunked;
@@ -72,7 +72,7 @@ pub(crate) fn write_lockers(store: &Store, report: &mut SeedReport) -> Result<()
             let Some(key) = key_row.get(NodeId::LENGTH..) else {
                 continue;
             };
-            let Some((first, place)) = decode_nf_mint(&first_seen) else {
+            let Some((first, place)) = decode_first_seen(&first_seen) else {
                 continue;
             };
             // The entry's rows (store ‖ key ‖ version): its writes, the last its value now.

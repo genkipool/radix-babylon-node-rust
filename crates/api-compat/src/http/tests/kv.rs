@@ -13,7 +13,7 @@ fn kv_index_with(
 ) -> (Store, String, String, String) {
     use radix_common::address::AddressBech32Encoder;
     use radix_common::prelude::*;
-    use radixd_index_store::{kv_entry_value, nf_mint_order_key};
+    use radixd_index_store::{first_seen_order_key, kv_entry_value};
     let (store, _) = index(dir);
     let kv = node(EntityType::InternalKeyValueStore, 5);
     let (type_id, schema) = generate_full_schema_from_single_type::<u8, ScryptoCustomSchema>();
@@ -34,7 +34,7 @@ fn kv_index_with(
         let k = scrypto_encode(&n).unwrap();
         rows.put(
             Table::KvKeyOrder,
-            nf_mint_order_key(kv.as_bytes(), 20 + u64::from(n), 0, &k),
+            first_seen_order_key(kv.as_bytes(), 20 + u64::from(n), 0, &k),
             Vec::new(),
         );
         rows.put(
@@ -233,13 +233,13 @@ fn key_value_store_routes_refuse_as_the_gateway() {
 /// A stored key that does not decode is the index's fault: a 500, not a page that leaves it out.
 #[test]
 fn a_key_the_index_cannot_read_is_a_server_error() {
-    use radixd_index_store::{kv_entry_value, nf_mint_order_key};
+    use radixd_index_store::{first_seen_order_key, kv_entry_value};
     let dir = tempfile::tempdir().unwrap();
     let (store, store_address, _, _) = kv_index_with(dir.path(), |rows, kv| {
         let bad = [0xff_u8];
         rows.put(
             Table::KvKeyOrder,
-            nf_mint_order_key(kv.as_bytes(), 23, 0, &bad),
+            first_seen_order_key(kv.as_bytes(), 23, 0, &bad),
             Vec::new(),
         );
         rows.put(

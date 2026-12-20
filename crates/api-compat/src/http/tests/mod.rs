@@ -341,7 +341,7 @@ fn metadata_index_with(
     use radix_common::address::AddressBech32Encoder;
     use radix_common::prelude::*;
     use radix_engine_interface::object_modules::metadata::MetadataValue;
-    use radixd_index_store::{kv_entry_value, nf_mint_order_key};
+    use radixd_index_store::{first_seen_order_key, kv_entry_value};
     let (store, _) = index(dir);
     let account = node(EntityType::GlobalAccount, 7);
     let late = node(EntityType::GlobalAccount, 8);
@@ -357,7 +357,7 @@ fn metadata_index_with(
         let k = scrypto_encode(&name.to_string()).unwrap();
         rows.put(
             Table::MetadataKeyOrder,
-            nf_mint_order_key(account.as_bytes(), version, 0, &k),
+            first_seen_order_key(account.as_bytes(), version, 0, &k),
             Vec::new(),
         );
         let value = scrypto_encode(&MetadataValue::String(text.into())).unwrap();

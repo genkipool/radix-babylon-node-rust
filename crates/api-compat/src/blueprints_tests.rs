@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used, reason = "test")]
 
 use radix_common::prelude::*;
-use radixd_index_store::{Batch, Store, Table, package_blueprint_touch_key};
+use radixd_index_store::{Batch, Store, Table, package_touch_key};
 
 use super::blueprint_order;
 
@@ -25,7 +25,7 @@ fn a_later_write_moves_a_blueprint_first_and_earlier_versions_keep_their_order()
     ] {
         rows.put(
             Table::PackageBlueprintTouch,
-            package_blueprint_touch_key(p.as_bytes(), version, place),
+            package_touch_key(p.as_bytes(), version, place),
             bp(name),
         );
     }

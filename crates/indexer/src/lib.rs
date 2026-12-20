@@ -19,8 +19,8 @@ use radix_common::prelude::*;
 use radixd_index_store::kv_entry_value;
 use radixd_index_store::{
     Batch, CREATION_ORDER_UNKNOWN, SUPPLY_FROM_GENESIS, Store, Table, blueprint_type_key,
-    decode_nf_entry, entity_vault_value, nf_data_key, nf_data_value, nf_entry_value,
-    nf_location_value, nf_mint_order_key, nf_mint_value, nf_order_key, nf_order_value,
+    decode_nf_entry, entity_vault_value, first_seen_order_key, first_seen_value, map_entry_key,
+    nf_data_value, nf_entry_value, nf_location_value, nf_order_key, nf_order_value,
     vault_balance_value, vault_history_key,
 };
 use radixd_ingest::{

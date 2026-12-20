@@ -9,7 +9,7 @@
 use std::collections::BTreeSet;
 
 use radix_common::prelude::NodeId;
-use radixd_index_store::{Store, Table, package_blueprint_touch_key};
+use radixd_index_store::{Store, Table, package_touch_key};
 use radixd_ingest::{
     PACKAGE_ORIGINAL_CODE_PARTITION, PACKAGE_VM_TYPE_PARTITION, code_hash_of_key, code_touches,
     original_code,
@@ -58,7 +58,7 @@ pub(crate) fn touch_rows(
         .map(|(place, hash)| {
             (
                 Table::PackageCodeTouch,
-                package_blueprint_touch_key(package.as_bytes(), version, place),
+                package_touch_key(package.as_bytes(), version, place),
                 [&hash[..], &[0]].concat(),
             )
         })

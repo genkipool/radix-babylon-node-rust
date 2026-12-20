@@ -39,45 +39,48 @@ pub fn decode_nf_location(value: &[u8]) -> Option<(u64, Option<[u8; 30]>)> {
     Some((u64::from_be_bytes(*version), vault))
 }
 
-/// An `nf_mint` value: minted at `version`, `place` among that transaction's mints.
+/// A first-sighting value: first seen at `version`, `place` among that transaction's (the `NfMint`,
+/// `KvKey`, `MetadataKey`, account rule and locker first-seen rows).
 #[must_use]
-pub fn nf_mint_value(version: u64, place: u32) -> Vec<u8> {
+pub fn first_seen_value(version: u64, place: u32) -> Vec<u8> {
     [&version.to_be_bytes()[..], &place.to_be_bytes()].concat()
 }
 
-/// An `nf_mint` value back into (version, place); `None` when malformed.
+/// A first-sighting value back into (version, place); `None` when malformed.
 #[must_use]
-pub fn decode_nf_mint(value: &[u8]) -> Option<(u64, u32)> {
+pub fn decode_first_seen(value: &[u8]) -> Option<(u64, u32)> {
     let (version, place) = value.split_first_chunk::<8>()?;
     let place: [u8; 4] = place.try_into().ok()?;
     Some((u64::from_be_bytes(*version), u32::from_be_bytes(place)))
 }
 
-/// An `nf_mint_order` key: the resource ‖ the mint version ‖ the place ‖ the id.
+/// A first-sighting order key: the owner (resource, store or entity) ‖ the version it was first
+/// seen at ‖ the place ‖ the key or id (`NfMintOrder`, `KvKeyOrder`, `MetadataKeyOrder`, …).
 #[must_use]
-pub fn nf_mint_order_key(resource: &[u8], version: u64, place: u32, id: &[u8]) -> Vec<u8> {
-    [resource, &version.to_be_bytes(), &place.to_be_bytes(), id].concat()
+pub fn first_seen_order_key(owner: &[u8], version: u64, place: u32, key: &[u8]) -> Vec<u8> {
+    [owner, &version.to_be_bytes(), &place.to_be_bytes(), key].concat()
 }
 
-/// An `nf_mint_order` key back into (resource, version, place, id); `None` when malformed.
+/// A first-sighting order key back into (owner, version, place, key); `None` when malformed.
 #[must_use]
-pub fn decode_nf_mint_order_key(key: &[u8]) -> Option<([u8; 30], u64, u32, &[u8])> {
-    let (resource, rest) = key.split_first_chunk::<30>()?;
+pub fn decode_first_seen_order_key(key: &[u8]) -> Option<([u8; 30], u64, u32, &[u8])> {
+    let (owner, rest) = key.split_first_chunk::<30>()?;
     let (version, rest) = rest.split_first_chunk::<8>()?;
-    let (place, id) = rest.split_first_chunk::<4>()?;
+    let (place, entry) = rest.split_first_chunk::<4>()?;
     Some((
-        *resource,
+        *owner,
         u64::from_be_bytes(*version),
         u32::from_be_bytes(*place),
-        id,
+        entry,
     ))
 }
 
-/// An `nf_data` key: the resource ‖ the id ‖ the version the data was written at (ids are
-/// prefix-free SBOR, so one id's rows never mix with another's).
+/// A versioned map entry key: the node ‖ the entry's key ‖ the version it was written at
+/// (`NfData`, `KvEntry`, `MetadataEntry`, the account rule entries). Keys are prefix-free SBOR,
+/// so one key's rows never mix with another's.
 #[must_use]
-pub fn nf_data_key(resource: &[u8], id: &[u8], version: u64) -> Vec<u8> {
-    [resource, id, &version.to_be_bytes()].concat()
+pub fn map_entry_key(node: &[u8], key: &[u8], version: u64) -> Vec<u8> {
+    [node, key, &version.to_be_bytes()].concat()
 }
 
 /// An `nf_data` value: the payload, or `None` when the entry was emptied.
@@ -121,7 +124,7 @@ pub fn decode_kv_entry(bytes: &[u8]) -> Option<(Option<&[u8]>, bool)> {
 /// A `package_blueprint_touch` or `package_code_touch` key: the package ‖ the state version ‖
 /// the place.
 #[must_use]
-pub fn package_blueprint_touch_key(package: &[u8], version: u64, place: u32) -> Vec<u8> {
+pub fn package_touch_key(package: &[u8], version: u64, place: u32) -> Vec<u8> {
     [
         package,
         &version.to_be_bytes()[..],
@@ -142,8 +145,8 @@ pub fn blueprint_type_key(package: &[u8], blueprint: &str, type_name: &str) -> V
 /// be wrong) and entity details read the supply from the resource's own state.
 pub const SUPPLY_FROM_GENESIS: &[u8] = b"supply_from_genesis";
 
-/// A mint whose receipt is not there to tell its place among that transaction's mints.
-pub const MINT_PLACE_UNKNOWN: u32 = u32::MAX;
+/// A first sighting whose receipt is not there to tell its place among that transaction's.
+pub const PLACE_UNKNOWN: u32 = u32::MAX;
 
 /// A vault created in a transaction whose receipt is not there to tell its place.
 pub const CREATION_ORDER_UNKNOWN: u32 = u32::MAX;

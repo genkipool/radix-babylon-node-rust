@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used, reason = "test")]
 
 use radix_common::prelude::*;
-use radixd_index_store::{Store, Table, kv_entry_value, nf_mint_value, vault_balance_value};
+use radixd_index_store::{Store, Table, first_seen_value, kv_entry_value, vault_balance_value};
 use radixd_ingest::LockerClaim;
 
 use super::{claim_rows, write_lockers};
@@ -45,8 +45,12 @@ fn each_entry_gets_its_stores_vaults_and_last_touches() {
         (&r2, &v2, 200, 3, 200, 200),
     ] {
         let store_key = [kv.as_bytes(), &key(r)[..]].concat();
-        out.push((Table::KvKey, store_key.clone(), nf_mint_value(first, place)))
-            .unwrap();
+        out.push((
+            Table::KvKey,
+            store_key.clone(),
+            first_seen_value(first, place),
+        ))
+        .unwrap();
         out.push((
             Table::KvEntry,
             [&store_key[..], &written.to_be_bytes()].concat(),
@@ -65,7 +69,7 @@ fn each_entry_gets_its_stores_vaults_and_last_touches() {
     out.push((
         Table::KvKey,
         [other.as_bytes(), &key(&r1)[..]].concat(),
-        nf_mint_value(50, 0),
+        first_seen_value(50, 0),
     ))
     .unwrap();
     out.flush().unwrap();

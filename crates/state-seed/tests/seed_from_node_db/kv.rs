@@ -294,17 +294,17 @@ fn key_value_entries_counts_and_types_are_seeded() {
     for n in [1, 2] {
         assert_eq!(
             store.lookup(Table::KvKey, &[kv.as_bytes(), &key(n)[..]].concat()),
-            Ok(Some(radixd_index_store::nf_mint_value(
+            Ok(Some(radixd_index_store::first_seen_value(
                 leaf,
-                radixd_index_store::MINT_PLACE_UNKNOWN
+                radixd_index_store::PLACE_UNKNOWN
             )))
         );
     }
     // No receipt creates them: ordered by their hash.
-    let unknown = radixd_index_store::MINT_PLACE_UNKNOWN;
+    let unknown = radixd_index_store::PLACE_UNKNOWN;
     let mut order: Vec<Vec<u8>> = [1, 2]
         .map(|n| {
-            radixd_index_store::nf_mint_order_key(
+            radixd_index_store::first_seen_order_key(
                 kv.as_bytes(),
                 leaf,
                 radixd_ingest::storage_order_place(unknown, unknown, &key(n)),

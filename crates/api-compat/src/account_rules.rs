@@ -23,7 +23,7 @@ use radix_common::data::scrypto::scrypto_decode;
 use radix_common::prelude::{NodeId, ResourceAddress};
 use radix_engine_interface::blueprints::account::ResourcePreference;
 use radix_engine_interface::blueprints::resource::ResourceOrNonFungible;
-use radixd_index_store::{Store, Table, decode_kv_entry, decode_nf_mint_order_key};
+use radixd_index_store::{Store, Table, decode_first_seen_order_key, decode_kv_entry};
 use serde::Serialize;
 
 use crate::model::LedgerState;
@@ -88,7 +88,8 @@ pub(crate) fn rules_at(
             if skip.as_ref() == Some(row) {
                 continue;
             }
-            let (_, version, _, key) = decode_nf_mint_order_key(row).ok_or(DataError::Malformed)?;
+            let (_, version, _, key) =
+                decode_first_seen_order_key(row).ok_or(DataError::Malformed)?;
             if !seen.insert(key.to_vec()) {
                 continue;
             }

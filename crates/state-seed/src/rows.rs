@@ -3,8 +3,8 @@ use std::time::Instant;
 
 use radix_common::prelude::{NodeId, ScopedTypeId, scrypto_encode};
 use radixd_index_store::{
-    MINT_PLACE_UNKNOWN, Store, Table, blueprint_type_key, nf_data_key, nf_data_value,
-    nf_entry_value, nf_location_value, nf_mint_value, nf_order_key, nf_order_value, substate_key,
+    PLACE_UNKNOWN, Store, Table, blueprint_type_key, first_seen_value, map_entry_key,
+    nf_data_value, nf_entry_value, nf_location_value, nf_order_key, nf_order_value, substate_key,
 };
 use radixd_ingest::vault_id_changes;
 
@@ -212,14 +212,14 @@ pub(super) fn data_rows(
     // write; earlier values are not in the node's state.
     out.push((
         Table::NfData,
-        nf_data_key(resource.as_bytes(), &id, leaf),
+        map_entry_key(resource.as_bytes(), &id, leaf),
         nf_data_value(payload.as_deref()),
     ))?;
     report.nf_minted += 1;
     out.push((
         Table::NfMint,
         key.clone(),
-        nf_mint_value(leaf, MINT_PLACE_UNKNOWN),
+        first_seen_value(leaf, PLACE_UNKNOWN),
     ))?;
     if burned {
         report.nf_burned += 1;

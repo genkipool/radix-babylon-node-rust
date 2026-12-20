@@ -45,9 +45,8 @@ fn each_transaction_s_blueprint_writes_are_kept_in_the_gateway_s_order() {
             ),
         ],
     );
-    let touch = |v: u64, place: u32| {
-        radixd_index_store::package_blueprint_touch_key(package.as_bytes(), v, place)
-    };
+    let touch =
+        |v: u64, place: u32| radixd_index_store::package_touch_key(package.as_bytes(), v, place);
     assert_eq!(
         store
             .scan_prefix(Table::PackageBlueprintTouch, package.as_bytes())
@@ -142,7 +141,7 @@ fn each_transaction_s_code_writes_and_each_code_once_are_kept() {
         ],
     );
     let touch = |n: &NodeId, v: u64, place: u32| {
-        radixd_index_store::package_blueprint_touch_key(n.as_bytes(), v, place)
+        radixd_index_store::package_touch_key(n.as_bytes(), v, place)
     };
     let hash = |b: u8, deleted: u8| [&[b; 32][..], &[deleted]].concat();
     assert_eq!(

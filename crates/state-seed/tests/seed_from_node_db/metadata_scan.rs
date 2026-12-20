@@ -35,7 +35,7 @@ fn entries_created_before_their_leaf_are_read_back_to_their_creation() {
                 &[entity.as_bytes(), &key(name)[..]].concat(),
             )
             .unwrap()
-            .and_then(|v| radixd_index_store::decode_nf_mint(&v))
+            .and_then(|v| radixd_index_store::decode_first_seen(&v))
     };
     assert_eq!(first(&xrd, "symbol"), Some((1, 0)));
     assert_eq!(first(&component, "old"), Some((1, 1)));
@@ -64,7 +64,7 @@ fn a_receipt_read_back_that_writes_entries_no_longer_live_closes_only_the_pendin
             &[account.as_bytes(), &key("name")[..]].concat(),
         )
         .unwrap()
-        .and_then(|v| radixd_index_store::decode_nf_mint(&v));
+        .and_then(|v| radixd_index_store::decode_first_seen(&v));
     assert_eq!(first, Some((1, 1)));
     let name = metadata_rows(&store, &account)
         .into_iter()

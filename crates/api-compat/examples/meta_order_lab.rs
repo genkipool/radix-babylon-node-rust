@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 use radix_common::address::{AddressBech32Decoder, AddressBech32Encoder};
 use radix_common::network::NetworkDefinition;
 use radixd_index_store::{
-    MINT_PLACE_UNKNOWN, Store, Table, decode_nf_mint, decode_nf_mint_order_key,
+    PLACE_UNKNOWN, Store, Table, decode_first_seen, decode_first_seen_order_key,
 };
 
 /// A metadata key's name: the key is the name's SBOR string (`5c` when present, `0c`, LEB128
@@ -50,7 +50,7 @@ fn main() -> Result<(), String> {
             .scan_prefix(Table::MetadataKey, &[])
             .map_err(|e| format!("{e:?}"))?
             .into_iter()
-            .filter(|(_, v)| decode_nf_mint(v).is_some_and(|(_, p)| p == MINT_PLACE_UNKNOWN))
+            .filter(|(_, v)| decode_first_seen(v).is_some_and(|(_, p)| p == PLACE_UNKNOWN))
             .filter_map(|(k, _)| k.get(..30).map(<[u8]>::to_vec))
             .collect()
     };
@@ -61,13 +61,13 @@ fn main() -> Result<(), String> {
             .map_err(|e| format!("{e:?}"))?;
         for (row, _) in rows {
             let (_, first, place, key) =
-                decode_nf_mint_order_key(&row).ok_or("a malformed order row")?;
+                decode_first_seen_order_key(&row).ok_or("a malformed order row")?;
             let stored = store
                 .lookup(Table::MetadataKey, &[&entity[..], key].concat())
                 .map_err(|e| format!("{e:?}"))?
-                .and_then(|v| decode_nf_mint(&v));
+                .and_then(|v| decode_first_seen(&v));
             let known = match stored {
-                Some((_, p)) if p != MINT_PLACE_UNKNOWN => "known",
+                Some((_, p)) if p != PLACE_UNKNOWN => "known",
                 _ => "unknown",
             };
             println!("{address}\t{}\t{first}\t{place}\t{known}", name(key));

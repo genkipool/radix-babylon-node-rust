@@ -138,14 +138,14 @@ fn the_metadata_route_refuses_as_the_gateway() {
 #[test]
 fn a_metadata_value_the_index_cannot_read_is_a_server_error() {
     use radix_common::prelude::scrypto_encode;
-    use radixd_index_store::{kv_entry_value, nf_mint_order_key};
+    use radixd_index_store::{first_seen_order_key, kv_entry_value};
     let account = node(EntityType::GlobalAccount, 7);
     let dir = tempfile::tempdir().unwrap();
     let (store, [address, ..]) = metadata_index_with(dir.path(), |rows| {
         let key = scrypto_encode(&"bad".to_string()).unwrap();
         rows.put(
             Table::MetadataKeyOrder,
-            nf_mint_order_key(account.as_bytes(), 23, 0, &key),
+            first_seen_order_key(account.as_bytes(), 23, 0, &key),
             Vec::new(),
         );
         rows.put(

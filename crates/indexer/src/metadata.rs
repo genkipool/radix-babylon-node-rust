@@ -5,7 +5,7 @@
 
 use radix_common::prelude::NodeId;
 use radixd_index_store::{
-    Batch, MINT_PLACE_UNKNOWN, Table, kv_entry_value, nf_mint_order_key, nf_mint_value,
+    Batch, PLACE_UNKNOWN, Table, first_seen_order_key, first_seen_value, kv_entry_value,
 };
 use radixd_ingest::{global_entities_created, metadata_writes, storage_order_place};
 use radixd_ledger_types::LedgerTransactionReceipt;
@@ -40,14 +40,14 @@ pub(super) fn index_metadata(
             batch.put(
                 Table::MetadataKey,
                 entity_key.clone(),
-                nf_mint_value(version, place),
+                first_seen_value(version, place),
             );
             // The Gateway lists the keys one transaction defines by their storage hash (measured
             // on mainnet), not in the receipt's order.
-            let hashed = storage_order_place(MINT_PLACE_UNKNOWN, MINT_PLACE_UNKNOWN, &write.key);
+            let hashed = storage_order_place(PLACE_UNKNOWN, PLACE_UNKNOWN, &write.key);
             batch.put(
                 Table::MetadataKeyOrder,
-                nf_mint_order_key(write.entity.as_bytes(), version, hashed, &write.key),
+                first_seen_order_key(write.entity.as_bytes(), version, hashed, &write.key),
                 Vec::new(),
             );
             entries.meta_keys.insert(entity_key);

@@ -22,7 +22,7 @@ use radix_common::address::AddressBech32Encoder;
 use radix_common::data::scrypto::scrypto_decode;
 use radix_common::prelude::{GenericSubstitution, LocalTypeId, NodeId, VersionedScryptoSchema};
 use radixd_index_store::{
-    Seeker, Store, StoreError, Table, decode_kv_entry, decode_nf_mint_order_key,
+    Seeker, Store, StoreError, Table, decode_first_seen_order_key, decode_kv_entry,
 };
 
 use crate::model::{KeyValueStoreDataItem, KeyValueStoreKeyItem, ScryptoSborValue};
@@ -246,7 +246,7 @@ pub(crate) fn definitions_page<T>(
             }
             read += 1;
             let is_last = read == read_limit;
-            let (_, _, _, key) = decode_nf_mint_order_key(&row).ok_or(DataError::Malformed)?;
+            let (_, _, _, key) = decode_first_seen_order_key(&row).ok_or(DataError::Malformed)?;
             let past_node = row.get(prefix.len()..).ok_or(DataError::Malformed)?;
             // A key first written after `at` has no entry then: not a row of the page.
             if let Some((written, value, locked)) = entry_with(&mut seeker, node, key, at)?

@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use radixd_index_store::{MINT_PLACE_UNKNOWN, nf_mint_order_key, nf_mint_value};
+use radixd_index_store::{PLACE_UNKNOWN, first_seen_order_key, first_seen_value};
 use radixd_ingest::storage_order_place;
 use radixd_ledger_types::LedgerTransactionReceipt;
 
@@ -58,25 +58,25 @@ pub(super) fn write_entry(
         }
         None => {
             tally.first_seen_unknown += 1;
-            (last, MINT_PLACE_UNKNOWN)
+            (last, PLACE_UNKNOWN)
         }
     };
     let (node, item) = key.split_at_checked(30).ok_or_else(|| {
         SeedFailure::NodeLayout(format!("a {:?} key is not a node and a key", of.key))
     })?;
-    out.push((of.key, key.to_vec(), nf_mint_value(first, place)))?;
+    out.push((of.key, key.to_vec(), first_seen_value(first, place)))?;
     out.push((
         of.order,
-        nf_mint_order_key(
+        first_seen_order_key(
             node,
             first,
             storage_order_place(
                 if of.metadata_rules {
-                    MINT_PLACE_UNKNOWN
+                    PLACE_UNKNOWN
                 } else {
                     place
                 },
-                MINT_PLACE_UNKNOWN,
+                PLACE_UNKNOWN,
                 item,
             ),
             item,

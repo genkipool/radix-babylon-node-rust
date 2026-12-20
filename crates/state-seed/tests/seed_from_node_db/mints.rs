@@ -57,7 +57,7 @@ fn seeded_mints(history: &History) -> (Vec<(u64, u32, u64, u64)>, radixd_state_s
         .into_iter()
         .map(|(key, count)| {
             let (_, version, place, id) =
-                radixd_index_store::decode_nf_mint_order_key(&key).unwrap();
+                radixd_index_store::decode_first_seen_order_key(&key).unwrap();
             let n = [1, 9].into_iter().find(|n| id_key(*n) == id).unwrap();
             (
                 version,
@@ -105,8 +105,8 @@ fn seeded_mints(history: &History) -> (Vec<(u64, u32, u64, u64)>, radixd_state_s
     for (version, place, n, _) in &order {
         let key = [badge.as_bytes(), &id_key(*n)[..]].concat();
         let row = store.lookup(Table::NfMint, &key).unwrap().unwrap();
-        let (minted, known) = radixd_index_store::decode_nf_mint(&row).unwrap();
-        let unknown = radixd_index_store::MINT_PLACE_UNKNOWN;
+        let (minted, known) = radixd_index_store::decode_first_seen(&row).unwrap();
+        let unknown = radixd_index_store::PLACE_UNKNOWN;
         assert_eq!(
             (
                 minted,
@@ -120,7 +120,7 @@ fn seeded_mints(history: &History) -> (Vec<(u64, u32, u64, u64)>, radixd_state_s
 
 #[test]
 fn a_mint_is_dated_by_its_receipt_or_read_back_to_it_and_counted_in_order() {
-    let unknown = radixd_index_store::MINT_PLACE_UNKNOWN;
+    let unknown = radixd_index_store::PLACE_UNKNOWN;
     let history = |minted_at, burned_at, pruned_below| History {
         pruned_below,
         burned_at,

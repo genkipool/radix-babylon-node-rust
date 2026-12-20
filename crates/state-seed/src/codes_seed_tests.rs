@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used, reason = "test")]
 
 use radix_common::prelude::*;
-use radixd_index_store::{Table, package_blueprint_touch_key};
+use radixd_index_store::{Table, package_touch_key};
 use radixd_ledger_types::{
     ByPartition, BySubstate, LedgerStateChanges, LedgerTransactionOutcome,
     LedgerTransactionReceipt, SubstateChangeAction,
@@ -57,7 +57,7 @@ fn a_receipt_gives_the_places_and_what_it_does_not_name_follows() {
     let row = |place, b: u8| {
         (
             Table::PackageCodeTouch,
-            package_blueprint_touch_key(p.as_bytes(), 7, place),
+            package_touch_key(p.as_bytes(), 7, place),
             [&[b; 32][..], &[0]].concat(),
         )
     };

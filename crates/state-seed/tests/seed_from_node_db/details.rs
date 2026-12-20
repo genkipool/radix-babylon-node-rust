@@ -61,7 +61,7 @@ fn details_substates_are_seeded_as_stored_at_their_leaf() {
             .scan_prefix(Table::PackageCodeTouch, package.as_bytes())
             .unwrap(),
         [(
-            radixd_index_store::package_blueprint_touch_key(package.as_bytes(), 2, 0),
+            radixd_index_store::package_touch_key(package.as_bytes(), 2, 0),
             [&hash(&code).0[..], &[0]].concat()
         )]
     );
@@ -97,8 +97,7 @@ fn details_substates_are_seeded_as_stored_at_their_leaf() {
             .is_empty()
     );
     // Their leaf's receipt does not name them (a rewrite): in key order, and counted.
-    let touch =
-        |place| radixd_index_store::package_blueprint_touch_key(package.as_bytes(), 2, place);
+    let touch = |place| radixd_index_store::package_touch_key(package.as_bytes(), 2, place);
     assert_eq!(
         store
             .scan_prefix(Table::PackageBlueprintTouch, package.as_bytes())

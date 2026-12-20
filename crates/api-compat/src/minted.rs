@@ -14,7 +14,7 @@
 use radix_common::data::scrypto::scrypto_decode;
 use radix_common::prelude::NonFungibleLocalId;
 use radix_common::types::NodeId;
-use radixd_index_store::{Store, Table, decode_nf_mint_order_key};
+use radixd_index_store::{Store, Table, decode_first_seen_order_key};
 
 use crate::fungibles::FungiblesError;
 
@@ -70,7 +70,7 @@ pub(crate) fn minted_page(
     let mut next = None;
     for (key, _) in rows {
         let bad = || FungiblesError::BadRow(hex::encode(&key));
-        let (owner, minted_at, _, id) = decode_nf_mint_order_key(&key).ok_or_else(bad)?;
+        let (owner, minted_at, _, id) = decode_first_seen_order_key(&key).ok_or_else(bad)?;
         if owner != resource.0 || minted_at > version {
             break;
         }

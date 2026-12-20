@@ -5,7 +5,7 @@ use super::*;
 fn mints_index(dir: &std::path::Path) -> Store {
     use radix_common::data::scrypto::model::NonFungibleLocalId;
     use radix_common::data::scrypto::scrypto_encode;
-    use radixd_index_store::nf_mint_order_key;
+    use radixd_index_store::first_seen_order_key;
     let (store, _) = index(dir);
     let nft = node(EntityType::GlobalNonFungibleResourceManager, 5);
     let mut rows = Batch::new(51, 51);
@@ -14,7 +14,7 @@ fn mints_index(dir: &std::path::Path) -> Store {
     {
         rows.put(
             Table::NfMintOrder,
-            nf_mint_order_key(
+            first_seen_order_key(
                 nft.as_bytes(),
                 version,
                 place,
@@ -126,7 +126,7 @@ fn the_ids_route_refuses_as_the_gateway_refuses() {
 fn data_answers_with_the_id_type_and_refuses_as_the_gateway_refuses() {
     use radix_common::address::AddressBech32Encoder;
     use radix_common::prelude::*;
-    use radixd_index_store::{MINT_PLACE_UNKNOWN, nf_data_key, nf_data_value, nf_mint_value};
+    use radixd_index_store::{PLACE_UNKNOWN, first_seen_value, map_entry_key, nf_data_value};
     #[derive(ScryptoSbor)]
     struct Badge {
         level: u8,
@@ -152,16 +152,16 @@ fn data_answers_with_the_id_type_and_refuses_as_the_gateway_refuses() {
         [nft.as_bytes(), &hash.0.0[..]].concat(),
         scrypto_encode(&schema).unwrap(),
     );
-    for (n, version, place) in [(1, 20, 0), (7, 48, MINT_PLACE_UNKNOWN)] {
+    for (n, version, place) in [(1, 20, 0), (7, 48, PLACE_UNKNOWN)] {
         let id = scrypto_encode(&NonFungibleLocalId::integer(n)).unwrap();
         rows.put(
             Table::NfMint,
             [nft.as_bytes(), &id[..]].concat(),
-            nf_mint_value(version, place),
+            first_seen_value(version, place),
         );
         rows.put(
             Table::NfData,
-            nf_data_key(nft.as_bytes(), &id, version),
+            map_entry_key(nft.as_bytes(), &id, version),
             nf_data_value(Some(&scrypto_encode(&Badge { level: 3 }).unwrap())),
         );
     }

@@ -127,7 +127,7 @@ fn a_lockers_claims_are_seeded_with_their_stores_vaults() {
             [
                 &pair[..],
                 &leaf.to_be_bytes(),
-                &radixd_index_store::MINT_PLACE_UNKNOWN.to_be_bytes()
+                &radixd_index_store::PLACE_UNKNOWN.to_be_bytes()
             ]
             .concat(),
             [resource.as_bytes(), vault.as_bytes()].concat()

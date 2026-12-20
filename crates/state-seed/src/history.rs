@@ -2,8 +2,8 @@ use std::collections::BTreeMap;
 
 use radix_common::prelude::NodeId;
 use radixd_index_store::{
-    MINT_PLACE_UNKNOWN, Store, Table, decode_entity_vault, decode_nf_mint, decode_vault_balance,
-    entity_vault_value, nf_mint_order_key, vault_history_key,
+    PLACE_UNKNOWN, Store, Table, decode_entity_vault, decode_first_seen, decode_vault_balance,
+    entity_vault_value, first_seen_order_key, vault_history_key,
 };
 use radixd_ingest::{storage_order_place, vault_creation_order};
 
@@ -22,7 +22,7 @@ pub(super) fn write_mint_order(store: &Store) -> Result<(), SeedFailure> {
     let mut mints: Vec<(u64, u32, Vec<u8>)> = Vec::new();
     for piece in pieces(store, Table::NfMint) {
         for (key, value) in piece? {
-            let (version, place) = decode_nf_mint(&value)
+            let (version, place) = decode_first_seen(&value)
                 .ok_or_else(|| SeedFailure::NodeLayout("a malformed nf_mint value".into()))?;
             let (resource, id) = key
                 .split_first_chunk::<30>()
@@ -54,17 +54,17 @@ fn push_mint_order(
     mints.sort_by_cached_key(|(version, place, id)| {
         (
             *version,
-            storage_order_place(*place, MINT_PLACE_UNKNOWN, id),
+            storage_order_place(*place, PLACE_UNKNOWN, id),
             id.clone(),
         )
     });
     for (count, (version, place, id)) in (1u64..).zip(mints.drain(..)) {
         out.push((
             Table::NfMintOrder,
-            nf_mint_order_key(
+            first_seen_order_key(
                 resource,
                 version,
-                storage_order_place(place, MINT_PLACE_UNKNOWN, &id),
+                storage_order_place(place, PLACE_UNKNOWN, &id),
                 &id,
             ),
             count.to_be_bytes().to_vec(),

@@ -207,11 +207,11 @@ fn index_mints(
         batch.put(
             Table::NfMint,
             [resource.as_bytes(), &key[..]].concat(),
-            nf_mint_value(version, place),
+            first_seen_value(version, place),
         );
         batch.put(
             Table::NfMintOrder,
-            nf_mint_order_key(resource.as_bytes(), version, place, &key),
+            first_seen_order_key(resource.as_bytes(), version, place, &key),
             count.to_be_bytes().to_vec(),
         );
     }
@@ -240,11 +240,11 @@ fn index_kv(
             batch.put(
                 Table::KvKey,
                 store_key.clone(),
-                nf_mint_value(version, place),
+                first_seen_value(version, place),
             );
             batch.put(
                 Table::KvKeyOrder,
-                nf_mint_order_key(write.store.as_bytes(), version, place, &write.key),
+                first_seen_order_key(write.store.as_bytes(), version, place, &write.key),
                 Vec::new(),
             );
             entries.kv_keys.insert(store_key);
@@ -294,7 +294,7 @@ fn index_data(
     {
         batch.put(
             Table::NfData,
-            nf_data_key(resource.as_bytes(), &id, version),
+            map_entry_key(resource.as_bytes(), &id, version),
             nf_data_value(payload.as_deref()),
         );
     }

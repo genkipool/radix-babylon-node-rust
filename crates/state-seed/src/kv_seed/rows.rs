@@ -2,7 +2,7 @@
 //! holding a value.
 
 use radix_common::prelude::NodeId;
-use radixd_index_store::{MINT_PLACE_UNKNOWN, kv_entry_value, nf_mint_value};
+use radixd_index_store::{PLACE_UNKNOWN, first_seen_value, kv_entry_value};
 use radixd_ingest::AUTHORIZED_DEPOSITORS_PARTITION;
 
 use super::Dated;
@@ -40,7 +40,7 @@ pub(super) fn entry_rows(
         of.key,
         [store.as_bytes(), &key[..]].concat(),
         [
-            nf_mint_value(leaf, MINT_PLACE_UNKNOWN),
+            first_seen_value(leaf, PLACE_UNKNOWN),
             kv_entry_value(value.as_deref(), locked),
         ]
         .concat(),

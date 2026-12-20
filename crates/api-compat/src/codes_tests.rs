@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used, reason = "test")]
 
 use radix_common::prelude::*;
-use radixd_index_store::{Batch, Store, Table, package_blueprint_touch_key, substate_key};
+use radixd_index_store::{Batch, Store, Table, package_touch_key, substate_key};
 
 use super::{code_order, codes_page};
 use crate::model::LedgerState;
@@ -36,7 +36,7 @@ fn store_with(touches: &[(NodeId, u64, u32, u8, bool)]) -> (tempfile::TempDir, S
     for &(p, version, place, b, deleted) in touches {
         rows.put(
             Table::PackageCodeTouch,
-            package_blueprint_touch_key(p.as_bytes(), version, place),
+            package_touch_key(p.as_bytes(), version, place),
             [&[b; 32][..], &[u8::from(deleted)]].concat(),
         );
         let key = scrypto_encode(&Hash([b; 32])).unwrap();

@@ -4,7 +4,7 @@
 //! transaction's writes, in the order table read newest first; each entry after each write;
 //! and each entry's last write.
 
-use radixd_index_store::{Batch, Table, kv_entry_value, nf_mint_order_key, nf_mint_value};
+use radixd_index_store::{Batch, Table, first_seen_order_key, first_seen_value, kv_entry_value};
 use radixd_ingest::{AUTHORIZED_DEPOSITORS_PARTITION, account_rule_writes};
 use radixd_ledger_types::LedgerTransactionReceipt;
 
@@ -39,10 +39,10 @@ pub(super) fn index_account_rules(
         let (last, order, entry) = tables(write.partition);
         let account = write.account.as_bytes();
         let key = [account, &write.key[..]].concat();
-        batch.put(last, key.clone(), nf_mint_value(version, place));
+        batch.put(last, key.clone(), first_seen_value(version, place));
         batch.put(
             order,
-            nf_mint_order_key(account, version, place, &write.key),
+            first_seen_order_key(account, version, place, &write.key),
             Vec::new(),
         );
         batch.put(

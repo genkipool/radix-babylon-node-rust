@@ -2,7 +2,9 @@
 
 use radix_common::prelude::*;
 use radix_engine_interface::blueprints::account::ResourcePreference;
-use radixd_index_store::{Store, Table, decode_kv_entry, decode_nf_mint, decode_nf_mint_order_key};
+use radixd_index_store::{
+    Store, Table, decode_first_seen, decode_first_seen_order_key, decode_kv_entry,
+};
 use radixd_ingest::{AUTHORIZED_DEPOSITORS_PARTITION, Ancestry, RESOURCE_PREFERENCES_PARTITION};
 use radixd_ledger_types::SubstateChangeAction::{Create, Delete, Update};
 use radixd_ledger_types::{
@@ -81,7 +83,7 @@ fn order(store: &Store, table: Table, account: &NodeId) -> Vec<(u64, u32, Vec<u8
         .unwrap()
         .into_iter()
         .map(|(k, _)| {
-            let (_, version, place, key) = decode_nf_mint_order_key(&k).unwrap();
+            let (_, version, place, key) = decode_first_seen_order_key(&k).unwrap();
             (version, place, key.to_vec())
         })
         .collect()
@@ -180,7 +182,7 @@ fn every_write_is_ordered_kept_with_its_entry_and_dated() {
             .lookup(table, &[account.as_bytes(), &key[..]].concat())
             .unwrap()
             .unwrap();
-        decode_nf_mint(&row).unwrap()
+        decode_first_seen(&row).unwrap()
     };
     assert_eq!(last(Table::ResourcePreference, resource(2)), (11, 0));
     assert_eq!(last(Table::AuthorizedDepositor, resource(4)), (10, 2));

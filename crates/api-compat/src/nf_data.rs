@@ -11,8 +11,8 @@ use radix_common::prelude::{
     GenericSubstitution, LocalTypeId, NodeId, SchemaHash, ScopedTypeId, VersionedScryptoSchema,
 };
 use radixd_index_store::{
-    MINT_PLACE_UNKNOWN, Store, StoreError, Table, blueprint_type_key, decode_nf_data,
-    decode_nf_mint, nf_data_key,
+    PLACE_UNKNOWN, Store, StoreError, Table, blueprint_type_key, decode_first_seen, decode_nf_data,
+    map_entry_key,
 };
 
 use radixd_ingest::storage_order_place;
@@ -143,10 +143,10 @@ pub(crate) fn read_data(
         else {
             continue;
         };
-        let (minted, place) = decode_nf_mint(&row).ok_or(DataError::Malformed)?;
+        let (minted, place) = decode_first_seen(&row).ok_or(DataError::Malformed)?;
         if minted > at {
             // An unverified mint version is its id's first known write, maybe after the mint.
-            if place == MINT_PLACE_UNKNOWN {
+            if place == PLACE_UNKNOWN {
                 return Err(DataError::Unknowable);
             }
             continue;
@@ -168,7 +168,7 @@ pub(crate) fn read_data(
             }
         };
         found.push((
-            (minted, storage_order_place(place, MINT_PLACE_UNKNOWN, &key)),
+            (minted, storage_order_place(place, PLACE_UNKNOWN, &key)),
             NonFungibleDataItem {
                 non_fungible_id: text.clone(),
                 is_burned: data.is_none(),
@@ -190,7 +190,7 @@ fn data_at(
 ) -> Result<(u64, Option<Vec<u8>>), DataError> {
     let prefix = [resource.as_bytes(), id].concat();
     let Some((key, value)) =
-        store.last_at_or_before(Table::NfData, &nf_data_key(resource.as_bytes(), id, at))?
+        store.last_at_or_before(Table::NfData, &map_entry_key(resource.as_bytes(), id, at))?
     else {
         return Err(DataError::Unknowable);
     };

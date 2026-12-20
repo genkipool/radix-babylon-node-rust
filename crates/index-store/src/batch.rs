@@ -2,12 +2,12 @@
 
 mod codec;
 pub use codec::{
-    CREATION_ORDER_UNKNOWN, MINT_PLACE_UNKNOWN, SUPPLY_FROM_GENESIS, blueprint_type_key,
-    decode_entity_vault, decode_kv_entry, decode_nf_data, decode_nf_entry, decode_nf_location,
-    decode_nf_mint, decode_nf_mint_order_key, decode_nf_order_value, decode_vault_balance,
-    entity_vault_value, kv_entry_value, nf_data_key, nf_data_value, nf_entry_value,
-    nf_location_value, nf_mint_order_key, nf_mint_value, nf_order_key, nf_order_value,
-    package_blueprint_touch_key, substate_key, vault_balance_value, vault_history_key,
+    CREATION_ORDER_UNKNOWN, PLACE_UNKNOWN, SUPPLY_FROM_GENESIS, blueprint_type_key,
+    decode_entity_vault, decode_first_seen, decode_first_seen_order_key, decode_kv_entry,
+    decode_nf_data, decode_nf_entry, decode_nf_location, decode_nf_order_value,
+    decode_vault_balance, entity_vault_value, first_seen_order_key, first_seen_value,
+    kv_entry_value, map_entry_key, nf_data_value, nf_entry_value, nf_location_value, nf_order_key,
+    nf_order_value, package_touch_key, substate_key, vault_balance_value, vault_history_key,
 };
 
 /// The tables (one RocksDB column family each).
@@ -62,16 +62,16 @@ pub enum Table {
     NfLocation,
     /// non-fungible resource (30) ‖ id (its SBOR) → the state version it was minted at (8,
     /// big-endian) ‖ its place among the ids that transaction minted, in the receipt's order
-    /// (4). See [`nf_mint_value`].
+    /// (4). See [`first_seen_value`].
     NfMint,
     /// non-fungible resource (30) ‖ mint version (8) ‖ place (4) ‖ id → how many ids the
     /// resource had minted with this one (8, big-endian): its ids in the Gateway's order
     /// (oldest first), and its total minted at any version (the last row at or before it).
-    /// See [`nf_mint_order_key`].
+    /// See [`first_seen_order_key`].
     NfMintOrder,
     /// non-fungible resource (30) ‖ id (its SBOR) ‖ state version (8, big-endian) → the id's
     /// data after that transaction: 1 ‖ its payload (SBOR with its prefix), or 0 when the
-    /// entry was emptied (burned). See [`nf_data_key`] and [`nf_data_value`].
+    /// entry was emptied (burned). See [`map_entry_key`] and [`nf_data_value`].
     NfData,
     /// node (30) ‖ schema hash (32) → the schema (`VersionedScryptoSchema` SBOR): the schemas
     /// nodes store, for the data types that name them.
@@ -87,7 +87,7 @@ pub enum Table {
     /// entry after that transaction. See [`kv_entry_value`].
     KvEntry,
     /// key-value store (30) ‖ key → the version the key was first seen at (8) ‖ its place among
-    /// that transaction's new keys (4); see [`MINT_PLACE_UNKNOWN`].
+    /// that transaction's new keys (4); see [`PLACE_UNKNOWN`].
     KvKey,
     /// key-value store (30) ‖ first seen (8) ‖ place (4) ‖ key → empty: the store's keys in the
     /// order they were first seen.
@@ -122,7 +122,7 @@ pub enum Table {
     Substate,
     /// account (30) ‖ resource (its `ResourceAddress` SBOR) → the state version of the
     /// preference's last write (8, big-endian) ‖ its place among that transaction's writes to
-    /// accounts' preferences (4); see [`MINT_PLACE_UNKNOWN`]. Values in
+    /// accounts' preferences (4); see [`PLACE_UNKNOWN`]. Values in
     /// [`Table::ResourcePreferenceEntry`].
     ResourcePreference,
     /// account (30) ‖ write version (8) ‖ place (4) ‖ resource → empty: every write to an

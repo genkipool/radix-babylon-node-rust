@@ -9,7 +9,7 @@ fn rules_index(dir: &std::path::Path) -> (Store, [String; 6]) {
     use radix_common::prelude::*;
     use radix_engine_interface::blueprints::account::ResourcePreference;
     use radix_engine_interface::blueprints::resource::ResourceOrNonFungible;
-    use radixd_index_store::{kv_entry_value, nf_mint_order_key};
+    use radixd_index_store::{first_seen_order_key, kv_entry_value};
     let account = node(EntityType::GlobalAccount, 7);
     let resource = node(EntityType::GlobalFungibleResourceManager, 11);
     let nf = node(EntityType::GlobalNonFungibleResourceManager, 12);
@@ -34,7 +34,7 @@ fn rules_index(dir: &std::path::Path) -> (Store, [String; 6]) {
         ] {
             rows.put(
                 Table::ResourcePreferenceOrder,
-                nf_mint_order_key(account.as_bytes(), version, place, &k),
+                first_seen_order_key(account.as_bytes(), version, place, &k),
                 Vec::new(),
             );
             rows.put(
@@ -52,7 +52,7 @@ fn rules_index(dir: &std::path::Path) -> (Store, [String; 6]) {
         .unwrap();
         rows.put(
             Table::AuthorizedDepositorOrder,
-            nf_mint_order_key(account.as_bytes(), 22, 2, &badge),
+            first_seen_order_key(account.as_bytes(), 22, 2, &badge),
             Vec::new(),
         );
         rows.put(

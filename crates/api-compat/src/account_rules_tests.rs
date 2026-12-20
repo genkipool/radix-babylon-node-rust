@@ -7,7 +7,7 @@ use radix_common::network::NetworkDefinition;
 use radix_common::prelude::*;
 use radix_engine_interface::blueprints::account::ResourcePreference;
 use radix_engine_interface::blueprints::resource::ResourceOrNonFungible;
-use radixd_index_store::{Batch, Store, Table, kv_entry_value, nf_mint_order_key};
+use radixd_index_store::{Batch, Store, Table, first_seen_order_key, kv_entry_value};
 
 use super::{
     Rule, Rules, depositor_item, offset_cursor, page_bounds, preference_item, read_offset,
@@ -38,7 +38,7 @@ fn write(rows: &mut Batch, account: &NodeId, writes: &[(u8, u64, u32, Option<Vec
     for (n, version, place, value) in writes {
         rows.put(
             Table::ResourcePreferenceOrder,
-            nf_mint_order_key(account.as_bytes(), *version, *place, &key(*n)),
+            first_seen_order_key(account.as_bytes(), *version, *place, &key(*n)),
             Vec::new(),
         );
         rows.put(

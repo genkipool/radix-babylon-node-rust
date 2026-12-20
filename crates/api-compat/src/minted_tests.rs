@@ -3,7 +3,7 @@
 use radix_common::data::scrypto::scrypto_encode;
 use radix_common::prelude::{EntityType, NonFungibleLocalId};
 use radix_common::types::NodeId;
-use radixd_index_store::{Store, Table, nf_mint_order_key};
+use radixd_index_store::{Store, Table, first_seen_order_key};
 
 use super::{minted_count, minted_page};
 
@@ -31,7 +31,7 @@ fn store() -> (tempfile::TempDir, Store) {
         for (count, (version, place, n)) in (1u64..).zip(mints) {
             rows.push((
                 Table::NfMintOrder,
-                nf_mint_order_key(r.as_bytes(), version, place, &id(n)),
+                first_seen_order_key(r.as_bytes(), version, place, &id(n)),
                 count.to_be_bytes().to_vec(),
             ));
         }

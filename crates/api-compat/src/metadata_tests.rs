@@ -4,7 +4,9 @@ use radix_common::address::AddressBech32Encoder;
 use radix_common::network::NetworkDefinition;
 use radix_common::prelude::*;
 use radix_engine_interface::object_modules::metadata::MetadataValue;
-use radixd_index_store::{Batch, Store, Table, kv_entry_value, nf_mint_order_key, nf_mint_value};
+use radixd_index_store::{
+    Batch, Store, Table, first_seen_order_key, first_seen_value, kv_entry_value,
+};
 use serde_json::json;
 
 use super::{Lookup, lookup, metadata_page, metadata_page_reading, pre_allocated_page};
@@ -44,11 +46,11 @@ fn store(dir: &std::path::Path) -> (Store, NodeId) {
         rows.put(
             Table::MetadataKey,
             [entity.as_bytes(), &key(name)[..]].concat(),
-            nf_mint_value(first, place),
+            first_seen_value(first, place),
         );
         rows.put(
             Table::MetadataKeyOrder,
-            nf_mint_order_key(entity.as_bytes(), first, place, &key(name)),
+            first_seen_order_key(entity.as_bytes(), first, place, &key(name)),
             Vec::new(),
         );
     }

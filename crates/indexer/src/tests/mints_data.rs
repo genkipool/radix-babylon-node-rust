@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn mints_are_kept_in_order_with_each_resource_s_running_count() {
     #![allow(clippy::unwrap_used, reason = "test")]
-    use radixd_index_store::{decode_nf_mint, decode_nf_mint_order_key};
+    use radixd_index_store::{decode_first_seen, decode_first_seen_order_key};
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(dir.path(), false).unwrap();
     let (a, b, c) = (
@@ -38,7 +38,7 @@ fn mints_are_kept_in_order_with_each_resource_s_running_count() {
             .unwrap()
             .into_iter()
             .map(|(key, value)| {
-                let (_, version, place, id) = decode_nf_mint_order_key(&key).unwrap();
+                let (_, version, place, id) = decode_first_seen_order_key(&key).unwrap();
                 let NonFungibleLocalId::Integer(n) = scrypto_decode(id).unwrap() else {
                     unreachable!()
                 };
@@ -65,7 +65,7 @@ fn mints_are_kept_in_order_with_each_resource_s_running_count() {
             &scrypto_encode(&NonFungibleLocalId::integer(n)).unwrap()[..],
         ]
         .concat();
-        decode_nf_mint(&store.lookup(Table::NfMint, &key).unwrap().unwrap()).unwrap()
+        decode_first_seen(&store.lookup(Table::NfMint, &key).unwrap().unwrap()).unwrap()
     };
     assert_eq!(minted_at(a, 1), (10, 1));
     assert_eq!(minted_at(b, 1), (11, 1));
@@ -75,7 +75,7 @@ fn mints_are_kept_in_order_with_each_resource_s_running_count() {
 #[test]
 fn data_writes_and_schemas_are_kept_by_version() {
     #![allow(clippy::unwrap_used, reason = "test")]
-    use radixd_index_store::{decode_nf_data, nf_data_key};
+    use radixd_index_store::{decode_nf_data, map_entry_key};
     use radixd_ledger_types::SubstateChangeAction::{Create, Update};
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(dir.path(), false).unwrap();
@@ -133,7 +133,7 @@ fn data_writes_and_schemas_are_kept_by_version() {
         .unwrap();
     let data = |v| {
         store
-            .lookup(Table::NfData, &nf_data_key(nft.as_bytes(), &id, v))
+            .lookup(Table::NfData, &map_entry_key(nft.as_bytes(), &id, v))
             .unwrap()
     };
     assert_eq!(

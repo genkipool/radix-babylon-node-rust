@@ -24,7 +24,7 @@ fn each_resource_s_mints_are_counted_from_one_in_mint_order() {
                     (
                         Table::NfMint,
                         [&r[..], &id[..]].concat(),
-                        radixd_index_store::nf_mint_value(*v, *p),
+                        radixd_index_store::first_seen_value(*v, *p),
                     )
                 })
                 .collect::<Vec<_>>(),
@@ -37,7 +37,7 @@ fn each_resource_s_mints_are_counted_from_one_in_mint_order() {
         .into_iter()
         .map(|(k, v)| (k, u64::from_be_bytes(v.try_into().unwrap())))
         .collect();
-    let key = radixd_index_store::nf_mint_order_key;
+    let key = radixd_index_store::first_seen_order_key;
     assert_eq!(
         order,
         [

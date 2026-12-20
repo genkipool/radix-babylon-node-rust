@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used, reason = "test")]
 
 use radix_common::prelude::*;
-use radixd_index_store::{Batch, Store, Table, package_blueprint_touch_key, substate_key};
+use radixd_index_store::{Batch, Store, Table, package_touch_key, substate_key};
 use radixd_ledger_types::{
     ByPartition, BySubstate, LedgerStateChanges, LedgerTransactionOutcome,
     LedgerTransactionReceipt, SubstateChangeAction,
@@ -87,7 +87,7 @@ fn each_blueprint_is_dated_by_the_newest_of_its_four_substates() {
 fn a_receipt_gives_the_places_and_what_it_does_not_name_follows() {
     let package = node(EntityType::GlobalPackage, 1);
     let other = node(EntityType::GlobalPackage, 2);
-    let at = |place| package_blueprint_touch_key(package.as_bytes(), 7, place);
+    let at = |place| package_touch_key(package.as_bytes(), 7, place);
     let row = |place, name| (Table::PackageBlueprintTouch, at(place), bp(name));
 
     // The receipt's order wins, and it names a blueprint dated elsewhere too.

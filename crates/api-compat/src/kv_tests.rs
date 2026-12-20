@@ -3,7 +3,9 @@
 use radix_common::address::AddressBech32Encoder;
 use radix_common::network::NetworkDefinition;
 use radix_common::prelude::*;
-use radixd_index_store::{Batch, Store, Table, kv_entry_value, nf_mint_order_key, nf_mint_value};
+use radixd_index_store::{
+    Batch, Store, Table, first_seen_order_key, first_seen_value, kv_entry_value,
+};
 use serde_json::json;
 
 use super::{count_at, keys_page, keys_page_reading, kv_known, read_entries};
@@ -41,10 +43,10 @@ fn store(dir: &std::path::Path) -> (Store, NodeId) {
     );
     for (n, first, place) in [(1, 10, 0), (2, 10, 1), (3, 12, 0), (4, 30, 0)] {
         let item = [kv.as_bytes(), &key(n)[..]].concat();
-        rows.put(Table::KvKey, item, nf_mint_value(first, place));
+        rows.put(Table::KvKey, item, first_seen_value(first, place));
         rows.put(
             Table::KvKeyOrder,
-            nf_mint_order_key(kv.as_bytes(), first, place, &key(n)),
+            first_seen_order_key(kv.as_bytes(), first, place, &key(n)),
             Vec::new(),
         );
     }
@@ -221,7 +223,7 @@ fn a_page_longer_than_one_index_read_holds_each_key_once() {
         let v = 100 + u64::from(n);
         rows.put(
             Table::KvKeyOrder,
-            nf_mint_order_key(kv.as_bytes(), v, 0, &k),
+            first_seen_order_key(kv.as_bytes(), v, 0, &k),
             Vec::new(),
         );
         rows.put(

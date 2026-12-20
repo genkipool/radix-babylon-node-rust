@@ -77,7 +77,7 @@ pub(crate) fn seed_metadata(
 /// The keys one transaction (at `version`) defines are ordered by their storage hash, not by
 /// their known places (as the Gateway lists them).
 fn assert_metadata_ordered_by_hash(store: &Store, entity: &NodeId, version: u64, keys: &[Vec<u8>]) {
-    let unknown = radixd_index_store::MINT_PLACE_UNKNOWN;
+    let unknown = radixd_index_store::PLACE_UNKNOWN;
     let order: Vec<Vec<u8>> = store
         .scan_prefix(Table::MetadataKeyOrder, entity.as_bytes())
         .unwrap()
@@ -87,7 +87,7 @@ fn assert_metadata_ordered_by_hash(store: &Store, entity: &NodeId, version: u64,
     let mut expected: Vec<Vec<u8>> = keys
         .iter()
         .map(|k| {
-            radixd_index_store::nf_mint_order_key(
+            radixd_index_store::first_seen_order_key(
                 entity.as_bytes(),
                 version,
                 radixd_ingest::storage_order_place(unknown, unknown, k),
@@ -149,9 +149,9 @@ fn metadata_entries_and_counts_are_seeded_and_dated_by_their_receipts() {
                 &[entity.as_bytes(), &key(name)[..]].concat(),
             )
             .unwrap()
-            .and_then(|v| radixd_index_store::decode_nf_mint(&v))
+            .and_then(|v| radixd_index_store::decode_first_seen(&v))
     };
-    let unknown = radixd_index_store::MINT_PLACE_UNKNOWN;
+    let unknown = radixd_index_store::PLACE_UNKNOWN;
     assert_eq!(first(&account, "gone"), Some((2, 0)));
     assert_eq!(first(&account, "name"), Some((2, 1)));
     assert_eq!(first(&xrd, "symbol"), Some((2, unknown)));
@@ -260,8 +260,8 @@ fn metadata_whose_receipts_are_gone_is_seeded_at_its_leaf() {
                 &[account.as_bytes(), &key("name")[..]].concat()
             )
             .unwrap()
-            .and_then(|v| radixd_index_store::decode_nf_mint(&v)),
-        Some((2, radixd_index_store::MINT_PLACE_UNKNOWN))
+            .and_then(|v| radixd_index_store::decode_first_seen(&v)),
+        Some((2, radixd_index_store::PLACE_UNKNOWN))
     );
 }
 

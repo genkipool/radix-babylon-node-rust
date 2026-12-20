@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn kv_entries_keep_their_history_first_sighting_and_the_store_s_count() {
     #![allow(clippy::unwrap_used, reason = "test")]
-    use radixd_index_store::{decode_kv_entry, decode_nf_mint};
+    use radixd_index_store::{decode_first_seen, decode_kv_entry};
     use radixd_ledger_types::SubstateChangeAction::{Create, Delete, Update};
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(dir.path(), false).unwrap();
@@ -84,7 +84,7 @@ fn kv_entries_keep_their_history_first_sighting_and_the_store_s_count() {
     // First sightings: a's key 1 and b's key 7 keep 10 though created again; places count new keys
     // across stores, in the receipt's order (grouped by store).
     let first = |kv: &NodeId, n: u8| {
-        decode_nf_mint(
+        decode_first_seen(
             &store
                 .lookup(Table::KvKey, &[kv.as_bytes(), &key(n)[..]].concat())
                 .unwrap()
@@ -105,8 +105,8 @@ fn kv_entries_keep_their_history_first_sighting_and_the_store_s_count() {
     assert_eq!(
         order,
         [
-            nf_mint_order_key(a.as_bytes(), 10, 0, &key(1)),
-            nf_mint_order_key(a.as_bytes(), 10, 1, &key(2)),
+            first_seen_order_key(a.as_bytes(), 10, 0, &key(1)),
+            first_seen_order_key(a.as_bytes(), 10, 1, &key(2)),
         ]
     );
     // Counts: a 2 at 10, 1 at 11, 1 at 13 (+1 -1: no row); b 1, 0, 1.

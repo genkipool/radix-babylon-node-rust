@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use radixd_index_store::{Store, StoreError, Table, decode_nf_mint, nf_mint_value};
+use radixd_index_store::{Store, StoreError, Table, decode_first_seen, first_seen_value};
 use radixd_ingest::{minted_ids, nf_data_writes};
 
 use crate::chunked::{Chunked, pieces};
@@ -94,7 +94,7 @@ pub(super) fn verify_mint_versions(
     for piece in pieces(store, Table::NfMint) {
         let mut by_version: BTreeMap<u64, Vec<Vec<u8>>> = BTreeMap::new();
         for (key, value) in piece? {
-            let (version, _) = decode_nf_mint(&value)
+            let (version, _) = decode_first_seen(&value)
                 .ok_or_else(|| SeedFailure::NodeLayout("a malformed nf_mint value".into()))?;
             by_version.entry(version).or_default().push(key);
         }
@@ -116,7 +116,7 @@ pub(super) fn verify_mint_versions(
                 match events.get(&key) {
                     Some(place) => {
                         report.mint_versions_confirmed += 1;
-                        out.push((Table::NfMint, key, nf_mint_value(version, *place)))?;
+                        out.push((Table::NfMint, key, first_seen_value(version, *place)))?;
                     }
                     None => {
                         top = top.max(Some(version));
@@ -137,7 +137,7 @@ pub(super) fn verify_mint_versions(
                 if pending.update(&key, |leaf| *leaf > version)? == Some(true) {
                     pending.remove(&key)?;
                     report.mint_versions_corrected += 1;
-                    out.push((Table::NfMint, key, nf_mint_value(version, place)))?;
+                    out.push((Table::NfMint, key, first_seen_value(version, place)))?;
                 }
             }
             if !data_pending.is_empty() {

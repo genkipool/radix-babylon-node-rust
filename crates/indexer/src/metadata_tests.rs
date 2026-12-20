@@ -3,7 +3,7 @@
 use radix_common::prelude::*;
 use radix_engine_interface::object_modules::metadata::MetadataValue;
 use radixd_index_store::{
-    MINT_PLACE_UNKNOWN, Store, Table, decode_kv_entry, decode_nf_mint, nf_mint_order_key,
+    PLACE_UNKNOWN, Store, Table, decode_first_seen, decode_kv_entry, first_seen_order_key,
 };
 use radixd_ingest::{Ancestry, METADATA_PARTITION};
 use radixd_ledger_types::SubstateChangeAction::{Create, Delete, Update};
@@ -210,7 +210,7 @@ fn metadata_entries_keep_their_history_first_sighting_and_the_entity_s_count() {
     // First sightings: "gone" counts though created removed; places run across entities in
     // the receipt's order; "name" keeps 10 though removed and put back in another stretch.
     let first = |entity: &NodeId, name: &str| {
-        decode_nf_mint(
+        decode_first_seen(
             &store
                 .lookup(
                     Table::MetadataKey,
@@ -239,10 +239,10 @@ fn metadata_entries_keep_their_history_first_sighting_and_the_entity_s_count() {
     // The order table lists one transaction's new keys by their storage hash, as the Gateway.
     let hashed = |name: &str| {
         let k = key(name);
-        nf_mint_order_key(
+        first_seen_order_key(
             a.as_bytes(),
             10,
-            radixd_ingest::storage_order_place(MINT_PLACE_UNKNOWN, MINT_PLACE_UNKNOWN, &k),
+            radixd_ingest::storage_order_place(PLACE_UNKNOWN, PLACE_UNKNOWN, &k),
             &k,
         )
     };

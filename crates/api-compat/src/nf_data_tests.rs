@@ -4,8 +4,8 @@ use radix_common::address::AddressBech32Encoder;
 use radix_common::network::NetworkDefinition;
 use radix_common::prelude::*;
 use radixd_index_store::{
-    Batch, MINT_PLACE_UNKNOWN, Store, Table, blueprint_type_key, nf_data_key, nf_data_value,
-    nf_mint_value,
+    Batch, PLACE_UNKNOWN, Store, Table, blueprint_type_key, first_seen_value, map_entry_key,
+    nf_data_value,
 };
 use serde_json::json;
 
@@ -60,10 +60,10 @@ fn store(dir: &std::path::Path) -> (Store, NodeId) {
         (1, 10, 0),
         (2, 10, 1),
         (3, 20, 0),
-        (4, 30, MINT_PLACE_UNKNOWN),
+        (4, 30, PLACE_UNKNOWN),
         (5, 5, 0),
     ] {
-        rows.put(Table::NfMint, key(n), nf_mint_value(version, place));
+        rows.put(Table::NfMint, key(n), first_seen_value(version, place));
     }
     for (n, version, level) in [
         (1, 10, Some(1)),
@@ -76,7 +76,7 @@ fn store(dir: &std::path::Path) -> (Store, NodeId) {
     ] {
         rows.put(
             Table::NfData,
-            nf_data_key(nft.as_bytes(), &id(n), version),
+            map_entry_key(nft.as_bytes(), &id(n), version),
             nf_data_value(level.map(badge).as_deref()),
         );
     }
@@ -245,17 +245,16 @@ fn ids_minted_together_with_unknown_places_come_by_their_hash_greatest_first() {
     rows.put(
         Table::NfMint,
         [nft.as_bytes(), &id(6)[..]].concat(),
-        nf_mint_value(30, MINT_PLACE_UNKNOWN),
+        first_seen_value(30, PLACE_UNKNOWN),
     );
     rows.put(
         Table::NfData,
-        nf_data_key(nft.as_bytes(), &id(6), 30),
+        map_entry_key(nft.as_bytes(), &id(6), 30),
         nf_data_value(Some(&badge(7))),
     );
     store.commit(&rows).unwrap();
     let enc = AddressBech32Encoder::new(&NetworkDefinition::mainnet());
-    let by_hash =
-        |n| radixd_ingest::storage_order_place(MINT_PLACE_UNKNOWN, MINT_PLACE_UNKNOWN, &id(n));
+    let by_hash = |n| radixd_ingest::storage_order_place(PLACE_UNKNOWN, PLACE_UNKNOWN, &id(n));
     let mut expected = [4u64, 6];
     expected.sort_by_key(|n| std::cmp::Reverse(by_hash(*n)));
     for asked in [["#4#", "#6#"], ["#6#", "#4#"]] {
