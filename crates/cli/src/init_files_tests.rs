@@ -1,6 +1,6 @@
 use super::*;
 
-fn spec(network: InitNetwork, node_type: InitType) -> InitSpec {
+fn spec(network: Network, node_type: NodeType) -> InitSpec {
     InitSpec {
         network,
         node_type,
@@ -19,20 +19,18 @@ fn value<'a>(text: &'a str, key: &str) -> Option<&'a str> {
 }
 
 #[test]
-fn names_parse_both_ways() {
-    for n in [InitNetwork::Mainnet, InitNetwork::Stokenet] {
-        assert_eq!(InitNetwork::from_arg(n.label()), Some(n));
-    }
-    for t in [InitType::Full, InitType::Validator] {
-        assert_eq!(InitType::from_arg(t.label()), Some(t));
-    }
-    assert_eq!(InitNetwork::from_arg("localnet"), None);
-    assert_eq!(InitType::from_arg("archive"), None);
+fn only_the_public_networks_ship_seeds_and_a_genesis_is_given_only_for_stokenet() {
+    let none: Vec<&str> = Vec::new();
+    assert_ne!(seeds(Network::Mainnet), none);
+    assert_ne!(seeds(Network::Stokenet), none);
+    assert_eq!(seeds(Network::Localnet), none);
+    assert_eq!(genesis(Network::Mainnet), None);
+    assert_eq!(genesis(Network::Localnet), None);
 }
 
 #[test]
 fn a_full_stokenet_node_keeps_apis_on_loopback_and_its_indexes() {
-    let text = node_config(&spec(InitNetwork::Stokenet, InitType::Full));
+    let text = node_config(&spec(Network::Stokenet, NodeType::Full));
     assert_eq!(value(&text, "network.id"), Some("2"));
     let seeds = value(&text, "network.p2p.seed_nodes").unwrap();
     assert_eq!(seeds.split(',').count(), 3);
@@ -60,7 +58,7 @@ fn a_full_stokenet_node_keeps_apis_on_loopback_and_its_indexes() {
 
 #[test]
 fn a_mainnet_validator_keeps_the_indexes_and_the_built_in_genesis() {
-    let mut s = spec(InitNetwork::Mainnet, InitType::Validator);
+    let mut s = spec(Network::Mainnet, NodeType::Validator);
     s.host_ip = Some("node.example.org".to_owned());
     let text = node_config(&s);
     assert_eq!(value(&text, "network.id"), Some("1"));
@@ -85,7 +83,7 @@ fn a_mainnet_validator_keeps_the_indexes_and_the_built_in_genesis() {
 
 #[test]
 fn a_node_sharing_a_ledger_has_its_own_files_and_the_first_ones_flags() {
-    let mut s = spec(InitNetwork::Mainnet, InitType::Validator);
+    let mut s = spec(Network::Mainnet, NodeType::Validator);
     s.shared = Some(SharedLedger {
         location: "/data/ledger".to_owned(),
         execution_index: true,
@@ -117,7 +115,7 @@ fn the_stokenet_genesis_is_the_pinned_one() {
     // SHA-256 of the base64 text; it decodes to the 669-byte genesis file whose SHA-256 is
     // 0006347310c9d155fe4d625f1317e86e43bd3a550d2be2b656a2968163f95108.
     use sha2::Digest as _;
-    let text = InitNetwork::Stokenet.genesis().unwrap();
+    let text = genesis(Network::Stokenet).unwrap();
     let hex = sha2::Sha256::digest(text.as_bytes())
         .iter()
         .fold(String::new(), |mut s, b| {
@@ -132,7 +130,7 @@ fn the_stokenet_genesis_is_the_pinned_one() {
 
 #[test]
 fn the_environment_has_the_r1_and_r2_profiles_and_no_password() {
-    let text = environment(&spec(InitNetwork::Stokenet, InitType::Full));
+    let text = environment(&spec(Network::Stokenet, NodeType::Full));
     assert_eq!(value(&text, "MALLOC_ARENA_MAX"), Some("2"));
     for (name, mb) in [
         ("RADIXDLT_ROCKSDB_MAX_TOTAL_WAL_SIZE_MB", "1024"),
@@ -157,7 +155,7 @@ fn the_environment_has_the_r1_and_r2_profiles_and_no_password() {
 #[test]
 fn radixd_toml_is_valid_and_points_at_the_files() {
     let text = radixd_toml(
-        &spec(InitNetwork::Stokenet, InitType::Validator),
+        &spec(Network::Stokenet, NodeType::Validator),
         Some("/srv/radixd/keystore-password.cred"),
     );
     let checked = radixd_config::check(&text, std::iter::empty::<(&str, &str)>()).unwrap();
@@ -179,15 +177,15 @@ fn an_official_release_turns_a_full_nodes_index_off() {
     let enabled = |node_type, official| {
         let s = InitSpec {
             official,
-            ..spec(InitNetwork::Stokenet, node_type)
+            ..spec(Network::Stokenet, node_type)
         };
         let text = radixd_toml(&s, Some("/srv/radixd/keystore-password.cred"));
         let checked = radixd_config::check(&text, std::iter::empty::<(&str, &str)>()).unwrap();
         assert!(checked.warnings.is_empty(), "{:?}", checked.warnings);
         checked.config.index_enabled()
     };
-    assert!(!enabled(InitType::Full, true));
-    assert!(enabled(InitType::Full, false));
-    assert!(!enabled(InitType::Validator, true));
-    assert!(!enabled(InitType::Validator, false));
+    assert!(!enabled(NodeType::Full, true));
+    assert!(enabled(NodeType::Full, false));
+    assert!(!enabled(NodeType::Validator, true));
+    assert!(!enabled(NodeType::Validator, false));
 }

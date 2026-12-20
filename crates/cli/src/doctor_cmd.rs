@@ -235,7 +235,10 @@ pub(crate) fn doctor(
                 }
                 p2p_port = node.p2p_port.unwrap_or(node_config::DEFAULT_P2P_PORT);
                 node_db = node.state_manager_dir();
-                peers = Some((node.system_peers_url(), node.network() == Some("mainnet")));
+                peers = Some((
+                    node.system_peers_url(),
+                    node.network() == Some(radixd_config::Network::Mainnet),
+                ));
             }
         },
     }

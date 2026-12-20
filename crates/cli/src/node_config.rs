@@ -1,6 +1,8 @@
 //! The Java node's own `.config` file (Java properties), read for the few values radixd needs:
 //! the network, whether it is a validator, where the ledger is, and the System API address.
 
+use radixd_config::{Network, NodeType};
+
 /// The values radixd reads from the node's `.config`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NodeConfig {
@@ -146,14 +148,19 @@ impl NodeConfig {
         format!("http://{host}:{port}/prometheus/metrics")
     }
 
-    /// The radixd network name of `network.id`.
+    /// The radixd network of `network.id`.
     #[must_use]
-    pub(crate) fn network(&self) -> Option<&'static str> {
-        match self.network_id? {
-            1 => Some("mainnet"),
-            2 => Some("stokenet"),
-            240 => Some("localnet"),
-            _ => None,
+    pub(crate) fn network(&self) -> Option<Network> {
+        Network::from_id(self.network_id?)
+    }
+
+    /// The node type its `consensus` settings make it.
+    #[must_use]
+    pub(crate) const fn node_type(&self) -> NodeType {
+        if self.validator {
+            NodeType::Validator
+        } else {
+            NodeType::Full
         }
     }
 }

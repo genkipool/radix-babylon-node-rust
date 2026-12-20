@@ -9,6 +9,7 @@
 
 use std::fmt::Write as _;
 
+use radixd_config::{Network, NodeType};
 use radixd_i18n::{Arg, Catalog};
 
 use crate::host::Host;
@@ -206,8 +207,8 @@ pub(crate) fn radixd_toml(
     node: &NodeConfig,
     header: &str,
 ) -> Result<String, ImportError> {
-    let network = node.network().ok_or(ImportError::UnknownNetwork)?;
-    let node_type = if node.validator { "validator" } else { "full" };
+    let network = node.network().ok_or(ImportError::UnknownNetwork)?.name();
+    let node_type = node.node_type().name();
     let mut java = vec![
         format!("dist_dir = {}", quoted(unit.program_dir())),
         format!("config_file = {}", quoted(node_config_path)),
@@ -280,21 +281,17 @@ fn read_unit(path: &str, host: &dyn Host) -> Result<Found, (&'static str, String
 
 /// The node radixd already runs here (`/etc/radixd/radixd.toml`): its network and whether it is
 /// a validator. A second unit of the other type is imported beside it.
-fn first_imported(host: &dyn Host) -> Option<(&'static str, bool)> {
+fn first_imported(host: &dyn Host) -> Option<(Network, bool)> {
     let text = host.read(DEFAULT_CONFIG).ok()?;
     let config = radixd_config::check(&text, std::iter::empty()).ok()?.config;
-    let network = config.network.name();
-    Some((
-        network,
-        config.node_type == radixd_config::NodeType::Validator,
-    ))
+    Some((config.network, config.node_type == NodeType::Validator))
 }
 
 /// The unit to import: the one named, else the first usual one; with a node already imported,
 /// the first usual one of the other type.
 fn find(
     unit_path: Option<&str>,
-    first: Option<(&str, bool)>,
+    first: Option<(Network, bool)>,
     host: &dyn Host,
 ) -> Result<Found, (&'static str, String)> {
     if let Some(p) = unit_path {

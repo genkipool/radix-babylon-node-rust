@@ -42,7 +42,7 @@ fn full_first() -> FakeHost {
 
 #[test]
 fn the_first_node_gives_its_ledger_flags_user_and_folder() {
-    let first = first_node(InitNetwork::Mainnet, InitType::Validator, &full_first())
+    let first = first_node(Network::Mainnet, NodeType::Validator, &full_first())
         .unwrap()
         .unwrap();
     assert_eq!(
@@ -59,7 +59,7 @@ fn the_first_node_gives_its_ledger_flags_user_and_folder() {
         }
     );
     assert_eq!(
-        first_node(InitNetwork::Mainnet, InitType::Full, &FakeHost::new()),
+        first_node(Network::Mainnet, NodeType::Full, &FakeHost::new()),
         Ok(None)
     );
 }
@@ -68,22 +68,19 @@ fn the_first_node_gives_its_ledger_flags_user_and_folder() {
 fn a_same_type_other_network_or_unreadable_first_node_is_refused() {
     let h = full_first();
     let refused = |net, kind, h: &FakeHost| first_node(net, kind, h).unwrap_err().0;
+    assert_eq!(refused(Network::Mainnet, NodeType::Full, &h), "init-exists");
     assert_eq!(
-        refused(InitNetwork::Mainnet, InitType::Full, &h),
-        "init-exists"
-    );
-    assert_eq!(
-        refused(InitNetwork::Stokenet, InitType::Validator, &h),
+        refused(Network::Stokenet, NodeType::Validator, &h),
         "init-other-network"
     );
     let no_ledger = machine("full", "network.id=1\n", "User=radixdlt\n");
     assert_eq!(
-        refused(InitNetwork::Mainnet, InitType::Validator, &no_ledger),
+        refused(Network::Mainnet, NodeType::Validator, &no_ledger),
         "init-no-ledger"
     );
     let no_user = machine("full", "db.location=/d\n", "[Service]\n");
     assert_eq!(
-        refused(InitNetwork::Mainnet, InitType::Validator, &no_user),
+        refused(Network::Mainnet, NodeType::Validator, &no_user),
         "init-no-unit-user"
     );
     let unreadable = FakeHost::new();
@@ -92,7 +89,7 @@ fn a_same_type_other_network_or_unreadable_first_node_is_refused() {
         .borrow_mut()
         .insert(DEFAULT_CONFIG.to_owned(), 0o600);
     assert_eq!(
-        refused(InitNetwork::Mainnet, InitType::Full, &unreadable),
+        refused(Network::Mainnet, NodeType::Full, &unreadable),
         "init-exists"
     );
     let broken = FakeHost::new();
@@ -101,7 +98,7 @@ fn a_same_type_other_network_or_unreadable_first_node_is_refused() {
         .borrow_mut()
         .insert(DEFAULT_CONFIG.to_owned(), Ok("not toml [".to_owned()));
     assert_eq!(
-        refused(InitNetwork::Mainnet, InitType::Full, &broken),
+        refused(Network::Mainnet, NodeType::Full, &broken),
         "init-exists"
     );
 }

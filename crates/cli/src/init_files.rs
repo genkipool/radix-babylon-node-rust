@@ -4,89 +4,38 @@
 
 use std::fmt::Write as _;
 
+use radixd_config::{Network, NodeType};
+
 use crate::import_cmd::CLASS_DATA_ARCHIVE;
 
-/// A network `init` can set up.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum InitNetwork {
-    Mainnet,
-    Stokenet,
+/// The seed nodes, one `radix://` address per line of the network's list. `init` sets up only
+/// the public networks; a local network has none.
+fn seeds(network: Network) -> Vec<&'static str> {
+    let list = match network {
+        Network::Mainnet => include_str!("../networks/mainnet.seeds"),
+        Network::Stokenet => include_str!("../networks/stokenet.seeds"),
+        Network::Localnet => "",
+    };
+    list.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .collect()
 }
 
-impl InitNetwork {
-    pub(crate) fn from_arg(name: &str) -> Option<Self> {
-        match name {
-            "mainnet" => Some(Self::Mainnet),
-            "stokenet" => Some(Self::Stokenet),
-            _ => None,
-        }
-    }
-
-    pub(crate) const fn label(self) -> &'static str {
-        match self {
-            Self::Mainnet => "mainnet",
-            Self::Stokenet => "stokenet",
-        }
-    }
-
-    const fn id(self) -> u8 {
-        match self {
-            Self::Mainnet => 1,
-            Self::Stokenet => 2,
-        }
-    }
-
-    /// The seed nodes, one `radix://` address per line of the network's list.
-    fn seeds(self) -> Vec<&'static str> {
-        let list = match self {
-            Self::Mainnet => include_str!("../networks/mainnet.seeds"),
-            Self::Stokenet => include_str!("../networks/stokenet.seeds"),
-        };
-        list.lines()
-            .map(str::trim)
-            .filter(|l| !l.is_empty() && !l.starts_with('#'))
-            .collect()
-    }
-
-    /// The genesis the node cannot know by itself: mainnet's is built into the node, Stokenet's
-    /// is given as `network.genesis_data` (base64 of the compressed file).
-    fn genesis(self) -> Option<&'static str> {
-        match self {
-            Self::Mainnet => None,
-            Self::Stokenet => Some(include_str!("../networks/stokenet.genesis").trim()),
-        }
-    }
-}
-
-/// The node type.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum InitType {
-    Full,
-    Validator,
-}
-
-impl InitType {
-    pub(crate) fn from_arg(name: &str) -> Option<Self> {
-        match name {
-            "full" => Some(Self::Full),
-            "validator" => Some(Self::Validator),
-            _ => None,
-        }
-    }
-
-    pub(crate) const fn label(self) -> &'static str {
-        match self {
-            Self::Full => "full",
-            Self::Validator => "validator",
-        }
+/// The genesis the node cannot know by itself: mainnet's is built into the node, Stokenet's
+/// is given as `network.genesis_data` (base64 of the compressed file).
+fn genesis(network: Network) -> Option<&'static str> {
+    match network {
+        Network::Stokenet => Some(include_str!("../networks/stokenet.genesis").trim()),
+        Network::Mainnet | Network::Localnet => None,
     }
 }
 
 /// What `init` was asked for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct InitSpec {
-    pub(crate) network: InitNetwork,
-    pub(crate) node_type: InitType,
+    pub(crate) network: Network,
+    pub(crate) node_type: NodeType,
     /// Where everything of the node lives: its files, ledger and logs.
     pub(crate) dir: String,
     /// The Java node distribution (holds `bin/core`).
@@ -122,7 +71,7 @@ impl InitSpec {
     pub(crate) fn file(&self, name: &str) -> String {
         match self.shared {
             None => self.path(name),
-            Some(_) => self.path(&format!("{}-{name}", self.node_type.label())),
+            Some(_) => self.path(&format!("{}-{name}", self.node_type.name())),
         }
     }
 
@@ -130,7 +79,7 @@ impl InitSpec {
     pub(crate) fn toml_path(&self) -> String {
         match self.shared {
             None => crate::DEFAULT_CONFIG.to_owned(),
-            Some(_) => format!("/etc/radixd/{}.toml", self.node_type.label()),
+            Some(_) => format!("/etc/radixd/{}.toml", self.node_type.name()),
         }
     }
 
@@ -138,7 +87,7 @@ impl InitSpec {
     pub(crate) fn unit_name(&self) -> String {
         match self.shared {
             None => "radixd".to_owned(),
-            Some(_) => format!("radixd-{}", self.node_type.label()),
+            Some(_) => format!("radixd-{}", self.node_type.name()),
         }
     }
 }
@@ -158,12 +107,12 @@ pub(crate) fn node_config(spec: &InitSpec) -> String {
         "# Written by `radix-cli init` for a {kind} node on {net}.\n\
          network.id={id}\n\
          network.p2p.seed_nodes={seeds}\n",
-        kind = spec.node_type.label(),
-        net = spec.network.label(),
+        kind = spec.node_type.name(),
+        net = spec.network.name(),
         id = spec.network.id(),
-        seeds = spec.network.seeds().join(","),
+        seeds = seeds(spec.network).join(","),
     );
-    if let Some(genesis) = spec.network.genesis() {
+    if let Some(genesis) = genesis(spec.network) {
         let _ = writeln!(out, "network.genesis_data={genesis}");
     }
     if let Some(ip) = &spec.host_ip {
@@ -227,7 +176,7 @@ pub(crate) fn radixd_toml(spec: &InitSpec, credential: Option<&str>) -> String {
         || "keystore_password_prompt = true\n".to_owned(),
         |c| format!("keystore_password_credential = \"{c}\"\n"),
     );
-    let index = if spec.official && spec.node_type == InitType::Full {
+    let index = if spec.official && spec.node_type == NodeType::Full {
         "\n[index]\n\
          # An official release cannot feed the index: it lacks the fork's history stream.\n\
          enabled = false\n"
@@ -247,8 +196,8 @@ pub(crate) fn radixd_toml(spec: &InitSpec, credential: Option<&str>) -> String {
          working_dir = \"{dir}\"\n\
          class_data_archive = \"{CLASS_DATA_ARCHIVE}\"\n\
          {password}{index}",
-        net = spec.network.label(),
-        kind = spec.node_type.label(),
+        net = spec.network.name(),
+        kind = spec.node_type.name(),
         dist = spec.dist,
         config = spec.file("node.config"),
         env = spec.file("environment"),

@@ -32,6 +32,41 @@ impl Network {
             Self::Localnet => "localnet",
         }
     }
+
+    /// Every network, in the order the configuration documents them.
+    pub const ALL: [Self; 3] = [Self::Mainnet, Self::Stokenet, Self::Localnet];
+
+    /// Its `network.id`, as the node's own `.config` and the engine write it.
+    #[must_use]
+    pub const fn id(self) -> u8 {
+        match self {
+            Self::Mainnet => 1,
+            Self::Stokenet => 2,
+            Self::Localnet => 240,
+        }
+    }
+
+    /// The network whose `network.id` this is, if radixd knows it.
+    #[must_use]
+    pub fn from_id(id: u32) -> Option<Self> {
+        Self::ALL.into_iter().find(|n| u32::from(n.id()) == id)
+    }
+}
+
+/// A network or node type name radixd does not know.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UnknownName;
+
+impl std::str::FromStr for Network {
+    type Err = UnknownName;
+
+    /// The network a configuration file names (`mainnet`, `stokenet`, `localnet`).
+    fn from_str(name: &str) -> Result<Self, UnknownName> {
+        Self::ALL
+            .into_iter()
+            .find(|n| n.name() == name)
+            .ok_or(UnknownName)
+    }
 }
 
 /// The two node types.
@@ -42,6 +77,29 @@ pub enum NodeType {
     Validator,
     /// Everything that is not validating; the rest are options.
     Full,
+}
+
+impl NodeType {
+    /// Its name, as the configuration file writes it.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Validator => "validator",
+            Self::Full => "full",
+        }
+    }
+}
+
+impl std::str::FromStr for NodeType {
+    type Err = UnknownName;
+
+    /// The node type a configuration file names (`full`, `validator`).
+    fn from_str(name: &str) -> Result<Self, UnknownName> {
+        [Self::Full, Self::Validator]
+            .into_iter()
+            .find(|t| t.name() == name)
+            .ok_or(UnknownName)
+    }
 }
 
 /// Who the node's iroh endpoint answers.
@@ -244,8 +302,8 @@ pub struct Config {
 }
 
 #[cfg(test)]
-mod network_name_tests {
-    use super::Network;
+mod name_tests {
+    use super::{Network, NodeType, UnknownName};
 
     #[test]
     fn a_network_s_name_is_how_the_file_writes_it() {
@@ -256,6 +314,25 @@ mod network_name_tests {
         ] {
             assert_eq!(n.name(), name);
             assert_eq!(toml::Value::try_from(n).unwrap().as_str(), Some(name));
+            assert_eq!(name.parse(), Ok(n));
+            assert_eq!(Network::from_id(u32::from(n.id())), Some(n));
         }
+        assert_eq!(Network::ALL.map(Network::id), [1, 2, 240]);
+        for unknown in [0, 3, 239, 241, 496] {
+            assert_eq!(Network::from_id(unknown), None, "{unknown}");
+        }
+        assert_eq!("Mainnet".parse::<Network>(), Err(UnknownName));
+        assert_eq!("".parse::<Network>(), Err(UnknownName));
+    }
+
+    #[test]
+    fn a_node_type_s_name_is_how_the_file_writes_it() {
+        for (t, name) in [(NodeType::Full, "full"), (NodeType::Validator, "validator")] {
+            assert_eq!(t.name(), name);
+            assert_eq!(toml::Value::try_from(t).unwrap().as_str(), Some(name));
+            assert_eq!(name.parse(), Ok(t));
+        }
+        assert_eq!("archive".parse::<NodeType>(), Err(UnknownName));
+        assert_eq!("Full".parse::<NodeType>(), Err(UnknownName));
     }
 }

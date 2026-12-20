@@ -25,7 +25,7 @@ pub use model::{
     DEFAULT_HEALTH_URL, DEFAULT_INDEX_API_BIND, DEFAULT_INDEX_DIR, DEFAULT_METRICS_BIND,
     DEFAULT_STOP_GRACE_SECONDS, Destination, IndexSection, IndexStart, IrohSection, JavaSection,
     MAX_INDEX_API_READ_THREADS, MetricsSection, Network, NodeType, RelaySection, ServeMode,
-    SnapshotsSection, default_index_api_read_threads,
+    SnapshotsSection, UnknownName, default_index_api_read_threads,
 };
 pub use overrides::{ENV_PREFIX, Origin, Origins};
 pub use tiers::{OPERATION_KEYS, Tier, key_tier};

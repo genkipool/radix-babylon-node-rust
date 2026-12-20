@@ -4,12 +4,13 @@
 //! credential (the node makes its key on the first start) and installs the hardened unit.
 //! Each step stops the rest when it fails, and says which one.
 
+use radixd_config::{Network, NodeType};
 use radixd_i18n::{Arg, Catalog};
 
 use crate::host::Host;
 use crate::init_cred::{Tpm2, keystore_credential};
 use crate::init_dist::{Release, fetch, known_versions, release, release_dir};
-use crate::init_files::{InitNetwork, InitSpec, InitType, environment, node_config, radixd_toml};
+use crate::init_files::{InitSpec, environment, node_config, radixd_toml};
 use crate::init_shared::{FIRST_UNIT, first_node};
 use crate::launch::KEYSTORE_PASSWORD_CREDENTIAL;
 use crate::systemd_cmd::{UnitSpec, unit};
@@ -44,7 +45,7 @@ fn init_args(args: &[&str]) -> Option<InitArgs> {
     let mut tpm2_asked = false;
     let mut ask = false;
     let mut indexes = Some(true);
-    let mut node_type = Some(InitType::Full);
+    let mut node_type = Some(NodeType::Full);
     let (mut dist, mut dir, mut host_ip, mut user, mut version) = (None, None, None, None, None);
     for a in args {
         if *a == "--tpm2" {
@@ -57,8 +58,9 @@ fn init_args(args: &[&str]) -> Option<InitArgs> {
         }
         let (key, value) = a.split_once('=')?;
         match key {
-            "--network" => network = InitNetwork::from_arg(value),
-            "--type" => node_type = InitType::from_arg(value),
+            // init sets up only the public networks: their seeds and genesis ship with radixd.
+            "--network" => network = value.parse().ok().filter(|n| *n != Network::Localnet),
+            "--type" => node_type = value.parse().ok(),
             "--indexes" => {
                 indexes = match value {
                     "on" => Some(true),
@@ -99,8 +101,8 @@ fn init_args(args: &[&str]) -> Option<InitArgs> {
     };
     let tpm2 = match (tpm2_asked, spec.node_type) {
         (true, _) => Tpm2::Required,
-        (false, InitType::Full) => Tpm2::IfPresent,
-        (false, InitType::Validator) => Tpm2::Never,
+        (false, NodeType::Full) => Tpm2::IfPresent,
+        (false, NodeType::Validator) => Tpm2::Never,
     };
     Some(InitArgs {
         spec,
@@ -254,10 +256,10 @@ pub(crate) fn init(name: &str, args: &[&str], catalog: &Catalog, host: &dyn Host
     };
     let fetched = match version.as_deref().map(|v| (v, release(v))) {
         None => None,
-        Some((v, Some(r))) if !r.runs_on(spec.network.label()) => {
+        Some((v, Some(r))) if !r.runs_on(spec.network.name()) => {
             let args = [
                 ("version", Arg::Text(v)),
-                ("network", Arg::Text(spec.network.label())),
+                ("network", Arg::Text(spec.network.name())),
             ];
             return Outcome::err(
                 exit::USAGE,
@@ -332,10 +334,10 @@ pub(crate) fn init(name: &str, args: &[&str], catalog: &Catalog, host: &dyn Host
             }
             let next = match (spec.shared.is_some(), spec.node_type) {
                 (true, _) => "init-next-pair",
-                (false, InitType::Full) => "init-next-full",
-                (false, InitType::Validator) => "init-next-validator",
+                (false, NodeType::Full) => "init-next-full",
+                (false, NodeType::Validator) => "init-next-validator",
             };
-            let kind = spec.node_type.label();
+            let kind = spec.node_type.name();
             out.push_str(&line(catalog.text(
                 next,
                 &[("name", Arg::Text(name)), ("type", Arg::Text(kind))],

@@ -30,10 +30,7 @@ fn target(kind: Option<&str>, host: &dyn Host) -> Result<(String, String, bool),
         .read(DEFAULT_CONFIG)
         .ok()
         .and_then(|t| radixd_config::check(&t, std::iter::empty()).ok())
-        .map(|c| match c.config.node_type {
-            radixd_config::NodeType::Full => "full",
-            radixd_config::NodeType::Validator => "validator",
-        });
+        .map(|c| c.config.node_type.name());
     if first_kind == Some(kind) {
         return Ok(first());
     }

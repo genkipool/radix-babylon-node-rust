@@ -9,7 +9,7 @@ use radixd_config::{Network, NodeType};
 use crate::DEFAULT_CONFIG;
 use crate::host::Host;
 use crate::init_cmd::Stop;
-use crate::init_files::{InitNetwork, InitType, SharedLedger};
+use crate::init_files::SharedLedger;
 
 /// The unit of the node already installed.
 pub(crate) const FIRST_UNIT: &str = "radixd.service";
@@ -34,8 +34,8 @@ pub(crate) struct FirstNode {
 /// The node of the other type installed on this machine, if there is one. A node of the same
 /// type, of another network, or one whose files cannot be read is refused: init never guesses.
 pub(crate) fn first_node(
-    network: InitNetwork,
-    node_type: InitType,
+    network: Network,
+    node_type: NodeType,
     host: &dyn Host,
 ) -> Result<Option<FirstNode>, Stop> {
     let taken = || ("init-exists", "path", DEFAULT_CONFIG.to_owned());
@@ -48,18 +48,10 @@ pub(crate) fn first_node(
     let config = radixd_config::check(&text, std::iter::empty())
         .map_err(|_| taken())?
         .config;
-    let same_network = matches!(
-        (config.network, network),
-        (Network::Mainnet, InitNetwork::Mainnet) | (Network::Stokenet, InitNetwork::Stokenet)
-    );
-    if !same_network {
+    if config.network != network {
         return Err(("init-other-network", "path", DEFAULT_CONFIG.to_owned()));
     }
-    let first_type = match config.node_type {
-        NodeType::Full => InitType::Full,
-        NodeType::Validator => InitType::Validator,
-    };
-    if first_type == node_type {
+    if config.node_type == node_type {
         return Err(taken());
     }
     let node_file = config

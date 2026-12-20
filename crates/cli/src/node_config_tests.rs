@@ -22,7 +22,7 @@ fn the_values_radixd_needs_are_read_as_java_reads_them() {
             core_port: None,
         }
     );
-    assert_eq!(c.network(), Some("mainnet"));
+    assert_eq!(c.network(), Some(radixd_config::Network::Mainnet));
     assert_eq!(
         c.system_health_url(),
         "http://192.0.2.44:3336/system/health"
@@ -77,9 +77,9 @@ fn network_ids_map_to_radixd_names() {
         }
         .network()
     };
-    assert_eq!(net(1), Some("mainnet"));
-    assert_eq!(net(2), Some("stokenet"));
-    assert_eq!(net(240), Some("localnet"));
+    assert_eq!(net(1), Some(radixd_config::Network::Mainnet));
+    assert_eq!(net(2), Some(radixd_config::Network::Stokenet));
+    assert_eq!(net(240), Some(radixd_config::Network::Localnet));
     assert_eq!(net(3), None);
 }
 
