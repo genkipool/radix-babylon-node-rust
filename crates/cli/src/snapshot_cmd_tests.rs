@@ -330,6 +330,11 @@ fn a_core_api_on_every_address_is_asked_on_loopback() {
         ("::", "http://[::1]:3333/core/status/network-status"),
         ("[::]", "http://[::1]:3333/core/status/network-status"),
         ("localhost", CORE),
+        ("[::1]", "http://[::1]:3333/core/status/network-status"),
+        (
+            "fd00::5",
+            "http://[fd00::5]:3333/core/status/network-status",
+        ),
         (
             "192.0.2.3",
             "http://192.0.2.3:3333/core/status/network-status",

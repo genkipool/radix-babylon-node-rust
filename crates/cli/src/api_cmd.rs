@@ -9,8 +9,8 @@ use std::fmt::Write as _;
 
 use radixd_i18n::{Arg, Catalog};
 
-use crate::api_listen::{Listen, METRICS, NODE_APIS, Ports, node_listen, parse_listen};
-use crate::node_config::{read_properties, set_property};
+use crate::api_listen::{Listen, METRICS, Ports, parse_listen};
+use crate::node_config::{NODE_APIS, read_properties, set_property};
 use crate::{Host, Outcome, exit, line, load_config, prefixed_env};
 
 struct Request<'a> {
@@ -52,9 +52,10 @@ pub(crate) fn api_list(
         Err(refused) => return refused,
     };
     let metrics = parse_listen(checked.config.metrics_bind(), 0);
+    let node = read_properties(&node_text);
     let rows = NODE_APIS
         .iter()
-        .map(|(api, port)| ((*api).to_owned(), Some(node_listen(&node_text, api, *port))))
+        .map(|(api, _)| ((*api).to_owned(), node.listen(api)))
         .chain([(format!("{METRICS} (radixd)"), metrics)]);
     let mut out = String::new();
     let mut open = false;
@@ -130,9 +131,8 @@ pub(crate) fn api_set(
     let ports = Ports::of(&node_text, checked.config.metrics_bind());
     if req.api == METRICS {
         set_metrics(&req, &ports, &env, catalog, host)
-    } else if let Some((_, default)) = NODE_APIS.iter().find(|(a, _)| *a == req.api) {
+    } else if let Some(current) = read_properties(&node_text).listen(req.api) {
         let node_path = checked.config.java.config_file().unwrap_or_default();
-        let current = node_listen(&node_text, req.api, *default);
         let Some(new) = parse_listen(req.address, current.port) else {
             return bad_address(&req, catalog);
         };

@@ -62,17 +62,13 @@ fn listen_addresses_are_ips_with_a_port() {
 
 #[test]
 fn a_node_api_left_unset_listens_on_the_node_s_defaults() {
+    let at = |text: &str, api| read_properties(text).listen(api).unwrap().address();
+    assert_eq!(at("api.system.bind_address=\n", "system"), "127.0.0.1:3334");
     assert_eq!(
-        node_listen("api.system.bind_address=\n", "system", 3334).address(),
-        "127.0.0.1:3334"
-    );
-    assert_eq!(
-        node_listen(
+        at(
             "api.prometheus.bind_address=::\napi.prometheus.port=x\n",
-            "prometheus",
-            3335
-        )
-        .address(),
+            "prometheus"
+        ),
         "[::]:3335"
     );
 }

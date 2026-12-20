@@ -14,12 +14,9 @@ fn the_values_radixd_needs_are_read_as_java_reads_them() {
             network_id: Some(1),
             validator: true,
             db_location: Some("/srv/data".into()),
-            system_bind: Some("192.0.2.44".into()),
-            system_port: Some(3336),
             api_binds: vec![("system".into(), "192.0.2.44".into())],
+            api_ports: vec![("system".into(), 3336)],
             p2p_port: Some(30001),
-            prometheus_port: None,
-            core_port: None,
         }
     );
     assert_eq!(c.network(), Some(radixd_config::Network::Mainnet));
@@ -41,8 +38,11 @@ fn empty_values_count_as_unset() {
 fn health_goes_to_loopback_when_the_api_listens_everywhere() {
     let url = |bind: Option<&str>, port: Option<u16>| {
         NodeConfig {
-            system_bind: bind.map(str::to_owned),
-            system_port: port,
+            api_binds: bind
+                .map(|b| ("system".into(), b.into()))
+                .into_iter()
+                .collect(),
+            api_ports: port.map(|p| ("system".into(), p)).into_iter().collect(),
             ..NodeConfig::default()
         }
         .system_health_url()
@@ -144,11 +144,18 @@ fn the_index_follows_the_core_and_system_apis() {
 }
 
 #[test]
-fn a_property_is_its_last_setting() {
-    let text = "# api.core.port=1\na.b = 1\n\n! c\na.b: 2\nx=\n";
-    assert_eq!(property(text, "a.b").as_deref(), Some("2"));
-    assert_eq!(property(text, "x").as_deref(), Some(""));
-    assert_eq!(property(text, "api.core.port"), None);
+fn an_api_listens_where_its_last_valid_setting_says() {
+    let c = read_properties(
+        "# api.core.port=1\n! api.system.port=2\napi.core.port = 4000\n\napi.core.port: 4001\n\
+         api.system.port=4002\napi.system.port=not-a-port\napi.prometheus.bind_address=\n\
+         api.engine_state.bind_address : 192.0.2.9\napi.other.port=5\n",
+    );
+    let at = |api| c.listen(api).map(|l| (l.host, l.port));
+    assert_eq!(at("core"), Some(("127.0.0.1".into(), 4001)));
+    assert_eq!(at("system"), Some(("127.0.0.1".into(), 3334)));
+    assert_eq!(at("prometheus"), Some(("127.0.0.1".into(), 3335)));
+    assert_eq!(at("engine_state"), Some(("192.0.2.9".into(), 3336)));
+    assert_eq!(at("other"), None);
 }
 
 #[test]

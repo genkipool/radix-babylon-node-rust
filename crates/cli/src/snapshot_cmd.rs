@@ -8,7 +8,6 @@ use std::ffi::OsString;
 
 use radixd_i18n::{Arg, Catalog};
 
-use crate::api_listen::node_listen;
 use crate::host::Host;
 use crate::install::Service;
 use crate::node_config::read_properties;
@@ -63,21 +62,16 @@ impl Target {
             let args = [("path", Arg::Text(&node_path))];
             Outcome::refused(exit::CRITICAL, catalog, e.message_id(), &args)
         })?;
-        let ledger = read_properties(&node_text).db_location.ok_or_else(|| {
+        let node = read_properties(&node_text);
+        let ledger = node.db_location.clone().ok_or_else(|| {
             let args = [("path", Arg::Text(&node_path))];
             Outcome::refused(exit::CRITICAL, catalog, "snapshot-no-ledger", &args)
         })?;
-        let mut core = node_listen(&node_text, "core", 3333);
-        match core.host.as_str() {
-            "0.0.0.0" | "localhost" => "127.0.0.1".clone_into(&mut core.host),
-            "::" | "[::]" => "::1".clone_into(&mut core.host),
-            _ => {}
-        }
         Ok(Self {
             service,
             ledger: ledger.trim_end_matches('/').to_owned(),
             network: config.network.name(),
-            core_url: format!("http://{}/core/status/network-status", core.address()),
+            core_url: format!("{}/core/status/network-status", node.core_api()),
             health_url: config.health_url().to_owned(),
         })
     }
