@@ -222,6 +222,30 @@ fn a_failed_download_switches_nothing() {
 }
 
 #[test]
+fn a_java_section_written_inline_is_refused_and_nothing_switches() {
+    // Valid TOML that radixd reads, but `dist_dir` cannot change without rewriting the
+    // operator's line: neither file is touched and the node is not restarted.
+    let inline = format!(
+        "schema_version = 1\nnetwork = \"mainnet\"\nnode_type = \"full\"\njava = {{ \
+         dist_dir = \"{OLD}\", config_file = \"/n.config\", environment_file = \"/env\" }}\n"
+    );
+    let h = host("full", Some("v1.4.0.0"));
+    h.files
+        .borrow_mut()
+        .insert(crate::DEFAULT_CONFIG.into(), Ok(inline.clone()));
+    let out = apply(&h, &["v1.4.0.0"]);
+    assert_eq!(out.code, exit::CRITICAL, "{}", out.stdout);
+    let refused = catalog(Lang::En).text(
+        "api-config-refused",
+        &[("path", Arg::Text(crate::DEFAULT_CONFIG))],
+    );
+    assert!(out.stderr.contains(&refused), "{}", out.stderr);
+    assert_eq!(h.get(crate::DEFAULT_CONFIG), inline);
+    assert_eq!(h.get("/env"), env_text(OLD));
+    assert!(!h.ran.borrow().iter().any(|r| r.contains("restart")));
+}
+
+#[test]
 fn a_variable_that_is_not_text_stops_update() {
     let h = host("full", Some("v1.3.0.5"));
     let vars = vec![(OsString::from("RADIXD_X"), OsString::from_vec(vec![0xff]))];

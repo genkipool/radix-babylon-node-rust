@@ -227,6 +227,21 @@ fn a_failed_step_is_named_and_stops_the_rest() {
     assert!(!out.stderr.contains("abab"));
 }
 
+#[test]
+fn a_broken_link_where_the_unit_goes_is_not_followed() {
+    // A dangling symlink has no mode to stat, but creating the file there must still fail.
+    let h = host();
+    h.files
+        .borrow_mut()
+        .insert(UNIT_PATH.to_owned(), Ok("link".to_owned()));
+    let out = init_with(&h, &["--network=stokenet", "--dist=/opt/node"]);
+    assert_eq!(out.code, exit::CRITICAL);
+    let exists = es().text("create-exists", &[("path", Arg::Text(UNIT_PATH))]);
+    assert!(out.stderr.contains(&exists), "{out:?}");
+    assert_eq!(h.get(UNIT_PATH), "link");
+    assert!(!h.ran.borrow().iter().any(|r| r.contains("0644")));
+}
+
 #[path = "init_tpm2_tests.rs"]
 mod tpm2;
 

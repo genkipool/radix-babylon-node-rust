@@ -119,9 +119,22 @@ pub(crate) fn api_set(
             );
         }
     };
-    let checked = match load_config(req.path, vars, catalog, &|p| host.read(p)) {
+    // The text that was checked is the text edited: the file is read once.
+    let toml_text = std::cell::RefCell::new(String::new());
+    let read = |p: &str| {
+        let text = host.read(p)?;
+        if p == req.path {
+            toml_text.replace(text.clone());
+        }
+        Ok(text)
+    };
+    let checked = match load_config(req.path, vars, catalog, &read) {
         Ok(c) => c,
         Err(refused) => return refused,
+    };
+    let toml = Toml {
+        path: req.path,
+        text: toml_text.into_inner(),
     };
     let node_text = match node_config_text(&checked.config, catalog, host) {
         Ok(t) => t,
@@ -130,7 +143,7 @@ pub(crate) fn api_set(
     let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
     let ports = Ports::of(&node_text, checked.config.metrics_bind());
     if req.api == METRICS {
-        set_metrics(&req, &ports, &env, catalog, host)
+        set_metrics(&req, &ports, &toml, &env, catalog, host)
     } else if let Some(current) = read_properties(&node_text).listen(req.api) {
         let node_path = checked.config.java.config_file().unwrap_or_default();
         let Some(new) = parse_listen(req.address, current.port) else {
@@ -148,6 +161,7 @@ pub(crate) fn api_set(
         let set = NodeSet {
             node_path,
             node_text: &node_text,
+            toml: &toml,
             config: &checked.config,
             env: &env,
         };
@@ -215,6 +229,7 @@ fn needs_yes(req: &Request<'_>, new: &Listen, catalog: &Catalog) -> Outcome {
 fn set_metrics(
     req: &Request<'_>,
     ports: &Ports,
+    toml: &Toml<'_>,
     env: &[(&str, &str)],
     catalog: &Catalog,
     host: &dyn Host,
@@ -233,29 +248,28 @@ fn set_metrics(
     if let Some(taken_by) = ports.taken(new.port, METRICS) {
         return port_taken(&new, taken_by, catalog);
     }
-    match write_toml(req.path, "metrics.bind", &new.address(), env, catalog, host) {
+    match write_toml(toml, "metrics.bind", &new.address(), env, catalog, host) {
         Ok(()) => done(req, req.path, &new, catalog),
         Err(refused) => refused,
     }
 }
 
+/// `radixd.toml`, by path, with the text `load_config` checked.
+struct Toml<'a> {
+    path: &'a str,
+    text: String,
+}
+
 fn write_toml(
-    path: &str,
+    toml: &Toml<'_>,
     key: &str,
     value: &str,
     env: &[(&str, &str)],
     catalog: &Catalog,
     host: &dyn Host,
 ) -> Result<(), Outcome> {
-    let text = host.read(path).map_err(|e| {
-        Outcome::refused(
-            exit::CRITICAL,
-            catalog,
-            e.message_id(),
-            &[("path", Arg::Text(path))],
-        )
-    })?;
-    let edited = radixd_config::set_key(&text, key, value, env).map_err(|_| {
+    let path = toml.path;
+    let edited = radixd_config::set_key(&toml.text, key, value, env).map_err(|_| {
         Outcome::refused(
             exit::CRITICAL,
             catalog,
@@ -276,6 +290,7 @@ fn write_toml(
 struct NodeSet<'a> {
     node_path: &'a str,
     node_text: &'a str,
+    toml: &'a Toml<'a>,
     config: &'a radixd_config::Config,
     env: &'a [(&'a str, &'a str)],
 }
@@ -307,7 +322,7 @@ impl NodeSet<'_> {
         let new_url = read_properties(&text).system_health_url();
         if req.api == "system" && self.config.health_url() == old_url && new_url != old_url {
             match write_toml(
-                req.path,
+                self.toml,
                 "java.health_url",
                 &new_url,
                 self.env,

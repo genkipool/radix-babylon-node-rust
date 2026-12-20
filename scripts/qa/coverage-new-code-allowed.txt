@@ -13,3 +13,4 @@ crates/state-seed/src/supply_seed.rs	.map_err(|e| SeedError::Supply(version, e))
 crates/state-seed/src/chunked.rs	Err(e) => Some(Err(e.into())),	RocksDB failing to iterate a table of an index it opened: a disk failure
 crates/api-compat/src/location.rs	fn from(_: StoreError) -> Self {	locations only look rows up, so the only StoreError is RocksDB failing to read: a disk failure
 crates/api-compat/src/location.rs	Self::Store	the same RocksDB read failure as above
+crates/cli/src/shell.rs	return Outcome::refused(exit::CRITICAL, catalog, "run-no-signals", &[]);	signal-hook refuses only SIGKILL, SIGSTOP and the fault signals; SIGTERM, SIGINT and SIGHUP always register: an operating-system failure

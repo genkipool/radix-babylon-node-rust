@@ -48,6 +48,8 @@ pub(crate) struct FakeHost {
     pub(crate) commands_succeed: bool,
     /// Seconds `pause` was asked to wait, in all.
     pub(crate) paused: std::cell::Cell<u64>,
+    /// `random_hex` fails, as when `/dev/urandom` cannot be read.
+    pub(crate) no_random: bool,
 }
 
 impl FakeHost {
@@ -69,6 +71,7 @@ impl FakeHost {
             ran: std::cell::RefCell::new(Vec::new()),
             commands_succeed: false,
             paused: std::cell::Cell::new(0),
+            no_random: false,
         }
     }
 
@@ -153,7 +156,7 @@ impl Host for FakeHost {
     }
 
     fn random_hex(&self, bytes: usize) -> Option<String> {
-        (bytes > 0).then(|| "ab".repeat(bytes))
+        (bytes > 0 && !self.no_random).then(|| "ab".repeat(bytes))
     }
 
     fn pause(&self, seconds: u64) {

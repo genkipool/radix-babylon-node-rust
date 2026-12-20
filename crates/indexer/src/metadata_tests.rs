@@ -315,3 +315,26 @@ fn an_update_to_a_key_the_index_never_saw_is_its_first_sighting() {
         .unwrap();
     assert_eq!(orders.len(), 1);
 }
+
+#[test]
+fn a_removal_the_count_never_had_is_refused_not_counted_below_zero() {
+    // An index started mid-chain without its seed sees a value removed that it never counted:
+    // its count would go below zero, so the stretch is refused instead of storing a wrong count.
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path(), false).unwrap();
+    let c = node(EntityType::GlobalAccount, 6);
+    let emptied = Update {
+        new: stored(None),
+        previous: stored(Some(1)),
+    };
+    let err = stretch_batch(
+        &[(50, receipt(vec![(c, "late", emptied)]))],
+        &mut Ancestry::default(),
+        &store,
+    )
+    .unwrap_err();
+    match err {
+        crate::IndexError::Store(50, why) => assert!(why.ends_with("below zero"), "{why}"),
+        other => panic!("{other:?}"),
+    }
+}

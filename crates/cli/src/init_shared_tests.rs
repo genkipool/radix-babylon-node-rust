@@ -1,5 +1,6 @@
 use super::*;
 use crate::exit;
+use crate::host::ReadError;
 use crate::init_cmd::init;
 use crate::tests::FakeHost;
 use radixd_i18n::{Catalog, Lang};
@@ -103,6 +104,16 @@ fn a_same_type_other_network_or_unreadable_first_node_is_refused() {
     assert_eq!(
         refused(Network::Mainnet, NodeType::Full, &broken),
         "init-exists"
+    ); // The first node's `.config` the operator's user may not read: that sentence, with its path.
+    let locked = full_first();
+    locked
+        .files
+        .borrow_mut()
+        .insert(NODE_CONFIG.to_owned(), Err(ReadError::PermissionDenied));
+    let err = first_node(Network::Mainnet, NodeType::Validator, &locked).unwrap_err();
+    assert_eq!(
+        (err.id, err.value.as_str()),
+        (ReadError::PermissionDenied.message_id(), NODE_CONFIG)
     );
 }
 
