@@ -9,25 +9,25 @@ publish.workspace = true
 
 [dependencies]
 radixd-admin-core = { version = "0.0.1", path = "../admin-core" }
-radixd-api-compat = { version = "0.0.1", path = "../api-compat", optional = true }
+radixd-api-compat = { workspace = true, optional = true }
 radixd-config = { version = "0.0.1", path = "../config" }
 radixd-history-export = { version = "0.0.1", path = "../history-export" }
 radixd-i18n = { version = "0.0.1", path = "../i18n" }
-radixd-index-store = { version = "0.0.1", path = "../index-store", optional = true }
-radixd-indexer = { version = "0.0.1", path = "../indexer", optional = true }
+radixd-index-store = { workspace = true, optional = true }
+radixd-indexer = { workspace = true, optional = true }
 radixd-mcp = { version = "0.0.1", path = "../mcp" }
-radixd-supervisor = { version = "0.0.1", path = "../supervisor" }
-radixd-state-seed = { version = "0.0.1", path = "../state-seed", optional = true }
+radixd-supervisor.workspace = true
+radixd-state-seed = { workspace = true, optional = true }
 radixd-sync = { version = "0.0.1", path = "../sync", optional = true }
-radix-common = { version = "=1.4.0", git = "https://github.com/radixdlt/radixdlt-scrypto", rev = "25e5fff46a7037d460f4f135647a8233e2360195", optional = true }
-axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "tokio"], optional = true }
-tokio = { version = "1.54.1", features = ["rt", "rt-multi-thread", "net", "time"], optional = true }
-tower = { version = "0.5.3", default-features = false, features = ["util"], optional = true }
+radix-common = { workspace = true, optional = true }
+axum = { workspace = true, features = ["http1", "json", "tokio"], optional = true }
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "net", "time"], optional = true }
+tower = { workspace = true, features = ["util"], optional = true }
 rustix = { version = "1.1.6", features = ["event", "fs", "net", "process"] }
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.156"
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
 signal-hook = "0.4.6"
-ureq = { version = "3.6.0", default-features = false }
+ureq.workspace = true
 
 [features]
 # The index and its Gateway-compatible API (RocksDB and the Radix engine: about 11.5 MB of the
@@ -46,8 +46,8 @@ name = "radixd"
 path = "src/main.rs"
 
 [dev-dependencies]
-base64 = "0.23.1"
-rocksdb = { version = "=0.24.0", default-features = false, features = ["zstd", "bindgen-runtime"] }
-serde_json = "1.0.156"
-sha2 = "0.11.3"
-tempfile = "3.27.0"
+base64.workspace = true
+rocksdb = { workspace = true, features = ["zstd", "bindgen-runtime"] }
+serde_json.workspace = true
+sha2.workspace = true
+tempfile.workspace = true

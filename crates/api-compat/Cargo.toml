@@ -9,33 +9,33 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
-radix-common = { version = "=1.4.0", git = "https://github.com/radixdlt/radixdlt-scrypto", rev = "25e5fff46a7037d460f4f135647a8233e2360195", features = ["serde"] }
-radix-engine-interface = { version = "=1.4.0", git = "https://github.com/radixdlt/radixdlt-scrypto", rev = "25e5fff46a7037d460f4f135647a8233e2360195" }
-radix-blueprint-schema-init = { version = "=1.4.0", git = "https://github.com/radixdlt/radixdlt-scrypto", rev = "25e5fff46a7037d460f4f135647a8233e2360195" }
-radixd-index-store = { version = "0.0.1", path = "../index-store" }
-radixd-indexer = { version = "0.0.1", path = "../indexer" }
-radixd-ledger-types = { version = "0.0.1", path = "../ledger-types" }
-radixd-ingest = { version = "0.0.1", path = "../ingest" }
-serde = { version = "1.0.229", features = ["derive"] }
-hex = "0.4.3"
+radix-common = { workspace = true, features = ["serde"] }
+radix-engine-interface.workspace = true
+radix-blueprint-schema-init.workspace = true
+radixd-index-store.workspace = true
+radixd-indexer.workspace = true
+radixd-ledger-types.workspace = true
+radixd-ingest.workspace = true
+serde = { workspace = true, features = ["derive"] }
+hex.workspace = true
 bech32 = "0.9.1"
-base64 = "0.23.1"
-serde_json = "1.0.156"
-sbor = { version = "=1.4.0", git = "https://github.com/radixdlt/radixdlt-scrypto", rev = "25e5fff46a7037d460f4f135647a8233e2360195" }
-axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "tokio"] }
-tokio = { version = "1.54.1", features = ["rt", "rt-multi-thread", "net", "macros", "time", "sync"] }
+base64.workspace = true
+serde_json.workspace = true
+sbor.workspace = true
+axum = { workspace = true, features = ["http1", "json", "tokio"] }
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "net", "macros", "time", "sync"] }
 hyper = { version = "1.13.0", features = ["http1", "server"] }
 hyper-util = { version = "0.1.21", default-features = false, features = ["tokio"] }
-tower = { version = "0.5.3", default-features = false, features = ["util"] }
+tower = { workspace = true, features = ["util"] }
 
 [dev-dependencies]
-radixd-ledger-types = { version = "0.0.1", path = "../ledger-types", features = ["test-support"] }
-radixd-testdata = { version = "0.0.1", path = "../testdata" }
-ureq = { version = "3.6.0", default-features = false }
-tempfile = "3"
-tokio = { version = "1.54.1", features = ["io-util"] }
-radixd-state-seed = { version = "0.0.1", path = "../state-seed" }
-radixd-ledger-source = { version = "0.0.1", path = "../ledger-source" }
+radixd-ledger-types = { workspace = true, features = ["test-support"] }
+radixd-testdata.workspace = true
+ureq.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["io-util"] }
+radixd-state-seed.workspace = true
+radixd-ledger-source.workspace = true
 
 [lints]
 workspace = true

@@ -10,6 +10,40 @@ license-file = "LICENSE"
 repository = "https://github.com/genkipool/radix-babylon-node-rust"
 publish = false
 
+# Every dependency more than one crate uses, and every Radix engine crate, so each version lives in one
+# place. The Radix engine crates are pinned to the exact revision node v1.4.0.0 builds with (tag
+# eagle-ray-25e5fff4 in babylon-node core-rust/Cargo.toml), so every type encodes byte for byte as the
+# node's does. Crates add their own features.
+[workspace.dependencies]
+radix-blueprint-schema-init = { version = "=1.4.0", git = "https://github.com/radixdlt/radixdlt-scrypto", rev = "25e5fff46a7037d460f4f135647a8233e2360195" }
+radix-common = { version = "=1.4.0", git = "https://github.com/radixdlt/radixdlt-scrypto", rev = "25e5fff46a7037d460f4f135647a8233e2360195" }
+radix-engine-interface = { version = "=1.4.0", git = "https://github.com/radixdlt/radixdlt-scrypto", rev = "25e5fff46a7037d460f4f135647a8233e2360195" }
+radix-substate-store-impls = { version = "=1.4.0", git = "https://github.com/radixdlt/radixdlt-scrypto", rev = "25e5fff46a7037d460f4f135647a8233e2360195" }
+radix-substate-store-interface = { version = "=1.4.0", git = "https://github.com/radixdlt/radixdlt-scrypto", rev = "25e5fff46a7037d460f4f135647a8233e2360195" }
+radix-transactions = { version = "=1.4.0", git = "https://github.com/radixdlt/radixdlt-scrypto", rev = "25e5fff46a7037d460f4f135647a8233e2360195" }
+radixd-api-compat = { version = "0.0.1", path = "crates/api-compat" }
+radixd-index-store = { version = "0.0.1", path = "crates/index-store" }
+radixd-indexer = { version = "0.0.1", path = "crates/indexer" }
+radixd-ingest = { version = "0.0.1", path = "crates/ingest" }
+radixd-ledger-source = { version = "0.0.1", path = "crates/ledger-source" }
+radixd-ledger-types = { version = "0.0.1", path = "crates/ledger-types" }
+radixd-state-seed = { version = "0.0.1", path = "crates/state-seed" }
+radixd-supervisor = { version = "0.0.1", path = "crates/supervisor" }
+radixd-testdata = { version = "0.0.1", path = "crates/testdata" }
+sbor = { version = "=1.4.0", git = "https://github.com/radixdlt/radixdlt-scrypto", rev = "25e5fff46a7037d460f4f135647a8233e2360195" }
+axum = { version = "0.8.9", default-features = false }
+base64 = "0.23.1"
+dhat = "0.3.3"
+hex = "0.4.3"
+rocksdb = { version = "=0.24.0", default-features = false }
+serde = "1.0.229"
+serde_json = "1.0.156"
+sha2 = "0.11.3"
+tempfile = "3.27.0"
+tokio = "1.54.1"
+tower = { version = "0.5.3", default-features = false }
+ureq = { version = "3.6.0", default-features = false }
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }

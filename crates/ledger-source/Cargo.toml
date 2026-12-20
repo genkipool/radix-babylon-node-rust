@@ -9,12 +9,12 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
-base64 = "0.23.1"
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.156"
+base64.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
 
 [dev-dependencies]
-radixd-testdata = { version = "0.0.1", path = "../testdata" }
+radixd-testdata.workspace = true
 
 [lints]
 workspace = true
