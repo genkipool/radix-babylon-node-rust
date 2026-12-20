@@ -203,9 +203,8 @@ fn history_is_never_cut_past_the_first_version_still_readable() {
     store.commit(&batch).unwrap();
     let balance_at = |v: u64| {
         store
-            .last_at_or_before(Table::VaultHistory, &versioned_key(&c, v))
+            .last_versioned(Table::VaultHistory, &c, v)
             .unwrap()
-            .filter(|(k, _)| k.starts_with(&c))
             .map(|(_, value)| value)
     };
     // Cursor 50, window 18: `cursor - window` is 32, but the round kept for it is 30's, so reads

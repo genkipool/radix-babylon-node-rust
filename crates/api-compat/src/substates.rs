@@ -3,7 +3,7 @@
 
 use radix_common::data::scrypto::{ScryptoDecode, ScryptoValue, scrypto_decode, scrypto_encode};
 use radix_common::prelude::NodeId;
-use radixd_index_store::{Store, Table, substate_key};
+use radixd_index_store::{Store, Table};
 use radixd_ingest::entry_parts;
 
 use crate::nf_data::DataError;
@@ -21,16 +21,12 @@ pub(crate) fn substate_at(
     at: u64,
 ) -> Result<Option<Vec<u8>>, DataError> {
     let prefix = [node.as_bytes(), &[partition][..], key].concat();
-    let probe = substate_key(node.as_bytes(), partition, key, at);
-    let Some((row_key, value)) = store.last_at_or_before(Table::Substate, &probe)? else {
-        return Ok(None);
-    };
     // Keys are SBOR (prefix-free) or one field byte: a row of this key is the prefix and a
     // version, nothing else.
-    let ours = row_key
-        .strip_prefix(&prefix[..])
-        .is_some_and(|v| v.len() == 8);
-    Ok((ours && !value.is_empty()).then_some(value))
+    Ok(store
+        .last_versioned(Table::Substate, &prefix, at)?
+        .map(|(_, value)| value)
+        .filter(|value| !value.is_empty()))
 }
 
 /// A map entry: its key and the substate stored under it.

@@ -14,7 +14,9 @@
 use radix_common::data::scrypto::scrypto_decode;
 use radix_common::prelude::NonFungibleLocalId;
 use radix_common::types::NodeId;
-use radixd_index_store::{Store, Table, decode_first_seen_order_key};
+use radixd_index_store::{
+    Store, Table, decode_first_seen_order_key, decode_u64_value, versioned_key,
+};
 
 use crate::fungibles::FungiblesError;
 
@@ -30,18 +32,12 @@ pub(crate) fn minted_count(
     resource: &NodeId,
     version: u64,
 ) -> Result<u64, FungiblesError> {
-    // Every key of a mint at or before `version` sorts below this one.
-    let after = [
-        resource.as_bytes(),
-        &version.saturating_add(1).to_be_bytes()[..],
-    ]
-    .concat();
-    match store.last_at_or_before(Table::NfMintOrder, &after)? {
-        Some((key, value)) if key.starts_with(resource.as_bytes()) => value
-            .try_into()
-            .map(u64::from_be_bytes)
-            .map_err(|_| FungiblesError::BadRow(hex::encode(&key))),
-        _ => Ok(0),
+    // Keys go on past the version (place, id): the last of the last mint.
+    match store.last_versioned(Table::NfMintOrder, resource.as_bytes(), version)? {
+        Some((minted, value)) => decode_u64_value(&value).ok_or_else(|| {
+            FungiblesError::BadRow(hex::encode(versioned_key(resource.as_bytes(), minted)))
+        }),
+        None => Ok(0),
     }
 }
 

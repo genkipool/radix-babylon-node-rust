@@ -18,7 +18,7 @@ use radix_common::math::{Decimal, I192};
 use radix_common::prelude::NodeId;
 use radixd_index_store::{
     Store, StoreError, Table, decode_locker_entry, decode_locker_vault_key,
-    decode_locker_vault_value, decode_vault_balance, decode_versioned_key, versioned_key,
+    decode_locker_vault_value, decode_vault_balance,
 };
 use serde::Serialize;
 use serde_json::Value;
@@ -72,8 +72,8 @@ pub(crate) fn last_touch(
     version: u64,
 ) -> Result<Option<u64>, StoreError> {
     Ok(store
-        .last_at_or_before(Table::LockerTouch, &versioned_key(pair, version))?
-        .and_then(|(k, _)| decode_versioned_key(&k, pair)))
+        .last_versioned(Table::LockerTouch, pair, version)?
+        .map(|(touched, _)| touched))
 }
 
 /// One vault definition of an entry.
@@ -144,17 +144,14 @@ pub(crate) fn balance_at(
     {
         return Ok(Some((decimal(attos), written)));
     }
-    let probe = versioned_key(vault.as_bytes(), at);
-    let Some((key, balance)) = store
-        .last_at_or_before(Table::VaultHistory, &probe)?
-        .filter(|(k, _)| k.len() == probe.len() && k.starts_with(vault.as_bytes()))
+    let Some((written, balance)) =
+        store.last_versioned(Table::VaultHistory, vault.as_bytes(), at)?
     else {
         return Ok(None);
     };
-    let written = decode_versioned_key(&key, vault.as_bytes());
     let attos: Option<[u8; 24]> = balance.as_slice().try_into().ok();
     // A deleted vault has no balance then.
-    Ok(written.zip(attos).map(|(w, a)| (decimal(a), w)))
+    Ok(attos.map(|a| (decimal(a), written)))
 }
 
 /// The bound a cursor gives, as `StateAccountLockerAccountResourcesCursor.FromCursorString`

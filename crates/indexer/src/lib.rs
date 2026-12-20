@@ -130,16 +130,14 @@ impl StretchState<'_> {
         if let Some(count) = counted.get(node) {
             return Ok(*count);
         }
-        // Past every key of the node: its versions are all below u64::MAX.
-        let after = versioned_key(node.as_bytes(), u64::MAX);
         match self
             .store
-            .last_at_or_before(table, &after)
+            .last_versioned(table, node.as_bytes(), u64::MAX)
             .map_err(bad(version))?
         {
-            Some((key, value)) if key.starts_with(node.as_bytes()) => decode_u64_value(&value)
+            Some((_, value)) => decode_u64_value(&value)
                 .ok_or_else(|| IndexError::Store(version, format!("malformed {table:?} row"))),
-            _ => Ok(0),
+            None => Ok(0),
         }
     }
 

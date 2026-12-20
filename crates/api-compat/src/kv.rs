@@ -23,7 +23,7 @@ use radix_common::data::scrypto::scrypto_decode;
 use radix_common::prelude::{GenericSubstitution, LocalTypeId, NodeId, VersionedScryptoSchema};
 use radixd_index_store::{
     Seeker, Store, StoreError, Table, decode_first_seen_order_key, decode_kv_entry,
-    decode_u64_value, decode_versioned_key, map_entry_key, versioned_key,
+    decode_u64_value,
 };
 
 use crate::model::{KeyValueStoreDataItem, KeyValueStoreKeyItem, ScryptoSborValue};
@@ -98,13 +98,9 @@ pub(crate) fn entry_with(
     key: &[u8],
     at: u64,
 ) -> Result<Option<Entry>, DataError> {
-    let prefix = [node.as_bytes(), key].concat();
-    let probe = map_entry_key(node.as_bytes(), key, at);
-    let Some((row_key, row)) = seeker.last_at_or_before(&probe)? else {
-        return Ok(None);
-    };
     // SBOR values are prefix-free: a row of this key is the prefix and a version, nothing else.
-    let Some(version) = decode_versioned_key(&row_key, &prefix) else {
+    let prefix = [node.as_bytes(), key].concat();
+    let Some((version, row)) = seeker.last_versioned(&prefix, at)? else {
         return Ok(None);
     };
     let (value, locked) = decode_kv_entry(&row).ok_or(DataError::Malformed)?;
@@ -126,12 +122,9 @@ pub(crate) fn count_in(
     node: &NodeId,
     at: u64,
 ) -> Result<u64, DataError> {
-    let probe = versioned_key(node.as_bytes(), at);
-    match store.last_at_or_before(table, &probe)? {
-        Some((key, value)) if key.starts_with(node.as_bytes()) => {
-            decode_u64_value(&value).ok_or(DataError::Malformed)
-        }
-        _ => Ok(0),
+    match store.last_versioned(table, node.as_bytes(), at)? {
+        Some((_, value)) => decode_u64_value(&value).ok_or(DataError::Malformed),
+        None => Ok(0),
     }
 }
 

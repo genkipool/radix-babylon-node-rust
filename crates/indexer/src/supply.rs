@@ -10,22 +10,18 @@ impl StretchState<'_> {
         if let Some(supply) = self.supplies.get(resource) {
             return Ok(*supply);
         }
-        // Past every key of the resource: its versions are all below u64::MAX.
-        let after = versioned_key(resource.as_bytes(), u64::MAX);
         match self
             .store
-            .last_at_or_before(Table::ResourceSupply, &after)
+            .last_versioned(Table::ResourceSupply, resource.as_bytes(), u64::MAX)
             .map_err(bad(version))?
         {
-            Some((key, value)) if key.starts_with(resource.as_bytes()) => {
-                Supply::from_bytes(&value).ok_or_else(|| {
-                    IndexError::Store(
-                        version,
-                        format!("malformed {:?} row", Table::ResourceSupply),
-                    )
-                })
-            }
-            _ => Ok(Supply::default()),
+            Some((_, value)) => Supply::from_bytes(&value).ok_or_else(|| {
+                IndexError::Store(
+                    version,
+                    format!("malformed {:?} row", Table::ResourceSupply),
+                )
+            }),
+            None => Ok(Supply::default()),
         }
     }
 }

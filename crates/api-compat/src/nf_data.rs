@@ -12,7 +12,6 @@ use radix_common::prelude::{
 };
 use radixd_index_store::{
     PLACE_UNKNOWN, Store, StoreError, Table, blueprint_type_key, decode_first_seen, decode_nf_data,
-    map_entry_key,
 };
 
 use radixd_ingest::storage_order_place;
@@ -189,16 +188,9 @@ fn data_at(
     at: u64,
 ) -> Result<(u64, Option<Vec<u8>>), DataError> {
     let prefix = [resource.as_bytes(), id].concat();
-    let Some((key, value)) =
-        store.last_at_or_before(Table::NfData, &map_entry_key(resource.as_bytes(), id, at))?
-    else {
+    let Some((version, value)) = store.last_versioned(Table::NfData, &prefix, at)? else {
         return Err(DataError::Unknowable);
     };
-    let version = key
-        .strip_prefix(&prefix[..])
-        .and_then(|v| <[u8; 8]>::try_from(v).ok())
-        .map(u64::from_be_bytes)
-        .ok_or(DataError::Unknowable)?;
     let payload = decode_nf_data(&value).ok_or(DataError::Malformed)?;
     Ok((version, payload.map(<[u8]>::to_vec)))
 }

@@ -28,10 +28,7 @@ use std::collections::BTreeMap;
 use radix_common::address::AddressBech32Encoder;
 use radix_common::math::{CheckedAdd, Decimal, I192};
 use radix_common::types::{EntityType, NodeId};
-use radixd_index_store::{
-    Store, StoreError, Table, decode_entity_vault, decode_vault_balance, decode_versioned_key,
-    versioned_key,
-};
+use radixd_index_store::{Store, StoreError, Table, decode_entity_vault, decode_vault_balance};
 
 use crate::model::{
     FungibleItem, FungibleVaultsPage, FungiblesPage, LedgerState, VaultItem, VaultsPage,
@@ -173,10 +170,7 @@ pub fn vault_rows_at(
         if created.0 > version {
             continue;
         }
-        let at = versioned_key(vault.as_bytes(), version);
-        let Some((written, balance)) = history
-            .last_at_or_before(&at)?
-            .filter(|(k, _)| k.starts_with(vault.as_bytes()))
+        let Some((last_updated, balance)) = history.last_versioned(vault.as_bytes(), version)?
         else {
             return Ok(None);
         };
@@ -185,7 +179,6 @@ pub fn vault_rows_at(
             continue;
         }
         let attos: [u8; 24] = balance.as_slice().try_into().map_err(|_| bad())?;
-        let last_updated = decode_versioned_key(&written, vault.as_bytes()).ok_or_else(bad)?;
         rows.push(VaultRow {
             resource,
             vault,

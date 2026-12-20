@@ -110,9 +110,8 @@ pub(crate) fn history_to_prune(
             continue;
         }
         let Some((kept, _)) = store
-            .last_at_or_before(Table::VaultHistory, &versioned_key(&vault, floor))
+            .last_versioned(Table::VaultHistory, &vault, floor)
             .map_err(store_err)?
-            .filter(|(k, _)| k.starts_with(&vault))
         else {
             continue;
         };
@@ -120,7 +119,7 @@ pub(crate) fn history_to_prune(
             .keys_between(
                 Table::VaultHistory,
                 &versioned_key(&vault, 0),
-                &kept,
+                &versioned_key(&vault, kept),
                 usize::MAX,
             )
             .map_err(store_err)?
