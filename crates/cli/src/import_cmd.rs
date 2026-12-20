@@ -15,7 +15,8 @@ use radixd_i18n::{Arg, Catalog};
 use crate::host::Host;
 use crate::install::CLASS_DATA_ARCHIVE;
 use crate::node_config::{self, NodeConfig};
-use crate::{DEFAULT_CONFIG, Outcome, exit, line};
+use crate::outcome::Refusal;
+use crate::{DEFAULT_CONFIG, Outcome, exit};
 
 /// Where systemd looks for units an administrator or a package installed. `import` reads every
 /// `.service` there and takes those that run the node's `bin/core`, whatever their name: a machine
@@ -254,19 +255,20 @@ struct Found {
     node: NodeConfig,
 }
 
-/// Reads a unit and its node's `.config`; the error is a message id and the path it names.
-fn read_unit(path: &str, host: &dyn Host) -> Result<Found, (&'static str, String)> {
+/// Reads a unit and its node's `.config`; the error names the path.
+fn read_unit(path: &str, host: &dyn Host) -> Result<Found, Refusal> {
     let text = host
         .read(path)
-        .map_err(|e| (e.message_id(), path.to_owned()))?;
-    let unit = parse_unit(&text).map_err(|e| (e.message_id(), path.to_owned()))?;
+        .map_err(|e| Refusal::new(e.message_id(), "path", path.to_owned()))?;
+    let unit =
+        parse_unit(&text).map_err(|e| Refusal::new(e.message_id(), "path", path.to_owned()))?;
     let config_path = unit
         .node_config_path()
-        .map_err(|e| (e.message_id(), path.to_owned()))?;
+        .map_err(|e| Refusal::new(e.message_id(), "path", path.to_owned()))?;
     let node = host
         .read(&config_path)
         .map(|t| node_config::read_properties(&t))
-        .map_err(|e| (e.message_id(), config_path.clone()))?;
+        .map_err(|e| Refusal::new(e.message_id(), "path", config_path.clone()))?;
     Ok(Found {
         path: path.to_owned(),
         unit,
@@ -289,7 +291,7 @@ fn find(
     unit_path: Option<&str>,
     first: Option<(Network, bool)>,
     host: &dyn Host,
-) -> Result<Found, (&'static str, String)> {
+) -> Result<Found, Refusal> {
     if let Some(p) = unit_path {
         return read_unit(p, host);
     }
@@ -299,28 +301,32 @@ fn find(
             .iter()
             .filter_map(|p| read_unit(p, host).ok())
             .find(|f| f.node.validator != validator)
-            .ok_or((
+            .ok_or(Refusal::new(
                 ImportError::AlreadyImported.message_id(),
+                "path",
                 DEFAULT_CONFIG.to_owned(),
             ));
     }
     // Without a first node, one unit or a name is needed: with two, which goes first is the
     // operator's choice.
     match candidates.as_slice() {
-        [] => Err((ImportError::NoUnit.message_id(), String::new())),
+        [] => Err(Refusal::new(
+            ImportError::NoUnit.message_id(),
+            "path",
+            String::new(),
+        )),
         [path] => read_unit(path, host),
-        several => Err((ImportError::SeveralUnits.message_id(), several.join(", "))),
+        several => Err(Refusal::new(
+            ImportError::SeveralUnits.message_id(),
+            "path",
+            several.join(", "),
+        )),
     }
 }
 
 /// The command: finds and reads the unit and the node's `.config`, prints the file.
 pub(crate) fn import(unit_path: Option<&str>, catalog: &Catalog, host: &dyn Host) -> Outcome {
-    let refuse = |(id, path): (&str, String)| {
-        Outcome::err(
-            exit::CRITICAL,
-            line(catalog.text(id, &[("path", Arg::Text(&path))])),
-        )
-    };
+    let refuse = |refusal: Refusal| refusal.outcome(exit::CRITICAL, catalog);
     let first = first_imported(host);
     let found = match find(unit_path, first, host) {
         Ok(f) => f,
@@ -329,14 +335,16 @@ pub(crate) fn import(unit_path: Option<&str>, catalog: &Catalog, host: &dyn Host
     let second = match first {
         None => false,
         Some((network, _)) if found.node.network() != Some(network) => {
-            return refuse((
+            return refuse(Refusal::new(
                 ImportError::OtherNetwork.message_id(),
+                "path",
                 DEFAULT_CONFIG.to_owned(),
             ));
         }
         Some((_, validator)) if validator == found.node.validator => {
-            return refuse((
+            return refuse(Refusal::new(
                 ImportError::AlreadyImported.message_id(),
+                "path",
                 DEFAULT_CONFIG.to_owned(),
             ));
         }
@@ -363,7 +371,7 @@ pub(crate) fn import(unit_path: Option<&str>, catalog: &Catalog, host: &dyn Host
     ));
     match radixd_toml(&found.unit, &found.config_path, &found.node, &header) {
         Ok(toml) => Outcome::out(exit::OK, toml),
-        Err(e) => refuse((e.message_id(), found.config_path)),
+        Err(e) => refuse(Refusal::new(e.message_id(), "path", found.config_path)),
     }
 }
 

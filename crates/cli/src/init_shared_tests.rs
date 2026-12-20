@@ -70,7 +70,7 @@ fn the_first_node_gives_its_ledger_flags_user_and_folder() {
 #[test]
 fn a_same_type_other_network_or_unreadable_first_node_is_refused() {
     let h = full_first();
-    let refused = |net, kind, h: &FakeHost| first_node(net, kind, h).unwrap_err().0;
+    let refused = |net, kind, h: &FakeHost| first_node(net, kind, h).unwrap_err().id;
     assert_eq!(refused(Network::Mainnet, NodeType::Full, &h), "init-exists");
     assert_eq!(
         refused(Network::Stokenet, NodeType::Validator, &h),

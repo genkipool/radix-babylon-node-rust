@@ -4,7 +4,8 @@
 use crate::host::Host;
 use crate::init_files::InitSpec;
 use crate::launch::KEYSTORE_PASSWORD_CREDENTIAL;
-use crate::steps::{Stop, run_step, step_failed};
+use crate::outcome::Refusal;
+use crate::steps::{run_step, step_failed};
 
 /// Random bytes of a new keystore password.
 const PASSWORD_BYTES: usize = 32;
@@ -30,18 +31,18 @@ pub(crate) fn keystore_credential(
     spec: &InitSpec,
     tpm2: Tpm2,
     host: &dyn Host,
-) -> Result<(String, bool), Stop> {
-    let no_tpm2 = || ("init-no-tpm2", "command", "systemd-creds".to_owned());
+) -> Result<(String, bool), Refusal> {
+    let no_tpm2 = || Refusal::new("init-no-tpm2", "command", "systemd-creds".to_owned());
     let password = host
         .random_hex(PASSWORD_BYTES)
-        .ok_or_else(|| ("init-no-random", "path", "/dev/urandom".to_owned()))?;
+        .ok_or_else(|| Refusal::new("init-no-random", "path", "/dev/urandom".to_owned()))?;
     if host.command("systemd-creds", &["--version"]).is_none() {
         if tpm2 == Tpm2::Required {
             return Err(no_tpm2());
         }
         let plain = spec.file(KEYSTORE_PASSWORD_CREDENTIAL);
         host.create_new(&plain, &password)
-            .map_err(|e| (e.message_id(), "path", plain.clone()))?;
+            .map_err(|e| Refusal::new(e.message_id(), "path", plain.clone()))?;
         return Ok((plain, false));
     }
     let cred = spec.file(&format!("{KEYSTORE_PASSWORD_CREDENTIAL}.cred"));

@@ -10,7 +10,8 @@ use radixd_config::NodeType;
 
 use crate::host::Host;
 use crate::install::Service;
-use crate::steps::{Stop, run_step};
+use crate::outcome::Refusal;
+use crate::steps::run_step;
 use crate::{DEFAULT_CONFIG, Outcome, exit, line, load_config};
 
 /// How long `systemd start` waits for the node to answer: 120 checks, 5 seconds apart. A node
@@ -20,12 +21,12 @@ const START_PAUSE_SECONDS: u64 = 5;
 
 /// The unit and configuration `--type` names, and whether it is the second node, which is
 /// started but never enabled: after a reboot the machine comes back as the first node.
-fn target(kind: Option<&str>, host: &dyn Host) -> Result<(String, String, bool), Stop> {
+fn target(kind: Option<&str>, host: &dyn Host) -> Result<(String, String, bool), Refusal> {
     let first = || ("radixd".to_owned(), DEFAULT_CONFIG.to_owned(), false);
     let Some(kind) = kind else {
         return Ok(first());
     };
-    let no_type = || ("systemd-no-type", "type", kind.to_owned());
+    let no_type = || Refusal::new("systemd-no-type", "type", kind.to_owned());
     let node_type: NodeType = kind.parse().map_err(|_| no_type())?;
     let second = Service::Second(node_type);
     if host.read(&second.config_path()).is_ok() {
@@ -50,12 +51,7 @@ pub(crate) fn systemd_action(
     catalog: &Catalog,
     host: &dyn Host,
 ) -> Outcome {
-    let failed = |(id, key, value): Stop| {
-        Outcome::err(
-            exit::CRITICAL,
-            line(catalog.text(id, &[(key, Arg::Text(&value))])),
-        )
-    };
+    let failed = |refusal: Refusal| refusal.outcome(exit::CRITICAL, catalog);
     let (unit, config, second) = match target(kind, host) {
         Ok(t) => t,
         Err(stop) => return failed(stop),

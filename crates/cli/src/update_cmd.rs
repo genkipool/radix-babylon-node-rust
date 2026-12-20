@@ -230,9 +230,7 @@ fn switch(
 ) -> Outcome {
     let new_dist = match fetch(p.release, &release_base(&p.old_dist), host) {
         Ok(d) => d,
-        Err((id, key, value)) => {
-            return Outcome::refused(exit::CRITICAL, catalog, id, &[(key, Arg::Text(&value))]);
-        }
+        Err(refusal) => return refusal.outcome(exit::CRITICAL, catalog),
     };
     if !node_user_can_open(&new_dist, p.service, host) {
         let args = [("path", Arg::Text(&new_dist))];

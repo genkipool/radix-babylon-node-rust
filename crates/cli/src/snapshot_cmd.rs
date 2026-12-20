@@ -12,6 +12,7 @@ use crate::api_listen::node_listen;
 use crate::host::Host;
 use crate::install::Service;
 use crate::node_config::read_properties;
+use crate::outcome::Refusal;
 use crate::service_cmd::systemd_action;
 use crate::snapshot_manifest::{
     Archive, FORMAT, Manifest, Packing, STATE_DIR, archive_name, foreign_entry, manifest_name,
@@ -221,22 +222,37 @@ pub(crate) fn snapshot_create(
 
 /// Checks an archive against its sha256 and that it holds only `state_manager`; else the
 /// message id and its argument.
-pub(crate) fn check_archive(
-    host: &dyn Host,
-    archive: &str,
-    sha: &str,
-) -> Result<(), (&'static str, String)> {
-    let packing = Packing::of(archive).ok_or(("snapshot-bad-archive", archive.to_owned()))?;
+pub(crate) fn check_archive(host: &dyn Host, archive: &str, sha: &str) -> Result<(), Refusal> {
+    let packing = Packing::of(archive).ok_or(Refusal::new(
+        "snapshot-bad-archive",
+        "value",
+        archive.to_owned(),
+    ))?;
     if !has_program(host, packing.program()) {
-        return Err(("snapshot-needs-program", packing.program().to_owned()));
+        return Err(Refusal::new(
+            "snapshot-needs-program",
+            "value",
+            packing.program().to_owned(),
+        ));
     }
     if sha256(host, archive).as_deref() != Some(sha) {
-        return Err(("snapshot-bad-sha256", archive.to_owned()));
+        return Err(Refusal::new(
+            "snapshot-bad-sha256",
+            "value",
+            archive.to_owned(),
+        ));
     }
-    let listing = list(host, archive, packing.program())
-        .ok_or(("snapshot-bad-archive", archive.to_owned()))?;
+    let listing = list(host, archive, packing.program()).ok_or(Refusal::new(
+        "snapshot-bad-archive",
+        "value",
+        archive.to_owned(),
+    ))?;
     match foreign_entry(&listing) {
-        Some(entry) => Err(("snapshot-foreign-entry", entry.to_owned())),
+        Some(entry) => Err(Refusal::new(
+            "snapshot-foreign-entry",
+            "value",
+            entry.to_owned(),
+        )),
         None => Ok(()),
     }
 }
@@ -255,8 +271,8 @@ pub(crate) fn snapshot_verify(manifest_path: &str, catalog: &Catalog, host: &dyn
         return Outcome::refused(exit::CRITICAL, catalog, "snapshot-bad-manifest", &args);
     };
     let archive = crate::snapshot_manifest::archive_url(manifest_path, &m.archive.name);
-    if let Err((id, value)) = check_archive(host, &archive, &m.archive.sha256) {
-        return Outcome::refused(exit::CRITICAL, catalog, id, &[("value", Arg::Text(&value))]);
+    if let Err(refusal) = check_archive(host, &archive, &m.archive.sha256) {
+        return refusal.outcome(exit::CRITICAL, catalog);
     }
     let args = [
         ("path", Arg::Text(&archive)),

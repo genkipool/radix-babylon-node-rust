@@ -10,7 +10,7 @@ use crate::DEFAULT_CONFIG;
 use crate::host::Host;
 use crate::init_files::SharedLedger;
 use crate::install::Service;
-use crate::steps::Stop;
+use crate::outcome::Refusal;
 
 /// Whether `path` is a second node's configuration (`/etc/radixd/full.toml` or `validator.toml`),
 /// whose unit must conflict with the first node's.
@@ -34,8 +34,8 @@ pub(crate) fn first_node(
     network: Network,
     node_type: NodeType,
     host: &dyn Host,
-) -> Result<Option<FirstNode>, Stop> {
-    let taken = || ("init-exists", "path", DEFAULT_CONFIG.to_owned());
+) -> Result<Option<FirstNode>, Refusal> {
+    let taken = || Refusal::new("init-exists", "path", DEFAULT_CONFIG.to_owned());
     let Ok(text) = host.read(DEFAULT_CONFIG) else {
         return match host.mode(DEFAULT_CONFIG) {
             None => Ok(None),
@@ -46,7 +46,11 @@ pub(crate) fn first_node(
         .map_err(|_| taken())?
         .config;
     if config.network != network {
-        return Err(("init-other-network", "path", DEFAULT_CONFIG.to_owned()));
+        return Err(Refusal::new(
+            "init-other-network",
+            "path",
+            DEFAULT_CONFIG.to_owned(),
+        ));
     }
     if config.node_type == node_type {
         return Err(taken());
@@ -63,14 +67,15 @@ pub(crate) fn first_node(
         .ok_or_else(taken)?;
     let node_text = host
         .read(&node_file)
-        .map_err(|e| (e.message_id(), "path", node_file.clone()))?;
-    let ledger = shared_ledger(&node_text).ok_or(("init-no-ledger", "path", node_file))?;
+        .map_err(|e| Refusal::new(e.message_id(), "path", node_file.clone()))?;
+    let ledger =
+        shared_ledger(&node_text).ok_or(Refusal::new("init-no-ledger", "path", node_file))?;
     let first_unit = Service::First.unit_path();
     let user = host
         .read(&first_unit)
         .ok()
         .and_then(|unit| setting(&unit, "User").map(str::to_owned))
-        .ok_or(("init-no-unit-user", "path", first_unit))?;
+        .ok_or(Refusal::new("init-no-unit-user", "path", first_unit))?;
     Ok(Some(FirstNode { ledger, user, dir }))
 }
 

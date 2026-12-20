@@ -11,6 +11,7 @@ use std::ffi::OsString;
 use radixd_i18n::{Arg, Catalog};
 
 use crate::host::Host;
+use crate::outcome::Refusal;
 use crate::service_cmd::systemd_action;
 use crate::snapshot_cmd::{Target, check_archive};
 use crate::snapshot_manifest::{Packing, STATE_DIR, archive_url, is_sha256, parse_manifest};
@@ -69,7 +70,7 @@ fn wanted(
     sha: Option<&str>,
     network: &str,
     host: &dyn Host,
-) -> Result<Wanted, (&'static str, String)> {
+) -> Result<Wanted, Refusal> {
     if std::path::Path::new(from)
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("json"))
@@ -77,9 +78,13 @@ fn wanted(
         let mut args = CURL.to_vec();
         args.push(from);
         let text = host.command("curl", &args).unwrap_or_default();
-        let m = parse_manifest(&text).ok_or(("snapshot-bad-manifest", from.to_owned()))?;
+        let m = parse_manifest(&text).ok_or(Refusal::new(
+            "snapshot-bad-manifest",
+            "value",
+            from.to_owned(),
+        ))?;
         if m.network != network {
-            return Err(("snapshot-other-network", m.network));
+            return Err(Refusal::new("snapshot-other-network", "value", m.network));
         }
         return Ok(Wanted {
             url: archive_url(from, &m.archive.name),
@@ -88,12 +93,18 @@ fn wanted(
             sha256: m.archive.sha256,
         });
     }
-    let sha = sha
-        .filter(|s| is_sha256(s))
-        .ok_or(("snapshot-needs-sha256", from.to_owned()))?;
+    let sha = sha.filter(|s| is_sha256(s)).ok_or(Refusal::new(
+        "snapshot-needs-sha256",
+        "value",
+        from.to_owned(),
+    ))?;
     let name = from.rsplit('/').next().unwrap_or_default();
     if Packing::of(name).is_none() {
-        return Err(("snapshot-bad-archive", name.to_owned()));
+        return Err(Refusal::new(
+            "snapshot-bad-archive",
+            "value",
+            name.to_owned(),
+        ));
     }
     Ok(Wanted {
         url: from.to_owned(),
@@ -125,9 +136,7 @@ pub(crate) fn fetch(
         Ok(t) => t,
         Err(o) => return o,
     };
-    let refused = |(id, value): (&str, String)| {
-        Outcome::refused(exit::CRITICAL, catalog, id, &[("value", Arg::Text(&value))])
-    };
+    let refused = |refusal: Refusal| refusal.outcome(exit::CRITICAL, catalog);
     let w = match wanted(from, sha, t.network, host) {
         Ok(w) => w,
         Err(e) => return refused(e),
@@ -147,12 +156,12 @@ pub(crate) fn fetch(
             && host.command("rm", &["-f", &file]).is_some()
             && host.command("curl", &args).is_some();
         if !fetched {
-            return refused(("snapshot-download-failed", w.url));
+            return refused(Refusal::new("snapshot-download-failed", "value", w.url));
         }
     }
-    if let Err((id, value)) = check_archive(host, &file, &w.sha256) {
+    if let Err(refusal) = check_archive(host, &file, &w.sha256) {
         let _ = host.command("rm", &["-f", &file]);
-        return refused((id, value));
+        return refused(refusal);
     }
     if !yes {
         let args = [("path", Arg::Text(&file)), ("ledger", Arg::Text(&t.ledger))];

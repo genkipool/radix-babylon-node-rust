@@ -250,7 +250,7 @@ fn verify_checks_the_hash_and_what_the_archive_holds() {
             .contains("not a snapshot manifest")
     );
     assert_eq!(
-        check_archive(&h, "/x.zip", SHA).map_err(|e| e.0),
+        check_archive(&h, "/x.zip", SHA).map_err(|e| e.id),
         Err("snapshot-bad-archive")
     );
 }

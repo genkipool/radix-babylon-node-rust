@@ -22,7 +22,7 @@ fn lib(arch: &str) -> &'static str {
 }
 
 /// The tests fetch for `x86_64` whatever machine runs them.
-fn fetch(release: &Release, dir: &str, host: &dyn Host) -> Result<String, Stop> {
+fn fetch(release: &Release, dir: &str, host: &dyn Host) -> Result<String, Refusal> {
     fetch_for(release, "x86_64", dir, host)
 }
 
@@ -78,7 +78,7 @@ fn a_file_that_does_not_match_is_removed_and_nothing_is_unpacked() {
         (host(&"0".repeat(64), lib("x86_64")), "dist.zip"),
         (host(v14().dist_sha256, "tampered"), "library.zip"),
     ] {
-        let (id, _, url) = fetch(v14(), "/srv/radixd", &h).unwrap_err();
+        let Refusal { id, value: url, .. } = fetch(v14(), "/srv/radixd", &h).unwrap_err();
         assert_eq!(id, "init-bad-hash");
         assert!(url.starts_with("https://github.com/radixdlt/babylon-node/"));
         let ran = h.ran.borrow();
@@ -94,7 +94,7 @@ fn an_empty_or_failed_checksum_stops_too() {
         .borrow_mut()
         .insert(format!("sha256sum {WORK}/dist.zip"), String::new());
     assert_eq!(
-        fetch(v14(), "/srv/radixd", &h).unwrap_err().0,
+        fetch(v14(), "/srv/radixd", &h).unwrap_err().id,
         "init-bad-hash"
     );
     let mut h = good();
@@ -103,7 +103,9 @@ fn an_empty_or_failed_checksum_stops_too() {
         .borrow_mut()
         .insert("unzip -v".to_owned(), String::new());
     // The work folder is the first command left without an answer: it "fails".
-    let (id, _, shown) = fetch(v14(), "/srv/radixd", &h).unwrap_err();
+    let Refusal {
+        id, value: shown, ..
+    } = fetch(v14(), "/srv/radixd", &h).unwrap_err();
     assert_eq!(id, "step-failed");
     assert!(shown.starts_with("install -d"));
 }
@@ -126,7 +128,7 @@ fn a_checksum_command_that_fails_is_named_as_the_failed_step() {
     drop(c);
     assert_eq!(
         fetch(v14(), "/srv/radixd", &h),
-        Err((
+        Err(Refusal::new(
             "step-failed",
             "command",
             format!("sha256sum {WORK}/dist.zip")
@@ -141,7 +143,7 @@ fn without_unzip_nothing_is_downloaded() {
     h.commands_succeed = false;
     assert_eq!(
         fetch(v14(), "/srv/radixd", &h).unwrap_err(),
-        ("init-no-unzip", "command", "unzip".to_owned())
+        Refusal::new("init-no-unzip", "command", "unzip".to_owned())
     );
     assert_eq!(*h.ran.borrow(), ["unzip -v"]);
 }
@@ -243,7 +245,8 @@ fn an_arm_machine_gets_the_arm_library() {
     );
     // The x86_64 digest does not pass for the ARM file.
     let wrong = host(v14().dist_sha256, lib("x86_64"));
-    let (id, _, url) = fetch_for(v14(), "aarch64", "/srv/radixd", &wrong).unwrap_err();
+    let Refusal { id, value: url, .. } =
+        fetch_for(v14(), "aarch64", "/srv/radixd", &wrong).unwrap_err();
     assert_eq!(id, "init-bad-hash");
     assert!(url.contains("aarch64"));
 }
@@ -253,7 +256,11 @@ fn a_processor_without_an_official_library_is_refused_before_any_download() {
     let h = good();
     assert_eq!(
         fetch_for(v14(), "riscv64", "/srv/radixd", &h),
-        Err(("init-no-processor", "arch", "riscv64".to_owned()))
+        Err(Refusal::new(
+            "init-no-processor",
+            "arch",
+            "riscv64".to_owned()
+        ))
     );
     assert!(h.ran.borrow().is_empty());
     assert!(MACHINE == "x86_64" || MACHINE == "aarch64" || !MACHINE.is_empty());

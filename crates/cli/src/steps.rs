@@ -3,23 +3,22 @@
 
 use crate::host::Host;
 
-/// A refusal or a failed step: its message id and the one argument it names.
-pub(crate) type Stop = (&'static str, &'static str, String);
+use crate::outcome::Refusal;
 
 /// Runs `program args`, or names it as the step that failed.
-pub(crate) fn run_step(host: &dyn Host, program: &str, args: &[&str]) -> Result<(), Stop> {
+pub(crate) fn run_step(host: &dyn Host, program: &str, args: &[&str]) -> Result<(), Refusal> {
     host.command(program, args)
         .map(|_| ())
         .ok_or_else(|| step_failed(program, args))
 }
 
 /// The stop that names `program args` as the step that failed.
-pub(crate) fn step_failed(program: &str, args: &[&str]) -> Stop {
+pub(crate) fn step_failed(program: &str, args: &[&str]) -> Refusal {
     let shown = std::iter::once(program)
         .chain(args.iter().copied())
         .collect::<Vec<_>>()
         .join(" ");
-    ("step-failed", "command", shown)
+    Refusal::new("step-failed", "command", shown)
 }
 
 /// The sha256 of a file, as `sha256sum` prints it; `None` when it could not be read.
@@ -29,7 +28,7 @@ pub(crate) fn sha256(host: &dyn Host, path: &str) -> Option<String> {
 
 /// The sha256 of a file as a step: the step fails when `sha256sum` does, and gives `None` when
 /// it printed nothing (no sum, so no match).
-pub(crate) fn sha256_step(host: &dyn Host, path: &str) -> Result<Option<String>, Stop> {
+pub(crate) fn sha256_step(host: &dyn Host, path: &str) -> Result<Option<String>, Refusal> {
     let out = host
         .command("sha256sum", &[path])
         .ok_or_else(|| step_failed("sha256sum", &[path]))?;

@@ -14,7 +14,8 @@ use crate::init_files::{InitSpec, environment, node_config, radixd_toml};
 use crate::init_shared::first_node;
 use crate::install::{FIRST_UNIT, RADIXD_BINARY};
 use crate::launch::KEYSTORE_PASSWORD_CREDENTIAL;
-use crate::steps::{Stop, run_step};
+use crate::outcome::Refusal;
+use crate::steps::run_step;
 use crate::systemd_cmd::{UnitSpec, unit};
 use crate::{Outcome, exit, line};
 
@@ -106,21 +107,21 @@ fn init_args(args: &[&str]) -> Option<InitArgs> {
 }
 
 /// Writes a new file the node's user may read but not change (root owns it, mode 0640).
-fn write(host: &dyn Host, path: &str, text: &str, group: &str) -> Result<(), Stop> {
+fn write(host: &dyn Host, path: &str, text: &str, group: &str) -> Result<(), Refusal> {
     host.create_new(path, text)
-        .map_err(|e| (e.message_id(), "path", path.to_owned()))?;
+        .map_err(|e| Refusal::new(e.message_id(), "path", path.to_owned()))?;
     run_step(host, "chown", &[&format!("root:{group}"), path])?;
     run_step(host, "chmod", &["0640", path])
 }
 
 /// The distribution holds what the node needs to start.
-fn check_dist(dist: &str, host: &dyn Host) -> Result<(), Stop> {
+fn check_dist(dist: &str, host: &dyn Host) -> Result<(), Refusal> {
     if host.read(&format!("{dist}/bin/core")).is_err() {
-        return Err(("init-no-dist", "path", dist.to_owned()));
+        return Err(Refusal::new("init-no-dist", "path", dist.to_owned()));
     }
     let library = format!("{dist}/libcorerust.so");
     if host.mode(&library).is_none() {
-        return Err(("init-no-library", "path", library));
+        return Err(Refusal::new("init-no-library", "path", library));
     }
     Ok(())
 }
@@ -133,11 +134,11 @@ fn steps(
     tpm2: Tpm2,
     ask: Option<&str>,
     host: &dyn Host,
-) -> Result<(Vec<String>, bool), Stop> {
+) -> Result<(Vec<String>, bool), Refusal> {
     let (toml, unit_file) = (spec.service().config_path(), spec.service().unit_path());
     for taken in [&toml, &unit_file] {
         if host.mode(taken).is_some() {
-            return Err(("init-exists", "path", taken.clone()));
+            return Err(Refusal::new("init-exists", "path", taken.clone()));
         }
     }
     if fetched.is_none() {
@@ -181,7 +182,11 @@ fn steps(
     let library = format!("{}/libcorerust.so", spec.dist);
     let as_user = ["-u", user, "--", "test", "-x", &core, "-a", "-r", &library];
     if host.command("runuser", &as_user).is_none() {
-        return Err(("init-dist-not-for-user", "path", spec.dist.clone()));
+        return Err(Refusal::new(
+            "init-dist-not-for-user",
+            "path",
+            spec.dist.clone(),
+        ));
     }
     run_step(host, "install", &["-d", "-m", "0755", "/etc/radixd"])?;
     let config = spec.file("node.config");
@@ -208,7 +213,7 @@ fn steps(
         exclusive_user: created_user && spec.shared.is_none(),
     });
     host.create_new(&unit_file, &text)
-        .map_err(|e| (e.message_id(), "path", unit_file.clone()))?;
+        .map_err(|e| Refusal::new(e.message_id(), "path", unit_file.clone()))?;
     // A unit holds no secret, and `systemctl cat` should work for anyone.
     run_step(host, "chmod", &["0644", &unit_file])?;
     let mut written = vec![config, env, toml];
@@ -255,12 +260,7 @@ pub(crate) fn init(name: &str, args: &[&str], catalog: &Catalog, host: &dyn Host
             );
         }
     };
-    let failed = |(id, key, value): Stop| {
-        Outcome::err(
-            exit::CRITICAL,
-            line(catalog.text(id, &[(key, Arg::Text(&value))])),
-        )
-    };
+    let failed = |refusal: Refusal| refusal.outcome(exit::CRITICAL, catalog);
     match first_node(spec.network, spec.node_type, host) {
         Err(stop) => return failed(stop),
         Ok(None) => {}
@@ -271,7 +271,11 @@ pub(crate) fn init(name: &str, args: &[&str], catalog: &Catalog, host: &dyn Host
             let has = first.ledger.execution_index;
             if asked.is_some_and(|a| (a == "on") != has) {
                 let state = if has { "on" } else { "off" };
-                return failed(("init-shared-indexes", "state", state.to_owned()));
+                return failed(Refusal::new(
+                    "init-shared-indexes",
+                    "state",
+                    state.to_owned(),
+                ));
             }
             spec.dir = first.dir;
             user = first.user;
@@ -321,8 +325,8 @@ pub(crate) fn init(name: &str, args: &[&str], catalog: &Catalog, host: &dyn Host
             )));
             Outcome::out(exit::OK, out)
         }
-        Err((id, key, value)) => {
-            let mut err = line(catalog.text(id, &[(key, Arg::Text(&value))]));
+        Err(refusal) => {
+            let mut err = refusal.outcome(exit::CRITICAL, catalog).stderr;
             for (path, _) in ours.iter().zip(before).filter(|(p, was)| !was && exists(p)) {
                 err.push_str(&line(
                     catalog.text("init-left", &[("path", Arg::Text(path))]),
