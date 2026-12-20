@@ -3,9 +3,10 @@
 use radix_common::data::scrypto::scrypto_encode;
 use radix_common::prelude::{EntityType, NonFungibleLocalId};
 use radix_common::types::NodeId;
-use radixd_index_store::{Store, Table, first_seen_order_key};
+use radixd_index_store::{Store, Table, first_seen_order_key, versioned_key};
 
 use super::{minted_count, minted_page};
+use crate::fungibles::FungiblesError;
 
 fn resource(n: u8) -> NodeId {
     let mut bytes = [n; NodeId::LENGTH];
@@ -89,4 +90,20 @@ fn a_page_s_cursor_starts_the_next_at_the_id_after_it() {
             minted_page(&store, &a, 20, (None, 2)).unwrap()
         );
     }
+}
+
+#[test]
+fn a_count_that_is_not_eight_bytes_is_a_bad_row_naming_its_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path(), false).unwrap();
+    let r = resource(3);
+    let key = first_seen_order_key(r.as_bytes(), 10, 0, &[1]);
+    store.seed(&[(Table::NfMintOrder, key, vec![7])]).unwrap();
+    assert_eq!(
+        minted_count(&store, &r, 20),
+        Err(FungiblesError::BadRow(hex::encode(versioned_key(
+            r.as_bytes(),
+            10
+        ))))
+    );
 }
