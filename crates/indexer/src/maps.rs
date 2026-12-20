@@ -100,10 +100,19 @@ pub(super) enum KeyRule {
 }
 
 impl KeyRule {
-    const fn tables(self) -> &'static MapTables {
+    pub(super) const fn tables(self) -> &'static MapTables {
         match self {
             Self::Kv => &KV_MAP,
             Self::Metadata => &METADATA_MAP,
+        }
+    }
+
+    /// The table of each node's count of entries holding a value: both rules' collections are
+    /// counted.
+    pub(super) const fn count_table(self) -> Table {
+        match self {
+            Self::Kv => Table::KvCount,
+            Self::Metadata => Table::MetadataCount,
         }
     }
 }
@@ -150,22 +159,21 @@ pub(super) fn index_map_writes(
             }
         }
     }
-    if let Some(count_table) = of.count {
-        for (node, delta) in deltas {
-            if delta == 0 {
-                continue;
-            }
-            let before = entries.count(&entries.map(rule).counts, count_table, &node, version)?;
-            let after = before.checked_add_signed(delta).ok_or_else(|| {
-                IndexError::Store(version, format!("{node:?}: {count_table:?} below zero"))
-            })?;
-            entries.map_mut(rule).counts.insert(node, after);
-            batch.put(
-                count_table,
-                versioned_key(node.as_bytes(), version),
-                u64_value(after),
-            );
+    let count_table = rule.count_table();
+    for (node, delta) in deltas {
+        if delta == 0 {
+            continue;
         }
+        let before = entries.count(&entries.map(rule).counts, count_table, &node, version)?;
+        let after = before.checked_add_signed(delta).ok_or_else(|| {
+            IndexError::Store(version, format!("{node:?}: {count_table:?} below zero"))
+        })?;
+        entries.map_mut(rule).counts.insert(node, after);
+        batch.put(
+            count_table,
+            versioned_key(node.as_bytes(), version),
+            u64_value(after),
+        );
     }
     Ok(())
 }

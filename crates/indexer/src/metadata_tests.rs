@@ -338,3 +338,11 @@ fn a_removal_the_count_never_had_is_refused_not_counted_below_zero() {
         other => panic!("{other:?}"),
     }
 }
+
+#[test]
+fn each_counted_rule_counts_in_its_collection_s_table() {
+    use crate::maps::KeyRule;
+    for rule in [KeyRule::Kv, KeyRule::Metadata] {
+        assert_eq!(rule.tables().count, Some(rule.count_table()), "{rule:?}");
+    }
+}

@@ -133,6 +133,22 @@ fn a_manifest_of_another_network_and_a_failing_node_are_refused() {
     assert_eq!(out.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&out.stderr).contains("run it again to resume"));
 
+    // A folder that cannot be made, and a manifest that cannot be written after a segment.
+    let file = empty.path().join("a-file");
+    std::fs::write(&file, "").unwrap();
+    let out = export(&fake_node(10, false), &file.join("out"), &[]);
+    assert_eq!(out.status.code(), Some(2));
+    let cannot = |out: &std::process::Output| {
+        String::from_utf8_lossy(&out.stderr).contains("Could not write in")
+    };
+    assert!(cannot(&out), "{}", String::from_utf8_lossy(&out.stderr));
+    let blocked = tempfile::tempdir().unwrap();
+    std::fs::create_dir(blocked.path().join("manifest.json.tmp")).unwrap();
+    let out = export(&fake_node(1_000_500, false), blocked.path(), &[]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(cannot(&out), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("Segment 0"));
+
     let out = common::radixd().args(["export", "run"]).output().unwrap();
     assert_eq!(out.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&out.stderr).contains("Usage: export run"));

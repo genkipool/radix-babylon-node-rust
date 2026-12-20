@@ -119,13 +119,12 @@ pub(crate) fn api_set(
             );
         }
     };
-    // The text that was checked is the text edited: the file is read once.
+    // The text that was checked is the text edited: the file is read once (`load_config` reads
+    // only the file it is given).
     let toml_text = std::cell::RefCell::new(String::new());
     let read = |p: &str| {
         let text = host.read(p)?;
-        if p == req.path {
-            toml_text.replace(text.clone());
-        }
+        toml_text.replace(text.clone());
         Ok(text)
     };
     let checked = match load_config(req.path, vars, catalog, &read) {

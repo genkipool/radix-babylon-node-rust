@@ -91,9 +91,8 @@ impl Host for RealHost {
     fn random_hex(&self, bytes: usize) -> Option<String> {
         use std::io::Read as _;
         let mut buf = vec![0_u8; bytes];
-        std::fs::File::open("/dev/urandom")
-            .and_then(|mut f| f.read_exact(&mut buf))
-            .ok()?;
+        let mut urandom = std::fs::File::open("/dev/urandom").ok()?;
+        urandom.read_exact(&mut buf).ok()?;
         Some(buf.iter().map(|b| format!("{b:02x}")).collect())
     }
 
@@ -139,21 +138,23 @@ fn ask_socket(socket: &str, request: &str) -> Result<String, AskError> {
             _ => AskError::NotRunning,
         })?;
     let limit = Some(std::time::Duration::from_secs(5));
-    stream
-        .set_read_timeout(limit)
-        .map_err(|_| AskError::NoAnswer)?;
-    stream
-        .set_write_timeout(limit)
-        .map_err(|_| AskError::NoAnswer)?;
-    stream
-        .write_all(format!("{request}\n").as_bytes())
-        .map_err(|_| AskError::NoAnswer)?;
-    let mut answer = String::new();
-    std::io::BufReader::new(stream.take(64 * 1024))
-        .read_line(&mut answer)
-        .map_err(|_| AskError::NoAnswer)?;
+    // Any failure once connected (a timeout, a closed connection, an answer that is not UTF-8)
+    // is the same to the operator: the service did not answer.
+    let exchange = || -> std::io::Result<String> {
+        stream.set_read_timeout(limit)?;
+        stream.set_write_timeout(limit)?;
+        stream.write_all(format!("{request}\n").as_bytes())?;
+        let mut answer = String::new();
+        std::io::BufReader::new(stream.take(64 * 1024)).read_line(&mut answer)?;
+        Ok(answer)
+    };
+    let answer = exchange().map_err(|_| AskError::NoAnswer)?;
     if answer.is_empty() {
         return Err(AskError::NoAnswer);
     }
     Ok(answer.trim_end().to_owned())
 }
+
+#[cfg(test)]
+#[path = "real_host_tests.rs"]
+mod tests;
