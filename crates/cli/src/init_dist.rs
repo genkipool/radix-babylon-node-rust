@@ -4,7 +4,7 @@
 //! match is moved to `DIR/dist/VERSION`, so a tree found there has been checked before.
 
 use crate::host::Host;
-use crate::init_cmd::{Stop, run, step_failed};
+use crate::steps::{Stop, run_step, sha256_step};
 
 /// An official release `init` can fetch: the sha256 of its Java distribution and of its native
 /// library for each processor, as GitHub publishes them.
@@ -98,14 +98,11 @@ fn fetch_checked(host: &dyn Host, url: &str, file: &str, sha256: &str) -> Result
         file,
         url,
     ];
-    run(host, "curl", &curl)?;
-    let sum = host
-        .command("sha256sum", &[file])
-        .ok_or_else(|| step_failed("sha256sum", &[file]))?;
-    if sum.split_whitespace().next() == Some(sha256) {
+    run_step(host, "curl", &curl)?;
+    if sha256_step(host, file)?.as_deref() == Some(sha256) {
         return Ok(());
     }
-    run(host, "rm", &["-f", file])?;
+    run_step(host, "rm", &["-f", file])?;
     Err(("init-bad-hash", "path", url.to_owned()))
 }
 
@@ -134,7 +131,7 @@ pub(crate) fn fetch_for(
         return Err(("init-no-unzip", "command", "unzip".to_owned()));
     }
     let work = format!("{dir}/dist/.{version}.download");
-    run(host, "install", &["-d", "-m", "0755", &work])?;
+    run_step(host, "install", &["-d", "-m", "0755", &work])?;
     let dist_zip = format!("{work}/dist.zip");
     let library_zip = format!("{work}/library.zip");
     let dist_url = format!("{DOWNLOAD_BASE}/{version}/babylon-node-{version}.zip");
@@ -144,14 +141,14 @@ pub(crate) fn fetch_for(
     fetch_checked(host, &dist_url, &dist_zip, release.dist_sha256)?;
     fetch_checked(host, &library_url, &library_zip, library_sha256)?;
     let tree = format!("{work}/core-{version}");
-    run(host, "unzip", &["-o", "-q", &dist_zip, "-d", &work])?;
-    run(
+    run_step(host, "unzip", &["-o", "-q", &dist_zip, "-d", &work])?;
+    run_step(
         host,
         "unzip",
         &["-o", "-q", &library_zip, "libcorerust.so", "-d", &tree],
     )?;
-    run(host, "mv", &["-T", &tree, &dist])?;
-    run(host, "rm", &["-rf", &work])?;
+    run_step(host, "mv", &["-T", &tree, &dist])?;
+    run_step(host, "rm", &["-rf", &work])?;
     Ok(dist)
 }
 

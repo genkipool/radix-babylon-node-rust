@@ -14,14 +14,12 @@ use crate::init_files::{InitSpec, environment, node_config, radixd_toml};
 use crate::init_shared::first_node;
 use crate::install::{FIRST_UNIT, RADIXD_BINARY};
 use crate::launch::KEYSTORE_PASSWORD_CREDENTIAL;
+use crate::steps::{Stop, run_step};
 use crate::systemd_cmd::{UnitSpec, unit};
 use crate::{Outcome, exit, line};
 
 /// Where `init` puts the node's files by default.
 const DEFAULT_DIR: &str = "/srv/radixd";
-
-/// A refusal or a failed step: its message id and the one argument it names.
-pub(crate) type Stop = (&'static str, &'static str, String);
 
 /// What `init` was asked for.
 struct InitArgs {
@@ -107,27 +105,12 @@ fn init_args(args: &[&str]) -> Option<InitArgs> {
     })
 }
 
-/// Runs `program args`, or names it as the step that failed.
-pub(crate) fn run(host: &dyn Host, program: &str, args: &[&str]) -> Result<(), Stop> {
-    host.command(program, args)
-        .map(|_| ())
-        .ok_or_else(|| step_failed(program, args))
-}
-
-pub(crate) fn step_failed(program: &str, args: &[&str]) -> Stop {
-    let shown = std::iter::once(program)
-        .chain(args.iter().copied())
-        .collect::<Vec<_>>()
-        .join(" ");
-    ("step-failed", "command", shown)
-}
-
 /// Writes a new file the node's user may read but not change (root owns it, mode 0640).
 fn write(host: &dyn Host, path: &str, text: &str, group: &str) -> Result<(), Stop> {
     host.create_new(path, text)
         .map_err(|e| (e.message_id(), "path", path.to_owned()))?;
-    run(host, "chown", &[&format!("root:{group}"), path])?;
-    run(host, "chmod", &["0640", path])
+    run_step(host, "chown", &[&format!("root:{group}"), path])?;
+    run_step(host, "chmod", &["0640", path])
 }
 
 /// The distribution holds what the node needs to start.
@@ -163,7 +146,7 @@ fn steps(
     // A user made here runs this node alone, so its unit may clear the user's IPC on stop.
     let created_user = host.command("id", &["-u", user]).is_none();
     if created_user {
-        run(
+        run_step(
             host,
             "useradd",
             &[
@@ -182,7 +165,7 @@ fn steps(
     if spec.shared.is_none() {
         let ledger = spec.path("ledger");
         let mode = ["-d", "-m", "0750", "-o", user, "-g", user];
-        run(
+        run_step(
             host,
             "install",
             &[&mode[..], &[&spec.dir, &ledger]].concat(),
@@ -200,7 +183,7 @@ fn steps(
     if host.command("runuser", &as_user).is_none() {
         return Err(("init-dist-not-for-user", "path", spec.dist.clone()));
     }
-    run(host, "install", &["-d", "-m", "0755", "/etc/radixd"])?;
+    run_step(host, "install", &["-d", "-m", "0755", "/etc/radixd"])?;
     let config = spec.file("node.config");
     let env = spec.file("environment");
     write(host, &config, &node_config(spec), user)?;
@@ -227,7 +210,7 @@ fn steps(
     host.create_new(&unit_file, &text)
         .map_err(|e| (e.message_id(), "path", unit_file.clone()))?;
     // A unit holds no secret, and `systemctl cat` should work for anyone.
-    run(host, "chmod", &["0644", &unit_file])?;
+    run_step(host, "chmod", &["0644", &unit_file])?;
     let mut written = vec![config, env, toml];
     written.extend(cred);
     written.push(unit_file);

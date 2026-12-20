@@ -256,12 +256,6 @@ fn verify_checks_the_hash_and_what_the_archive_holds() {
 }
 
 #[test]
-fn sizes_are_shown_in_gigabytes() {
-    assert_eq!(gigabytes(351_000_000_000), "351.00");
-    assert_eq!(gigabytes(0), "0.00");
-}
-
-#[test]
 fn a_log_in_both_places_packs_nothing_says_why_and_starts_the_node_again() {
     let dir = tempfile::tempdir().unwrap();
     let ledger = dir.path().display().to_string();

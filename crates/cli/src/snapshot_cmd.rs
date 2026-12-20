@@ -17,8 +17,10 @@ use crate::snapshot_manifest::{
     Archive, FORMAT, Manifest, Packing, STATE_DIR, archive_name, foreign_entry, manifest_name,
     parse_manifest, tip,
 };
-use crate::snapshot_shell::{bytes, list, pack, sha256};
-use crate::update_check::running_version;
+use crate::snapshot_shell::{bytes, list, pack};
+use crate::steps::sha256;
+use crate::system_url::running_version;
+use crate::units::gigabytes;
 use crate::{Outcome, exit, line, load_config};
 
 pub(crate) fn fail(code: u8, catalog: &Catalog, id: &str, args: &[(&str, Arg<'_>)]) -> Outcome {
@@ -219,15 +221,6 @@ pub(crate) fn snapshot_create(
         return Outcome::err(exit::CRITICAL, out + &back.stderr);
     }
     Outcome::out(exit::OK, out)
-}
-
-/// Bytes as gigabytes with two decimals (cut, not rounded), for a message.
-pub(crate) fn gigabytes(bytes: u64) -> String {
-    format!(
-        "{}.{:02}",
-        bytes / 1_000_000_000,
-        bytes % 1_000_000_000 / 10_000_000
-    )
 }
 
 /// Checks an archive against its sha256 and that it holds only `state_manager`; else the

@@ -44,12 +44,6 @@ pub(crate) fn unpack(host: &dyn Host, archive: &str, program: &str, ledger: &str
     bash(host, UNPACK, &[archive, program, ledger]).is_some()
 }
 
-/// The sha256 of a file, as `sha256sum` prints it.
-pub(crate) fn sha256(host: &dyn Host, path: &str) -> Option<String> {
-    let out = host.command("sha256sum", &[path])?;
-    out.split_whitespace().next().map(str::to_owned)
-}
-
 /// The size of a file, or of a folder with everything in it.
 pub(crate) fn bytes(host: &dyn Host, path: &str) -> Option<u64> {
     let out = host.command("du", &["-sb", path])?;

@@ -12,9 +12,11 @@ use radixd_i18n::{Arg, Catalog};
 
 use crate::host::Host;
 use crate::service_cmd::systemd_action;
-use crate::snapshot_cmd::{Target, check_archive, fail, gigabytes};
+use crate::snapshot_cmd::{Target, check_archive, fail};
 use crate::snapshot_manifest::{Packing, STATE_DIR, archive_url, is_sha256, parse_manifest};
-use crate::snapshot_shell::{sha256, unpack};
+use crate::snapshot_shell::unpack;
+use crate::steps::sha256;
+use crate::units::gigabytes;
 use crate::{Outcome, exit, line};
 
 /// What is to be downloaded.

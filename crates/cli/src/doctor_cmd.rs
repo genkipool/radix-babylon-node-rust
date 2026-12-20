@@ -13,6 +13,7 @@ use crate::doctor_system::{
 use crate::host::Host;
 use crate::launch::KEYSTORE_PASSWORD_VAR;
 use crate::node_config::{self, NodeConfig};
+use crate::units::whole_gigabytes;
 use crate::{DEFAULT_CONFIG, Outcome, exit, line, load_config};
 
 /// Below this much free space where the ledger lives, a warning; below the second, critical.
@@ -151,7 +152,7 @@ pub(crate) fn environment_findings(path: &str, text: &str, mode: Option<u32>) ->
 
 /// The check on free space where the ledger lives.
 pub(crate) fn disk_finding(path: &str, free: Option<u64>) -> Finding {
-    let gb = |b: u64| (b / 1_000_000_000).to_string();
+    let gb = |b: u64| whole_gigabytes(b).to_string();
     match free {
         None => finding(Level::Warning, "doctor-disk-unknown", &[("path", path)]),
         Some(b) if b < FREE_CRITICAL_BYTES => finding(

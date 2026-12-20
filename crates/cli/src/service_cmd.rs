@@ -9,8 +9,8 @@ use radixd_i18n::{Arg, Catalog};
 use radixd_config::NodeType;
 
 use crate::host::Host;
-use crate::init_cmd::{Stop, run};
 use crate::install::Service;
+use crate::steps::{Stop, run_step};
 use crate::{DEFAULT_CONFIG, Outcome, exit, line, load_config};
 
 /// How long `systemd start` waits for the node to answer: 120 checks, 5 seconds apart. A node
@@ -77,7 +77,7 @@ pub(crate) fn systemd_action(
         _ => vec![[&[action], go, &[&unit]].concat()],
     };
     for args in &steps {
-        if let Err(stop) = run(host, "systemctl", args) {
+        if let Err(stop) = run_step(host, "systemctl", args) {
             return failed(stop);
         }
     }

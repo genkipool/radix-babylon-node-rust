@@ -8,9 +8,9 @@ use radixd_config::{Network, NodeType};
 
 use crate::DEFAULT_CONFIG;
 use crate::host::Host;
-use crate::init_cmd::Stop;
 use crate::init_files::SharedLedger;
 use crate::install::Service;
+use crate::steps::Stop;
 
 /// Whether `path` is a second node's configuration (`/etc/radixd/full.toml` or `validator.toml`),
 /// whose unit must conflict with the first node's.

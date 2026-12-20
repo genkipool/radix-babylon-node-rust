@@ -13,7 +13,8 @@ use radixd_i18n::{Arg, Catalog};
 use crate::init_dist::{fetch, known_versions, release};
 use crate::install::{STATE_DIR, Service};
 use crate::service_cmd::systemd_action;
-use crate::update_check::{running_version, version_numbers};
+use crate::system_url::running_version;
+use crate::update_check::version_numbers;
 use crate::{Host, Outcome, exit, line, load_config, prefixed_env};
 
 const LIBRARY_FLAG: &str = "-Djava.library.path=";

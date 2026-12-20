@@ -2,9 +2,9 @@
 //! systemd reads it, and sealed to the TPM2 when the node type allows (see [`Tpm2`]).
 
 use crate::host::Host;
-use crate::init_cmd::{Stop, run, step_failed};
 use crate::init_files::InitSpec;
 use crate::launch::KEYSTORE_PASSWORD_CREDENTIAL;
+use crate::steps::{Stop, run_step, step_failed};
 
 /// Random bytes of a new keystore password.
 const PASSWORD_BYTES: usize = 32;
@@ -56,9 +56,9 @@ pub(crate) fn keystore_credential(
         if tpm2 == Tpm2::Required {
             return Err(no_tpm2());
         }
-        run(host, "rm", &["-f", &cred])?;
+        run_step(host, "rm", &["-f", &cred])?;
         encrypt("--with-key=host")?;
     }
-    run(host, "chmod", &["0600", &cred])?;
+    run_step(host, "chmod", &["0600", &cred])?;
     Ok((cred, sealed))
 }

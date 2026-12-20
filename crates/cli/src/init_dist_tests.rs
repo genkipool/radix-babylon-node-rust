@@ -109,6 +109,33 @@ fn an_empty_or_failed_checksum_stops_too() {
 }
 
 #[test]
+fn a_checksum_command_that_fails_is_named_as_the_failed_step() {
+    let mut h = good();
+    h.commands_succeed = false;
+    let base = "https://github.com/radixdlt/babylon-node/releases/download/v1.4.0.0";
+    let curl = "curl --proto =https --tlsv1.2 -fsSL --retry 3 -o";
+    let mut c = h.commands.borrow_mut();
+    c.remove(&format!("sha256sum {WORK}/dist.zip"));
+    for ran in [
+        "unzip -v".to_owned(),
+        format!("install -d -m 0755 {WORK}"),
+        format!("{curl} {WORK}/dist.zip {base}/babylon-node-v1.4.0.0.zip"),
+    ] {
+        c.insert(ran, String::new());
+    }
+    drop(c);
+    assert_eq!(
+        fetch(v14(), "/srv/radixd", &h),
+        Err((
+            "step-failed",
+            "command",
+            format!("sha256sum {WORK}/dist.zip")
+        ))
+    );
+    assert!(!h.ran.borrow().iter().any(|r| r.starts_with("rm ")));
+}
+
+#[test]
 fn without_unzip_nothing_is_downloaded() {
     let mut h = good();
     h.commands_succeed = false;
