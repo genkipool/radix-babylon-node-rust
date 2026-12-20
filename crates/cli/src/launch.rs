@@ -38,7 +38,7 @@ pub enum LaunchError {
 }
 
 /// The systemd credential that holds the keystore password.
-pub const KEYSTORE_PASSWORD_CREDENTIAL: &str = "keystore-password";
+pub(crate) const KEYSTORE_PASSWORD_CREDENTIAL: &str = "keystore-password";
 /// The variable the node reads its keystore password from (`Keys.java`).
 pub const KEYSTORE_PASSWORD_VAR: &str = "RADIX_NODE_KEYSTORE_PASSWORD";
 
@@ -48,7 +48,7 @@ pub const KEYSTORE_PASSWORD_VAR: &str = "RADIX_NODE_KEYSTORE_PASSWORD";
 /// # Errors
 /// [`LaunchError::PasswordTwice`] when the environment file or radixd's own environment
 /// (`inherited`) already sets it: one source only, so the plain copy cannot linger unnoticed.
-pub fn add_keystore_password(
+pub(crate) fn add_keystore_password(
     launch: &mut Launch,
     credential: &str,
     inherited: bool,
@@ -75,7 +75,7 @@ pub const KEYSTORE_PASSWORD_FILE_VAR: &str = "RADIX_NODE_KEYSTORE_PASSWORD_FILE"
 /// # Errors
 /// [`LaunchError::PasswordTwice`] when the environment file or radixd's own environment
 /// (`inherited`) already sets the password or a file for it.
-pub fn add_keystore_password_file(
+pub(crate) fn add_keystore_password_file(
     launch: &mut Launch,
     file: &str,
     inherited: bool,

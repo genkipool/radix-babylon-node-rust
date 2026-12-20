@@ -7,7 +7,7 @@ use crate::{Outcome, exit};
 
 /// Inputs of the unit.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UnitSpec<'a> {
+pub(crate) struct UnitSpec<'a> {
     /// The `radixd` binary.
     pub binary: &'a str,
     /// The configuration file.
@@ -59,7 +59,7 @@ pub struct UnitSpec<'a> {
 ///   when it cannot load a credential (a missing `.cred` file). systemd then leaves the service
 ///   stopped instead of retrying every few seconds forever.
 #[must_use]
-pub fn unit(spec: &UnitSpec<'_>) -> String {
+pub(crate) fn unit(spec: &UnitSpec<'_>) -> String {
     let timeout = spec.stop_grace_seconds.saturating_add(30);
     // `Conflicts=` alone does not order the two: with `After=` the other node has stopped (and
     // closed the ledger) before this one starts, whichever way the switch goes.
@@ -85,7 +85,7 @@ pub fn unit(spec: &UnitSpec<'_>) -> String {
         let _ = writeln!(
             extra,
             "{directive}={}:{cred}",
-            crate::KEYSTORE_PASSWORD_CREDENTIAL
+            crate::launch::KEYSTORE_PASSWORD_CREDENTIAL
         );
     }
     if let Some(prompt) = spec.ask_password {
@@ -101,7 +101,7 @@ pub fn unit(spec: &UnitSpec<'_>) -> String {
             "TimeoutStartSec=infinity\nExecStartPre=+/bin/sh -c 'umask 077; \
              f=\"$${{RUNTIME_DIRECTORY}}/{file}\"; systemd-ask-password --timeout=0 \
              --id=radixd:{file} \"$$1\" > \"$$f\" && chown {user}:{user} \"$$f\"' sh '{prompt}'",
-            file = crate::KEYSTORE_PASSWORD_CREDENTIAL,
+            file = crate::launch::KEYSTORE_PASSWORD_CREDENTIAL,
             user = spec.user,
         );
     }

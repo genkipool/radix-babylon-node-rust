@@ -7,12 +7,12 @@
 use serde_json::{Value, json};
 
 /// The most samples `metrics` returns, so one answer stays readable.
-pub const MAX_SAMPLES: usize = 200;
+pub(crate) const MAX_SAMPLES: usize = 200;
 
 /// `network-sync-status` and the health, as one answer: where the ledger is, where the network
 /// is and how far behind.
 #[must_use]
-pub fn sync_summary(sync_body: Option<&str>, health_body: Option<&str>) -> Option<Value> {
+pub(crate) fn sync_summary(sync_body: Option<&str>, health_body: Option<&str>) -> Option<Value> {
     let doc: Value = serde_json::from_str(sync_body?).ok()?;
     let status = doc.get("sync_status")?;
     let current = status.get("current_state_version")?.as_u64()?;
@@ -31,7 +31,7 @@ pub fn sync_summary(sync_body: Option<&str>, health_body: Option<&str>) -> Optio
 
 /// Counts of peers and of their inbound and outbound channels, and how many run each version.
 #[must_use]
-pub fn peers_summary(body: Option<&str>) -> Option<Value> {
+pub(crate) fn peers_summary(body: Option<&str>) -> Option<Value> {
     let doc: Value = serde_json::from_str(body?).ok()?;
     let peers = doc.get("peers")?.as_array()?;
     let (mut inbound, mut outbound) = (0_u64, 0_u64);
@@ -65,7 +65,7 @@ pub fn peers_summary(body: Option<&str>) -> Option<Value> {
 /// The node's Prometheus samples whose name starts with `prefix`, as `name{labels} → value`, at
 /// most [`MAX_SAMPLES`]; `truncated` says when there were more.
 #[must_use]
-pub fn metrics_summary(text: &str, prefix: &str) -> Value {
+pub(crate) fn metrics_summary(text: &str, prefix: &str) -> Value {
     let mut samples = serde_json::Map::new();
     let mut truncated = false;
     for line in text.lines() {

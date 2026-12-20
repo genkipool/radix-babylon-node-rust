@@ -1,5 +1,6 @@
 use radixd_i18n::Lang;
 
+use crate::launch::{add_keystore_password, add_keystore_password_file};
 use crate::tests::catalog;
 use crate::*;
 

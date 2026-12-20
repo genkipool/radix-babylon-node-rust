@@ -29,7 +29,7 @@ mod init_shared;
 mod key_cmd;
 mod launch;
 mod mcp_cmd;
-pub mod mcp_reads;
+mod mcp_reads;
 mod metrics_http;
 mod node_cmd;
 mod node_config;
@@ -57,8 +57,7 @@ pub use files::{
     replace_atomically, write_whole,
 };
 pub use launch::{
-    KEYSTORE_PASSWORD_CREDENTIAL, KEYSTORE_PASSWORD_FILE_VAR, KEYSTORE_PASSWORD_VAR, Launch,
-    LaunchError, PasswordSource, add_keystore_password, add_keystore_password_file,
+    KEYSTORE_PASSWORD_FILE_VAR, KEYSTORE_PASSWORD_VAR, Launch, LaunchError, PasswordSource,
     hand_over_password, launch_refusal, plan_launch, prompted_password_file,
 };
 pub use mcp_cmd::HostTools;
@@ -66,8 +65,7 @@ pub use metrics_http::{
     MAX_REQUEST_HEAD, MetricsRoute, host_allowed, http_response, metrics_body, metrics_route,
     node_api_urls, node_db_dir, node_metrics_url,
 };
-pub use reload::{HOT_KEYS, Reload, plan_reload};
-pub use systemd_cmd::{UnitSpec, unit};
+pub use reload::{Reload, plan_reload};
 
 /// Exit statuses fixed for scripts.
 pub mod exit {
@@ -112,7 +110,7 @@ impl Outcome {
 
 /// The name the binary was invoked as, without its directory: decides service or CLI wording.
 #[must_use]
-pub fn program_name(argv0: Option<&OsString>) -> String {
+pub(crate) fn program_name(argv0: Option<&OsString>) -> String {
     argv0
         .map(|a| a.to_string_lossy().into_owned())
         .and_then(|a| a.rsplit('/').next().map(str::to_owned))
@@ -356,7 +354,7 @@ fn systemd_unit(
     writable.extend(data_folder(path));
     writable.dedup();
     let prompt = catalog.text("keystore-prompt", &[]);
-    systemd_cmd::print_unit(&UnitSpec {
+    systemd_cmd::print_unit(&systemd_cmd::UnitSpec {
         binary: init_cmd::RADIXD_BINARY,
         config: path,
         user,
