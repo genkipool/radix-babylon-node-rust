@@ -3,9 +3,9 @@ use std::time::Instant;
 
 use radix_common::prelude::{NodeId, ScopedTypeId, scrypto_encode};
 use radixd_index_store::{
-    PLACE_UNKNOWN, Store, Table, blueprint_type_key, first_seen_value, map_entry_key,
-    nf_data_value, nf_entry_value, nf_location_value, nf_order_key, nf_order_value, substate_key,
-    u64_value,
+    PLACE_UNKNOWN, Store, Table, blueprint_type_key, blueprint_type_value, first_seen_value,
+    map_entry_key, nf_data_value, nf_entry_value, nf_location_value, nf_order_key, nf_order_value,
+    node_entry_key, schema_row_key, substate_key, u64_value,
 };
 use radixd_ingest::vault_id_changes;
 
@@ -145,7 +145,7 @@ pub(super) fn type_rows(
             report.schemas += 1;
             (
                 Table::Schema,
-                [node.as_bytes(), &hash.0.0[..]].concat(),
+                schema_row_key(node.as_bytes(), &hash.0.0),
                 schema,
             )
         }
@@ -159,7 +159,7 @@ pub(super) fn type_rows(
                 out.push((
                     Table::BlueprintType,
                     blueprint_type_key(package.as_bytes(), &blueprint, &name),
-                    [&hash.0.0[..], &scrypto_encode(&type_id).unwrap_or_default()].concat(),
+                    blueprint_type_value(&hash.0.0, &scrypto_encode(&type_id).unwrap_or_default()),
                 ))?;
             }
             return Ok(());
@@ -208,7 +208,7 @@ pub(super) fn data_rows(
     report: &mut SeedReport,
 ) -> Result<(), SeedFailure> {
     let leaf = node.upsert_version(tip, (node_key(&resource), NF_DATA_PARTITION, sort))?;
-    let key = [resource.as_bytes(), &id[..]].concat();
+    let key = node_entry_key(resource.as_bytes(), &id);
     // The data as it stands, at its leaf's version until the mint check dates its last real
     // write; earlier values are not in the node's state.
     out.push((
@@ -293,7 +293,7 @@ pub(super) fn write_vault_ids(
             report.nf_ids += 1;
             out.push((
                 Table::NfEntry,
-                [vault.as_bytes(), &id[..]].concat(),
+                node_entry_key(vault.as_bytes(), &id),
                 nf_entry_value(version, place, true),
             ))?;
             out.push((
@@ -304,7 +304,7 @@ pub(super) fn write_vault_ids(
             match resource {
                 Some(resource) => out.push((
                     Table::NfLocation,
-                    [resource.as_bytes(), &id[..]].concat(),
+                    node_entry_key(resource.as_bytes(), &id),
                     nf_location_value(version, Some(vault.as_bytes())),
                 ))?,
                 None => report.nf_ids_without_resource += 1,

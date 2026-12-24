@@ -13,6 +13,9 @@ fn every_layout_matches_its_hand_written_bytes_and_decodes_back() {
         let key = rng.vec(40);
         let (version, place) = (rng.next_u64(), u32::try_from(rng.next_u64() >> 32).unwrap());
 
+        let (fee, tip) = (rng.bytes::<24>(), rng.bytes::<24>());
+        assert_eq!(tx_fee_value(fee, tip), [&fee[..], &tip].concat());
+
         let versioned = versioned_key(&key, version);
         assert_eq!(versioned, [&key[..], &version.to_be_bytes()].concat());
         assert_eq!(decode_versioned_key(&versioned, &key), Some(version));
@@ -59,6 +62,68 @@ fn every_layout_matches_its_hand_written_bytes_and_decodes_back() {
 }
 
 #[test]
+fn node_keyed_layouts_match_their_hand_written_bytes_and_decode_back() {
+    let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
+    for _ in 0..2_000 {
+        let (node, other) = (rng.bytes::<30>(), rng.bytes::<30>());
+        let key = rng.vec(40);
+        let version = rng.next_u64();
+        let hash = rng.bytes::<32>();
+        assert_eq!(node_entry_key(&node, &key), [&node[..], &key].concat());
+        assert_eq!(schema_row_key(&node, &hash), [&node[..], &hash].concat());
+        let named = blueprint_type_value(&hash, &key);
+        assert_eq!(named, [&hash[..], &key].concat());
+        assert_eq!(decode_blueprint_type(&named), Some((hash, &key[..])));
+
+        let third = rng.bytes::<30>();
+        let owned = entity_vault_key(&node, &other, &third);
+        assert_eq!(owned, [node, other, third].concat());
+        assert_eq!(decode_entity_vault_key(&owned), Some((node, other, third)));
+
+        let written = history_by_version_key(version, &node);
+        assert_eq!(written, [&version.to_be_bytes()[..], &node].concat());
+        assert_eq!(
+            decode_history_by_version_key(&written),
+            Some((version, node))
+        );
+    }
+}
+
+#[test]
+fn package_and_substate_layouts_match_their_hand_written_bytes_and_decode_back() {
+    let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
+    for _ in 0..2_000 {
+        let (node, other) = (rng.bytes::<30>(), rng.bytes::<30>());
+        let key = rng.vec(40);
+        let (version, place) = (rng.next_u64(), u32::try_from(rng.next_u64() >> 32).unwrap());
+        let hash = rng.bytes::<32>();
+        let deleted = place % 2 == 1;
+        let touch = code_touch_value(&hash, deleted);
+        assert_eq!(touch, [&hash[..], &[u8::from(deleted)]].concat());
+        assert_eq!(decode_code_touch(&touch), Some((hash, deleted)));
+        let touch_key = package_touch_key(&node, version, place);
+        assert_eq!(
+            decode_package_touch_key(&touch_key),
+            Some((node, version, place))
+        );
+
+        let substate = substate_key(&node, other[0], &key, version);
+        assert_eq!(
+            substate,
+            [&node[..], &[other[0]], &key, &version.to_be_bytes()].concat()
+        );
+        assert_eq!(
+            substate_prefix(&node, other[0], &key),
+            substate[..substate.len() - 8]
+        );
+        assert_eq!(
+            decode_substate_key(&substate),
+            Some((node, other[0], &key[..], version))
+        );
+    }
+}
+
+#[test]
 fn malformed_rows_decode_to_none() {
     let key = versioned_key(b"node", 7);
     assert_eq!(decode_versioned_key(&key, b"nope"), None);
@@ -78,4 +143,27 @@ fn malformed_rows_decode_to_none() {
     assert_eq!(decode_locker_vault_key(&[0; 73]), None);
     assert_eq!(decode_locker_vault_value(&[0; 59]), None);
     assert_eq!(decode_locker_vault_value(&[0; 61]), None);
+}
+
+#[test]
+fn malformed_package_and_node_rows_decode_to_none() {
+    assert_eq!(decode_blueprint_type(&[0; 31]), None);
+    assert_eq!(decode_entity_vault_key(&[0; 89]), None);
+    assert_eq!(decode_entity_vault_key(&[0; 91]), None);
+    assert_eq!(decode_history_by_version_key(&[0; 37]), None);
+    assert_eq!(decode_history_by_version_key(&[0; 39]), None);
+    assert_eq!(decode_code_touch(&[0; 32]), None);
+    assert_eq!(decode_code_touch(&[0; 34]), None);
+    assert_eq!(decode_code_touch(&[2; 33]), None);
+    assert_eq!(decode_package_touch_key(&[0; 41]), None);
+    assert_eq!(decode_package_touch_key(&[0; 43]), None);
+    assert_eq!(decode_substate_key(&[0; 38]), None);
+}
+
+#[test]
+fn malformed_sightings_decode_to_none() {
+    assert_eq!(decode_first_seen(&[0; 11]), None);
+    assert_eq!(decode_first_seen(&[0; 13]), None);
+    assert_eq!(decode_nf_entry(&[0; 12]), None);
+    assert_eq!(decode_nf_entry(&[0; 14]), None);
 }

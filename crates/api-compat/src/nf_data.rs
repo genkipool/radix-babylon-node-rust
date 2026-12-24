@@ -11,7 +11,8 @@ use radix_common::prelude::{
     GenericSubstitution, LocalTypeId, NodeId, SchemaHash, ScopedTypeId, VersionedScryptoSchema,
 };
 use radixd_index_store::{
-    PLACE_UNKNOWN, Store, StoreError, Table, blueprint_type_key, decode_first_seen, decode_nf_data,
+    PLACE_UNKNOWN, Store, StoreError, Table, blueprint_type_key, decode_blueprint_type,
+    decode_first_seen, decode_nf_data, node_entry_key, schema_row_key,
 };
 
 use radixd_indexer::RowError;
@@ -108,16 +109,14 @@ pub(crate) fn substitution_schema(
             let row = store
                 .lookup(Table::BlueprintType, &key)?
                 .ok_or(DataError::Malformed)?;
-            let (hash, type_id) = row.split_at_checked(32).ok_or(DataError::Malformed)?;
-            let hash = SchemaHash(radix_common::crypto::Hash(
-                hash.try_into().map_err(|_| DataError::Malformed)?,
-            ));
+            let (hash, type_id) = decode_blueprint_type(&row).ok_or(DataError::Malformed)?;
+            let hash = SchemaHash(radix_common::crypto::Hash(hash));
             let type_id = scrypto_decode(type_id).map_err(|_| DataError::Malformed)?;
             (package, ScopedTypeId(hash, type_id))
         }
     };
     let schema = store
-        .lookup(Table::Schema, &[owner.as_bytes(), &hash.0.0[..]].concat())?
+        .lookup(Table::Schema, &schema_row_key(owner.as_bytes(), &hash.0.0))?
         .ok_or(DataError::Malformed)?;
     Ok((
         scrypto_decode(&schema).map_err(|_| DataError::Malformed)?,
@@ -148,7 +147,7 @@ pub(crate) fn read_data(
         if !seen.insert(key.clone()) {
             continue;
         }
-        let Some(row) = store.lookup(Table::NfMint, &[resource.as_bytes(), &key[..]].concat())?
+        let Some(row) = store.lookup(Table::NfMint, &node_entry_key(resource.as_bytes(), &key))?
         else {
             continue;
         };
@@ -197,7 +196,7 @@ fn data_at(
     id: &[u8],
     at: u64,
 ) -> Result<(u64, Option<Vec<u8>>), DataError> {
-    let prefix = [resource.as_bytes(), id].concat();
+    let prefix = node_entry_key(resource.as_bytes(), id);
     let Some((version, value)) = store.last_versioned(Table::NfData, &prefix, at)? else {
         return Err(DataError::Unknowable);
     };

@@ -1,5 +1,42 @@
 //! How each table's keys and values are laid out, and read back.
 
+mod packages;
+pub use packages::{
+    blueprint_type_key, blueprint_type_value, code_touch_value, decode_blueprint_type,
+    decode_code_touch, decode_package_touch_key, package_touch_key, schema_row_key,
+};
+
+/// The version (8, big-endian) that starts `bytes`, and the rest.
+fn leading_version(bytes: &[u8]) -> Option<(u64, &[u8])> {
+    let (version, rest) = bytes.split_first_chunk::<8>()?;
+    Some((u64::from_be_bytes(*version), rest))
+}
+
+/// A version (8, big-endian) ‖ a node.
+fn version_then(version: u64, node: &[u8]) -> Vec<u8> {
+    [&version.to_be_bytes()[..], node].concat()
+}
+
+/// [`version_then`] back into (version, node); `None` when malformed.
+fn split_version_node(bytes: &[u8]) -> Option<(u64, [u8; 30])> {
+    let (version, node) = leading_version(bytes)?;
+    Some((version, node.try_into().ok()?))
+}
+
+/// The version and the place in its transaction (4, big-endian) that start `bytes`, and the
+/// rest.
+fn split_sighting(bytes: &[u8]) -> Option<(u64, u32, &[u8])> {
+    let (version, rest) = leading_version(bytes)?;
+    let (place, rest) = rest.split_first_chunk::<4>()?;
+    Some((version, u32::from_be_bytes(*place), rest))
+}
+
+/// A `TxFee` value: the fee paid ‖ the tip paid, in attos.
+#[must_use]
+pub fn tx_fee_value(fee: [u8; 24], tip: [u8; 24]) -> Vec<u8> {
+    [fee, tip].concat()
+}
+
 /// A `vault_balance` value: the balance in attos and the version that last wrote it.
 #[must_use]
 pub fn vault_balance_value(attos: [u8; 24], last_updated: u64) -> Vec<u8> {
@@ -52,13 +89,13 @@ pub fn nf_location_value(version: u64, vault: Option<&[u8]>) -> Vec<u8> {
 /// malformed.
 #[must_use]
 pub fn decode_nf_location(value: &[u8]) -> Option<(u64, Option<[u8; 30]>)> {
-    let (version, vault) = value.split_first_chunk::<8>()?;
+    let (version, vault) = leading_version(value)?;
     let vault = match vault.len() {
         0 => None,
         30 => Some(vault.try_into().ok()?),
         _ => return None,
     };
-    Some((u64::from_be_bytes(*version), vault))
+    Some((version, vault))
 }
 
 /// A first-sighting value: first seen at `version`, `place` among that transaction's (the `NfMint`,
@@ -71,9 +108,10 @@ pub fn first_seen_value(version: u64, place: u32) -> Vec<u8> {
 /// A first-sighting value back into (version, place); `None` when malformed.
 #[must_use]
 pub fn decode_first_seen(value: &[u8]) -> Option<(u64, u32)> {
-    let (version, place) = value.split_first_chunk::<8>()?;
-    let place: [u8; 4] = place.try_into().ok()?;
-    Some((u64::from_be_bytes(*version), u32::from_be_bytes(place)))
+    match split_sighting(value)? {
+        (version, place, []) => Some((version, place)),
+        _ => None,
+    }
 }
 
 /// A first-sighting order key: the owner (resource, store or entity) ‖ the version it was first
@@ -87,14 +125,8 @@ pub fn first_seen_order_key(owner: &[u8], version: u64, place: u32, key: &[u8]) 
 #[must_use]
 pub fn decode_first_seen_order_key(key: &[u8]) -> Option<([u8; 30], u64, u32, &[u8])> {
     let (owner, rest) = key.split_first_chunk::<30>()?;
-    let (version, rest) = rest.split_first_chunk::<8>()?;
-    let (place, entry) = rest.split_first_chunk::<4>()?;
-    Some((
-        *owner,
-        u64::from_be_bytes(*version),
-        u32::from_be_bytes(*place),
-        entry,
-    ))
+    let (version, place, entry) = split_sighting(rest)?;
+    Some((*owner, version, place, entry))
 }
 
 /// A versioned map entry key: the node ‖ the entry's key ‖ the version it was written at
@@ -143,24 +175,6 @@ pub fn decode_kv_entry(bytes: &[u8]) -> Option<(Option<&[u8]>, bool)> {
     }
 }
 
-/// A `package_blueprint_touch` or `package_code_touch` key: the package ‖ the state version ‖
-/// the place.
-#[must_use]
-pub fn package_touch_key(package: &[u8], version: u64, place: u32) -> Vec<u8> {
-    [
-        package,
-        &version.to_be_bytes()[..],
-        &place.to_be_bytes()[..],
-    ]
-    .concat()
-}
-
-/// A `blueprint_type` key: the package ‖ the blueprint's name ‖ 0 ‖ the type's name.
-#[must_use]
-pub fn blueprint_type_key(package: &[u8], blueprint: &str, type_name: &str) -> Vec<u8> {
-    [package, blueprint.as_bytes(), &[0], type_name.as_bytes()].concat()
-}
-
 /// The `checkpoint` key, empty value, set when `resource_supply` holds every resource's totals
 /// from genesis: the index was filled from the first transaction, or a seed read every receipt
 /// back to genesis. Without it supply rows are not written (a total from part of the ledger would
@@ -178,15 +192,13 @@ pub const CREATION_ORDER_UNKNOWN: u32 = u32::MAX;
 /// version by that order, the later first).
 #[must_use]
 pub fn entity_vault_value(created: u64, order: u32) -> Vec<u8> {
-    [&created.to_be_bytes()[..], &order.to_be_bytes()].concat()
+    first_seen_value(created, order)
 }
 
 /// An `entity_vault` value back into (creation version, place); `None` when malformed.
 #[must_use]
 pub fn decode_entity_vault(value: &[u8]) -> Option<(u64, u32)> {
-    let (created, order) = value.split_first_chunk::<8>()?;
-    let order: [u8; 4] = order.try_into().ok()?;
-    Some((u64::from_be_bytes(*created), u32::from_be_bytes(order)))
+    decode_first_seen(value)
 }
 
 /// An `nf_entry` value: first seen at `first_seen`, `place` among that transaction's, held now
@@ -204,16 +216,10 @@ pub fn nf_entry_value(first_seen: u64, place: u32, held: bool) -> Vec<u8> {
 /// An `nf_entry` value back into (first seen, place, held); `None` when malformed.
 #[must_use]
 pub fn decode_nf_entry(value: &[u8]) -> Option<(u64, u32, bool)> {
-    let (first_seen, rest) = value.split_first_chunk::<8>()?;
-    let (place, rest) = rest.split_first_chunk::<4>()?;
-    let [held] = rest else {
-        return None;
-    };
-    Some((
-        u64::from_be_bytes(*first_seen),
-        u32::from_be_bytes(*place),
-        *held != 0,
-    ))
+    match split_sighting(value)? {
+        (first_seen, place, [held]) => Some((first_seen, place, *held != 0)),
+        _ => None,
+    }
 }
 
 /// An `nf_order` key.
@@ -235,10 +241,26 @@ pub fn decode_nf_order_value(value: &[u8]) -> Option<(bool, &[u8])> {
     Some((*held != 0, id))
 }
 
+/// A [`crate::Table::Substate`] key without its version: `node ‖ partition ‖ key` (an empty
+/// `key` gives the whole partition's prefix).
+#[must_use]
+pub fn substate_prefix(node: &[u8], partition: u8, key: &[u8]) -> Vec<u8> {
+    [node, &[partition], key].concat()
+}
+
 /// A [`crate::Table::Substate`] key: `node ‖ partition ‖ key ‖ version`.
 #[must_use]
 pub fn substate_key(node: &[u8], partition: u8, key: &[u8], version: u64) -> Vec<u8> {
-    [node, &[partition], key, &version.to_be_bytes()].concat()
+    versioned_key(&substate_prefix(node, partition, key), version)
+}
+
+/// A `Substate` key back into (node, partition, key, version); `None` when malformed.
+#[must_use]
+pub fn decode_substate_key(row: &[u8]) -> Option<([u8; 30], u8, &[u8], u64)> {
+    let (node, rest) = row.split_first_chunk::<30>()?;
+    let (partition, rest) = rest.split_first()?;
+    let (key, version) = rest.split_last_chunk::<8>()?;
+    Some((*node, *partition, key, u64::from_be_bytes(*version)))
 }
 
 /// A `Parent` value: the node's direct owner ‖ the partition it is owned from.
@@ -254,18 +276,50 @@ pub fn decode_parent(value: &[u8]) -> Option<([u8; 30], u8)> {
     Some((owner.try_into().ok()?, *partition))
 }
 
+/// The key of one entry of a node's map, without a version: node ‖ the entry's key. `NfEntry`
+/// (vault ‖ id), `NfMint` and `NfLocation` (resource ‖ id), and the first-seen key tables.
+#[must_use]
+pub fn node_entry_key(node: &[u8], key: &[u8]) -> Vec<u8> {
+    [node, key].concat()
+}
+
+/// An `EntityVault` key: the vault's global owner ‖ its resource ‖ the vault.
+#[must_use]
+pub fn entity_vault_key(owner: &[u8], resource: &[u8], vault: &[u8]) -> Vec<u8> {
+    [owner, resource, vault].concat()
+}
+
+/// An `EntityVault` key back into (owner, resource, vault); `None` when malformed.
+#[must_use]
+pub fn decode_entity_vault_key(key: &[u8]) -> Option<([u8; 30], [u8; 30], [u8; 30])> {
+    let (owner, rest) = key.split_first_chunk::<30>()?;
+    let (resource, vault) = rest.split_first_chunk::<30>()?;
+    Some((*owner, *resource, vault.try_into().ok()?))
+}
+
+/// A `HistoryByVersion` key: the version ‖ the vault written then.
+#[must_use]
+pub fn history_by_version_key(version: u64, vault: &[u8]) -> Vec<u8> {
+    version_then(version, vault)
+}
+
+/// A `HistoryByVersion` key back into (version, vault); `None` when malformed.
+#[must_use]
+pub fn decode_history_by_version_key(key: &[u8]) -> Option<(u64, [u8; 30])> {
+    split_version_node(key)
+}
+
 /// A `LockerEntry` value: the version of the account's first claim ‖ the key-value store
 /// holding the entry's vaults.
 #[must_use]
 pub fn locker_entry_value(defined: u64, store: &[u8]) -> Vec<u8> {
-    [&defined.to_be_bytes()[..], store].concat()
+    version_then(defined, store)
 }
 
 /// A `LockerEntry` value back into (defining version, store); `None` when malformed.
 #[must_use]
 pub fn decode_locker_entry(value: &[u8]) -> Option<(u64, [u8; 30])> {
-    let (defined, store) = value.split_first_chunk::<8>()?;
-    Some((u64::from_be_bytes(*defined), store.try_into().ok()?))
+    split_version_node(value)
 }
 
 /// A `LockerVault` key: the entry (locker ‖ account) ‖ the version ‖ the place among that
@@ -279,13 +333,8 @@ pub fn locker_vault_key(entry: &[u8], version: u64, place: u32) -> Vec<u8> {
 #[must_use]
 pub fn decode_locker_vault_key(key: &[u8]) -> Option<([u8; 60], u64, u32)> {
     let (entry, rest) = key.split_first_chunk::<60>()?;
-    let (version, place) = rest.split_first_chunk::<8>()?;
-    let place: [u8; 4] = place.try_into().ok()?;
-    Some((
-        *entry,
-        u64::from_be_bytes(*version),
-        u32::from_be_bytes(place),
-    ))
+    let (version, place) = decode_first_seen(rest)?;
+    Some((*entry, version, place))
 }
 
 /// A `LockerVault` value: the resource ‖ the vault.

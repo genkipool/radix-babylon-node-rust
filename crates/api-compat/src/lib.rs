@@ -28,6 +28,7 @@ pub(crate) mod model;
 pub(crate) mod newtonsoft;
 pub(crate) mod nf_data;
 pub(crate) mod non_fungibles;
+pub(crate) mod package_touches;
 pub(crate) mod paging;
 pub mod sbor_json;
 pub mod serve;

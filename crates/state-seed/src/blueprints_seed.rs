@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
 
 use radix_common::prelude::{EntityType, NodeId};
-use radixd_index_store::{Store, Table, package_touch_key};
+use radixd_index_store::{Store, Table, decode_substate_key, package_touch_key};
 use radixd_ingest::{MAIN_FIELDS_PARTITION, PACKAGE_AUTH_TEMPLATE_PARTITION, blueprint_touches};
 use radixd_ledger_types::LedgerTransactionReceipt;
 
@@ -34,20 +34,13 @@ pub(crate) fn last_writes(
     let mut newest: BTreeMap<(NodeId, Vec<u8>), u64> = BTreeMap::new();
     let prefix = [EntityType::GlobalPackage as u8];
     for (row, _) in store.scan_prefix(Table::Substate, &prefix)? {
-        let Some((head, version)) = row.split_last_chunk::<8>() else {
-            continue;
-        };
-        let Some((node, rest)) = head.split_first_chunk::<{ NodeId::LENGTH }>() else {
-            continue;
-        };
-        let Some((&partition, key)) = rest.split_first() else {
+        let Some((node, partition, key, version)) = decode_substate_key(&row) else {
             continue;
         };
         if !partitions.contains(&partition) {
             continue;
         }
-        let version = u64::from_be_bytes(*version);
-        let slot = newest.entry((NodeId(*node), key.to_vec())).or_default();
+        let slot = newest.entry((NodeId(node), key.to_vec())).or_default();
         *slot = (*slot).max(version);
     }
     let mut out: BTreeMap<NodeId, ByVersion> = BTreeMap::new();
@@ -73,9 +66,79 @@ pub(crate) enum Dated {
     Unverifiable,
 }
 
+/// The report's counts of one package touch table: rows, versions confirmed by their receipt,
+/// keys their receipt does not name, versions without a receipt.
+pub(crate) type TouchCounts<'a> = [&'a mut u64; 4];
+
+/// How a table's rows are made: package, version, keys last written then, that version's receipt.
+pub(crate) type TouchRows<K> =
+    fn(&NodeId, u64, &[K], Option<&LedgerTransactionReceipt>) -> (Vec<SeedRow>, Dated);
+
+/// Writes the rows of `written`, the keys of `package` last written at `version`, as
+/// `touch_rows` makes them from that version's receipt, and counts them.
+pub(crate) fn push_touches<K>(
+    node: &NodeDb,
+    out: &mut Chunked<'_>,
+    (package, version, written): (&NodeId, u64, &[K]),
+    touch_rows: TouchRows<K>,
+    [touches, confirmed, unconfirmed, unverifiable]: TouchCounts<'_>,
+) -> Result<(), SeedFailure> {
+    let receipt = decoded_receipt(node, version)?;
+    let (rows, dated) = touch_rows(package, version, written, receipt.as_ref());
+    match dated {
+        Dated::Confirmed => *confirmed += 1,
+        Dated::Unconfirmed(n) => *unconfirmed += n,
+        Dated::Unverifiable => *unverifiable += 1,
+    }
+    *touches += rows.len() as u64;
+    for row in rows {
+        out.push(row)?;
+    }
+    Ok(())
+}
+
+/// The items a package's rows of one version name, in place order: every one its receipt names
+/// for the package (`named`; `None` without a receipt), in the receipt's order, then those of
+/// `written` (key order) it does not.
+pub(crate) fn dated_items<K: PartialEq + Clone>(
+    named: Option<Vec<K>>,
+    written: &[K],
+) -> (Vec<K>, Dated) {
+    let receipt_kept = named.is_some();
+    let mut items = named.unwrap_or_default();
+    let missing: Vec<K> = written
+        .iter()
+        .filter(|k| !items.contains(k))
+        .cloned()
+        .collect();
+    let dated = match (receipt_kept, missing.len() as u64) {
+        (false, _) => Dated::Unverifiable,
+        (true, 0) => Dated::Confirmed,
+        (true, n) => Dated::Unconfirmed(n),
+    };
+    items.extend(missing);
+    (items, dated)
+}
+
+/// The rows of `package` at `version` in one of the package touch tables: `values` in place
+/// order.
+pub(crate) fn rows_in_order(
+    table: Table,
+    package: &NodeId,
+    version: u64,
+    values: impl IntoIterator<Item = Vec<u8>>,
+) -> Vec<SeedRow> {
+    (0u32..)
+        .zip(values)
+        .map(|(place, value)| {
+            let key = package_touch_key(package.as_bytes(), version, place);
+            (table, key, value)
+        })
+        .collect()
+}
+
 /// The touch rows of `package`'s blueprints `keys` (key order), last written at `version`,
-/// with that version's receipt when the node keeps it: every blueprint the receipt names for
-/// the package, in its order, then those it does not.
+/// with that version's receipt when the node keeps it (see [`dated_items`]).
 #[must_use]
 pub(crate) fn touch_rows(
     package: &NodeId,
@@ -83,32 +146,13 @@ pub(crate) fn touch_rows(
     keys: &[Vec<u8>],
     receipt: Option<&LedgerTransactionReceipt>,
 ) -> (Vec<SeedRow>, Dated) {
-    let named: Vec<Vec<u8>> = receipt
-        .map(|r| {
-            blueprint_touches(r)
-                .into_iter()
-                .find(|(n, _)| n == package)
-                .map(|(_, keys)| keys)
-                .unwrap_or_default()
-        })
-        .unwrap_or_default();
-    let missing: Vec<&Vec<u8>> = keys.iter().filter(|k| !named.contains(k)).collect();
-    let dated = match (receipt, missing.len() as u64) {
-        (None, _) => Dated::Unverifiable,
-        (Some(_), 0) => Dated::Confirmed,
-        (Some(_), n) => Dated::Unconfirmed(n),
-    };
-    let rows = (0u32..)
-        .zip(named.iter().chain(missing))
-        .map(|(place, key)| {
-            (
-                Table::PackageBlueprintTouch,
-                package_touch_key(package.as_bytes(), version, place),
-                key.clone(),
-            )
-        })
-        .collect();
-    (rows, dated)
+    let named = receipt.map(|r| {
+        let of_package = blueprint_touches(r).into_iter().find(|(n, _)| n == package);
+        of_package.map(|(_, keys)| keys).unwrap_or_default()
+    });
+    let (items, dated) = dated_items(named, keys);
+    let table = Table::PackageBlueprintTouch;
+    (rows_in_order(table, package, version, items), dated)
 }
 
 /// Writes every package's blueprint touches (see the module's notes).
@@ -124,17 +168,14 @@ pub(crate) fn write_blueprint_touches(
     let blueprints = MAIN_FIELDS_PARTITION + 1..=PACKAGE_AUTH_TEMPLATE_PARTITION;
     for (package, by_version) in last_writes(store, blueprints)? {
         for (version, keys) in by_version {
-            let receipt = decoded_receipt(node, version)?;
-            let (rows, dated) = touch_rows(&package, version, &keys, receipt.as_ref());
-            match dated {
-                Dated::Confirmed => report.blueprint_versions_confirmed += 1,
-                Dated::Unconfirmed(n) => report.blueprint_keys_unconfirmed += n,
-                Dated::Unverifiable => report.blueprint_versions_unverifiable += 1,
-            }
-            report.blueprint_touches += rows.len() as u64;
-            for row in rows {
-                out.push(row)?;
-            }
+            let counts = [
+                &mut report.blueprint_touches,
+                &mut report.blueprint_versions_confirmed,
+                &mut report.blueprint_keys_unconfirmed,
+                &mut report.blueprint_versions_unverifiable,
+            ];
+            let written = (&package, version, &keys[..]);
+            push_touches(node, &mut out, written, touch_rows, counts)?;
         }
     }
     out.flush()?;

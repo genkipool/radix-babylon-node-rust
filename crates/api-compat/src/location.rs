@@ -8,7 +8,7 @@ use radix_common::address::AddressBech32Encoder;
 use radix_common::data::scrypto::model::NonFungibleLocalId;
 use radix_common::data::scrypto::scrypto_encode;
 use radix_common::types::NodeId;
-use radixd_index_store::{Store, StoreError, Table, decode_nf_location};
+use radixd_index_store::{Store, StoreError, Table, decode_nf_location, node_entry_key};
 
 use crate::details;
 use crate::model::NonFungibleLocationItem;
@@ -75,8 +75,10 @@ pub(crate) fn locate(
     let mut out = Vec::new();
     for text in ids {
         let Some(key) = id_key(text) else { continue };
-        let Some(row) =
-            store.lookup(Table::NfLocation, &[resource.as_bytes(), &key[..]].concat())?
+        let Some(row) = store.lookup(
+            Table::NfLocation,
+            &node_entry_key(resource.as_bytes(), &key),
+        )?
         else {
             continue;
         };

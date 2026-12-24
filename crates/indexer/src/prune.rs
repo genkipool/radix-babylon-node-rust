@@ -19,7 +19,7 @@
 
 use std::collections::HashSet;
 
-use radixd_index_store::{Store, Table, versioned_key};
+use radixd_index_store::{Store, Table, decode_history_by_version_key, versioned_key};
 
 use crate::PipelineError;
 use crate::pipeline::rounds_known_from;
@@ -100,13 +100,10 @@ pub(crate) fn history_to_prune(
         .keys_before(Table::HistoryByVersion, &floor.to_be_bytes(), limit)
         .map_err(store_err)?
     {
-        let vault = entry
-            .get(8..)
-            .filter(|v| v.len() == 30)
-            .ok_or(PipelineError::BadHistoryEntry)?
-            .to_vec();
+        let (_, vault) =
+            decode_history_by_version_key(&entry).ok_or(PipelineError::BadHistoryEntry)?;
         out.push((Table::HistoryByVersion, entry));
-        if !done.insert(vault.clone()) {
+        if !done.insert(vault) {
             continue;
         }
         let Some((kept, _)) = store

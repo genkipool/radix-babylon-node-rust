@@ -4,8 +4,6 @@
 //! query slices that array, each with its definition, dependencies, auth template and royalty
 //! config read from the substates the index keeps.
 
-use std::collections::HashMap;
-
 use radix_common::prelude::*;
 use radix_engine_interface::blueprints::package::{
     AuthConfig, BlueprintDefinition, BlueprintDependencies, BlueprintVersionKey,
@@ -21,6 +19,7 @@ use serde_json::Value;
 use crate::blueprint_json::{auth_config_json, definition_json, royalty_config_json};
 use crate::model::LedgerState;
 use crate::nf_data::DataError;
+use crate::package_touches::last_touches;
 use crate::paging::page_bounds;
 use crate::substates::substate_at;
 
@@ -67,24 +66,9 @@ pub(crate) fn blueprint_order(
     package: &NodeId,
     at: u64,
 ) -> Result<Vec<Vec<u8>>, DataError> {
-    let mut last: HashMap<Vec<u8>, (u64, u32)> = HashMap::new();
-    for (row, key) in store.scan_prefix(Table::PackageBlueprintTouch, package.as_bytes())? {
-        let tail = row
-            .get(NodeId::LENGTH..)
-            .filter(|t| t.len() == 12)
-            .ok_or(DataError::Malformed)?;
-        let (version, place) = tail.split_at(8);
-        let version = u64::from_be_bytes(version.try_into().map_err(|_| DataError::Malformed)?);
-        let place = u32::from_be_bytes(place.try_into().map_err(|_| DataError::Malformed)?);
-        if version > at {
-            // Rows come in version order: none further is at or before `at`.
-            break;
-        }
-        last.insert(key, (version, place));
-    }
-    let mut keys: Vec<(Vec<u8>, (u64, u32))> = last.into_iter().collect();
-    keys.sort_by_key(|(_, last)| std::cmp::Reverse(*last));
-    Ok(keys.into_iter().map(|(k, _)| k).collect())
+    let table = (Table::PackageBlueprintTouch, package);
+    let named = last_touches(store, table, at, |key| Some((key.to_vec(), ())))?;
+    Ok(named.into_iter().map(|(key, ())| key).collect())
 }
 
 /// A blueprint entry's value and lock at `at`; `None` when it holds none then.

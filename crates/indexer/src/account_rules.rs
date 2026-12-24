@@ -5,7 +5,7 @@
 //! and each entry's last write.
 
 use radixd_index_store::{
-    Batch, first_seen_order_key, first_seen_value, kv_entry_value, map_entry_key,
+    Batch, first_seen_order_key, first_seen_value, kv_entry_value, map_entry_key, node_entry_key,
 };
 use radixd_ingest::account_rule_writes;
 use radixd_ledger_types::LedgerTransactionReceipt;
@@ -23,7 +23,7 @@ pub(super) fn index_account_rules(
     for (place, write) in (0u32..).zip(writes) {
         let of = account_rules_map(write.partition);
         let account = write.node.as_bytes();
-        let key = [account, &write.key[..]].concat();
+        let key = node_entry_key(account, &write.key);
         batch.put(of.key, key.clone(), first_seen_value(version, place));
         batch.put(
             of.order,

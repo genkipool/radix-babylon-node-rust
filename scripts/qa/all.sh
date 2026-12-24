@@ -67,6 +67,7 @@ part tests    && { step "Tests"             ./scripts/qa/hermetic-tests.sh || fa
 part coverage && { step "Coverage"          ./scripts/qa/coverage.sh || fail=1; }
 part lint     && { step "Metrics"           ./scripts/qa/metrics.sh || fail=1; }
 part lint     && { step "Copied code"       python3 -I ./scripts/qa/clones.py || fail=1; }
+part lint     && { step "Table layouts"     python3 -I ./scripts/qa/table-layouts.py || fail=1; }
 part lint     && { step "Architecture"      python3 -I ./scripts/qa/architecture.py || fail=1; }
 # Broken or private intra-doc links fail; undocumented public items are counted by "Lint debt".
 part lint     && { step "Docs"              env RUSTDOCFLAGS="-D rustdoc::all" cargo doc --no-deps --workspace --all-features -q || fail=1; }

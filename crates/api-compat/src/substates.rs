@@ -3,7 +3,7 @@
 
 use radix_common::data::scrypto::{ScryptoDecode, ScryptoValue, scrypto_decode, scrypto_encode};
 use radix_common::prelude::NodeId;
-use radixd_index_store::{Store, Table};
+use radixd_index_store::{Store, Table, decode_substate_key, substate_prefix};
 use radixd_ingest::entry_parts;
 
 use crate::nf_data::DataError;
@@ -20,7 +20,7 @@ pub(crate) fn substate_at(
     key: &[u8],
     at: u64,
 ) -> Result<Option<Vec<u8>>, DataError> {
-    let prefix = [node.as_bytes(), &[partition][..], key].concat();
+    let prefix = substate_prefix(node.as_bytes(), partition, key);
     // Keys are SBOR (prefix-free) or one field byte: a row of this key is the prefix and a
     // version, nothing else.
     Ok(store
@@ -58,14 +58,10 @@ pub(crate) fn dated_map_at(
     partition: u8,
     at: u64,
 ) -> Result<Vec<DatedEntry>, DataError> {
-    let prefix = [node.as_bytes(), &[partition][..]].concat();
+    let prefix = substate_prefix(node.as_bytes(), partition, &[]);
     let mut out: Vec<DatedEntry> = Vec::new();
     for (row_key, value) in store.scan_prefix(Table::Substate, &prefix)? {
-        let rest = &row_key[prefix.len()..];
-        let (key, version) = rest
-            .split_at_checked(rest.len().checked_sub(8).ok_or(DataError::Malformed)?)
-            .ok_or(DataError::Malformed)?;
-        let version = u64::from_be_bytes(version.try_into().map_err(|_| DataError::Malformed)?);
+        let (_, _, key, version) = decode_substate_key(&row_key).ok_or(DataError::Malformed)?;
         if version > at {
             continue;
         }

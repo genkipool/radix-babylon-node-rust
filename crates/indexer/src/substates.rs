@@ -1,7 +1,7 @@
 //! The substates entity details read, each write kept with its version, and what packages' pages
 //! need besides: the blueprints and code hashes each transaction touches, and the original code.
 
-use radixd_index_store::{Batch, Table, package_touch_key, substate_key};
+use radixd_index_store::{Batch, Table, code_touch_value, package_touch_key, substate_key};
 use radixd_ingest::{blueprint_touches, code_touches, original_codes, substate_writes};
 use radixd_ledger_types::LedgerTransactionReceipt;
 
@@ -40,7 +40,7 @@ pub(super) fn index_substates(
             batch.put(
                 Table::PackageCodeTouch,
                 package_touch_key(package.as_bytes(), version, place),
-                [&touch.hash[..], &[u8::from(touch.deleted)]].concat(),
+                code_touch_value(&touch.hash, touch.deleted),
             );
         }
     }

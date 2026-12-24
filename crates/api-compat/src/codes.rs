@@ -4,15 +4,14 @@
 //! its query slices that array, each with its VM type (the substate the index keeps) and its
 //! original code (kept once per hash).
 
-use std::collections::HashMap;
-
 use radix_common::prelude::*;
-use radixd_index_store::{Store, Table};
+use radixd_index_store::{Store, Table, decode_code_touch};
 use radixd_ingest::{PACKAGE_VM_TYPE_PARTITION, vm_type_name};
 use serde::Serialize;
 
 use crate::model::LedgerState;
 use crate::nf_data::DataError;
+use crate::package_touches::last_touches;
 use crate::paging::page_bounds;
 use crate::substates::substate_at;
 
@@ -46,36 +45,12 @@ pub(crate) fn code_order(
     package: &NodeId,
     at: u64,
 ) -> Result<Vec<[u8; 32]>, DataError> {
-    let mut last: HashMap<[u8; 32], (u64, u32, bool)> = HashMap::new();
-    for (row, value) in store.scan_prefix(Table::PackageCodeTouch, package.as_bytes())? {
-        let tail = row
-            .get(NodeId::LENGTH..)
-            .filter(|t| t.len() == 12)
-            .ok_or(DataError::Malformed)?;
-        let (version, place) = tail.split_at(8);
-        let version = u64::from_be_bytes(version.try_into().map_err(|_| DataError::Malformed)?);
-        let place = u32::from_be_bytes(place.try_into().map_err(|_| DataError::Malformed)?);
-        if version > at {
-            // Rows come in version order: none further is at or before `at`.
-            break;
-        }
-        let (hash, deleted) = value
-            .split_first_chunk::<32>()
-            .ok_or(DataError::Malformed)?;
-        let deleted = match deleted {
-            [0] => false,
-            [1] => true,
-            _ => return Err(DataError::Malformed),
-        };
-        last.insert(*hash, (version, place, deleted));
-    }
-    let mut hashes: Vec<([u8; 32], (u64, u32))> = last
+    let table = (Table::PackageCodeTouch, package);
+    Ok(last_touches(store, table, at, decode_code_touch)?
         .into_iter()
-        .filter(|(_, (_, _, deleted))| !deleted)
-        .map(|(h, (v, p, _))| (h, (v, p)))
-        .collect();
-    hashes.sort_by_key(|(_, last)| std::cmp::Reverse(*last));
-    Ok(hashes.into_iter().map(|(h, _)| h).collect())
+        .filter(|(_, deleted)| !deleted)
+        .map(|(hash, _)| hash)
+        .collect())
 }
 
 /// One code's item at `at`.

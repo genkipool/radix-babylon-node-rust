@@ -40,7 +40,11 @@ pub fn ancestry_rows(
         };
         rows.push((
             Table::EntityVault,
-            [root.as_bytes(), resource.as_bytes(), node.as_bytes()].concat(),
+            radixd_index_store::entity_vault_key(
+                root.as_bytes(),
+                resource.as_bytes(),
+                node.as_bytes(),
+            ),
             entity_vault_value(created_at(&node)?, CREATION_ORDER_UNKNOWN),
         ));
     }

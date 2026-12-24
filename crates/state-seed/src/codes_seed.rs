@@ -9,18 +9,18 @@
 use std::collections::BTreeSet;
 
 use radix_common::prelude::NodeId;
-use radixd_index_store::{Store, Table, package_touch_key};
+use radixd_index_store::{Store, Table, code_touch_value};
 use radixd_ingest::{
     PACKAGE_ORIGINAL_CODE_PARTITION, PACKAGE_VM_TYPE_PARTITION, code_hash_of_key, code_touches,
     original_code,
 };
 use radixd_ledger_types::LedgerTransactionReceipt;
 
-use crate::blueprints_seed::{Dated, last_writes};
+use crate::blueprints_seed::{Dated, dated_items, last_writes, push_touches, rows_in_order};
 use crate::chunked::Chunked;
 use crate::node_db::NodeDb;
 use crate::rules::SeedRow;
-use crate::{SeedFailure, SeedReport, decoded_receipt};
+use crate::{SeedFailure, SeedReport};
 
 /// The touch rows of `package`'s code hashes `hashes` (key order), last written at `version`,
 /// with that version's receipt when the node keeps it: every hash the receipt names for the
@@ -32,38 +32,19 @@ pub(crate) fn touch_rows(
     hashes: &[[u8; 32]],
     receipt: Option<&LedgerTransactionReceipt>,
 ) -> (Vec<SeedRow>, Dated) {
-    let named: Vec<[u8; 32]> = receipt
-        .map(|r| {
-            code_touches(r)
-                .into_iter()
-                .find(|(n, _)| n == package)
-                .map(|(_, touches)| {
-                    touches
-                        .into_iter()
-                        .filter(|t| !t.deleted)
-                        .map(|t| t.hash)
-                        .collect()
-                })
-                .unwrap_or_default()
-        })
-        .unwrap_or_default();
-    let missing: Vec<&[u8; 32]> = hashes.iter().filter(|h| !named.contains(h)).collect();
-    let dated = match (receipt, missing.len() as u64) {
-        (None, _) => Dated::Unverifiable,
-        (Some(_), 0) => Dated::Confirmed,
-        (Some(_), n) => Dated::Unconfirmed(n),
-    };
-    let rows = (0u32..)
-        .zip(named.iter().chain(missing))
-        .map(|(place, hash)| {
-            (
-                Table::PackageCodeTouch,
-                package_touch_key(package.as_bytes(), version, place),
-                [&hash[..], &[0]].concat(),
-            )
-        })
-        .collect();
-    (rows, dated)
+    let named = receipt.map(|r| {
+        let of_package = code_touches(r).into_iter().find(|(n, _)| n == package);
+        let touches = of_package.map(|(_, touches)| touches).unwrap_or_default();
+        touches
+            .into_iter()
+            .filter(|t| !t.deleted)
+            .map(|t| t.hash)
+            .collect()
+    });
+    let (items, dated) = dated_items(named, hashes);
+    let values = items.iter().map(|hash| code_touch_value(hash, false));
+    let table = Table::PackageCodeTouch;
+    (rows_in_order(table, package, version, values), dated)
 }
 
 /// Writes every package's code touches and each code once (see the module's notes).
@@ -112,17 +93,14 @@ pub(crate) fn write_code_touches(
                     None => report.codes_missing += 1,
                 }
             }
-            let receipt = decoded_receipt(node, version)?;
-            let (rows, dated) = touch_rows(&package, version, &hashes, receipt.as_ref());
-            match dated {
-                Dated::Confirmed => report.code_versions_confirmed += 1,
-                Dated::Unconfirmed(n) => report.code_keys_unconfirmed += n,
-                Dated::Unverifiable => report.code_versions_unverifiable += 1,
-            }
-            report.code_touches += rows.len() as u64;
-            for row in rows {
-                out.push(row)?;
-            }
+            let counts = [
+                &mut report.code_touches,
+                &mut report.code_versions_confirmed,
+                &mut report.code_keys_unconfirmed,
+                &mut report.code_versions_unverifiable,
+            ];
+            let written = (&package, version, &hashes[..]);
+            push_touches(node, &mut out, written, touch_rows, counts)?;
         }
     }
     out.flush()?;

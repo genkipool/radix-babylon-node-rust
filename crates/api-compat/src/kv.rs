@@ -23,7 +23,7 @@ use radix_common::data::scrypto::scrypto_decode;
 use radix_common::prelude::{GenericSubstitution, LocalTypeId, NodeId, VersionedScryptoSchema};
 use radixd_index_store::{
     Seeker, Store, StoreError, Table, decode_first_seen_order_key, decode_kv_entry,
-    decode_u64_value,
+    decode_u64_value, node_entry_key,
 };
 
 use crate::model::{KeyValueStoreDataItem, KeyValueStoreKeyItem, ScryptoSborValue};
@@ -99,7 +99,7 @@ pub(crate) fn entry_with(
     at: u64,
 ) -> Result<Option<Entry>, DataError> {
     // SBOR values are prefix-free: a row of this key is the prefix and a version, nothing else.
-    let prefix = [node.as_bytes(), key].concat();
+    let prefix = node_entry_key(node.as_bytes(), key);
     let Some((version, row)) = seeker.last_versioned(&prefix, at)? else {
         return Ok(None);
     };

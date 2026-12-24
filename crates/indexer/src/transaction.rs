@@ -31,7 +31,7 @@ pub(super) fn index_one(
         batch.put(
             Table::TxFee,
             version.to_be_bytes().to_vec(),
-            [attos(fee), attos(tip)].concat(),
+            tx_fee_value(attos(fee), attos(tip)),
         );
     }
     let balance = |e| IndexError::Changes(version, ChangeError::Balance(e));
@@ -54,7 +54,7 @@ pub(super) fn index_one(
                 );
                 batch.put(
                     Table::HistoryByVersion,
-                    [&version.to_be_bytes()[..], vault.as_bytes()].concat(),
+                    history_by_version_key(version, vault.as_bytes()),
                     Vec::new(),
                 );
             }
@@ -67,7 +67,7 @@ pub(super) fn index_one(
                 );
                 batch.put(
                     Table::HistoryByVersion,
-                    [&version.to_be_bytes()[..], vault.as_bytes()].concat(),
+                    history_by_version_key(version, vault.as_bytes()),
                     Vec::new(),
                 );
             }
@@ -83,7 +83,7 @@ pub(super) fn index_one(
             ))?;
             batch.put(
                 Table::EntityVault,
-                [owner.as_bytes(), resource.as_bytes(), vault.as_bytes()].concat(),
+                entity_vault_key(owner.as_bytes(), resource.as_bytes(), vault.as_bytes()),
                 entity_vault_value(
                     version,
                     creation_order
@@ -133,7 +133,7 @@ fn index_vault_ids(
 ) -> Result<(), IndexError> {
     let mut next_place = 0u32;
     for change in vault_id_changes(receipt).map_err(|e| IndexError::Changes(version, e))? {
-        let key = [change.vault.as_bytes(), &change.key[..]].concat();
+        let key = node_entry_key(change.vault.as_bytes(), &change.key);
         let (first_seen, place) = match entries.get(&key, version)? {
             Some((first_seen, place, _)) => (first_seen, place),
             None => {
@@ -179,14 +179,14 @@ fn index_locations(
             ))?;
         batch.put(
             Table::NfLocation,
-            [resource.as_bytes(), &change.key[..]].concat(),
+            node_entry_key(resource.as_bytes(), &change.key),
             nf_location_value(version, Some(change.vault.as_bytes())),
         );
     }
     for (resource, key) in burned_ids(receipt).map_err(|e| IndexError::Changes(version, e))? {
         batch.put(
             Table::NfLocation,
-            [resource.as_bytes(), &key[..]].concat(),
+            node_entry_key(resource.as_bytes(), &key),
             nf_location_value(version, None),
         );
     }
@@ -207,7 +207,7 @@ fn index_mints(
         entries.minted.insert(resource, count);
         batch.put(
             Table::NfMint,
-            [resource.as_bytes(), &key[..]].concat(),
+            node_entry_key(resource.as_bytes(), &key),
             first_seen_value(version, place),
         );
         batch.put(
@@ -258,7 +258,7 @@ fn index_data(
     for (node, hash, schema) in schema_writes(receipt) {
         batch.put(
             Table::Schema,
-            [node.as_bytes(), &hash.0.0[..]].concat(),
+            schema_row_key(node.as_bytes(), &hash.0.0),
             schema,
         );
     }
@@ -266,7 +266,7 @@ fn index_data(
         batch.put(
             Table::BlueprintType,
             blueprint_type_key(package.as_bytes(), &blueprint, &name),
-            [&hash.0.0[..], &scrypto_encode(&type_id).unwrap_or_default()].concat(),
+            blueprint_type_value(&hash.0.0, &scrypto_encode(&type_id).unwrap_or_default()),
         );
     }
     for (resource, id_type) in nf_id_type_writes(receipt) {

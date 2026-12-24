@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use radix_common::prelude::NodeId;
 use radixd_index_store::{
     Batch, PLACE_UNKNOWN, Table, first_seen_order_key, first_seen_value, kv_entry_value,
-    map_entry_key, u64_value, versioned_key,
+    map_entry_key, node_entry_key, u64_value, versioned_key,
 };
 use radixd_ingest::{
     AUTHORIZED_DEPOSITORS_PARTITION, KV_ENTRIES_PARTITION, METADATA_PARTITION, MapWrite,
@@ -131,7 +131,7 @@ pub(super) fn index_map_writes(
     let mut place = 0u32;
     for write in writes {
         let node = write.node.as_bytes();
-        let node_key = [node, &write.key[..]].concat();
+        let node_key = node_entry_key(node, &write.key);
         batch.put(
             of.entry,
             map_entry_key(node, &write.key, version),

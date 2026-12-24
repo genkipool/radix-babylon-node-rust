@@ -3,7 +3,7 @@
 
 use radix_common::prelude::NodeId;
 use radixd_index_store::{
-    PLACE_UNKNOWN, first_seen_value, kv_entry_value, u64_value, versioned_key,
+    PLACE_UNKNOWN, first_seen_value, kv_entry_value, node_entry_key, u64_value, versioned_key,
 };
 use radixd_ingest::AUTHORIZED_DEPOSITORS_PARTITION;
 
@@ -40,7 +40,7 @@ pub(super) fn entry_rows(
     let leaf = node.upsert_version(tip, (node_key(&store), of.tables.partition, sort))?;
     out.push((
         of.tables.key,
-        [store.as_bytes(), &key[..]].concat(),
+        node_entry_key(store.as_bytes(), &key),
         [
             first_seen_value(leaf, PLACE_UNKNOWN),
             kv_entry_value(value.as_deref(), locked),

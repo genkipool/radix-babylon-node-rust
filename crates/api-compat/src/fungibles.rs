@@ -28,7 +28,10 @@ use std::collections::BTreeMap;
 use radix_common::address::AddressBech32Encoder;
 use radix_common::math::{CheckedAdd, Decimal, I192};
 use radix_common::types::{EntityType, NodeId};
-use radixd_index_store::{Store, StoreError, Table, decode_entity_vault, decode_vault_balance};
+use radixd_index_store::{
+    Store, StoreError, Table, decode_entity_vault, decode_entity_vault_key, decode_vault_balance,
+    versioned_key,
+};
 
 use crate::model::{
     FungibleItem, FungibleVaultsPage, FungiblesPage, LedgerState, VaultItem, VaultsPage,
@@ -107,6 +110,29 @@ pub fn entity_rows(store: &Store, owner: &NodeId) -> Result<Vec<VaultRow>, Fungi
     vault_rows(store, owner, EntityType::InternalFungibleVault)
 }
 
+/// A vault as its owner's row names it: its resource, the vault, and when it was created
+/// (version, place in that transaction).
+type OwnedVault = (NodeId, NodeId, (u64, u32));
+
+/// The vaults of one kind the entity ever owned, whether or not they still exist.
+fn owned_vaults(
+    store: &Store,
+    owner: &NodeId,
+    kind: EntityType,
+) -> Result<Vec<OwnedVault>, FungiblesError> {
+    let mut out = Vec::new();
+    for (key, value) in store.scan_prefix(Table::EntityVault, owner.as_bytes())? {
+        let bad = || FungiblesError::BadRow(hex::encode(&key));
+        let (_, resource, vault) = decode_entity_vault_key(&key).ok_or_else(bad)?;
+        let vault = NodeId(vault);
+        if vault.entity_type() == Some(kind) {
+            let created = decode_entity_vault(&value).ok_or_else(bad)?;
+            out.push((NodeId(resource), vault, created));
+        }
+    }
+    Ok(out)
+}
+
 /// The entity's vaults of one kind (fungible or non-fungible) that still exist; a
 /// non-fungible vault's amount is its count of ids.
 ///
@@ -118,14 +144,8 @@ pub fn vault_rows(
     kind: EntityType,
 ) -> Result<Vec<VaultRow>, FungiblesError> {
     let mut rows = Vec::new();
-    for (key, value) in store.scan_prefix(Table::EntityVault, owner.as_bytes())? {
-        let bad = || FungiblesError::BadRow(hex::encode(&key));
-        let resource = node_at(&key, 1).ok_or_else(bad)?;
-        let vault = node_at(&key, 2).ok_or_else(bad)?;
-        if vault.entity_type() != Some(kind) {
-            continue;
-        }
-        let created = decode_entity_vault(&value).ok_or_else(bad)?;
+    for (resource, vault, created) in owned_vaults(store, owner, kind)? {
+        let bad = || FungiblesError::BadRow(hex::encode(vault.as_bytes()));
         // A vault the index has no balance for was deleted after its row was written.
         let Some(balance) = store.lookup(Table::VaultBalance, vault.as_bytes())? else {
             continue;
@@ -157,14 +177,8 @@ pub fn vault_rows_at(
 ) -> Result<Option<Vec<VaultRow>>, FungiblesError> {
     let mut rows = Vec::new();
     let mut history = store.seeker(Table::VaultHistory);
-    for (key, value) in store.scan_prefix(Table::EntityVault, owner.as_bytes())? {
-        let bad = || FungiblesError::BadRow(hex::encode(&key));
-        let resource = node_at(&key, 1).ok_or_else(bad)?;
-        let vault = node_at(&key, 2).ok_or_else(bad)?;
-        if vault.entity_type() != Some(kind) {
-            continue;
-        }
-        let created = decode_entity_vault(&value).ok_or_else(bad)?;
+    for (resource, vault, created) in owned_vaults(store, owner, kind)? {
+        let bad = || FungiblesError::BadRow(hex::encode(vault.as_bytes()));
         if created.0 > version {
             continue;
         }
@@ -188,14 +202,6 @@ pub fn vault_rows_at(
     Ok(Some(rows))
 }
 
-fn node_at(key: &[u8], index: usize) -> Option<NodeId> {
-    let start = index * NodeId::LENGTH;
-    key.get(start..start + NodeId::LENGTH)?
-        .try_into()
-        .ok()
-        .map(NodeId)
-}
-
 /// Whether the entity's fungibles answer at `version` is the one it has now: none of its vaults
 /// was created or written after `version`, and no transaction after it changed its balances
 /// (which also catches a vault deleted since). `rows` are the entity's current vaults.
@@ -214,7 +220,7 @@ pub fn unchanged_since(
     {
         return Ok(false);
     }
-    let after = [owner.as_bytes(), &version.saturating_add(1).to_be_bytes()].concat();
+    let after = versioned_key(owner.as_bytes(), version.saturating_add(1));
     Ok(match store.first_at_or_after(Table::EntityTx, &after)? {
         Some((key, _)) => !key.starts_with(owner.as_bytes()),
         None => true,
