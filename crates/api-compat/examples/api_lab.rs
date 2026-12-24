@@ -3,6 +3,7 @@
 
 #![allow(clippy::print_stdout, reason = "a lab tool")]
 
+use std::str::FromStr as _;
 use std::sync::Arc;
 
 use radix_common::network::NetworkDefinition;
@@ -18,11 +19,8 @@ fn main() -> Result<(), String> {
         [_, i, n, p, lag] if lag == "any-lag" => (i, n, p, None),
         _ => return Err("usage: api_lab <index> <stokenet|mainnet> <port> [any-lag]".into()),
     };
-    let network = match network.as_str() {
-        "mainnet" => NetworkDefinition::mainnet(),
-        "stokenet" => NetworkDefinition::stokenet(),
-        other => return Err(format!("unknown network {other}")),
-    };
+    let network =
+        NetworkDefinition::from_str(network).map_err(|_| format!("unknown network {network}"))?;
     let store = Store::open(std::path::Path::new(index), false).map_err(|e| format!("{e:?}"))?;
     let state = Arc::new(ApiState {
         store: Arc::new(store),

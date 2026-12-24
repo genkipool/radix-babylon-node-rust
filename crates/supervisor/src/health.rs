@@ -24,15 +24,23 @@ struct Response {
     status: String,
 }
 
+/// The `status` a `/system/health` body gives, as written; `None` when it gives none.
+#[must_use]
+pub fn health_status(body: &str) -> Option<String> {
+    serde_json::from_str::<Response>(body)
+        .ok()
+        .map(|r| r.status)
+}
+
 /// Reads a `/system/health` body. A body that does not parse counts as [`Health::Unknown`]: the
 /// node answered, so it is not hung.
 #[must_use]
 pub fn parse_health(body: &str) -> Health {
-    match serde_json::from_str::<Response>(body).map(|r| r.status) {
-        Ok(s) if s == "UP" => Health::Up,
-        Ok(s) if s == "SYNCING" => Health::Syncing,
-        Ok(s) if s == "OUT_OF_SYNC" => Health::OutOfSync,
-        Ok(s) if s == "BOOTING_PRE_GENESIS" => Health::BootingPreGenesis,
+    match health_status(body).as_deref() {
+        Some("UP") => Health::Up,
+        Some("SYNCING") => Health::Syncing,
+        Some("OUT_OF_SYNC") => Health::OutOfSync,
+        Some("BOOTING_PRE_GENESIS") => Health::BootingPreGenesis,
         _ => Health::Unknown,
     }
 }

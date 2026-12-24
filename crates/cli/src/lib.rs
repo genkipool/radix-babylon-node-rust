@@ -14,6 +14,7 @@ use radixd_i18n::{Arg, Catalog};
 pub mod admin_actions;
 mod api_cmd;
 mod api_listen;
+mod args;
 pub mod class_data;
 mod config_cmd;
 mod doctor_cmd;
@@ -59,9 +60,9 @@ pub mod wal_layout;
 pub use config_cmd::load_config;
 use config_cmd::{config_check, config_get, config_set};
 pub use host::{
-    AskError, CreateError, DEFAULT_CONFIG, Host, ReadError, WriteError, list_dir,
-    replace_atomically, write_whole,
+    AskError, CreateError, Host, ReadError, WriteError, list_dir, replace_atomically, write_whole,
 };
+pub use install::DEFAULT_CONFIG;
 pub use launch::{
     KEYSTORE_PASSWORD_FILE_VAR, KEYSTORE_PASSWORD_VAR, Launch, LaunchError, PasswordSource,
     hand_over_password, launch_refusal, plan_launch, prompted_password_file,

@@ -54,11 +54,8 @@ fn main() -> Result<(), String> {
             "usage: kv_lab <node db> <secondary dir> <network> <recordings.jsonl>...".into(),
         );
     };
-    let network = match network.as_str() {
-        "stokenet" => NetworkDefinition::stokenet(),
-        "mainnet" => NetworkDefinition::mainnet(),
-        _ => return Err("network: stokenet or mainnet".into()),
-    };
+    let network =
+        NetworkDefinition::from_str(network).map_err(|_| format!("unknown network {network}"))?;
     let (encoder, decoder) = (
         AddressBech32Encoder::new(&network),
         AddressBech32Decoder::new(&network),

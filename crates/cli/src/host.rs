@@ -136,9 +136,6 @@ impl AskError {
     }
 }
 
-/// Where the configuration is when a command is not given a path.
-pub const DEFAULT_CONFIG: &str = "/etc/radixd/radixd.toml";
-
 /// The names of a directory's entries, sorted; none when it cannot be read.
 #[must_use]
 pub fn list_dir(dir: &str) -> Vec<String> {
@@ -159,10 +156,7 @@ pub fn list_dir(dir: &str) -> Vec<String> {
 /// When the file cannot be read, written or renamed; the old file is then untouched.
 pub fn replace_atomically(path: &std::path::Path, text: &str) -> std::io::Result<()> {
     use std::io::Write as _;
-    let dir = path
-        .parent()
-        .filter(|d| !d.as_os_str().is_empty())
-        .unwrap_or(std::path::Path::new("."));
+    let dir = folder_of(path);
     let name = path
         .file_name()
         .map_or_else(String::new, |n| n.to_string_lossy().into_owned());

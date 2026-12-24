@@ -211,3 +211,26 @@ fn the_download_folder_sits_beside_the_ledger() {
     assert_eq!(work_dir(LEDGER), WORK);
     assert_eq!(work_dir("/ledger"), "/var/lib/radixd/snapshot-download");
 }
+
+#[test]
+fn a_flag_given_twice_or_a_second_file_is_refused() {
+    let from = "--from=https://a/s.json";
+    assert_eq!(
+        words_of(&[from, "--yes", "/f"]),
+        Some(("https://a/s.json", None, true, "/f"))
+    );
+    assert_eq!(
+        words_of(&[from]),
+        Some(("https://a/s.json", None, false, crate::DEFAULT_CONFIG))
+    );
+    for words in [
+        &[from, "--from=https://b/s.json"][..],
+        &[from, "--sha256=aa", "--sha256=bb"],
+        &[from, "/f", "/g"],
+        &[from, "--no"],
+        &["--from=http://a/s.json"],
+        &["--yes"],
+    ] {
+        assert_eq!(words_of(words), None, "{words:?}");
+    }
+}

@@ -22,8 +22,8 @@ tests	crates/state-seed/tests/seed_from_node_db/kv.rs	crates/state-seed/tests/se
 tests	crates/state-seed/tests/seed_from_node_db/metadata.rs	crates/state-seed/tests/seed_from_node_db/metadata.rs	1	before the gate: the F1/F2 refactoring rounds remove it
 tests	crates/state-seed/tests/seed_from_node_db/receipts.rs	crates/state-seed/tests/seed_from_node_db/receipts.rs	1	before the gate: the F1/F2 refactoring rounds remove it
 tests	crates/sync/tests/pipeline_errors.rs	crates/sync/tests/refusals.rs	1	before the gate: the F1/F2 refactoring rounds remove it
-labs	crates/api-compat/examples/kv_lab.rs	crates/api-compat/examples/nf_data_lab.rs	3	before the gate: the F1/F2 refactoring rounds remove it
+labs	crates/api-compat/examples/kv_lab.rs	crates/api-compat/examples/nf_data_lab.rs	2	before the gate: the F1/F2 refactoring rounds remove it
 labs	crates/api-compat/examples/kv_order_lab.rs	crates/api-compat/examples/meta_order_lab.rs	2	before the gate: the F1/F2 refactoring rounds remove it
 labs	crates/api-compat/examples/locker_lab.rs	crates/api-compat/examples/package_lab.rs	1	before the gate: the F1/F2 refactoring rounds remove it
 labs	crates/api-compat/examples/locker_lab.rs	crates/api-compat/examples/rules_lab.rs	1	before the gate: the F1/F2 refactoring rounds remove it
-labs	crates/state-seed/examples/seed_check/main.rs	crates/state-seed/examples/supply_check.rs	2	before the gate: the F1/F2 refactoring rounds remove it
+labs	crates/state-seed/examples/seed_check/main.rs	crates/state-seed/examples/supply_check.rs	1	before the gate: the F1/F2 refactoring rounds remove it

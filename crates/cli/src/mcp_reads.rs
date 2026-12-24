@@ -17,9 +17,7 @@ pub(crate) fn sync_summary(sync_body: Option<&str>, health_body: Option<&str>) -
     let status = doc.get("sync_status")?;
     let current = status.get("current_state_version")?.as_u64()?;
     let target = status.get("target_state_version")?.as_u64()?;
-    let health = health_body
-        .and_then(|b| serde_json::from_str::<Value>(b).ok())
-        .and_then(|h| h.get("status")?.as_str().map(str::to_owned));
+    let health = health_body.and_then(radixd_supervisor::health_status);
     Some(json!({
         "schema": 1,
         "current_state_version": current,

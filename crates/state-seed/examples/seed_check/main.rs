@@ -172,11 +172,8 @@ fn main() -> Result<(), String> {
             );
         }
     };
-    let definition = match network {
-        "mainnet" => NetworkDefinition::mainnet(),
-        "stokenet" => NetworkDefinition::stokenet(),
-        _ => return Err("network: mainnet or stokenet".into()),
-    };
+    let definition =
+        NetworkDefinition::from_str(network).map_err(|_| format!("unknown network {network}"))?;
     let enc = AddressBech32Encoder::new(&definition);
     let store = Store::open(Path::new(index), false).map_err(|e| format!("{e:?}"))?;
     let tip = store

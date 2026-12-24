@@ -10,6 +10,7 @@ use std::ffi::OsString;
 
 use radixd_i18n::{Arg, Catalog};
 
+use crate::args::Args;
 use crate::host::Host;
 use crate::outcome::Refusal;
 use crate::service_cmd::systemd_action;
@@ -42,25 +43,16 @@ const CURL: [&str; 7] = [
 
 /// The arguments: `(from, sha256, yes, config path)`.
 fn words_of<'a>(words: &[&'a str]) -> Option<(&'a str, Option<&'a str>, bool, &'a str)> {
-    let mut from = None;
-    let mut sha = None;
-    let mut yes = false;
-    let mut path = crate::DEFAULT_CONFIG;
-    for w in words {
-        if let Some(v) = w.strip_prefix("--from=") {
-            from = Some(v);
-        } else if let Some(v) = w.strip_prefix("--sha256=") {
-            sha = Some(v);
-        } else if *w == "--yes" {
-            yes = true;
-        } else if w.starts_with("--") || path != crate::DEFAULT_CONFIG {
-            return None;
-        } else {
-            path = w;
-        }
-    }
-    let from = from.filter(|f| f.starts_with("https://") || f.starts_with("file:///"))?;
-    Some((from, sha, yes, path))
+    let args = Args::read(words, &["from", "sha256"], &["yes"])?;
+    let path = match args.rest[..] {
+        [] => crate::DEFAULT_CONFIG,
+        [path] => path,
+        _ => return None,
+    };
+    let from = args
+        .value("from")
+        .filter(|f| f.starts_with("https://") || f.starts_with("file:///"))?;
+    Some((from, args.value("sha256"), args.has("yes"), path))
 }
 
 /// The archive to fetch: from a manifest (`.json`) for this network, or an archive whose

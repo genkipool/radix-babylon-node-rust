@@ -12,6 +12,7 @@ use radixd_index_store::{
     PLACE_UNKNOWN, Store, Table, decode_first_seen, decode_first_seen_order_key,
 };
 use radixd_ingest::storage_order_place;
+use std::str::FromStr as _;
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
@@ -22,11 +23,8 @@ fn main() -> Result<(), String> {
     let (Some(index), Some(network)) = (args.get(1), args.get(2)) else {
         return Err("usage: kv_order_lab <index> <stokenet|mainnet> <address...>".into());
     };
-    let network = match network.as_str() {
-        "mainnet" => NetworkDefinition::mainnet(),
-        "stokenet" => NetworkDefinition::stokenet(),
-        other => return Err(format!("unknown network {other}")),
-    };
+    let network =
+        NetworkDefinition::from_str(network).map_err(|_| format!("unknown network {network}"))?;
     let enc = AddressBech32Encoder::new(&network);
     let dec = AddressBech32Decoder::new(&network);
     let store = Store::open(std::path::Path::new(index), false).map_err(|e| format!("{e:?}"))?;

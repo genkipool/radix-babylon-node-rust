@@ -4,6 +4,8 @@
 
 use radixd_config::NodeType;
 
+/// Where the configuration is when a command is not given a path.
+pub const DEFAULT_CONFIG: &str = "/etc/radixd/radixd.toml";
 /// The binary the units run.
 pub(crate) const RADIXD_BINARY: &str = "/usr/local/bin/radixd";
 /// radixd's own state folder (`StateDirectory=radixd`), which systemd makes for the node's user.
@@ -43,7 +45,7 @@ impl Service {
     /// Its configuration file.
     pub(crate) fn config_path(self) -> String {
         match self {
-            Self::First => crate::DEFAULT_CONFIG.to_owned(),
+            Self::First => DEFAULT_CONFIG.to_owned(),
             Self::Second(t) => format!("/etc/radixd/{}.toml", t.name()),
         }
     }

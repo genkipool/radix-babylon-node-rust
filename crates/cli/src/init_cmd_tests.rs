@@ -135,6 +135,12 @@ fn bad_arguments_are_usage_errors() {
         &["--network=stokenet", "--dist=/opt/node", "--type=archive"],
         &["--network=stokenet", "--dist=/opt/node", "--colour=red"],
         &["--network=stokenet", "--dist=/opt/node", "stray"],
+        &[
+            "--network=mainnet",
+            "--network=stokenet",
+            "--dist=/opt/node",
+        ],
+        &["--network=stokenet", "--dist=/opt/node", "--indexes=maybe"],
     ] {
         assert_eq!(init_with(&h, args).code, exit::USAGE, "{args:?}");
     }

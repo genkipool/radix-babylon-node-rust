@@ -4,6 +4,7 @@
 #![allow(clippy::print_stdout, reason = "a lab tool reports on stdout")]
 
 use std::collections::BTreeMap;
+use std::str::FromStr as _;
 
 use radix_common::address::AddressBech32Encoder;
 use radix_common::network::NetworkDefinition;
@@ -14,11 +15,8 @@ fn main() -> Result<(), String> {
     let [_, index, network] = args.as_slice() else {
         return Err("usage: rules_lab <index> <stokenet|mainnet>".into());
     };
-    let network = match network.as_str() {
-        "mainnet" => NetworkDefinition::mainnet(),
-        "stokenet" => NetworkDefinition::stokenet(),
-        other => return Err(format!("unknown network {other}")),
-    };
+    let network =
+        NetworkDefinition::from_str(network).map_err(|_| format!("unknown network {network}"))?;
     let enc = AddressBech32Encoder::new(&network);
     let store = Store::open(std::path::Path::new(index), false).map_err(|e| format!("{e:?}"))?;
     for (name, table) in [

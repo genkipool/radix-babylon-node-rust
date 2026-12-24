@@ -4,7 +4,7 @@ use radixd_indexer::{
     AUTHORIZED_DEPOSITORS_MAP, KV_MAP, METADATA_MAP, MapTables, RESOURCE_PREFERENCES_MAP,
 };
 use radixd_ingest::{
-    AUTHORIZED_DEPOSITORS_PARTITION, ChangeError, RESOURCE_PREFERENCES_PARTITION,
+    AUTHORIZED_DEPOSITORS_PARTITION, ChangeError, MapWrite, RESOURCE_PREFERENCES_PARTITION,
     account_rule_writes, kv_writes, metadata_writes,
 };
 use radixd_ledger_types::LedgerTransactionReceipt;
@@ -56,17 +56,19 @@ pub(super) const AUTHORIZED_DEPOSITORS: Collection = Collection {
 };
 
 pub(super) fn kv_receipt_writes(r: &LedgerTransactionReceipt) -> Writes {
-    Ok(kv_writes(r)?
-        .into_iter()
-        .map(|w| ([w.node.as_bytes(), &w.key[..]].concat(), w.created))
-        .collect())
+    Ok(keyed(kv_writes(r)?))
 }
 
 pub(super) fn metadata_receipt_writes(r: &LedgerTransactionReceipt) -> Writes {
-    Ok(metadata_writes(r)?
+    Ok(keyed(metadata_writes(r)?))
+}
+
+/// Each write's row key (node, then entry) and whether it created the entry.
+fn keyed(writes: Vec<MapWrite>) -> Vec<(Vec<u8>, bool)> {
+    writes
         .into_iter()
         .map(|w| ([w.node.as_bytes(), &w.key[..]].concat(), w.created))
-        .collect())
+        .collect()
 }
 
 /// One partition's writes to accounts' rules, each as a "creation" (see the module's notes).

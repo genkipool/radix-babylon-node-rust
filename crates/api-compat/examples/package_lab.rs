@@ -6,6 +6,7 @@
 use radix_common::address::AddressBech32Encoder;
 use radix_common::network::NetworkDefinition;
 use radixd_index_store::{Store, Table};
+use std::str::FromStr as _;
 
 /// A package address's length in a touch key, before the version and the place.
 const PACKAGE_LEN: usize = 30;
@@ -15,11 +16,8 @@ fn main() -> Result<(), String> {
     let [_, index, network] = args.as_slice() else {
         return Err("usage: package_lab <index> <stokenet|mainnet>".into());
     };
-    let network = match network.as_str() {
-        "mainnet" => NetworkDefinition::mainnet(),
-        "stokenet" => NetworkDefinition::stokenet(),
-        other => return Err(format!("unknown network {other}")),
-    };
+    let network =
+        NetworkDefinition::from_str(network).map_err(|_| format!("unknown network {network}"))?;
     let enc = AddressBech32Encoder::new(&network);
     let store = Store::open(std::path::Path::new(index), false).map_err(|e| format!("{e:?}"))?;
     let rows = store

@@ -18,6 +18,7 @@
 #![allow(clippy::print_stdout, clippy::print_stderr, reason = "a lab tool")]
 
 use std::path::{Path, PathBuf};
+use std::str::FromStr as _;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -154,11 +155,8 @@ fn main() -> Result<(), String> {
             );
         }
     };
-    let definition = match network.as_str() {
-        "mainnet" => NetworkDefinition::mainnet(),
-        "stokenet" => NetworkDefinition::stokenet(),
-        other => return Err(format!("unknown network {other}")),
-    };
+    let definition =
+        NetworkDefinition::from_str(network).map_err(|_| format!("unknown network {network}"))?;
     let port: u16 = port.parse().map_err(|_| "port must be a number")?;
     let hours: f64 = hours.parse().map_err(|_| "hours must be a number")?;
     let poll = Duration::from_millis(poll_ms.parse().map_err(|_| "poll ms must be a number")?);

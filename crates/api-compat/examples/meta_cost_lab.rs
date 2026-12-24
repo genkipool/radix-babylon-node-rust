@@ -5,6 +5,7 @@
 //! it). Prints microseconds per round for each stage and per resource.
 #![allow(clippy::print_stdout, reason = "a lab tool reports on stdout")]
 
+use std::str::FromStr as _;
 use std::time::Instant;
 
 use radix_common::address::{AddressBech32Decoder, AddressBech32Encoder};
@@ -21,11 +22,8 @@ fn main() -> Result<(), String> {
             "usage: meta_cost_lab <index> <network> <resources file> <rounds> [key...]".into(),
         );
     };
-    let network = match network.as_str() {
-        "mainnet" => NetworkDefinition::mainnet(),
-        "stokenet" => NetworkDefinition::stokenet(),
-        other => return Err(format!("unknown network {other}")),
-    };
+    let network =
+        NetworkDefinition::from_str(network).map_err(|_| format!("unknown network {network}"))?;
     let rounds: u32 = rounds.parse().map_err(|e| format!("{e}"))?;
     let names: Vec<String> = if args.len() > 5 {
         args[5..].to_vec()

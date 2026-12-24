@@ -8,6 +8,7 @@
 use radix_common::address::AddressBech32Encoder;
 use radix_common::network::NetworkDefinition;
 use radixd_index_store::{Store, Table};
+use std::str::FromStr as _;
 
 /// The text of a key that is one SBOR string (`5c 0c`, LEB128 length, UTF-8).
 fn text(key: &[u8]) -> Option<&str> {
@@ -51,11 +52,8 @@ fn main() -> Result<(), String> {
         .get(3)
         .map_or(Ok(50), |m| m.parse())
         .map_err(|e| format!("max: {e}"))?;
-    let network = match network.as_str() {
-        "mainnet" => NetworkDefinition::mainnet(),
-        "stokenet" => NetworkDefinition::stokenet(),
-        other => return Err(format!("unknown network {other}")),
-    };
+    let network =
+        NetworkDefinition::from_str(network).map_err(|_| format!("unknown network {network}"))?;
     let enc = AddressBech32Encoder::new(&network);
     let store = Store::open(std::path::Path::new(index), false).map_err(|e| format!("{e:?}"))?;
     let (mut strings, mut found) = (0u64, 0usize);

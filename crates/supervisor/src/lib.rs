@@ -21,7 +21,7 @@ mod env_file;
 mod health;
 
 pub use env_file::{EnvFileError, parse_env_file};
-pub use health::{Health, parse_health};
+pub use health::{Health, health_status, parse_health};
 
 /// Tunables, all in milliseconds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

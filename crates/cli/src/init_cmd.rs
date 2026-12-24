@@ -7,6 +7,7 @@
 use radixd_config::{Network, NodeType};
 use radixd_i18n::{Arg, Catalog};
 
+use crate::args::Args;
 use crate::host::Host;
 use crate::init_cred::{Tpm2, keystore_credential};
 use crate::init_dist::{Release, fetch, known_versions, release, release_dir};
@@ -34,61 +35,49 @@ struct InitArgs {
 }
 
 fn init_args(args: &[&str]) -> Option<InitArgs> {
-    let mut network = None;
-    let mut tpm2_asked = false;
-    let mut ask = false;
-    let mut indexes = Some(true);
-    let mut node_type = Some(NodeType::Full);
-    let (mut dist, mut dir, mut host_ip, mut user, mut version) = (None, None, None, None, None);
-    for a in args {
-        if *a == "--tpm2" {
-            tpm2_asked = true;
-            continue;
-        }
-        if *a == "--ask-password" {
-            ask = true;
-            continue;
-        }
-        let (key, value) = a.split_once('=')?;
-        match key {
-            // init sets up only the public networks: their seeds and genesis ship with radixd.
-            "--network" => network = value.parse().ok().filter(|n| *n != Network::Localnet),
-            "--type" => node_type = value.parse().ok(),
-            "--indexes" => {
-                indexes = match value {
-                    "on" => Some(true),
-                    "off" => Some(false),
-                    _ => None,
-                };
-            }
-            "--dist" => dist = Some(value.to_owned()),
-            "--version" => version = Some(value.to_owned()),
-            "--dir" => dir = Some(value.to_owned()),
-            "--host-ip" => host_ip = Some(value.to_owned()),
-            "--user" => user = Some(value.to_owned()),
-            _ => return None,
-        }
-    }
-    let absolute = |p: &String| p.starts_with('/');
-    let dir = dir.unwrap_or_else(|| DEFAULT_DIR.to_owned());
+    let args = Args::read(
+        args,
+        &[
+            "network", "type", "indexes", "dist", "version", "dir", "host-ip", "user",
+        ],
+        &["tpm2", "ask-password"],
+    )
+    .filter(|args| args.rest.is_empty())?;
+    // init sets up only the public networks: their seeds and genesis ship with radixd.
+    let network = args.value("network")?.parse().ok();
+    let network = network.filter(|n| *n != Network::Localnet)?;
+    let node_type = args
+        .value("type")
+        .map_or(Some(NodeType::Full), |t| t.parse().ok())?;
+    let indexes = match args.value("indexes") {
+        None | Some("on") => true,
+        Some("off") => false,
+        Some(_) => return None,
+    };
+    let (tpm2_asked, ask) = (args.has("tpm2"), args.has("ask-password"));
+    let version = args.value("version");
+    let dir = args.value("dir").unwrap_or(DEFAULT_DIR);
     // Exactly one of the two: a distribution already on disk, or a release to fetch.
-    let dist = match (dist, &version) {
-        (Some(d), None) => Some(d).filter(absolute)?,
+    let dist = match (args.value("dist"), version) {
+        (Some(d), None) => Some(d).filter(|d| d.starts_with('/'))?.to_owned(),
         (None, Some(v)) if !v.is_empty() => release_dir(dir.trim_end_matches('/'), v),
         _ => return None,
     };
-    let user = user.unwrap_or_else(|| "radixd".to_owned());
+    let user = args.value("user").unwrap_or("radixd");
     // A password typed at each start is sealed nowhere.
-    if !absolute(&dir) || user.is_empty() || (ask && tpm2_asked) {
+    if !dir.starts_with('/') || user.is_empty() || (ask && tpm2_asked) {
         return None;
     }
     let spec = InitSpec {
-        network: network?,
-        node_type: node_type?,
-        dir,
+        network,
+        node_type,
+        dir: dir.to_owned(),
         dist: dist.trim_end_matches('/').to_owned(),
-        host_ip: host_ip.filter(|h| !h.is_empty()),
-        indexes: indexes?,
+        host_ip: args
+            .value("host-ip")
+            .filter(|h| !h.is_empty())
+            .map(str::to_owned),
+        indexes,
         shared: None,
         official: version.is_some(),
     };
@@ -99,8 +88,8 @@ fn init_args(args: &[&str]) -> Option<InitArgs> {
     };
     Some(InitArgs {
         spec,
-        user,
-        version,
+        user: user.to_owned(),
+        version: version.map(str::to_owned),
         tpm2,
         ask,
     })

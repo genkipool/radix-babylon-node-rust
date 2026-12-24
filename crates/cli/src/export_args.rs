@@ -2,8 +2,9 @@
 //! given once, in UTF-8; numbers must parse. Anything else is refused, so a typo such as
 //! `--max-segment=1` never runs a different export than the one asked for.
 
-use std::collections::BTreeMap;
 use std::ffi::OsString;
+
+use crate::args::Args;
 
 /// `export run --core-api=URL --network=NAME --out=DIR [--max-segments=N] [--retries=N]`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,16 +45,16 @@ const USAGE: ArgsRefusal = "export-usage";
 /// The catalog id of the refusal: an unknown, repeated, non-UTF-8 or malformed word, a missing
 /// required flag or a number that does not parse.
 pub fn export_run_args(words: &[OsString]) -> Result<ExportRun, ArgsRefusal> {
-    let mut f = flags(
+    let f = flags(
         words,
         &["core-api", "network", "out", "max-segments", "retries"],
     )?;
     Ok(ExportRun {
-        core_api: f.remove("core-api").ok_or(USAGE)?,
-        network: f.remove("network").ok_or(USAGE)?,
-        out: f.remove("out").ok_or(USAGE)?,
-        max_segments: number(f.remove("max-segments"), u64::MAX)?,
-        retries: number(f.remove("retries"), 5)?,
+        core_api: f.value("core-api").ok_or(USAGE)?.to_owned(),
+        network: f.value("network").ok_or(USAGE)?.to_owned(),
+        out: f.value("out").ok_or(USAGE)?.to_owned(),
+        max_segments: number(f.value("max-segments"), u64::MAX)?,
+        retries: number(f.value("retries"), 5)?,
     })
 }
 
@@ -64,14 +65,17 @@ pub fn export_run_args(words: &[OsString]) -> Result<ExportRun, ArgsRefusal> {
 /// both `--core-api` and `--network`: permission to prune needs the copy checked against the
 /// node's own rows.
 pub fn export_verify_args(words: &[OsString]) -> Result<ExportVerify, ArgsRefusal> {
-    let mut f = flags(
+    let f = flags(
         words,
         &["out", "core-api", "network", "allow-pruning", "sample"],
     )?;
-    let out = f.remove("out").ok_or(USAGE)?;
-    let sample = number(f.remove("sample"), 1000)?;
-    let node = f.remove("core-api").zip(f.remove("network"));
-    let allow_pruning = f.remove("allow-pruning");
+    let out = f.value("out").ok_or(USAGE)?.to_owned();
+    let sample = number(f.value("sample"), 1000)?;
+    let node = f
+        .value("core-api")
+        .zip(f.value("network"))
+        .map(|(url, network)| (url.to_owned(), network.to_owned()));
+    let allow_pruning = f.value("allow-pruning").map(str::to_owned);
     if allow_pruning.is_some() && node.is_none() {
         return Err("export-allow-needs-node");
     }
@@ -83,24 +87,16 @@ pub fn export_verify_args(words: &[OsString]) -> Result<ExportVerify, ArgsRefusa
     })
 }
 
-/// `--name=value` words by name; refused unless every word is one of `known`, given once.
-fn flags(words: &[OsString], known: &[&str]) -> Result<BTreeMap<String, String>, ArgsRefusal> {
-    let mut found = BTreeMap::new();
-    for word in words {
-        let (name, value) = word
-            .to_str()
-            .and_then(|w| w.strip_prefix("--"))
-            .and_then(|w| w.split_once('='))
-            .filter(|(name, _)| known.contains(name))
-            .ok_or(USAGE)?;
-        if found.insert(name.to_owned(), value.to_owned()).is_some() {
-            return Err(USAGE);
-        }
-    }
-    Ok(found)
+/// The words, when every one is a flag of `known`, given once and in UTF-8.
+fn flags<'a>(words: &'a [OsString], known: &[&str]) -> Result<Args<'a>, ArgsRefusal> {
+    let words: Option<Vec<&str>> = words.iter().map(|w| w.to_str()).collect();
+    words
+        .and_then(|words| Args::read(&words, known, &[]))
+        .filter(|args| args.rest.is_empty())
+        .ok_or(USAGE)
 }
 
-fn number<T: std::str::FromStr>(value: Option<String>, default: T) -> Result<T, ArgsRefusal> {
+fn number<T: std::str::FromStr>(value: Option<&str>, default: T) -> Result<T, ArgsRefusal> {
     value.map_or(Ok(default), |v| v.parse().map_err(|_| USAGE))
 }
 

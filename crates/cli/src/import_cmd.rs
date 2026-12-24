@@ -193,11 +193,7 @@ pub(crate) fn import(unit_path: Option<&str>, catalog: &Catalog, host: &dyn Host
         Some(_) => true,
     };
     let user = found.unit.user.as_deref().unwrap_or("root");
-    let kind = if found.node.validator {
-        "validator"
-    } else {
-        "full"
-    };
+    let kind = found.node.node_type().name();
     let header = comment(&catalog.text(
         if second {
             "import-header-second"

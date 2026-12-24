@@ -6,6 +6,7 @@ use std::fmt::Write as _;
 
 use radixd_i18n::{Arg, Catalog};
 
+use crate::args::Args;
 use crate::{
     DEFAULT_CONFIG, Host, Outcome, exit, init_shared, install, line, load_config, node_config,
 };
@@ -183,19 +184,17 @@ pub(crate) fn systemd_unit_args(
     catalog: &Catalog,
     host: &dyn Host,
 ) -> Outcome {
-    let exclusive = rest.contains(&"--exclusive-user");
-    let (users, paths): (Vec<&str>, Vec<&str>) = rest
-        .iter()
-        .filter(|w| **w != "--exclusive-user")
-        .partition(|w| w.starts_with("--user="));
-    let user = users.first().map_or("radixd", |u| &u["--user=".len()..]);
-    let path = paths.first().copied().unwrap_or(DEFAULT_CONFIG);
-    if users.len() > 1 || paths.len() > 1 || user.is_empty() {
+    let args = Args::read(rest, &["user"], &["exclusive-user"])
+        .filter(|a| a.rest.len() <= 1 && a.value("user") != Some(""));
+    let Some(args) = args else {
         return Outcome::err(
             exit::USAGE,
             line(catalog.text("usage", &[("name", Arg::Text(name))])),
         );
-    }
+    };
+    let user = args.value("user").unwrap_or("radixd");
+    let exclusive = args.has("exclusive-user");
+    let path = args.rest.first().copied().unwrap_or(DEFAULT_CONFIG);
     if !path.starts_with('/') {
         // systemd runs the unit from `/`: a relative path would name another file.
         return Outcome::err(
