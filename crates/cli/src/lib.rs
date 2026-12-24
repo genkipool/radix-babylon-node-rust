@@ -16,6 +16,7 @@ mod api_listen;
 pub mod class_data;
 mod config_cmd;
 mod doctor_cmd;
+mod doctor_env;
 mod doctor_system;
 mod files;
 mod import_cmd;
