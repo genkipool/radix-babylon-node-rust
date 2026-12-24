@@ -8,11 +8,11 @@ use radixd_admin_core::{Request, encode, parse_status};
 use radixd_i18n::{Arg, Catalog};
 
 use crate::api_listen::is_local_host;
+use crate::doctor_env::{Readers, environment_findings};
 use crate::doctor_system::{
     clock_finding, memory_findings, open_files_finding, p2p_finding, peers_finding,
 };
 use crate::host::Host;
-use crate::launch::KEYSTORE_PASSWORD_VAR;
 use crate::node_config::{self, NodeConfig};
 use crate::units::whole_gigabytes;
 use crate::{DEFAULT_CONFIG, Outcome, exit, line, load_config};
@@ -119,32 +119,6 @@ pub(crate) fn api_findings(node: &NodeConfig) -> Vec<Finding> {
     }
 }
 
-/// The checks on the environment file: nobody else may read it, and the password should not
-/// be in it when a credential can hold it.
-pub(crate) fn environment_findings(path: &str, text: &str, mode: Option<u32>) -> Vec<Finding> {
-    let mut out = Vec::new();
-    match mode {
-        Some(m) if m & 0o077 != 0 => out.push(finding(
-            Level::Critical,
-            "doctor-env-readable",
-            &[("path", path), ("mode", &format!("{m:o}"))],
-        )),
-        _ => out.push(finding(Level::Ok, "doctor-env-private", &[("path", path)])),
-    }
-    let holds_password = text.lines().any(|l| {
-        l.trim_start()
-            .starts_with(&format!("{KEYSTORE_PASSWORD_VAR}="))
-    });
-    if holds_password {
-        out.push(finding(
-            Level::Warning,
-            "doctor-password-in-env",
-            &[("path", path)],
-        ));
-    }
-    out
-}
-
 /// The check on free space where the ledger lives.
 pub(crate) fn disk_finding(path: &str, free: Option<u64>) -> Finding {
     let gb = |b: u64| whole_gigabytes(b).to_string();
@@ -238,7 +212,10 @@ pub(crate) fn doctor(
     }
     if let Some(env) = java.environment_file() {
         match host.read(env) {
-            Ok(text) => findings.extend(environment_findings(env, &text, host.mode(env))),
+            Ok(text) => {
+                let readers = Readers::of(env, path, host);
+                findings.extend(environment_findings(env, &text, readers.as_ref()));
+            }
             Err(e) => findings.push(Finding {
                 level: Level::Critical,
                 id: e.message_id(),

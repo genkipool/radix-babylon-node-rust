@@ -18,6 +18,7 @@ mod args;
 pub mod class_data;
 mod config_cmd;
 mod doctor_cmd;
+mod doctor_env;
 mod doctor_index;
 mod doctor_system;
 pub mod export_args;

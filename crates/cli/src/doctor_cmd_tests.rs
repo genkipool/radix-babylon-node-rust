@@ -170,8 +170,8 @@ fn problems_are_named_with_their_fix_and_the_worst_sets_the_exit() {
     for text in [
         "[aviso] La API core escucha en 0.0.0.0",
         "[aviso] La API system escucha en 192.0.2.4",
-        "[crítico] Otros pueden leer /srv/environment (permisos 644)",
-        "chmod 600 /srv/environment",
+        "[crítico] Cualquiera en esta máquina puede leer /srv/environment (permisos 644)",
+        "chmod o-rwx /srv/environment",
         "[aviso] /srv/environment guarda la contraseña del keystore en texto claro",
         "[aviso] Solo quedan 12 GB libres",
         "[aviso] El nodo responde, pero su salud es SYNCING",
