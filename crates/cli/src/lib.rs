@@ -46,6 +46,7 @@ mod system_url;
 mod systemd_cmd;
 mod update_check;
 mod update_cmd;
+mod update_files;
 pub mod wal_layout;
 
 pub use config_cmd::load_config;

@@ -127,6 +127,57 @@ fn a_failed_way_back_says_how_to_put_it_back_by_hand() {
     assert_eq!(ro.get(crate::DEFAULT_CONFIG), toml("full"));
 }
 
+/// An update where these writes fail, each on the given run.
+fn with_failed_writes(h: FakeHost, writes: &[(&str, usize)]) -> (FakeHost, Outcome) {
+    for (path, run) in writes {
+        h.write_fails_at
+            .borrow_mut()
+            .insert(((*path).to_owned(), *run));
+    }
+    let out = apply(&h, &["v1.4.0.0"]);
+    assert_eq!(out.code, exit::CRITICAL);
+    (h, out)
+}
+
+/// The folders of the native library and of the Java code.
+fn versions(h: &FakeHost) -> (String, bool) {
+    let library = library_dir(&h.get("/env")).unwrap().1.to_owned();
+    (library, h.get(crate::DEFAULT_CONFIG) == toml("full"))
+}
+
+#[test]
+fn a_second_file_that_cannot_be_written_gives_the_first_one_back() {
+    let config = crate::DEFAULT_CONFIG;
+    let (h, out) = with_failed_writes(host("full", Some("v1.3.0.5")), &[(config, 1)]);
+    assert_eq!(versions(&h), (OLD.to_owned(), true));
+    assert!(out.stderr.contains("Nothing was changed"), "{out:?}");
+    assert!(!h.ran.borrow().iter().any(|r| r.contains("restart")));
+}
+
+#[test]
+fn a_first_file_that_cannot_be_given_back_is_told() {
+    let config = crate::DEFAULT_CONFIG;
+    let writes = [(config, 1), ("/env", 2)];
+    let (h, out) = with_failed_writes(host("full", Some("v1.3.0.5")), &writes);
+    assert_eq!(versions(&h), (NEW.to_owned(), true));
+    assert!(!out.stderr.contains("Nothing was changed"), "{out:?}");
+    for says in ["Do not restart", OLD, "/env", config] {
+        assert!(out.stderr.contains(says), "{says}: {out:?}");
+    }
+    assert!(!h.ran.borrow().iter().any(|r| r.contains("restart")));
+}
+
+#[test]
+fn a_way_back_that_cannot_be_written_leaves_both_files_on_one_version() {
+    let config = crate::DEFAULT_CONFIG;
+    for failed in ["/env", config] {
+        let (h, out) = with_failed_writes(host("full", Some("v1.3.0.5")), &[(failed, 2)]);
+        assert_eq!(versions(&h), (NEW.to_owned(), false), "{failed}");
+        assert!(out.stderr.contains("going back failed too"), "{out:?}");
+        assert!(out.stderr.contains(failed), "{out:?}");
+    }
+}
+
 #[test]
 fn requests_that_must_not_switch_change_nothing() {
     let cases: [(&str, Option<&str>, &[&str], &str); 6] = [

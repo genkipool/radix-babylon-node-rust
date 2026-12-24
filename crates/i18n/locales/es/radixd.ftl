@@ -277,6 +277,7 @@ update-not-for-user = El usuario del nodo no puede abrir { $path }. No se ha cam
 update-done = Actualizado a { $version }; el nodo responde. La distribución anterior queda en { $old }.
 update-rolled-back = { $version } no arrancó sano, así que el nodo ha vuelto a { $old }. Lo que dijo el reinicio: { $reason }
 update-rollback-failed = { $version } no arrancó sano y la vuelta atrás también falló ({ $reason }). Restáuralo a mano: dist_dir = { $old } en { $path } y la misma carpeta en -Djava.library.path de { $env }; después sudo radix-cli systemd restart.
+update-half-written = No se pudo escribir { $path }, y no se ha podido devolver { $env } a como estaba: el código Java y la biblioteca nativa son ahora de versiones distintas. No reinicies el nodo antes de poner { $old } en dist_dir de { $path } y en la carpeta de -Djava.library.path de { $env }.
 update-not-a-service = { $path } no lo arranca ninguna unidad de radixd (/etc/radixd/radixd.toml, full.toml o validator.toml), así que update no puede reiniciarlo. No se ha cambiado nada.
 release-not-on-network = La versión del nodo { $version } no puede unirse a { $network }: esa red se reinició con un génesis que esa versión no conoce. No se ha cambiado nada.
 snapshot-usage = Uso: ledger snapshot create <carpeta> --yes [fichero] | ledger snapshot verify <manifiesto> | ledger snapshot fetch --from=https://…|file:///… [--sha256=HEX] [--yes] [fichero]. No se ha cambiado nada.
