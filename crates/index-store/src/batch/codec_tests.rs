@@ -106,6 +106,8 @@ fn package_and_substate_layouts_match_their_hand_written_bytes_and_decode_back()
             decode_package_touch_key(&touch_key),
             Some((node, version, place))
         );
+        let named = blueprint_type_key(&node, "Shop", "Ticket");
+        assert_eq!(named, [&node[..], b"Shop\0Ticket"].concat());
 
         let substate = substate_key(&node, other[0], &key, version);
         assert_eq!(

@@ -100,3 +100,12 @@ fn each_dating_adds_to_its_own_count() {
     }
     assert_eq!((confirmed, unconfirmed, unverifiable), (1, 7, 2));
 }
+
+#[test]
+fn a_version_s_dating_adds_to_its_own_count() {
+    let (mut confirmed, mut unconfirmed, mut unverifiable) = (5, 6, 7);
+    for dated in [Dated::Confirmed, Dated::Unconfirmed(3), Dated::Unverifiable] {
+        dated.count(&mut confirmed, &mut unconfirmed, &mut unverifiable);
+    }
+    assert_eq!((confirmed, unconfirmed, unverifiable), (6, 9, 8));
+}

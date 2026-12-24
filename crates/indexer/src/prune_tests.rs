@@ -151,6 +151,43 @@ fn history_out_of_the_window_goes_but_each_vault_keeps_its_balance_at_the_floor(
     );
 }
 
+/// A vault's rows are listed once, at its first entry: with one entry below the floor, and
+/// with several.
+#[test]
+fn a_vault_is_cut_once_however_many_entries_it_has() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path(), false).unwrap();
+    let (a, b) = ([1u8; 30], [2u8; 30]);
+    let row = |vault: &[u8; 30], v| (Table::VaultHistory, versioned_key(vault, v));
+    let entry = |vault: &[u8; 30], v: u64| {
+        let key = [&v.to_be_bytes()[..], &vault[..]].concat();
+        (Table::HistoryByVersion, key)
+    };
+    // A has a seed's row at 5, with no entry, and one write; B has two writes.
+    let keys = [
+        row(&a, 5),
+        row(&a, 20),
+        entry(&a, 20),
+        row(&b, 10),
+        row(&b, 25),
+        entry(&b, 10),
+        entry(&b, 25),
+    ];
+    store
+        .seed(&keys.map(|(table, key)| (table, key, vec![1])))
+        .unwrap();
+    assert_eq!(
+        history_to_prune(&store, &mut Cuts::default(), 32, 100).unwrap(),
+        [
+            entry(&b, 10),
+            row(&b, 10),
+            entry(&a, 20),
+            row(&a, 5),
+            entry(&b, 25),
+        ]
+    );
+}
+
 #[test]
 fn an_entry_whose_vault_has_no_row_goes_alone() {
     let dir = tempfile::tempdir().unwrap();
