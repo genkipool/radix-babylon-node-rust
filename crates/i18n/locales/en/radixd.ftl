@@ -299,6 +299,7 @@ update-not-for-user = The node's user cannot open { $path }. Nothing was switche
 update-done = Updated to { $version }; the node answers. The previous distribution stays in { $old }.
 update-rolled-back = { $version } did not come back healthy, so the node is back on { $old }. What the restart said: { $reason }
 update-rollback-failed = { $version } did not come back healthy, and going back failed too ({ $reason }). Put it back by hand: dist_dir = { $old } in { $path }, and the same folder in -Djava.library.path in { $env }; then sudo radix-cli systemd restart.
+update-half-written = Could not write { $path }, and { $env } could not be put back: the Java code and the native library are now of different versions. Do not restart the node before setting dist_dir in { $path } and the folder of -Djava.library.path in { $env } to { $old }.
 update-not-a-service = { $path } is not run by a radixd unit (/etc/radixd/radixd.toml, full.toml or validator.toml), so update cannot restart it. Nothing was changed.
 release-not-on-network = The node release { $version } cannot join { $network }: that network was started again with a genesis the release does not know. Nothing was changed.
 snapshot-usage = Usage: ledger snapshot create <folder> --yes [file] | ledger snapshot verify <manifest> | ledger snapshot fetch --from=https://…|file:///… [--sha256=HEX] [--yes] [file]. Nothing was changed.

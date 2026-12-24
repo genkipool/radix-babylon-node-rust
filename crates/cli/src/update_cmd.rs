@@ -16,6 +16,7 @@ use crate::install::{STATE_DIR, Service};
 use crate::service_cmd::systemd_action;
 use crate::system_url::running_version;
 use crate::update_check::version_numbers;
+use crate::update_files::{Paths, Texts, write_both};
 use crate::{Host, Outcome, exit, line, load_config, prefixed_env};
 
 const LIBRARY_FLAG: &str = "-Djava.library.path=";
@@ -38,13 +39,6 @@ pub(crate) fn release_base(dist: &str) -> String {
         // Not in a `…/dist/<version>` folder (a node installed by `babylonnode`).
         _ => STATE_DIR.to_owned(),
     }
-}
-
-struct Paths {
-    toml: String,
-    env: String,
-    /// `None` for the first node, the type for the second (`systemd --type`).
-    kind: Option<&'static str>,
 }
 
 /// Everything checked before anything is downloaded or changed.
@@ -177,7 +171,6 @@ fn prepare(
         paths: Paths {
             toml: path.to_owned(),
             env: env_path,
-            kind: service.kind(),
         },
         service,
         old_dist,
@@ -245,10 +238,25 @@ fn switch(
         return Outcome::refused(exit::CRITICAL, catalog, "api-config-refused", &args);
     };
     let new_env = with_library(&p.env_text, &new_dist);
-    if let Err(refused) = write_both(&p.paths, &new_toml.text, &new_env, catalog, host) {
+    let new = Texts {
+        toml: &new_toml.text,
+        env: &new_env,
+    };
+    let old = Texts {
+        toml: &p.toml_text,
+        env: &p.env_text,
+    };
+    if let Err(refused) = write_both(&p.paths, &p.old_dist, &new, &old, catalog, host) {
         return refused;
     }
-    let restarted = systemd_action(name, "restart", p.paths.kind, vars.clone(), catalog, host);
+    let restarted = systemd_action(
+        name,
+        "restart",
+        p.service.kind(),
+        vars.clone(),
+        catalog,
+        host,
+    );
     let now = running_version(&p.health_url, host);
     if restarted.code == exit::OK && now.as_deref() == Some(p.version.as_str()) {
         let args = [
@@ -257,7 +265,7 @@ fn switch(
         ];
         return Outcome::out(exit::OK, line(catalog.text("update-done", &args)));
     }
-    roll_back(name, p, &restarted, vars, catalog, host)
+    roll_back(name, p, (&new, &old), &restarted, vars, catalog, host)
 }
 
 /// Whether the service's user can run the release's `bin/core` and read its library; a unit
@@ -301,29 +309,11 @@ pub(crate) fn with_library(env: &str, dist: &str) -> String {
     }
 }
 
-fn write_both(
-    paths: &Paths,
-    toml: &str,
-    env: &str,
-    catalog: &Catalog,
-    host: &dyn Host,
-) -> Result<(), Outcome> {
-    for (path, text) in [(&paths.env, env), (&paths.toml, toml)] {
-        host.replace(path, text).map_err(|e| {
-            Outcome::refused(
-                exit::CRITICAL,
-                catalog,
-                e.message_id(),
-                &[("path", Arg::Text(path))],
-            )
-        })?;
-    }
-    Ok(())
-}
-
+/// Puts both files back from `new` to `old` and restarts the node on them.
 fn roll_back(
     name: &str,
     p: &Prepared,
+    (new, old): (&Texts<'_>, &Texts<'_>),
     failed: &Outcome,
     vars: Vec<(OsString, OsString)>,
     catalog: &Catalog,
@@ -342,10 +332,10 @@ fn roll_back(
         ];
         Outcome::refused(exit::CRITICAL, catalog, "update-rollback-failed", &args)
     };
-    if let Err(refused) = write_both(&p.paths, &p.toml_text, &p.env_text, catalog, host) {
+    if let Err(refused) = write_both(&p.paths, &p.old_dist, old, new, catalog, host) {
         return hand(refused.stderr.trim());
     }
-    let back = systemd_action(name, "restart", p.paths.kind, vars, catalog, host);
+    let back = systemd_action(name, "restart", p.service.kind(), vars, catalog, host);
     if back.code != exit::OK {
         return hand(&reason);
     }

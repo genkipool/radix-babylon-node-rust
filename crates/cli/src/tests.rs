@@ -32,6 +32,9 @@ pub(crate) struct FakeHost {
     pub(crate) answer: Result<String, AskError>,
     pub(crate) files: std::cell::RefCell<BTreeMap<String, Result<String, ReadError>>>,
     pub(crate) fail_writes: bool,
+    /// Files `replace` was asked to write, in order, and the writes that fail (counted from 1).
+    pub(crate) written: std::cell::RefCell<Vec<String>>,
+    pub(crate) write_fails_at: std::cell::RefCell<BTreeSet<(String, usize)>>,
     /// Bodies `get` answers, by URL.
     pub(crate) http: std::cell::RefCell<BTreeMap<String, String>>,
     /// Permission bits `mode` answers, by path.
@@ -64,6 +67,8 @@ impl FakeHost {
                     .collect(),
             ),
             fail_writes: false,
+            written: std::cell::RefCell::new(Vec::new()),
+            write_fails_at: std::cell::RefCell::new(BTreeSet::new()),
             answer: Err(AskError::NotRunning),
             http: std::cell::RefCell::new(BTreeMap::new()),
             modes: std::cell::RefCell::new(BTreeMap::new()),
@@ -182,7 +187,14 @@ impl Host for FakeHost {
     }
 
     fn replace(&self, path: &str, text: &str) -> Result<(), WriteError> {
-        if self.fail_writes {
+        self.written.borrow_mut().push(path.to_owned());
+        let run = self.written.borrow().iter().filter(|w| *w == path).count();
+        if self.fail_writes
+            || self
+                .write_fails_at
+                .borrow()
+                .contains(&(path.to_owned(), run))
+        {
             return Err(WriteError::PermissionDenied);
         }
         self.files
