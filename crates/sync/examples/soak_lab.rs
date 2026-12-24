@@ -174,7 +174,7 @@ fn main() -> Result<(), String> {
         core_api: core_api.clone(),
         network: network.clone(),
         limit: 1000,
-        max_page_bytes: 2 << 30,
+        max_page_bytes: radixd_ledger_source::MAX_PAGE_BYTES,
         ahead: 4,
         attempts: 5,
         system_api,

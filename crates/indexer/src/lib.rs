@@ -18,8 +18,8 @@ mod prune;
 mod substates;
 
 pub use pipeline::{
-    DEFAULT_ROUND_WINDOW, Fed, Pipeline, PipelineError, ledger_round, round_at, rounds_known_from,
-    seed_end,
+    DEFAULT_ROUND_WINDOW, Fed, Pipeline, PipelineError, first_round, ledger_round, round_at,
+    rounds_known_from, seed_end,
 };
 
 use radix_common::prelude::*;
@@ -28,7 +28,7 @@ use radixd_index_store::{
     blueprint_type_value, decode_nf_entry, decode_u64_value, entity_vault_key, entity_vault_value,
     first_seen_order_key, first_seen_value, history_by_version_key, map_entry_key, nf_data_value,
     nf_entry_value, nf_location_value, nf_order_key, nf_order_value, node_entry_key, parent_value,
-    schema_row_key, tx_fee_value, vault_balance_value, versioned_key,
+    schema_row_key, tx_fee_value, u64_value, vault_balance_value, version_key, versioned_key,
 };
 use radixd_ingest::{
     Ancestry, AncestryError, ChangeError, FeeError, blueprint_type_writes, burned_ids,

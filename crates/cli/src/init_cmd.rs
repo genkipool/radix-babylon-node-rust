@@ -32,6 +32,8 @@ struct InitArgs {
     tpm2: Tpm2,
     /// `--ask-password`: the keystore password is typed at each start, not kept.
     ask: bool,
+    /// `--indexes=on|off`, if given.
+    indexes: Option<bool>,
 }
 
 fn init_args(args: &[&str]) -> Option<InitArgs> {
@@ -50,8 +52,9 @@ fn init_args(args: &[&str]) -> Option<InitArgs> {
         .value("type")
         .map_or(Some(NodeType::Full), |t| t.parse().ok())?;
     let indexes = match args.value("indexes") {
-        None | Some("on") => true,
-        Some("off") => false,
+        None => None,
+        Some("on") => Some(true),
+        Some("off") => Some(false),
         Some(_) => return None,
     };
     let (tpm2_asked, ask) = (args.has("tpm2"), args.has("ask-password"));
@@ -77,7 +80,7 @@ fn init_args(args: &[&str]) -> Option<InitArgs> {
             .value("host-ip")
             .filter(|h| !h.is_empty())
             .map(str::to_owned),
-        indexes,
+        indexes: indexes.unwrap_or(true),
         shared: None,
         official: version.is_some(),
     };
@@ -92,6 +95,7 @@ fn init_args(args: &[&str]) -> Option<InitArgs> {
         version: version.map(str::to_owned),
         tpm2,
         ask,
+        indexes,
     })
 }
 
@@ -218,6 +222,7 @@ pub(crate) fn init(name: &str, args: &[&str], catalog: &Catalog, host: &dyn Host
         version,
         tpm2,
         ask,
+        indexes,
     }) = init_args(args)
     else {
         return Outcome::err(
@@ -256,9 +261,8 @@ pub(crate) fn init(name: &str, args: &[&str], catalog: &Catalog, host: &dyn Host
         // Beside the first node: its directory, its user (who owns the ledger), its ledger.
         Ok(Some(first)) => {
             // Only what the shared ledger already has: the node refuses to change it.
-            let asked = args.iter().find_map(|a| a.strip_prefix("--indexes="));
             let has = first.ledger.execution_index;
-            if asked.is_some_and(|a| (a == "on") != has) {
+            if indexes.is_some_and(|asked| asked != has) {
                 let state = if has { "on" } else { "off" };
                 return failed(Refusal::new(
                     "init-shared-indexes",

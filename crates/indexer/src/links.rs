@@ -13,12 +13,6 @@ pub enum RowError {
     Malformed,
 }
 
-impl From<StoreError> for RowError {
-    fn from(e: StoreError) -> Self {
-        Self::Store(e)
-    }
-}
-
 pub(crate) fn node_id(bytes: &[u8]) -> Option<NodeId> {
     bytes.try_into().ok().map(NodeId)
 }
@@ -37,7 +31,8 @@ pub(crate) fn parent_row(value: &[u8]) -> Option<Parent> {
 /// [`RowError`].
 pub fn stored_parent(store: &Store, node: &NodeId) -> Result<Option<Parent>, RowError> {
     store
-        .lookup(Table::Parent, node.as_bytes())?
+        .lookup(Table::Parent, node.as_bytes())
+        .map_err(RowError::Store)?
         .map(|row| parent_row(&row).ok_or(RowError::Malformed))
         .transpose()
 }

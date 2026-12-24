@@ -5,18 +5,20 @@ use std::collections::{BTreeMap, HashSet};
 
 use radix_common::prelude::NodeId;
 use radixd_index_store::{
-    Row, Store, Table, decode_nf_location, decode_vault_balance, nf_location_value,
-    vault_balance_value,
+    Row, Store, Table, decode_nf_location, decode_node_entry_key, decode_vault_balance,
+    nf_location_value, vault_balance_value,
 };
 use radixd_indexer::{RowError, stored_parent};
-use radixd_ingest::{Climb, burned_ids, climb, is_account, vault_id_changes};
+use radixd_ingest::{
+    Climb, burned_ids, climb, is_account, vault_balance_written, vault_id_changes,
+};
 use radixd_ledger_types::LedgerTransactionReceipt;
 
 use crate::chunked::{Chunked, pieces};
 use crate::history::scan_for_changes;
 use crate::node_db::NodeDb;
-use crate::rules::{SeedError, balance_changed_in};
-use crate::{SeedFailure, SeedReport, decoded_receipt};
+use crate::rules::SeedError;
+use crate::{SeedFailure, SeedReport, decode_stored, decoded_receipt};
 
 use crate::pending::{Budget, Pending, PendingTag, Spill};
 
@@ -48,7 +50,7 @@ fn last_real_change(
     node.account_changes_before(owner.as_bytes(), before, |version| {
         match decoded_receipt(node, version)? {
             None => Ok(true),
-            Some(receipt) if balance_changed_in(&receipt, vault) => {
+            Some(receipt) if vault_balance_written(&receipt, vault) => {
                 found = Some(version);
                 Ok(true)
             }
@@ -114,7 +116,7 @@ pub(super) fn verify_balance_versions(
         seeded_balance,
         |version, receipt, vaults| {
             for (vault, attos) in vaults {
-                if balance_changed_in(receipt, &vault) {
+                if vault_balance_written(receipt, &vault) {
                     report.balance_versions_confirmed += 1;
                     continue;
                 }
@@ -212,12 +214,12 @@ fn location_events(
 fn seeded_location((key, value): Row) -> Result<(u64, (Vec<u8>, Location)), SeedFailure> {
     let (version, vault) = decode_nf_location(&value)
         .ok_or_else(|| SeedFailure::NodeLayout("a malformed nf_location value".into()))?;
-    let (resource, id) = key.split_at_checked(NodeId::LENGTH).ok_or_else(|| {
+    let (resource, id) = decode_node_entry_key(&key).ok_or_else(|| {
         SeedFailure::NodeLayout("an nf_location key shorter than a node id".into())
     })?;
     let event = match vault {
         Some(vault) => [b"D", &vault[..], id].concat(),
-        None => [b"B", resource, id].concat(),
+        None => [b"B", &resource[..], id].concat(),
     };
     Ok((version, (event, (key, vault))))
 }
@@ -255,8 +257,7 @@ pub(super) fn verify_location_versions(
     let mut read = 0u64;
     if let Some(top) = top.filter(|_| rewrite_scan > 0) {
         node.receipts_back(top, |version, bytes| {
-            let receipt = radixd_ledger_types::decode_receipt(bytes)
-                .map_err(|e| SeedFailure::Rule(SeedError::Receipt(format!("{version}: {e:?}"))))?;
+            let receipt = decode_stored(version, bytes)?;
             read += 1;
             for event in location_events(&receipt, version)? {
                 let found = pending

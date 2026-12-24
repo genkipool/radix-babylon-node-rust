@@ -42,7 +42,7 @@ pub(super) fn parse_addresses(value: &Value, api: &ApiState) -> Vec<NodeId> {
         .collect()
 }
 
-pub(super) fn opt_in(value: &Value, name: &str) -> bool {
+pub(in crate::http) fn opt_in(value: &Value, name: &str) -> bool {
     value
         .get("opt_ins")
         .and_then(|o| o.get(name))

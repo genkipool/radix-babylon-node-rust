@@ -19,7 +19,9 @@
 
 use std::collections::HashSet;
 
-use radixd_index_store::{Store, Table, decode_history_by_version_key, versioned_key};
+use radixd_index_store::{
+    Store, Table, decode_history_by_version_key, split_versioned_key, version_key, versioned_key,
+};
 
 use crate::PipelineError;
 use crate::pipeline::rounds_known_from;
@@ -54,7 +56,7 @@ pub(crate) fn rounds_to_prune(
         return Ok(Vec::new());
     };
     let Some((keep, _)) = store
-        .last_at_or_before(Table::Round, &floor.to_be_bytes())
+        .last_at_or_before(Table::Round, &version_key(floor))
         .map_err(PipelineError::Store)?
     else {
         return Ok(Vec::new());
@@ -97,7 +99,7 @@ pub(crate) fn history_to_prune(
     let mut out = Vec::new();
     let mut done = HashSet::new();
     for entry in store
-        .keys_before(Table::HistoryByVersion, &floor.to_be_bytes(), limit)
+        .keys_before(Table::HistoryByVersion, &version_key(floor), limit)
         .map_err(store_err)?
     {
         let (_, vault) =
@@ -137,14 +139,8 @@ pub(crate) fn fees_to_prune(
     limit: usize,
 ) -> Result<Vec<Vec<u8>>, PipelineError> {
     store
-        .keys_before(Table::TxFee, &floor.to_be_bytes(), limit)
+        .keys_before(Table::TxFee, &version_key(floor), limit)
         .map_err(PipelineError::Store)
-}
-
-/// A key's entry (all but its last 8 bytes) and state version (those 8, big-endian).
-fn split_version(key: &[u8]) -> Option<(&[u8], u64)> {
-    let (entry, version) = key.split_last_chunk::<8>()?;
-    Some((entry, u64::from_be_bytes(*version)))
 }
 
 /// Where the sweep stands: the table it is in and the key it goes on from (inclusive, so a run
@@ -185,11 +181,12 @@ impl Sweep {
                 .keys_from(table, &self.from, budget)
                 .map_err(PipelineError::Store)?;
             for (i, key) in keys.iter().enumerate() {
-                let (entry, version) = split_version(key).ok_or(PipelineError::BadSweptKey)?;
+                let (entry, version) =
+                    split_versioned_key(key).ok_or(PipelineError::BadSweptKey)?;
                 let stale = if table == Table::EntityTx {
                     version < floor
                 } else {
-                    let next = keys.get(i + 1).map(|k| split_version(k));
+                    let next = keys.get(i + 1).map(|k| split_versioned_key(k));
                     let next = next
                         .map(|n| n.ok_or(PipelineError::BadSweptKey))
                         .transpose()?;

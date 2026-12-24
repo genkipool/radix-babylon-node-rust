@@ -6,12 +6,13 @@ use radix_common::math::Decimal;
 use radix_common::prelude::NodeId;
 use radix_common::types::EntityType;
 use radixd_index_store::Store;
+use radixd_ingest::unversion;
 use serde_json::{Value, json};
 
 use super::state_json::node_of;
 use super::{MAIN_FIELDS, ROYALTY_FIELDS, encode};
 use crate::nf_data::DataError;
-use crate::substates::{field_payload, substate_at, unversion};
+use crate::substates::{field_payload, substate_at};
 
 /// `royalty_vault_balance`, when the entity has a royalty vault whose amount the index knows.
 pub(super) fn royalty_balance(

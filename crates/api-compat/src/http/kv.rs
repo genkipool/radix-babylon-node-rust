@@ -53,13 +53,10 @@ fn parse_keys(value: &Value) -> Vec<Vec<u8>> {
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
-        .filter_map(
-            |item| match (given(item, "key_hex"), given(item, "key_json")) {
-                (Some(Value::String(text)), _) => hex::decode(text).ok(),
-                (None, Some(model)) => crate::sbor_json::encode_programmatic(&model),
-                _ => None,
-            },
-        )
+        .filter_map(|item| match given(item, "key_hex") {
+            Some(text) => hex::decode(text.as_str()?).ok(),
+            None => crate::sbor_json::encode_programmatic(&given(item, "key_json")?),
+        })
         .collect()
 }
 

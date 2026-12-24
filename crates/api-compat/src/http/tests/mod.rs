@@ -21,6 +21,7 @@ use serde_json::{Value, json};
 use super::{ApiState, router};
 
 mod address_edges;
+mod bad_rows;
 mod details;
 mod ids;
 mod kv;

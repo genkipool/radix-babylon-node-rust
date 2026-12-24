@@ -1,5 +1,6 @@
 //! The map collections the seed reads and dates, and how a receipt writes to each.
 
+use radixd_index_store::node_entry_key;
 use radixd_indexer::{
     AUTHORIZED_DEPOSITORS_MAP, KV_MAP, METADATA_MAP, MapTables, RESOURCE_PREFERENCES_MAP,
 };
@@ -67,7 +68,7 @@ pub(super) fn metadata_receipt_writes(r: &LedgerTransactionReceipt) -> Writes {
 fn keyed(writes: Vec<MapWrite>) -> Vec<(Vec<u8>, bool)> {
     writes
         .into_iter()
-        .map(|w| ([w.node.as_bytes(), &w.key[..]].concat(), w.created))
+        .map(|w| (node_entry_key(w.node.as_bytes(), &w.key), w.created))
         .collect()
 }
 
@@ -76,7 +77,7 @@ fn rule_writes(r: &LedgerTransactionReceipt, partition: u8) -> Writes {
     Ok(account_rule_writes(r)?
         .into_iter()
         .filter(|w| w.partition == partition)
-        .map(|w| ([w.node.as_bytes(), &w.key[..]].concat(), true))
+        .map(|w| (node_entry_key(w.node.as_bytes(), &w.key), true))
         .collect())
 }
 

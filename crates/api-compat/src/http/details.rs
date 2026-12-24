@@ -39,8 +39,8 @@ use crate::shapes;
 use crate::vault_details::vault_details;
 
 mod request;
-use request::{Asked, opt_in, parse_addresses};
-pub(super) use request::{Keys, parse_explicit};
+use request::{Asked, parse_addresses};
+pub(super) use request::{Keys, opt_in, parse_explicit};
 
 /// The answer's entities: those the ledger holds at `at` in address order, then the
 /// pre-allocated ones not on it in the order asked; each once.

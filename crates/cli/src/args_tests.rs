@@ -30,3 +30,12 @@ fn an_unknown_repeated_or_misshapen_flag_is_refused() {
         assert_eq!(read(words), None, "{words:?}");
     }
 }
+
+#[test]
+fn one_word_and_the_configuration_file_after_it() {
+    let of = |words: &[&'static str]| read(words).and_then(|args| args.word_and_config());
+    assert_eq!(of(&["a", "--yes"]), Some(("a", crate::DEFAULT_CONFIG)));
+    assert_eq!(of(&["a", "--yes", "/f"]), Some(("a", "/f")));
+    assert_eq!(of(&[]), None);
+    assert_eq!(of(&["a", "/f", "b"]), None);
+}

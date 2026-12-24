@@ -13,26 +13,10 @@ use radixd_ledger_types::{LedgerTransactionReceipt, SubstateChangeAction};
 use crate::ChangeError;
 use crate::map_writes::{Deletes, MapSource, MapWrite, map_writes};
 use crate::nf_schema::{NotAnEntry, entry_parts};
+use crate::versioned::unversioned;
 
 /// The metadata module's partition (`METADATA_BASE_PARTITION`).
 pub const METADATA_PARTITION: u8 = 2;
-
-/// A stored metadata entry's value without its version wrapper: the `MetadataValue` SBOR.
-///
-/// # Errors
-/// [`NotAnEntry`] for a payload that is not a single-versioned value (version 1, one field).
-pub fn unversioned(payload: &[u8]) -> Result<Vec<u8>, NotAnEntry> {
-    match scrypto_decode::<ScryptoValue>(payload).map_err(|_| NotAnEntry)? {
-        ScryptoValue::Enum {
-            discriminator: 0,
-            fields,
-        } if fields.len() == 1 => {
-            let inner = fields.into_iter().next().ok_or(NotAnEntry)?;
-            scrypto_encode(&inner).map_err(|_| NotAnEntry)
-        }
-        _ => Err(NotAnEntry),
-    }
-}
 
 /// A stored metadata entry (a key-value entry substate): its `MetadataValue` SBOR (`None` when
 /// removed) and whether it is locked.

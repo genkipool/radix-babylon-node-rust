@@ -1,7 +1,7 @@
 //! Pages of the N10a stream, read through `radixd-ledger-source`: the same checks the follow
 //! reader makes (start, no gap, under the top, the next page named), and the rows they carry.
 
-pub use radixd_ledger_source::{Page, RequestError, STREAM_PATH, parse_page, request};
+pub use radixd_ledger_source::{Page, RequestError, parse_page, request};
 
 /// One transaction, with its bytes.
 #[derive(Debug, Clone, PartialEq, Eq)]

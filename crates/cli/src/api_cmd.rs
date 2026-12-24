@@ -10,6 +10,7 @@ use std::fmt::Write as _;
 use radixd_i18n::{Arg, Catalog};
 
 use crate::api_listen::{Listen, METRICS, Ports, parse_listen};
+use crate::args::Args;
 use crate::node_config::{NODE_APIS, read_properties, set_property};
 use crate::{Host, Outcome, exit, line, load_config, prefixed_env};
 
@@ -21,9 +22,8 @@ struct Request<'a> {
 }
 
 fn parse_set<'a>(words: &[&'a str]) -> Option<Request<'a>> {
-    let yes = words.contains(&"--yes");
-    let rest: Vec<&str> = words.iter().copied().filter(|w| *w != "--yes").collect();
-    let (api, address, path) = match rest.as_slice() {
+    let args = Args::read(words, &[], &["yes"])?;
+    let (api, address, path) = match args.rest.as_slice() {
         [api, address] => (*api, *address, crate::DEFAULT_CONFIG),
         [api, address, path] => (*api, *address, *path),
         _ => return None,
@@ -31,7 +31,7 @@ fn parse_set<'a>(words: &[&'a str]) -> Option<Request<'a>> {
     Some(Request {
         api,
         address,
-        yes,
+        yes: args.has("yes"),
         path,
     })
 }

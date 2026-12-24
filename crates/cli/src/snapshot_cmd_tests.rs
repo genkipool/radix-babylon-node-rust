@@ -89,6 +89,10 @@ fn create_refuses_before_stopping_anything() {
     let usage = host();
     assert_eq!(create_with(&usage, &[]).code, exit::USAGE);
     assert_eq!(create_with(&usage, &["/out", "a", "b"]).code, exit::USAGE);
+    // A flag given twice, or one it does not know.
+    for twice in [&["/out", "--yes", "--yes"][..], &["/out", "--force"]] {
+        assert_eq!(create_with(&usage, twice).code, exit::USAGE, "{twice:?}");
+    }
     let ask = host();
     let out = create_with(&ask, &["/out"]);
     assert!(out.stderr.contains("--yes"), "{out:?}");

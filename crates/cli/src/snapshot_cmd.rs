@@ -8,6 +8,7 @@ use std::ffi::OsString;
 
 use radixd_i18n::{Arg, Catalog};
 
+use crate::args::Args;
 use crate::host::Host;
 use crate::install::Service;
 use crate::node_config::read_properties;
@@ -112,12 +113,11 @@ pub(crate) fn snapshot_create(
     catalog: &Catalog,
     host: &dyn Host,
 ) -> Outcome {
-    let yes = words.contains(&"--yes");
-    let rest: Vec<&str> = words.iter().copied().filter(|w| *w != "--yes").collect();
-    let (out_dir, path) = match rest.as_slice() {
-        [o] => (*o, crate::DEFAULT_CONFIG),
-        [o, p] => (*o, *p),
-        _ => return Outcome::refused(exit::USAGE, catalog, "snapshot-usage", &[]),
+    let read = Args::read(words, &[], &["yes"]);
+    let Some((yes, (out_dir, path))) =
+        read.and_then(|args| Some((args.has("yes"), args.word_and_config()?)))
+    else {
+        return Outcome::refused(exit::USAGE, catalog, "snapshot-usage", &[]);
     };
     let t = match Target::of(path, vars.clone(), catalog, host) {
         Ok(t) => t,

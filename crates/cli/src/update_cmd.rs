@@ -10,6 +10,7 @@ use std::ffi::OsString;
 
 use radixd_i18n::{Arg, Catalog};
 
+use crate::args::Args;
 use crate::init_dist::{fetch, known_versions, release};
 use crate::install::{STATE_DIR, Service};
 use crate::service_cmd::systemd_action;
@@ -79,13 +80,10 @@ fn prepare(
     catalog: &Catalog,
     host: &dyn Host,
 ) -> Result<Prepared, Outcome> {
-    let yes = words.contains(&"--yes");
-    let rest: Vec<&str> = words.iter().copied().filter(|w| *w != "--yes").collect();
-    let (version, path) = match rest.as_slice() {
-        [v] => (*v, crate::DEFAULT_CONFIG),
-        [v, p] => (*v, *p),
-        _ => return Err(Outcome::refused(exit::USAGE, catalog, "update-usage", &[])),
-    };
+    let usage = || Outcome::refused(exit::USAGE, catalog, "update-usage", &[]);
+    let args = Args::read(words, &[], &["yes"]).ok_or_else(usage)?;
+    let yes = args.has("yes");
+    let (version, path) = args.word_and_config().ok_or_else(usage)?;
     let service = Service::of(path).ok_or_else(|| {
         Outcome::refused(
             exit::USAGE,

@@ -23,6 +23,8 @@ use radixd_index_store::{
 use serde::Serialize;
 use serde_json::Value;
 
+use crate::nf_data::DataError;
+
 use crate::model::LedgerState;
 use crate::paging::dotnet_base64;
 
@@ -33,7 +35,7 @@ pub(crate) use radixd_indexer::locker_pair as pair;
 ///
 /// # Errors
 /// The store's.
-pub(crate) fn entry_defined(store: &Store, pair: &[u8], version: u64) -> Result<bool, StoreError> {
+pub(crate) fn entry_defined(store: &Store, pair: &[u8], version: u64) -> Result<bool, DataError> {
     Ok(entry_defined_at(store, pair)?.is_some_and(|defined| defined <= version))
 }
 
@@ -41,11 +43,12 @@ pub(crate) fn entry_defined(store: &Store, pair: &[u8], version: u64) -> Result<
 ///
 /// # Errors
 /// The store's.
-pub(crate) fn entry_defined_at(store: &Store, pair: &[u8]) -> Result<Option<u64>, StoreError> {
-    Ok(store
+pub(crate) fn entry_defined_at(store: &Store, pair: &[u8]) -> Result<Option<u64>, DataError> {
+    store
         .lookup(Table::LockerEntry, pair)?
-        .and_then(|row| decode_locker_entry(&row))
-        .map(|(defined, _)| defined))
+        .map(|row| decode_locker_entry(&row).ok_or(DataError::Malformed))
+        .transpose()
+        .map(|entry| entry.map(|(defined, _)| defined))
 }
 
 /// Where the Gateway's `account_locker_entry_definition` rows stand, which `touched-at` reads
@@ -92,18 +95,18 @@ pub(crate) type Bound = (i64, i64);
 /// at most `take`.
 ///
 /// # Errors
-/// The store's, or a malformed row ([`StoreError`] is not used for it: such rows are skipped).
+/// The store's, or a malformed row.
 pub(crate) fn definitions(
     store: &Store,
     pair: &[u8],
     version: u64,
     bound: Bound,
     take: usize,
-) -> Result<Vec<VaultDefinition>, StoreError> {
+) -> Result<Vec<VaultDefinition>, DataError> {
     let mut out: Vec<VaultDefinition> = store
         .scan_prefix(Table::LockerVault, pair)?
         .into_iter()
-        .filter_map(|(k, v)| {
+        .map(|(k, v)| {
             let (_, version, place) = decode_locker_vault_key(&k)?;
             let (resource, vault) = decode_locker_vault_value(&v)?;
             Some(VaultDefinition {
@@ -113,12 +116,13 @@ pub(crate) fn definitions(
                 vault: NodeId(vault),
             })
         })
-        .filter(|d| {
-            d.version <= version
-                && (i128::from(d.version), i128::from(d.place))
-                    <= (i128::from(bound.0), i128::from(bound.1))
-        })
-        .collect();
+        .collect::<Option<_>>()
+        .ok_or(DataError::Malformed)?;
+    out.retain(|d| {
+        d.version <= version
+            && (i128::from(d.version), i128::from(d.place))
+                <= (i128::from(bound.0), i128::from(bound.1))
+    });
     out.sort_by_key(|d| std::cmp::Reverse((d.version, d.place)));
     out.truncate(take);
     Ok(out)
@@ -129,29 +133,31 @@ pub(crate) fn definitions(
 /// index cannot tell.
 ///
 /// # Errors
-/// The store's.
+/// The store's, or a malformed row.
 pub(crate) fn balance_at(
     store: &Store,
     vault: &NodeId,
     at: u64,
-) -> Result<Option<(Decimal, u64)>, StoreError> {
+) -> Result<Option<(Decimal, u64)>, DataError> {
     let decimal = |attos: [u8; 24]| Decimal::from_attos(I192::from_le_bytes(&attos));
-    if let Some((attos, written)) = store
-        .lookup(Table::VaultBalance, vault.as_bytes())?
-        .as_deref()
-        .and_then(decode_vault_balance)
-        .filter(|(_, written)| *written <= at)
-    {
-        return Ok(Some((decimal(attos), written)));
+    if let Some(row) = store.lookup(Table::VaultBalance, vault.as_bytes())? {
+        let (attos, written) = decode_vault_balance(&row).ok_or(DataError::Malformed)?;
+        if written <= at {
+            return Ok(Some((decimal(attos), written)));
+        }
     }
     let Some((written, balance)) =
         store.last_versioned(Table::VaultHistory, vault.as_bytes(), at)?
     else {
         return Ok(None);
     };
-    let attos: Option<[u8; 24]> = balance.as_slice().try_into().ok();
     // A deleted vault has no balance then.
-    Ok(attos.map(|a| (decimal(a), written)))
+    if balance.is_empty() {
+        return Ok(None);
+    }
+    let attos = balance.as_slice().try_into();
+    let attos = attos.map_err(|_| DataError::Malformed)?;
+    Ok(Some((decimal(attos), written)))
 }
 
 /// The bound a cursor gives, as `StateAccountLockerAccountResourcesCursor.FromCursorString`

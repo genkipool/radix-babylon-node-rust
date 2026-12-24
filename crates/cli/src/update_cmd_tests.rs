@@ -183,6 +183,20 @@ fn the_same_version_is_not_installed_twice() {
 }
 
 #[test]
+fn a_flag_given_twice_or_unknown_is_a_usage_error() {
+    let h = host("full", Some("v1.3.0.5"));
+    for words in [
+        &["v1.4.0.0", "--yes", "--yes"][..],
+        &["v1.4.0.0", "--force"],
+        &["--yes"],
+    ] {
+        let out = apply(&h, words);
+        assert_eq!(out.code, exit::USAGE, "{words:?}");
+        assert!(out.stderr.contains("update apply"), "{}", out.stderr);
+    }
+}
+
+#[test]
 fn a_library_loaded_from_elsewhere_is_left_alone() {
     for env in [env_text("/opt/fork"), "X=1\n".to_owned()] {
         let h = host("full", Some("v1.3.0.5"));

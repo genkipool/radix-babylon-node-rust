@@ -38,6 +38,16 @@ impl<'a> Args<'a> {
         self.flags.get(name).copied().flatten()
     }
 
+    /// The words of a command that takes one and, after it, the configuration file (the default
+    /// one if left out); `None` for any other count.
+    pub(crate) fn word_and_config(&self) -> Option<(&'a str, &'a str)> {
+        match self.rest.as_slice() {
+            [word] => Some((word, crate::DEFAULT_CONFIG)),
+            [word, path] => Some((word, path)),
+            _ => None,
+        }
+    }
+
     /// Whether the switch `--name` was given.
     pub(crate) fn has(&self, name: &str) -> bool {
         self.flags.get(name) == Some(&None)

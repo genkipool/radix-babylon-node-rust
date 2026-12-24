@@ -38,7 +38,9 @@ pub(crate) fn vault_details(
         .as_slice()
         .try_into()
         .map_err(|_| FungiblesError::BadRow("vault_resource".into()))?;
-    let Some((amount, written)) = balance_at(store, vault, at)? else {
+    let Some((amount, written)) = balance_at(store, vault, at)
+        .map_err(|e| FungiblesError::BadRow(format!("vault_balance: {e:?}")))?
+    else {
         return Ok(None);
     };
     let vault_address = encode(enc, vault)?;

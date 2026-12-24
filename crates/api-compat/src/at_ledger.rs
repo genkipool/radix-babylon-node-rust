@@ -7,7 +7,8 @@
 //! epochs, rounds and timestamps grow with the version. Each selector is then a bisection over
 //! versions, about 30 reads of that table on mainnet.
 
-use radixd_index_store::{Store, StoreError, Table};
+use radixd_index_store::Store;
+use radixd_indexer::{PipelineError, first_round, round_at};
 use radixd_ledger_types::RoundInfo;
 
 /// An `at_ledger_state` selector the request validation let through.
@@ -32,14 +33,13 @@ pub(crate) enum Unresolved {
     BeforeHistory(String),
     /// The index has no round yet.
     NoRounds,
-    Store(StoreError),
-    /// A round row that does not decode.
-    BadRound,
+    /// The rounds do not read: the store failed, or a row does not decode.
+    Unread,
 }
 
-impl From<StoreError> for Unresolved {
-    fn from(e: StoreError) -> Self {
-        Self::Store(e)
+impl From<PipelineError> for Unresolved {
+    fn from(_: PipelineError) -> Self {
+        Self::Unread
     }
 }
 
@@ -78,39 +78,14 @@ struct Rounds<'a> {
 }
 
 impl Rounds<'_> {
-    /// The round `version` stands in, with the version its row starts at.
+    /// The round `version` stands in, with the version it starts at.
     fn at(&self, version: u64) -> Result<Option<(u64, RoundInfo)>, Unresolved> {
-        self.store
-            .last_at_or_before(Table::Round, &version.to_be_bytes())?
-            .map(|(key, row)| {
-                let start = key
-                    .as_slice()
-                    .try_into()
-                    .map(u64::from_be_bytes)
-                    .map_err(|_| Unresolved::BadRound)?;
-                Ok((
-                    start,
-                    RoundInfo::from_bytes(&row).ok_or(Unresolved::BadRound)?,
-                ))
-            })
-            .transpose()
+        Ok(round_at(self.store, version)?)
     }
 
-    /// The first round row the index keeps.
+    /// The first round the index keeps, with the version it starts at.
     fn first(&self) -> Result<(u64, RoundInfo), Unresolved> {
-        let (key, row) = self
-            .store
-            .first_at_or_after(Table::Round, &0u64.to_be_bytes())?
-            .ok_or(Unresolved::NoRounds)?;
-        let start = key
-            .as_slice()
-            .try_into()
-            .map(u64::from_be_bytes)
-            .map_err(|_| Unresolved::BadRound)?;
-        Ok((
-            start,
-            RoundInfo::from_bytes(&row).ok_or(Unresolved::BadRound)?,
-        ))
+        first_round(self.store)?.ok_or(Unresolved::NoRounds)
     }
 
     /// The first version up to `tip` whose round is at or after `(epoch, round)`, with that
@@ -161,10 +136,12 @@ impl Rounds<'_> {
         let (mut lo, mut hi) = (first, tip);
         while lo < hi {
             let mid = lo + (hi - lo).div_ceil(2);
-            match self.at(mid)? {
-                Some((_, r)) if r.proposer_timestamp_ms <= ms => lo = mid,
-                Some((start, _)) => hi = start.saturating_sub(1).max(lo),
-                None => return Err(Unresolved::BadRound),
+            // Past the first round, every version stands in one.
+            let (start, round) = self.at(mid)?.ok_or(Unresolved::Unread)?;
+            if round.proposer_timestamp_ms <= ms {
+                lo = mid;
+            } else {
+                hi = start.saturating_sub(1).max(lo);
             }
         }
         Ok(lo)

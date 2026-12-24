@@ -172,7 +172,9 @@ fn from_a_seed_s_end_the_pipeline_crosses_real_epoch_changes_and_survives_a_rest
             rounds += 1;
         }
         assert_eq!(
-            round_at(&continuous, t.state_version).unwrap(),
+            round_at(&continuous, t.state_version)
+                .unwrap()
+                .map(|(_, round)| round),
             last,
             "{}",
             t.state_version

@@ -30,7 +30,7 @@ pub(super) fn index_one(
         let tip = tip_paid(receipt).map_err(|e| IndexError::Fee(version, e))?;
         batch.put(
             Table::TxFee,
-            version.to_be_bytes().to_vec(),
+            version_key(version),
             tx_fee_value(attos(fee), attos(tip)),
         );
     }
@@ -213,7 +213,7 @@ fn index_mints(
         batch.put(
             Table::NfMintOrder,
             first_seen_order_key(resource.as_bytes(), version, place, &key),
-            count.to_be_bytes().to_vec(),
+            u64_value(count),
         );
     }
     Ok(())

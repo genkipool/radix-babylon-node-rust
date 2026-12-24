@@ -55,11 +55,7 @@ pub(super) async fn non_fungibles(State(api): State<Arc<ApiState>>, body: Bytes)
     let (owner, address) = parse_address(&value, ADDRESS, &api.network)?;
     let per_vault = parse_level(&value);
     let explicit = details::parse_explicit(&value)?;
-    let include_ids = value
-        .get("opt_ins")
-        .and_then(|o| o.get("non_fungible_include_nfids"))
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
+    let include_ids = details::opt_in(&value, "non_fungible_include_nfids");
     let (cursor, at_version) = parse_paging(&value)?;
     blocking(move || -> Answer {
         let (state, rows) = read_entity(
@@ -105,11 +101,7 @@ pub(super) async fn non_fungible_vaults(State(api): State<Arc<ApiState>>, body: 
         parse_body::<shapes::StateEntityNonFungibleResourceVaultsPageRequest>(&body, &api.network)?;
     let ((owner, address), (resource, resource_address)) =
         parse_owner_and_nf_resource(&value, &api)?;
-    let include_ids = value
-        .get("opt_ins")
-        .and_then(|o| o.get("non_fungible_include_nfids"))
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
+    let include_ids = details::opt_in(&value, "non_fungible_include_nfids");
     let (cursor, at_version) = parse_paging(&value)?;
     blocking(move || -> Answer {
         let (state, rows) = read_entity(

@@ -43,14 +43,14 @@ pub(super) async fn non_fungible_location(State(api): State<Arc<ApiState>>, body
         parse_asked_ids::<shapes::StateNonFungibleLocationRequest>(&body, &api)?;
     blocking(move || -> Answer {
         let asked = [(&resource, resource_address.as_str())];
-        let Pinned { state, current } = pinned(&api, at_version, &asked)?;
+        let state = pinned(&api, at_version, &asked)?.state;
         let enc = api.encoder();
         let items = locate(&api.store, &enc, &resource, &ids).map_err(unread)?;
         // Only the current location is kept: an earlier version is answered while no asked id
         // has moved since.
         let at = state.state_version;
         if items.iter().any(|i| i.last_updated_at_state_version > at) {
-            return Err(refused(&api, &asked, at, &current));
+            return Err(refused(&api, &asked, at));
         }
         let page = NonFungibleLocationPage {
             ledger_state: state,
@@ -68,8 +68,7 @@ pub(super) async fn non_fungible_data(State(api): State<Arc<ApiState>>, body: By
     let ((resource, resource_address), ids, at_version) =
         parse_asked_ids::<shapes::StateNonFungibleDataRequest>(&body, &api)?;
     blocking(move || -> Answer {
-        let Pinned { state, current } =
-            pinned(&api, at_version, &[(&resource, &resource_address)])?;
+        let state = pinned(&api, at_version, &[(&resource, &resource_address)])?.state;
         let kind = match id_type(&api.store, &resource) {
             Ok(kind) => kind,
             Err(_) => return Err(entity_not_found(&resource_address)),
@@ -78,7 +77,7 @@ pub(super) async fn non_fungible_data(State(api): State<Arc<ApiState>>, body: By
         let items = match read_data(&api.store, &enc, &resource, &ids, state.state_version) {
             Ok(items) => items,
             Err(DataError::Unknowable) => {
-                return Err(not_readable(state.state_version, &current));
+                return Err(not_readable(state.state_version));
             }
             Err(e) => return Err(unread(e)),
         };

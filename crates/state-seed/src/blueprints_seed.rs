@@ -66,6 +66,17 @@ pub(crate) enum Dated {
     Unverifiable,
 }
 
+impl Dated {
+    /// Adds one version's dating to the report's three counts of it.
+    fn count(self, confirmed: &mut u64, unconfirmed: &mut u64, unverifiable: &mut u64) {
+        match self {
+            Self::Confirmed => *confirmed += 1,
+            Self::Unconfirmed(n) => *unconfirmed += n,
+            Self::Unverifiable => *unverifiable += 1,
+        }
+    }
+}
+
 /// The report's counts of one package touch table: rows, versions confirmed by their receipt,
 /// keys their receipt does not name, versions without a receipt.
 pub(crate) type TouchCounts<'a> = [&'a mut u64; 4];
@@ -85,11 +96,7 @@ pub(crate) fn push_touches<K>(
 ) -> Result<(), SeedFailure> {
     let receipt = decoded_receipt(node, version)?;
     let (rows, dated) = touch_rows(package, version, written, receipt.as_ref());
-    match dated {
-        Dated::Confirmed => *confirmed += 1,
-        Dated::Unconfirmed(n) => *unconfirmed += n,
-        Dated::Unverifiable => *unverifiable += 1,
-    }
+    dated.count(confirmed, unconfirmed, unverifiable);
     *touches += rows.len() as u64;
     for row in rows {
         out.push(row)?;

@@ -309,9 +309,16 @@ pub(crate) fn decoded_receipt(
     let Some((receipt, _)) = node.receipt_and_identifiers(version)? else {
         return Ok(None);
     };
-    radixd_ledger_types::decode_receipt(&receipt)
-        .map(Some)
-        .map_err(|e| SeedFailure::Rule(SeedError::Receipt(format!("{version}: {e:?}"))))
+    Ok(Some(decode_stored(version, &receipt)?))
+}
+
+/// The receipt the node stores for `version`, decoded.
+pub(crate) fn decode_stored(
+    version: u64,
+    receipt: &[u8],
+) -> Result<radixd_ledger_types::LedgerTransactionReceipt, SeedError> {
+    radixd_ledger_types::decode_receipt(receipt)
+        .map_err(|e| SeedError::Receipt(format!("{version}: {e:?}")))
 }
 
 #[cfg(test)]

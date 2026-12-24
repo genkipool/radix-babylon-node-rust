@@ -7,7 +7,7 @@ use radix_common::prelude::NodeId;
 use radix_engine_interface::blueprints::package::{BlueprintPayloadDef, BlueprintVersionKey};
 use radix_engine_interface::types::ObjectInfo;
 use radixd_index_store::Store;
-use radixd_ingest::blueprint_definition;
+use radixd_ingest::{blueprint_definition, unversion};
 use serde_json::{Value, json};
 
 use super::validator::{ValidatorState, validator_json};
@@ -15,7 +15,7 @@ use super::vaults::vault_reference;
 use super::{BLUEPRINT_DEFINITIONS, encode};
 use crate::nf_data::{DataError, substitution_schema};
 use crate::sbor_json::programmatic_json_named;
-use crate::substates::{decode_value, field_payload, substate_at, unversion};
+use crate::substates::{decode_value, field_payload, substate_at};
 
 /// `Reference` or `Own`, or a newtype around one → its node.
 pub(super) fn node_of(value: &ScryptoValue) -> Option<NodeId> {

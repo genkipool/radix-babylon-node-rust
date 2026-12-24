@@ -85,3 +85,18 @@ fn a_receipt_gives_the_places_and_what_it_does_not_name_follows() {
     assert_eq!(dated, Dated::Unverifiable);
     assert_eq!(rows, [row(0, "A"), row(1, "B")]);
 }
+
+#[test]
+fn each_dating_adds_to_its_own_count() {
+    let (mut confirmed, mut unconfirmed, mut unverifiable) = (0, 0, 0);
+    for dated in [
+        Dated::Confirmed,
+        Dated::Unconfirmed(3),
+        Dated::Unconfirmed(4),
+        Dated::Unverifiable,
+        Dated::Unverifiable,
+    ] {
+        dated.count(&mut confirmed, &mut unconfirmed, &mut unverifiable);
+    }
+    assert_eq!((confirmed, unconfirmed, unverifiable), (1, 7, 2));
+}

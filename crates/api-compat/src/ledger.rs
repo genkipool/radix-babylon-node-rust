@@ -1,7 +1,7 @@
 //! The `ledger_state` every answer carries: the index's cursor and the round it stands in.
 
 use radixd_index_store::{Store, StoreError};
-use radixd_indexer::{PipelineError, round_at, rounds_known_from};
+use radixd_indexer::{PipelineError, round_at};
 
 use crate::model::LedgerState;
 
@@ -33,7 +33,7 @@ pub fn tip_round_ms(store: &Store) -> Result<Option<i64>, LedgerStateError> {
     };
     Ok(round_at(store, cursor)
         .map_err(LedgerStateError::Round)?
-        .map(|r| r.proposer_timestamp_ms))
+        .map(|(_, round)| round.proposer_timestamp_ms))
 }
 
 /// A positive duration as the Gateway writes it in messages (.NET
@@ -83,11 +83,10 @@ pub fn ledger_state_at(
     let Some(cursor) = store.cursor().map_err(LedgerStateError::Store)? else {
         return Ok(None);
     };
-    let from = rounds_known_from(store).map_err(LedgerStateError::Round)?;
-    if state_version > cursor || from.is_none_or(|from| state_version < from) {
+    if state_version > cursor {
         return Ok(None);
     }
-    let Some(round) = round_at(store, state_version).map_err(LedgerStateError::Round)? else {
+    let Some((_, round)) = round_at(store, state_version).map_err(LedgerStateError::Round)? else {
         return Ok(None);
     };
     Ok(Some(LedgerState {

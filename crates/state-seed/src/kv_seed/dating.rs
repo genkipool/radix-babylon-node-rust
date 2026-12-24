@@ -3,7 +3,9 @@
 
 use std::collections::HashMap;
 
-use radixd_index_store::{PLACE_UNKNOWN, first_seen_order_key, first_seen_value, versioned_key};
+use radixd_index_store::{
+    PLACE_UNKNOWN, decode_node_entry_key, first_seen_order_key, first_seen_value, versioned_key,
+};
 use radixd_ingest::storage_order_place;
 use radixd_ledger_types::LedgerTransactionReceipt;
 
@@ -61,14 +63,14 @@ pub(super) fn write_entry(
             (last, PLACE_UNKNOWN)
         }
     };
-    let (node, item) = key.split_at_checked(30).ok_or_else(|| {
+    let (node, item) = decode_node_entry_key(key).ok_or_else(|| {
         SeedFailure::NodeLayout(format!("a {:?} key is not a node and a key", of.tables.key))
     })?;
     out.push((of.tables.key, key.to_vec(), first_seen_value(first, place)))?;
     out.push((
         of.tables.order,
         first_seen_order_key(
-            node,
+            &node,
             first,
             storage_order_place(
                 if of.metadata_rules {

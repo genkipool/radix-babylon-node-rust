@@ -11,7 +11,7 @@ use radix_engine_interface::blueprints::package::{
 use radix_engine_interface::prelude::PackageRoyaltyConfig;
 use radixd_index_store::{Store, Table};
 use radixd_ingest::{
-    BLUEPRINT_DEFINITIONS_PARTITION, PACKAGE_AUTH_TEMPLATE_PARTITION, entry_parts,
+    BLUEPRINT_DEFINITIONS_PARTITION, PACKAGE_AUTH_TEMPLATE_PARTITION, decode_versioned, entry_parts,
 };
 use serde::Serialize;
 use serde_json::Value;
@@ -86,15 +86,7 @@ fn entry_at<T: ScryptoDecode>(
     let Some(payload) = payload else {
         return Ok(None);
     };
-    // A versioned value: `Enum { 0, [value] }`.
-    let ScryptoValue::Enum { fields, .. } =
-        scrypto_decode::<ScryptoValue>(&payload).map_err(|_| DataError::Malformed)?
-    else {
-        return Err(DataError::Malformed);
-    };
-    let [inner] = <[ScryptoValue; 1]>::try_from(fields).map_err(|_| DataError::Malformed)?;
-    let bytes = scrypto_encode(&inner).map_err(|_| DataError::Malformed)?;
-    let value = scrypto_decode(&bytes).map_err(|_| DataError::Malformed)?;
+    let value = decode_versioned(&payload).map_err(|_| DataError::Malformed)?;
     Ok(Some((value, locked)))
 }
 

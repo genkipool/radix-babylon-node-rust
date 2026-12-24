@@ -5,11 +5,10 @@ use radix_engine_interface::object_modules::metadata::MetadataValue;
 use radixd_ledger_types::{LedgerTransactionReceipt, SubstateChangeAction};
 
 use super::{
-    METADATA_PARTITION, global_entities_created, metadata_entry, metadata_key_name,
-    metadata_writes, unversioned,
+    METADATA_PARTITION, global_entities_created, metadata_entry, metadata_key_name, metadata_writes,
 };
+use crate::MapWrite;
 use crate::tests::{node, receipt};
-use crate::{MapWrite, NotAnEntry};
 use radixd_ledger_types::test_support::{add_change, receipt_with};
 
 /// A metadata entry substate as the engine stores it: `KeyValueEntrySubstate::V1` holding
@@ -59,19 +58,6 @@ fn a_stored_entry_reads_as_its_metadata_value_without_the_version() {
         Ok((Some(raw.clone()), true))
     );
     assert_eq!(metadata_entry(&stored(None, false)), Ok((None, false)));
-    // The version wrapper: variant 0 with one field; anything else is not a metadata entry.
-    let wrapped = |d: u8, n: usize| {
-        scrypto_encode(&ScryptoValue::Enum {
-            discriminator: d,
-            fields: vec![ScryptoValue::U8 { value: 1 }; n],
-        })
-        .unwrap()
-    };
-    assert_eq!(unversioned(&wrapped(0, 1)), Ok(vec![0x5c, 0x07, 1]));
-    assert_eq!(unversioned(&wrapped(1, 1)), Err(NotAnEntry));
-    assert_eq!(unversioned(&wrapped(0, 2)), Err(NotAnEntry));
-    assert_eq!(unversioned(&wrapped(0, 0)), Err(NotAnEntry));
-    assert_eq!(unversioned(&raw[..raw.len() - 1]), Err(NotAnEntry));
     assert_eq!(metadata_key_name(&key("name")), Some("name".into()));
     assert_eq!(metadata_key_name(&[0x5c, 0x07, 1]), None);
 }

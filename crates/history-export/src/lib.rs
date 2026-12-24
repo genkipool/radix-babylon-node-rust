@@ -18,9 +18,7 @@ mod verify;
 mod writer;
 
 pub use manifest::{Manifest, SegmentEntry};
-pub use page::{
-    LedgerPages, Page, PageError, RequestError, Row, STREAM_PATH, parse_page, request, rows,
-};
+pub use page::{LedgerPages, Page, PageError, RequestError, Row, parse_page, request, rows};
 #[cfg(test)]
 pub(crate) use verify::read_rows;
 pub use verify::{Finding, verify};

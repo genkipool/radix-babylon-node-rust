@@ -10,7 +10,7 @@
 //! vault's balance, for a vault whose parent is such a store, is a touch.
 
 use radix_common::prelude::*;
-use radixd_ledger_types::{LedgerTransactionReceipt, SubstateChangeAction};
+use radixd_ledger_types::LedgerTransactionReceipt;
 
 use crate::ChangeError;
 use crate::metadata::metadata_entry;
@@ -18,8 +18,6 @@ use crate::partition::{changes_in, written};
 
 /// A locker's account claims (`AccountLockerPartitionOffset::AccountClaimsKeyValue`).
 pub const ACCOUNT_CLAIMS_PARTITION: u8 = 64;
-/// A vault's balance: field 0 of its main partition.
-const VAULT_MAIN_PARTITION: u8 = 64;
 
 /// An account's claim in a locker, created or rewritten by a transaction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,30 +83,6 @@ pub fn locker_claims(receipt: &LedgerTransactionReceipt) -> Result<Vec<LockerCla
         }
     }
     Ok(out)
-}
-
-/// The vaults whose balance field a transaction created or updated, in the receipt's order.
-#[must_use]
-pub fn vault_balance_writes(receipt: &LedgerTransactionReceipt) -> Vec<NodeId> {
-    receipt
-        .state_changes
-        .substate_level_changes
-        .by_node_id
-        .iter()
-        .filter(|(node, _)| {
-            matches!(
-                node.entity_type(),
-                Some(EntityType::InternalFungibleVault | EntityType::InternalNonFungibleVault)
-            )
-        })
-        .filter(|(_, partitions)| {
-            partitions
-                .get(&PartitionNumber(VAULT_MAIN_PARTITION))
-                .and_then(|fields| fields.get(&SubstateKey::Field(0)))
-                .is_some_and(|c| !matches!(c, SubstateChangeAction::Delete { .. }))
-        })
-        .map(|(node, _)| *node)
-        .collect()
 }
 
 #[cfg(test)]

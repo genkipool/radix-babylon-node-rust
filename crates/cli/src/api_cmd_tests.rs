@@ -191,6 +191,9 @@ fn opening_a_node_api_needs_yes_and_says_what_it_exposes() {
     assert_eq!(out.code, exit::USAGE);
     assert!(out.stderr.contains(&text("api-exposes-core", &[])));
     assert_eq!(h.get("/n.config"), NODE);
+    let twice = set(&h, &["--yes", "--yes", "core", "0.0.0.0"]);
+    assert_eq!(twice.code, exit::USAGE);
+    assert_eq!(h.get("/n.config"), NODE);
     let out = set(&h, &["--yes", "core", "0.0.0.0"]);
     assert_eq!(out.code, exit::WARNING, "{}", out.stderr);
     assert!(out.stdout.contains("will listen on 0.0.0.0:3333"));

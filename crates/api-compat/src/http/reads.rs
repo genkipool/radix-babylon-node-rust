@@ -59,7 +59,7 @@ fn rows_at_all(
     if at == current.state_version {
         return Ok(rows);
     }
-    let refused = || not_readable(at, current);
+    let refused = || not_readable(at);
     let unchanged = unchanged_since(&api.store, owner, &rows, at).map_err(unread)?;
     if unchanged {
         return Ok(rows);

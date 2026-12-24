@@ -64,9 +64,8 @@ pub(super) async fn vaults(State(api): State<Arc<ApiState>>, body: Bytes) -> Ans
             Ok(false) => return Err(locker_not_found(&locker_address, &account_address)),
             Err(e) => return Err(unread(e)),
         }
-        let Ok(found) = definitions(&api.store, &key, v, bound, limit.saturating_add(1)) else {
-            return Err(internal("the index does not read"));
-        };
+        let found =
+            definitions(&api.store, &key, v, bound, limit.saturating_add(1)).map_err(unread)?;
         let enc = api.encoder();
         let encode = |n: &NodeId| enc.encode(n.as_bytes()).ok();
         let mut items = Vec::new();
@@ -74,7 +73,7 @@ pub(super) async fn vaults(State(api): State<Arc<ApiState>>, body: Bytes) -> Ans
             let then = match balance_at(&api.store, &d.vault, v) {
                 Ok(Some(then)) => then,
                 Ok(None) => {
-                    return Err(not_readable(v, &state));
+                    return Err(not_readable(v));
                 }
                 Err(e) => return Err(unread(e)),
             };

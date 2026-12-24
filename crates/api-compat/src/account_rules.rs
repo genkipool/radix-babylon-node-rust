@@ -20,7 +20,9 @@ use radix_common::data::scrypto::scrypto_decode;
 use radix_common::prelude::{NodeId, ResourceAddress};
 use radix_engine_interface::blueprints::account::ResourcePreference;
 use radix_engine_interface::blueprints::resource::ResourceOrNonFungible;
-use radixd_index_store::{Store, decode_first_seen_order_key, decode_kv_entry, map_entry_key};
+use radixd_index_store::{
+    Store, decode_first_seen_order_key, decode_kv_entry, first_seen_order_key, map_entry_key,
+};
 use radixd_indexer::{AUTHORIZED_DEPOSITORS_MAP, MapTables, RESOURCE_PREFERENCES_MAP};
 use serde::Serialize;
 
@@ -73,7 +75,7 @@ pub(crate) fn rules_at(
     } = *rules.map();
     let prefix = account.as_bytes();
     // Every row of a write at or before `at`: past any place and key of that version.
-    let mut from = [prefix, &at.to_be_bytes()[..], &[0xff; 68]].concat();
+    let mut from = first_seen_order_key(prefix, at, u32::MAX, &[0xff; 64]);
     let mut seen: HashSet<Vec<u8>> = HashSet::new();
     let mut out = Vec::new();
     let mut skip: Option<Vec<u8>> = None;

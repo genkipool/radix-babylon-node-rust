@@ -4,7 +4,7 @@
 use radix_common::data::scrypto::{ScryptoDecode, ScryptoValue, scrypto_decode, scrypto_encode};
 use radix_common::prelude::NodeId;
 use radixd_index_store::{Store, Table, decode_substate_key, substate_prefix};
-use radixd_ingest::entry_parts;
+use radixd_ingest::{decode_versioned, entry_parts, unversion};
 
 use crate::nf_data::DataError;
 
@@ -75,14 +75,6 @@ pub(crate) fn dated_map_at(
     Ok(out)
 }
 
-/// `Enum { _, [inner] }` (a versioned payload) → inner.
-pub(crate) fn unversion(value: ScryptoValue) -> Option<ScryptoValue> {
-    match value {
-        ScryptoValue::Enum { fields, .. } if fields.len() == 1 => fields.into_iter().next(),
-        _ => None,
-    }
-}
-
 pub(crate) fn decode_value<T: ScryptoDecode>(value: &ScryptoValue) -> Option<T> {
     scrypto_decode(&scrypto_encode(value).ok()?).ok()
 }
@@ -103,5 +95,5 @@ pub(crate) fn field<T: ScryptoDecode>(substate: &[u8]) -> Option<T> {
 /// A key-value entry's versioned value; `None` when the entry is empty or not one.
 pub(crate) fn entry<T: ScryptoDecode>(substate: &[u8]) -> Option<T> {
     let (payload, _) = entry_parts(substate).ok()?;
-    decode_value(&unversion(scrypto_decode(&payload?).ok()?)?)
+    decode_versioned(&payload?).ok()
 }

@@ -4,14 +4,14 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use radixd_index_store::{
-    Store, StoreError, Table, decode_first_seen, first_seen_value, versioned_key,
+    Store, StoreError, Table, decode_first_seen, first_seen_value, node_entry_key, versioned_key,
 };
 use radixd_ingest::{minted_ids, nf_data_writes};
 
 use crate::chunked::{Chunked, pieces};
 use crate::node_db::NodeDb;
 use crate::rules::SeedError;
-use crate::{SeedFailure, SeedReport, decoded_receipt};
+use crate::{SeedFailure, SeedReport, decode_stored, decoded_receipt};
 
 use crate::pending::{Budget, Pending, PendingTag};
 
@@ -60,7 +60,7 @@ fn mint_events(
         .map_err(|e| SeedFailure::Rule(SeedError::Receipt(format!("{version}: {e:?}"))))?;
     Ok((0u32..)
         .zip(minted)
-        .map(|(place, (resource, id))| ([resource.as_bytes(), &id[..]].concat(), place))
+        .map(|(place, (resource, id))| (node_entry_key(resource.as_bytes(), &id), place))
         .collect())
 }
 
@@ -73,7 +73,7 @@ fn data_events(
         .map_err(|e| SeedFailure::Rule(SeedError::Receipt(format!("{version}: {e:?}"))))?;
     Ok(written
         .into_iter()
-        .map(|(resource, id, _)| [resource.as_bytes(), &id[..]].concat())
+        .map(|(resource, id, _)| node_entry_key(resource.as_bytes(), &id))
         .collect())
 }
 
@@ -132,8 +132,7 @@ pub(super) fn verify_mint_versions(
     let mut moves = Moves::new(store, MOVE_CHUNK);
     if let Some(top) = top.filter(|_| rewrite_scan > 0) {
         node.receipts_back(top, |version, bytes| {
-            let receipt = radixd_ledger_types::decode_receipt(bytes)
-                .map_err(|e| SeedFailure::Rule(SeedError::Receipt(format!("{version}: {e:?}"))))?;
+            let receipt = decode_stored(version, bytes)?;
             read += 1;
             for (key, place) in mint_events(&receipt, version)? {
                 if pending.update(&key, |leaf| *leaf > version)? == Some(true) {

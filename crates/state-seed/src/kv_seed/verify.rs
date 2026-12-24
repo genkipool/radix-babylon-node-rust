@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use radixd_index_store::{Store, Table};
+use radixd_index_store::{Store, Table, decode_node_entry_key, decode_u64_value};
 use radixd_ledger_types::LedgerTransactionReceipt;
 
 use super::collection::{AUTHORIZED_DEPOSITORS, Collection, KV, METADATA, RESOURCE_PREFERENCES};
@@ -12,8 +12,7 @@ use super::{Dated, Row};
 use crate::chunked::{Chunked, pieces};
 use crate::node_db::NodeDb;
 use crate::pending::{Budget, Pending, PendingTag};
-use crate::rules::SeedError;
-use crate::{SeedFailure, SeedReport, decoded_receipt};
+use crate::{SeedFailure, SeedReport, decode_stored, decoded_receipt};
 
 /// One collection's entries still being dated, and what the seed did with it.
 struct CollectionDating<'c, 's> {
@@ -165,8 +164,7 @@ fn scan_back(
         rewrite_scan,
         threads,
         |version, bytes| {
-            let receipt = radixd_ledger_types::decode_receipt(bytes)
-                .map_err(|e| SeedFailure::Rule(SeedError::Receipt(format!("{version}: {e:?}"))))?;
+            let receipt = decode_stored(version, bytes)?;
             let writes = collections
                 .iter()
                 .map(|of| receipt_writes(of, &receipt, version))
@@ -207,9 +205,8 @@ fn creation_version(store: &Store, entity: &[u8]) -> Result<Option<u64>, SeedFai
     store
         .lookup(Table::GlobalEntity, entity)?
         .map(|v| {
-            <[u8; 8]>::try_from(v.as_slice())
-                .map(u64::from_be_bytes)
-                .map_err(|_| SeedFailure::NodeLayout("a malformed global_entity value".into()))
+            decode_u64_value(&v)
+                .ok_or_else(|| SeedFailure::NodeLayout("a malformed global_entity value".into()))
         })
         .transpose()
 }
@@ -250,10 +247,10 @@ pub(super) fn date_from_creations(
         if dating.first.is_some() {
             return Ok(());
         }
-        let Some(entity) = key.get(..30) else {
+        let Some((entity, _)) = decode_node_entry_key(key) else {
             return Ok(());
         };
-        match created(entity)? {
+        match created(&entity)? {
             Some(version) => by_creation.insert([&version.to_be_bytes()[..], key].concat(), ()),
             None => Ok(()),
         }

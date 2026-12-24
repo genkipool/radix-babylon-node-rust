@@ -15,10 +15,10 @@ use radix_common::prelude::NodeId;
 use radixd_index_store::{SUPPLY_FROM_GENESIS, Store, Table, versioned_key};
 use radixd_ingest::{Supply, supply_changes};
 
-use crate::SeedFailure;
 use crate::chunked::Chunked;
 use crate::node_db::NodeDb;
 use crate::rules::SeedError;
+use crate::{SeedFailure, decode_stored};
 
 /// What the supply pass did.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -54,8 +54,7 @@ pub fn seed_supply(
         tip,
         threads,
         |version, bytes| {
-            let receipt = radixd_ledger_types::decode_receipt(bytes)
-                .map_err(|e| SeedError::Receipt(format!("{version}: {e:?}")))?;
+            let receipt = decode_stored(version, bytes)?;
             let changes = supply_changes(&receipt).map_err(|e| SeedError::Supply(version, e))?;
             Ok((!changes.is_empty()).then_some(changes))
         },

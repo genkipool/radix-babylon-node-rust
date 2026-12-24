@@ -48,7 +48,7 @@ pub(super) fn pinned(
         Some(at) if at == current.state_version => current.clone(),
         Some(at) => ledger_state_at(&api.store, &api.network.logical_name, at)
             .map_err(|_| internal("the ledger state does not read"))?
-            .ok_or_else(|| refused(api, asked, at, &current))?,
+            .ok_or_else(|| refused(api, asked, at))?,
     };
     Ok(Pinned { state, current })
 }
@@ -56,32 +56,20 @@ pub(super) fn pinned(
 /// The refusal of an earlier version: the Gateway's "Entity not found" for the first of
 /// `asked` that did not exist yet then, which needs no ledger state of then; else that the
 /// version cannot be read.
-pub(super) fn refused(
-    api: &ApiState,
-    asked: AskedEntities<'_>,
-    at: u64,
-    current: &LedgerState,
-) -> Response {
+pub(super) fn refused(api: &ApiState, asked: AskedEntities<'_>, at: u64) -> Response {
     asked
         .iter()
         .find(|(entity, _)| matches!(lookup(&api.store, entity, at), Ok(Lookup::NotFound)))
         .map_or_else(
-            || not_readable(at, current),
+            || not_readable(at),
             |(_, address)| entity_not_found(address),
         )
 }
 
-/// That `at` cannot be read.
-pub(super) fn not_readable(at: u64, current: &LedgerState) -> Response {
-    let why = if at > current.state_version {
-        format!(
-            "state version {at} is not reached yet (the index is at {})",
-            current.state_version
-        )
-    } else {
-        format!(
-            "state version {at} cannot be read here: the entity changed since, or the version is before the index's history (historical reads of changed entities are not available yet)"
-        )
-    };
+/// That `at`, a version the index has passed (see [`resolve_at`]), cannot be read.
+pub(super) fn not_readable(at: u64) -> Response {
+    let why = format!(
+        "state version {at} cannot be read here: the entity changed since, or the version is before the index's history (historical reads of changed entities are not available yet)"
+    );
     invalid(one("AtLedgerState", why))
 }

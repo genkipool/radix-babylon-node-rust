@@ -12,7 +12,9 @@ use std::sync::Arc;
 
 use radix_common::prelude::*;
 use radix_engine_interface::types::TYPE_INFO_FIELD_PARTITION;
-use radixd_ledger_types::{LedgerTransactionReceipt, SubstateChangeAction};
+use radixd_ledger_types::LedgerTransactionReceipt;
+
+use crate::partition::written;
 
 /// A component's royalty fields; a vault owned from there holds royalties.
 const ROYALTY_PARTITION: PartitionNumber = PartitionNumber(3);
@@ -214,11 +216,7 @@ impl Ancestry {
         for (node, partitions) in &receipt.state_changes.substate_level_changes.by_node_id {
             for (partition, keys) in partitions {
                 for change in keys.values() {
-                    let new = match change {
-                        SubstateChangeAction::Create { new }
-                        | SubstateChangeAction::Update { new, .. } => new,
-                        SubstateChangeAction::Delete { .. } => continue,
-                    };
+                    let Some(new) = written(change) else { continue };
                     let value: ScryptoValue =
                         scrypto_decode(new).map_err(|_| AncestryError::Undecodable(*node))?;
                     let (mut owned, mut referenced) = (Vec::new(), Vec::new());

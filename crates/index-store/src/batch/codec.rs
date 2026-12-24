@@ -6,6 +6,12 @@ pub use packages::{
     decode_code_touch, decode_package_touch_key, package_touch_key, schema_row_key,
 };
 
+/// The first `N` bytes (a node, a hash), and the rest; `None` when shorter.
+fn head<const N: usize>(bytes: &[u8]) -> Option<([u8; N], &[u8])> {
+    let (head, rest) = bytes.split_first_chunk::<N>()?;
+    Some((*head, rest))
+}
+
 /// The version (8, big-endian) that starts `bytes`, and the rest.
 fn leading_version(bytes: &[u8]) -> Option<(u64, &[u8])> {
     let (version, rest) = bytes.split_first_chunk::<8>()?;
@@ -66,8 +72,29 @@ pub fn decode_versioned_key(key: &[u8], prefix: &[u8]) -> Option<u64> {
     Some(u64::from_be_bytes(version))
 }
 
-/// A value that is one number (8, big-endian): a count (`KvCount`, `MetadataCount`) or a
-/// version (`GlobalEntity`).
+/// A versioned key back into (prefix, version); `None` when it is shorter than a version. For
+/// the tables whose prefix has no fixed length ([`map_entry_key`]).
+#[must_use]
+pub fn split_versioned_key(key: &[u8]) -> Option<(&[u8], u64)> {
+    let (prefix, version) = key.split_last_chunk::<8>()?;
+    Some((prefix, u64::from_be_bytes(*version)))
+}
+
+/// A `Round` or `TxFee` key: the version (8, big-endian). Also where a version's rows start in
+/// `HistoryByVersion`.
+#[must_use]
+pub fn version_key(version: u64) -> Vec<u8> {
+    u64_value(version)
+}
+
+/// A [`version_key`] back; `None` when it is not 8 bytes.
+#[must_use]
+pub fn decode_version_key(key: &[u8]) -> Option<u64> {
+    decode_u64_value(key)
+}
+
+/// A value that is one number (8, big-endian): a count (`KvCount`, `MetadataCount`,
+/// `NfMintOrder`) or a version (`GlobalEntity`).
 #[must_use]
 pub fn u64_value(n: u64) -> Vec<u8> {
     n.to_be_bytes().to_vec()
@@ -259,8 +286,8 @@ pub fn substate_key(node: &[u8], partition: u8, key: &[u8], version: u64) -> Vec
 pub fn decode_substate_key(row: &[u8]) -> Option<([u8; 30], u8, &[u8], u64)> {
     let (node, rest) = row.split_first_chunk::<30>()?;
     let (partition, rest) = rest.split_first()?;
-    let (key, version) = rest.split_last_chunk::<8>()?;
-    Some((*node, *partition, key, u64::from_be_bytes(*version)))
+    let (key, version) = split_versioned_key(rest)?;
+    Some((*node, *partition, key, version))
 }
 
 /// A `Parent` value: the node's direct owner ‖ the partition it is owned from.
@@ -283,6 +310,12 @@ pub fn node_entry_key(node: &[u8], key: &[u8]) -> Vec<u8> {
     [node, key].concat()
 }
 
+/// A [`node_entry_key`] back into (node, the entry's key); `None` when shorter than a node.
+#[must_use]
+pub fn decode_node_entry_key(row: &[u8]) -> Option<([u8; 30], &[u8])> {
+    head(row)
+}
+
 /// An `EntityVault` key: the vault's global owner ‖ its resource ‖ the vault.
 #[must_use]
 pub fn entity_vault_key(owner: &[u8], resource: &[u8], vault: &[u8]) -> Vec<u8> {
@@ -292,9 +325,9 @@ pub fn entity_vault_key(owner: &[u8], resource: &[u8], vault: &[u8]) -> Vec<u8> 
 /// An `EntityVault` key back into (owner, resource, vault); `None` when malformed.
 #[must_use]
 pub fn decode_entity_vault_key(key: &[u8]) -> Option<([u8; 30], [u8; 30], [u8; 30])> {
-    let (owner, rest) = key.split_first_chunk::<30>()?;
-    let (resource, vault) = rest.split_first_chunk::<30>()?;
-    Some((*owner, *resource, vault.try_into().ok()?))
+    let (owner, rest) = head(key)?;
+    let (resource, vault) = head(rest)?;
+    Some((owner, resource, vault.try_into().ok()?))
 }
 
 /// A `HistoryByVersion` key: the version ‖ the vault written then.

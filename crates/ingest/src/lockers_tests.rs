@@ -4,8 +4,7 @@ use radix_common::prelude::*;
 use radixd_ledger_types::{LedgerTransactionReceipt, SubstateChangeAction};
 
 use super::{
-    ACCOUNT_CLAIMS_PARTITION, LockerClaim, locker_claim, locker_claims, owned_node,
-    referenced_node, vault_balance_writes,
+    ACCOUNT_CLAIMS_PARTITION, LockerClaim, locker_claim, locker_claims, owned_node, referenced_node,
 };
 use crate::account_rules::tests::stored;
 use crate::tests::node;
@@ -159,5 +158,12 @@ fn balance_writes_are_vaults_main_field_zero_created_or_updated() {
             create(vec![1]),
         ),
     ]);
-    assert_eq!(vault_balance_writes(&r), vec![f, n]);
+    assert_eq!(crate::vault_balance_writes(&r), vec![f, n]);
+    // The one-vault question gives the same answer, vault by vault.
+    for (node, _) in &r.state_changes.substate_level_changes.by_node_id {
+        let listed = [f, n].contains(node);
+        if node.is_internal_vault() {
+            assert_eq!(crate::vault_balance_written(&r, node), listed, "{node:?}");
+        }
+    }
 }

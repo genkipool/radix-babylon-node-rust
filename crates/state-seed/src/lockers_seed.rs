@@ -9,8 +9,9 @@ use std::collections::BTreeSet;
 
 use radix_common::prelude::NodeId;
 use radixd_index_store::{
-    Store, Table, decode_first_seen, decode_kv_entry, decode_locker_entry, decode_vault_balance,
-    decode_versioned_key, locker_entry_value, locker_vault_key, locker_vault_value, versioned_key,
+    Store, Table, decode_first_seen, decode_kv_entry, decode_locker_entry, decode_node_entry_key,
+    decode_vault_balance, decode_versioned_key, locker_entry_value, locker_vault_key,
+    locker_vault_value, versioned_key,
 };
 use radixd_indexer::locker_pair;
 use radixd_ingest::{ACCOUNT_CLAIMS_PARTITION, LockerClaim, owned_node, referenced_node};
@@ -69,7 +70,7 @@ pub(crate) fn write_lockers(store: &Store, report: &mut SeedReport) -> Result<()
         };
         let mut touches = BTreeSet::new();
         for (key_row, first_seen) in store.scan_prefix(Table::KvKey, kv.as_bytes())? {
-            let Some(key) = key_row.get(NodeId::LENGTH..) else {
+            let Some((_, key)) = decode_node_entry_key(&key_row) else {
                 continue;
             };
             let Some((first, place)) = decode_first_seen(&first_seen) else {

@@ -10,7 +10,9 @@
 //! packages' code.
 
 use radix_common::prelude::*;
-use radixd_ledger_types::{LedgerTransactionReceipt, SubstateChangeAction};
+use radixd_ledger_types::LedgerTransactionReceipt;
+
+use crate::partition::{Pass, package_entries, written};
 
 /// `TypeInfo`'s partition (one field, 0).
 pub const TYPE_INFO_PARTITION: u8 = 0;
@@ -90,11 +92,7 @@ pub fn substate_writes(receipt: &LedgerTransactionReceipt) -> Vec<SubstateWrite>
                 else {
                     continue;
                 };
-                let value = match change {
-                    SubstateChangeAction::Create { new }
-                    | SubstateChangeAction::Update { new, .. } => Some(new.clone()),
-                    SubstateChangeAction::Delete { .. } => None,
-                };
+                let value = written(change).cloned();
                 out.push(SubstateWrite {
                     node: *node,
                     partition: partition.0,
@@ -118,47 +116,18 @@ pub const PACKAGE_AUTH_TEMPLATE_PARTITION: u8 = 68;
 /// Deletions are not visited. Packages come in the order they first appear.
 #[must_use]
 pub fn blueprint_touches(receipt: &LedgerTransactionReceipt) -> Vec<(NodeId, Vec<Vec<u8>>)> {
-    let mut out: Vec<(NodeId, Vec<Vec<u8>>)> = Vec::new();
-    for created in [true, false] {
-        for (node, partitions) in &receipt.state_changes.substate_level_changes.by_node_id {
-            if node.entity_type() != Some(EntityType::GlobalPackage) {
-                continue;
-            }
-            for (partition, entries) in partitions {
-                if !(MAIN_FIELDS_PARTITION + 1..=PACKAGE_AUTH_TEMPLATE_PARTITION)
-                    .contains(&partition.0)
-                {
-                    continue;
-                }
-                for (key, change) in entries {
-                    let wanted = match change {
-                        SubstateChangeAction::Create { .. } => created,
-                        SubstateChangeAction::Update { .. } => !created,
-                        SubstateChangeAction::Delete { .. } => false,
-                    };
-                    let SubstateKey::Map(key) = key else {
-                        continue;
-                    };
-                    if !wanted {
-                        continue;
-                    }
-                    let at = match out.iter().position(|(n, _)| n == node) {
-                        Some(at) => at,
-                        None => {
-                            out.push((*node, Vec::new()));
-                            out.len() - 1
-                        }
-                    };
-                    if let Some((_, keys)) = out.get_mut(at)
-                        && !keys.contains(key)
-                    {
-                        keys.push(key.clone());
-                    }
-                }
-            }
+    let mut out: IndexMap<NodeId, Vec<Vec<u8>>> = index_map_new();
+    let partitions = MAIN_FIELDS_PARTITION + 1..=PACKAGE_AUTH_TEMPLATE_PARTITION;
+    for (node, key, pass) in package_entries(receipt, partitions) {
+        if pass == Pass::Deleted {
+            continue;
+        }
+        let keys = out.entry(*node).or_default();
+        if !keys.contains(key) {
+            keys.push(key.clone());
         }
     }
-    out
+    out.into_iter().collect()
 }
 
 #[cfg(test)]

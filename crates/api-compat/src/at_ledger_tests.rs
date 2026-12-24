@@ -1,4 +1,5 @@
 use super::*;
+use radixd_index_store::Table;
 
 const TIP: u64 = 30;
 

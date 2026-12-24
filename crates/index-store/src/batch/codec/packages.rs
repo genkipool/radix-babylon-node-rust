@@ -35,14 +35,13 @@ pub fn blueprint_type_value(schema: &[u8; 32], type_id: &[u8]) -> Vec<u8> {
 /// A `BlueprintType` value back into (schema hash, type id); `None` when malformed.
 #[must_use]
 pub fn decode_blueprint_type(value: &[u8]) -> Option<([u8; 32], &[u8])> {
-    let (schema, type_id) = value.split_first_chunk::<32>()?;
-    Some((*schema, type_id))
+    super::head(value)
 }
 
 /// A `Schema` key: the node holding the schema ‖ the schema's hash.
 #[must_use]
 pub fn schema_row_key(node: &[u8], hash: &[u8; 32]) -> Vec<u8> {
-    [node, hash].concat()
+    super::node_entry_key(node, hash)
 }
 
 /// A `PackageCodeTouch` value: the code's hash ‖ 1 when the write deleted it.

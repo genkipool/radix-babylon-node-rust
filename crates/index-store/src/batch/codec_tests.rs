@@ -167,3 +167,20 @@ fn malformed_sightings_decode_to_none() {
     assert_eq!(decode_nf_entry(&[0; 12]), None);
     assert_eq!(decode_nf_entry(&[0; 14]), None);
 }
+
+#[test]
+fn a_node_entry_key_and_a_versioned_key_come_apart_where_they_were_joined() {
+    let (node, key) = ([3u8; 30], [5u8, 6]);
+    let entry = node_entry_key(&node, &key);
+    assert_eq!(decode_node_entry_key(&entry), Some((node, &key[..])));
+    assert_eq!(decode_node_entry_key(&node), Some((node, &[][..])));
+    assert_eq!(decode_node_entry_key(&node[1..]), None);
+    let row = map_entry_key(&node, &key, 9);
+    assert_eq!(split_versioned_key(&row), Some((&entry[..], 9)));
+    assert_eq!(split_versioned_key(&version_key(9)), Some((&[][..], 9)));
+    assert_eq!(split_versioned_key(&[0; 7]), None);
+    assert_eq!(version_key(258), [0, 0, 0, 0, 0, 0, 1, 2]);
+    assert_eq!(decode_version_key(&version_key(258)), Some(258));
+    assert_eq!(decode_version_key(&[0; 7]), None);
+    assert_eq!(decode_version_key(&[0; 9]), None);
+}

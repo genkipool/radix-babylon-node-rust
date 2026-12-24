@@ -15,7 +15,7 @@ use sbor::define_single_versioned;
 
 mod ancestry;
 mod facts;
-pub use ancestry::{ancestry_rows, balance_changed_in, epoch_start_roots};
+pub use ancestry::{ancestry_rows, epoch_start_roots};
 use facts::map_key;
 pub use facts::vault_fact;
 

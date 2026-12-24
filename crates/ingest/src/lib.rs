@@ -20,6 +20,7 @@ mod package_code;
 mod partition;
 mod substates;
 mod supply;
+mod versioned;
 
 pub use account_rules::{
     AUTHORIZED_DEPOSITORS_PARTITION, RESOURCE_PREFERENCES_PARTITION, account_rule_writes,
@@ -35,13 +36,11 @@ pub use balances::{
 };
 pub use entity_changes::{ChangeError, EntityChanges, FeeKind, entity_changes};
 pub use lockers::{
-    ACCOUNT_CLAIMS_PARTITION, LockerClaim, locker_claim, locker_claims, owned_node,
-    referenced_node, vault_balance_writes,
+    ACCOUNT_CLAIMS_PARTITION, LockerClaim, locker_claim, locker_claims, owned_node, referenced_node,
 };
 pub use map_writes::MapWrite;
 pub use metadata::{
-    METADATA_PARTITION, global_entities_created, metadata_entry, metadata_key_name,
-    metadata_writes, unversioned,
+    METADATA_PARTITION, global_entities_created, metadata_entry, metadata_key_name, metadata_writes,
 };
 pub use nf_changes::{
     NonFungibleChange, VaultIdChange, burned_ids, is_burned_entry, minted_ids,
@@ -58,6 +57,7 @@ pub use package_code::{
     CodeTouch, OriginalCode, PACKAGE_ORIGINAL_CODE_PARTITION, code_hash_of_key, code_touches,
     original_code, original_codes, vm_type_name,
 };
+pub use partition::{vault_balance_writes, vault_balance_written};
 pub use substates::{
     MAIN_FIELDS_PARTITION, OWNER_ROLE_PARTITION, PACKAGE_AUTH_TEMPLATE_PARTITION,
     PACKAGE_VM_TYPE_PARTITION, ROLE_RULES_PARTITION, ROYALTY_CONFIG_PARTITION,
@@ -65,6 +65,7 @@ pub use substates::{
     substate_key_bytes, substate_writes,
 };
 pub use supply::{Supply, SupplyError, supply_changes, token_string};
+pub use versioned::{decode_versioned, unversion, unversioned};
 
 /// The event a fungible vault emits when it pays a fee at finalization (radix-engine
 /// `blueprints/resource/events/fungible_vault.rs`), mirrored so it decodes the same.

@@ -50,8 +50,8 @@ fn a_window_keeps_the_round_of_every_version_inside_it() {
         [10u64.to_be_bytes().to_vec(), 20u64.to_be_bytes().to_vec()]
     );
     prune(&store, keys, 50);
-    assert_eq!(round_at(&store, 35).unwrap(), Some(round(30)));
-    assert_eq!(round_at(&store, 50).unwrap(), Some(round(40)));
+    assert_eq!(round_at(&store, 35).unwrap(), Some((30, round(30))));
+    assert_eq!(round_at(&store, 50).unwrap(), Some((40, round(40))));
     assert_eq!(rounds_known_from(&store).unwrap(), Some(30));
     // Nothing more to prune at the same cursor.
     assert!(

@@ -124,19 +124,14 @@ pub(super) fn resolve_at(api: &ApiState, at: Option<At>) -> Result<Option<u64>, 
     let Some(at) = at else {
         return Ok(None);
     };
-    let tip = match api.store.cursor() {
-        Ok(Some(tip)) => tip,
-        Ok(None) => return Err(not_synced()),
-        Err(e) => return Err(unread(e)),
-    };
+    let cursor = api.store.cursor().map_err(unread)?;
+    let tip = cursor.ok_or_else(not_synced)?;
     match at_ledger::resolve(&api.store, at, tip) {
         Ok(version) => Ok(Some(version)),
         Err(Unresolved::Gateway(text)) => Err(other_error(text)),
         Err(Unresolved::BeforeHistory(text)) => Err(invalid(one("AtLedgerState", text))),
         Err(Unresolved::NoRounds) => Err(not_synced()),
-        Err(Unresolved::Store(_) | Unresolved::BadRound) => {
-            Err(internal("the index's rounds do not read"))
-        }
+        Err(Unresolved::Unread) => Err(internal("the index's rounds do not read")),
     }
 }
 

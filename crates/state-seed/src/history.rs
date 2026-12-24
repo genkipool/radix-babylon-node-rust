@@ -2,15 +2,16 @@ use std::collections::BTreeMap;
 
 use radix_common::prelude::NodeId;
 use radixd_index_store::{
-    PLACE_UNKNOWN, Store, Table, decode_entity_vault, decode_first_seen, decode_vault_balance,
-    entity_vault_value, first_seen_order_key, versioned_key,
+    PLACE_UNKNOWN, Store, Table, decode_entity_vault, decode_entity_vault_key, decode_first_seen,
+    decode_node_entry_key, decode_vault_balance, entity_vault_value, first_seen_order_key,
+    u64_value, versioned_key,
 };
-use radixd_ingest::{storage_order_place, vault_creation_order};
+use radixd_ingest::{storage_order_place, vault_balance_written, vault_creation_order};
 
 use crate::chunked::{Chunked, pieces};
 use crate::node_db::NodeDb;
-use crate::rules::{SeedError, balance_changed_in};
-use crate::{SeedFailure, SeedReport, decoded_receipt};
+use crate::rules::SeedError;
+use crate::{SeedFailure, SeedReport, decode_stored, decoded_receipt};
 
 use crate::pending::{Pending, Spill};
 
@@ -24,11 +25,10 @@ pub(super) fn write_mint_order(store: &Store) -> Result<(), SeedFailure> {
         for (key, value) in piece? {
             let (version, place) = decode_first_seen(&value)
                 .ok_or_else(|| SeedFailure::NodeLayout("a malformed nf_mint value".into()))?;
-            let (resource, id) = key
-                .split_first_chunk::<30>()
+            let (resource, id) = decode_node_entry_key(&key)
                 .ok_or_else(|| SeedFailure::NodeLayout("an nf_mint key too short".into()))?;
-            if current.as_ref() != Some(resource)
-                && let Some(done) = current.replace(*resource)
+            if current != Some(resource)
+                && let Some(done) = current.replace(resource)
             {
                 push_mint_order(&done, &mut mints, &mut out)?;
             }
@@ -67,7 +67,7 @@ fn push_mint_order(
                 storage_order_place(place, PLACE_UNKNOWN, &id),
                 &id,
             ),
-            count.to_be_bytes().to_vec(),
+            u64_value(count),
         ))?;
     }
     Ok(())
@@ -126,8 +126,7 @@ pub(super) fn scan_for_changes(
     };
     let mut read = 0;
     node.receipts_back(top, |version, bytes| {
-        let receipt = radixd_ledger_types::decode_receipt(bytes)
-            .map_err(|e| SeedFailure::Rule(SeedError::Receipt(format!("{version}: {e:?}"))))?;
+        let receipt = decode_stored(version, bytes)?;
         read += 1;
         for vault in receipt
             .state_changes
@@ -139,7 +138,7 @@ pub(super) fn scan_for_changes(
                 continue;
             };
             if rewrite > version
-                && balance_changed_in(&receipt, vault)
+                && vault_balance_written(&receipt, vault)
                 && let Some((_, attos)) = pending.remove(vault.as_bytes())?
             {
                 found(*vault, (version, attos))?;
@@ -164,10 +163,8 @@ pub(super) fn fill_creation_order(
         for (key, value) in piece {
             let (created, _) = decode_entity_vault(&value)
                 .ok_or_else(|| SeedFailure::NodeLayout("a malformed entity_vault value".into()))?;
-            let vault = key
-                .get(2 * NodeId::LENGTH..)
-                .and_then(|b| b.try_into().ok())
-                .map(NodeId)
+            let vault = decode_entity_vault_key(&key)
+                .map(|(_, _, vault)| NodeId(vault))
                 .ok_or_else(|| {
                     SeedFailure::NodeLayout("an entity_vault key is not 3 node ids".into())
                 })?;

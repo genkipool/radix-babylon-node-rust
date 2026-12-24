@@ -5,7 +5,9 @@
 use std::sync::Arc;
 
 use radix_common::prelude::*;
-use radixd_index_store::{Applied, Batch, Store, StoreError, Table};
+use radixd_index_store::{
+    Applied, Batch, Store, StoreError, Table, decode_version_key, version_key,
+};
 use radixd_ingest::Ancestry;
 use radixd_ledger_source::Transaction;
 use radixd_ledger_types::{
@@ -17,16 +19,29 @@ use crate::{IndexError, store_backed_ancestry, stretch_batch};
 
 const EPOCH_START: &[u8] = b"epoch_start";
 
-/// The round the ledger stood in at `version` (the last round update at or before it), as
-/// far back as the index has taken round updates: `None` before the first one.
+/// The round the ledger stood in at `version` (the last round update at or before it), with the
+/// version it starts at, as far back as the index has taken round updates: `None` before the
+/// first one.
 ///
 /// # Errors
 /// The store's, or a malformed row.
-pub fn round_at(store: &Store, version: u64) -> Result<Option<RoundInfo>, PipelineError> {
+pub fn round_at(store: &Store, version: u64) -> Result<Option<(u64, RoundInfo)>, PipelineError> {
     store
-        .last_at_or_before(Table::Round, &version.to_be_bytes())
+        .last_at_or_before(Table::Round, &version_key(version))
         .map_err(PipelineError::Store)?
-        .map(|(_, row)| RoundInfo::from_bytes(&row).ok_or(PipelineError::BadCheckpoint))
+        .map(read_round)
+        .transpose()
+}
+
+/// The first round the index knows, with the version it starts at; `None` before any.
+///
+/// # Errors
+/// The store's, or a malformed row.
+pub fn first_round(store: &Store) -> Result<Option<(u64, RoundInfo)>, PipelineError> {
+    store
+        .first_at_or_after(Table::Round, &version_key(0))
+        .map_err(PipelineError::Store)?
+        .map(read_round)
         .transpose()
 }
 
@@ -35,16 +50,7 @@ pub fn round_at(store: &Store, version: u64) -> Result<Option<RoundInfo>, Pipeli
 /// # Errors
 /// The store's, or a malformed row.
 pub fn rounds_known_from(store: &Store) -> Result<Option<u64>, PipelineError> {
-    store
-        .first_at_or_after(Table::Round, &0u64.to_be_bytes())
-        .map_err(PipelineError::Store)?
-        .map(|(key, _)| {
-            key.as_slice()
-                .try_into()
-                .map(u64::from_be_bytes)
-                .map_err(|_| PipelineError::BadCheckpoint)
-        })
-        .transpose()
+    Ok(first_round(store)?.map(|(start, _)| start))
 }
 
 /// The round the index stands in: the round at its cursor.
@@ -53,13 +59,20 @@ pub fn rounds_known_from(store: &Store) -> Result<Option<u64>, PipelineError> {
 /// The store's, or a malformed row.
 pub fn ledger_round(store: &Store) -> Result<Option<RoundInfo>, PipelineError> {
     match store.cursor().map_err(PipelineError::Store)? {
-        Some(cursor) => round_at(store, cursor),
+        Some(cursor) => Ok(round_at(store, cursor)?.map(|(_, round)| round)),
         None => Ok(None),
     }
 }
 
 pub(crate) fn round_row(version: u64, round: &RoundInfo) -> (Vec<u8>, Vec<u8>) {
-    (version.to_be_bytes().to_vec(), round.to_bytes().to_vec())
+    (version_key(version), round.to_bytes().to_vec())
+}
+
+/// A [`round_row`] back into the version the round starts at and the round.
+fn read_round((key, row): (Vec<u8>, Vec<u8>)) -> Result<(u64, RoundInfo), PipelineError> {
+    decode_version_key(&key)
+        .zip(RoundInfo::from_bytes(&row))
+        .ok_or(PipelineError::BadCheckpoint)
 }
 
 /// Why a page could not be taken. After any of them, drop the pipeline and open it again.
