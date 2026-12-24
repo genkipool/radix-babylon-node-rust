@@ -6,7 +6,7 @@
 use std::path::Path;
 
 use radix_common::prelude::*;
-use radixd_index_store::{Store, Table, decode_vault_balance};
+use radixd_index_store::{Rows, Store, Table, decode_vault_balance};
 use radixd_ledger_types::{SubstateChangeAction, decode_receipt};
 use radixd_state_seed::node_db::NodeDb;
 

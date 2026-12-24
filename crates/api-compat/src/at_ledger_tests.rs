@@ -1,4 +1,5 @@
 use super::*;
+use radixd_index_store::Store;
 use radixd_index_store::Table;
 
 const TIP: u64 = 30;
@@ -41,10 +42,10 @@ fn gateway(text: &str) -> Result<u64, Unresolved> {
 fn a_state_version_is_itself_up_to_the_tip() {
     let dir = tempfile::tempdir().unwrap();
     let store = store(dir.path());
-    assert_eq!(resolve(&store, At::Version(1), TIP), Ok(1));
-    assert_eq!(resolve(&store, At::Version(TIP), TIP), Ok(TIP));
+    assert_eq!(resolve(&store.view(), At::Version(1), TIP), Ok(1));
+    assert_eq!(resolve(&store.view(), At::Version(TIP), TIP), Ok(TIP));
     assert_eq!(
-        resolve(&store, At::Version(TIP + 1), TIP),
+        resolve(&store.view(), At::Version(TIP + 1), TIP),
         gateway("State version is beyond the end of the known ledger")
     );
 }
@@ -53,7 +54,7 @@ fn a_state_version_is_itself_up_to_the_tip() {
 fn a_timestamp_names_the_last_version_of_the_last_round_at_or_before_it() {
     let dir = tempfile::tempdir().unwrap();
     let store = store(dir.path());
-    let at = |ms| resolve(&store, At::Timestamp(ms), TIP);
+    let at = |ms| resolve(&store.view(), At::Timestamp(ms), TIP);
     assert_eq!(at(1000), Ok(12));
     assert_eq!(at(1999), Ok(12));
     // Two rounds share 2000: the later one's last version, as the Gateway's ORDER BY
@@ -72,7 +73,11 @@ fn a_timestamp_agrees_with_a_scan_of_every_version() {
     let round_ms = |v: u64| ROUNDS.iter().rev().find(|r| r.0 <= v).map(|r| r.3).unwrap();
     for ms in 1000..=3100 {
         let scanned = (10..=TIP).filter(|&v| round_ms(v) <= ms).max().unwrap();
-        assert_eq!(resolve(&store, At::Timestamp(ms), TIP), Ok(scanned), "{ms}");
+        assert_eq!(
+            resolve(&store.view(), At::Timestamp(ms), TIP),
+            Ok(scanned),
+            "{ms}"
+        );
     }
 }
 
@@ -80,7 +85,7 @@ fn a_timestamp_agrees_with_a_scan_of_every_version() {
 fn an_epoch_and_round_names_the_round_s_first_version() {
     let dir = tempfile::tempdir().unwrap();
     let store = store(dir.path());
-    let at = |e, r| resolve(&store, At::EpochRound(e, r), TIP);
+    let at = |e, r| resolve(&store.view(), At::EpochRound(e, r), TIP);
     assert_eq!(at(5, 1), Ok(10));
     assert_eq!(at(5, 2), Ok(13));
     assert_eq!(at(5, 4), Ok(20));
@@ -100,7 +105,7 @@ fn an_epoch_and_round_names_the_round_s_first_version() {
 fn an_epoch_names_its_first_version() {
     let dir = tempfile::tempdir().unwrap();
     let store = store(dir.path());
-    let at = |e| resolve(&store, At::Epoch(e), TIP);
+    let at = |e| resolve(&store.view(), At::Epoch(e), TIP);
     assert_eq!(at(6), Ok(25));
     assert_eq!(
         at(7),
@@ -114,10 +119,13 @@ fn an_epoch_names_its_first_version() {
 fn without_rounds_nothing_but_a_version_resolves() {
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(dir.path(), true).unwrap();
-    assert_eq!(resolve(&store, At::Version(3), 5), Ok(3));
+    assert_eq!(resolve(&store.view(), At::Version(3), 5), Ok(3));
     assert_eq!(
-        resolve(&store, At::Timestamp(1), 5),
+        resolve(&store.view(), At::Timestamp(1), 5),
         Err(Unresolved::NoRounds)
     );
-    assert_eq!(resolve(&store, At::Epoch(1), 5), Err(Unresolved::NoRounds));
+    assert_eq!(
+        resolve(&store.view(), At::Epoch(1), 5),
+        Err(Unresolved::NoRounds)
+    );
 }

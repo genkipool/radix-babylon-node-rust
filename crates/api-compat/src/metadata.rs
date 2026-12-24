@@ -23,7 +23,7 @@ use radix_common::crypto::{Ed25519PublicKeyHash, PublicKeyHash, Secp256k1PublicK
 use radix_common::data::scrypto::scrypto_encode;
 use radix_common::prelude::{EntityType, NodeId, NonFungibleLocalId};
 use radix_engine_interface::object_modules::metadata::MetadataValue;
-use radixd_index_store::{Store, Table, decode_u64_value};
+use radixd_index_store::{Rows, Table, View, decode_u64_value};
 use radixd_ingest::metadata_key_name;
 
 use crate::kv::{DEFINITIONS_READ_LIMIT, count_in, definitions_page};
@@ -61,7 +61,7 @@ fn is_pre_allocated(entity: &NodeId) -> bool {
 ///
 /// # Errors
 /// The store's, or a malformed `global_entity` row.
-pub(crate) fn lookup(store: &Store, entity: &NodeId, at: u64) -> Result<Lookup, DataError> {
+pub(crate) fn lookup(store: &View<'_>, entity: &NodeId, at: u64) -> Result<Lookup, DataError> {
     let exists = if entity.is_global() {
         match store.lookup(Table::GlobalEntity, entity.as_bytes())? {
             Some(row) => {
@@ -87,7 +87,7 @@ pub(crate) fn lookup(store: &Store, entity: &NodeId, at: u64) -> Result<Lookup, 
 /// # Errors
 /// [`DataError`] (a stored value that is not a metadata value among them).
 pub(crate) fn metadata_page(
-    store: &Store,
+    store: &View<'_>,
     enc: &AddressBech32Encoder,
     entity: &NodeId,
     at: u64,
@@ -98,7 +98,7 @@ pub(crate) fn metadata_page(
 
 /// [`metadata_page`], reading at most `read_limit` key definitions.
 fn metadata_page_reading(
-    store: &Store,
+    store: &View<'_>,
     enc: &AddressBech32Encoder,
     entity: &NodeId,
     at: u64,

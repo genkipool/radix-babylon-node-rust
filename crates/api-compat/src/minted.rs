@@ -15,7 +15,7 @@ use radix_common::data::scrypto::scrypto_decode;
 use radix_common::prelude::NonFungibleLocalId;
 use radix_common::types::NodeId;
 use radixd_index_store::{
-    Store, Table, decode_first_seen_order_key, decode_u64_value, versioned_key,
+    Rows, Table, View, decode_first_seen_order_key, decode_u64_value, versioned_key,
 };
 
 use crate::fungibles::FungiblesError;
@@ -28,7 +28,7 @@ const CURSOR_HEAD: usize = 12;
 /// # Errors
 /// The store's, or a malformed row.
 pub(crate) fn minted_count(
-    store: &Store,
+    store: &View<'_>,
     resource: &NodeId,
     version: u64,
 ) -> Result<u64, FungiblesError> {
@@ -46,7 +46,7 @@ pub(crate) fn minted_count(
 /// # Errors
 /// The store's.
 pub(crate) fn minted_page(
-    store: &Store,
+    store: &View<'_>,
     resource: &NodeId,
     version: u64,
     (cursor, limit): (Option<&str>, usize),

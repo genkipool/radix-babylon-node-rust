@@ -29,9 +29,9 @@ pub(super) async fn fungibles(State(api): State<Arc<ApiState>>, body: Bytes) -> 
     let per_vault = parse_level(&value);
     let explicit = details::parse_explicit(&value)?;
     let (cursor, at_version) = parse_paging(&value)?;
-    blocking(move || -> Answer {
+    blocking(api, move |api| -> Answer {
         let (state, rows) = read_entity(
-            &api,
+            api,
             (&owner, &[(&owner, &address)]),
             at_version,
             (EntityType::InternalFungibleVault, false),
@@ -45,7 +45,7 @@ pub(super) async fn fungibles(State(api): State<Arc<ApiState>>, body: Bytes) -> 
         let enc = api.encoder();
         let at = state.state_version;
         let page = page_from_rows(rows, &enc, state, &request).map_err(unread)?;
-        Ok(page_with_metadata(&api, &enc, page, explicit.as_ref(), at))
+        Ok(page_with_metadata(api, &enc, page, explicit.as_ref(), at))
     })
     .await
 }
@@ -57,9 +57,9 @@ pub(super) async fn non_fungibles(State(api): State<Arc<ApiState>>, body: Bytes)
     let explicit = details::parse_explicit(&value)?;
     let include_ids = details::opt_in(&value, "non_fungible_include_nfids");
     let (cursor, at_version) = parse_paging(&value)?;
-    blocking(move || -> Answer {
+    blocking(api, move |api| -> Answer {
         let (state, rows) = read_entity(
-            &api,
+            api,
             (&owner, &[(&owner, &address)]),
             at_version,
             (
@@ -76,7 +76,7 @@ pub(super) async fn non_fungibles(State(api): State<Arc<ApiState>>, body: Bytes)
         let enc = api.encoder();
         let at = state.state_version;
         let page = non_fungibles_page(&api.store, rows, &enc, state, &request).map_err(unread)?;
-        Ok(page_with_metadata(&api, &enc, page, explicit.as_ref(), at))
+        Ok(page_with_metadata(api, &enc, page, explicit.as_ref(), at))
     })
     .await
 }
@@ -103,9 +103,9 @@ pub(super) async fn non_fungible_vaults(State(api): State<Arc<ApiState>>, body: 
         parse_owner_and_nf_resource(&value, &api)?;
     let include_ids = details::opt_in(&value, "non_fungible_include_nfids");
     let (cursor, at_version) = parse_paging(&value)?;
-    blocking(move || -> Answer {
+    blocking(api, move |api| -> Answer {
         let (state, rows) = read_entity(
-            &api,
+            api,
             (
                 &owner,
                 &[(&owner, &address), (&resource, &resource_address)],
@@ -150,7 +150,7 @@ pub(super) async fn non_fungible_ids(State(api): State<Arc<ApiState>>, body: Byt
     }
     let limit = parse_limit(&value);
     let (cursor, at_version) = parse_paging(&value)?;
-    blocking(move || -> Answer {
+    blocking(api, move |api| -> Answer {
         // The Gateway reads the vault's ids whoever holds it, whatever `address` and
         // `resource_address` say (it echoes them): read the entity that holds it.
         let holder = match holder(&api.store, &vault) {
@@ -158,7 +158,7 @@ pub(super) async fn non_fungible_ids(State(api): State<Arc<ApiState>>, body: Byt
             Err(e) => return Err(unread(e)),
         };
         let (state, rows) = read_entity(
-            &api,
+            api,
             (&holder, &[]),
             at_version,
             (EntityType::InternalNonFungibleVault, true),
@@ -190,9 +190,9 @@ pub(super) async fn fungible_vaults(State(api): State<Arc<ApiState>>, body: Byte
         &api,
     )?;
     let (cursor, at_version) = parse_paging(&value)?;
-    blocking(move || -> Answer {
+    blocking(api, move |api| -> Answer {
         let (state, rows) = read_entity(
-            &api,
+            api,
             (
                 &owner,
                 &[(&owner, &address), (&resource, &resource_address)],

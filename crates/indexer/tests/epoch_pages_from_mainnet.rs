@@ -17,7 +17,7 @@ use radix_common::address::{AddressBech32Decoder, AddressBech32Encoder};
 use radix_common::crypto::Hash;
 use radix_common::network::NetworkDefinition;
 use radix_common::types::NodeId;
-use radixd_index_store::{Applied, Store, Table};
+use radixd_index_store::{Applied, Rows, Store, Table};
 use radixd_indexer::{Pipeline, restore_ancestry, round_at, seed_end, stretch_batch};
 use radixd_ledger_source::Transaction;
 use radixd_ledger_types::{LedgerHashes, RoundInfo, round_update};
@@ -172,7 +172,7 @@ fn from_a_seed_s_end_the_pipeline_crosses_real_epoch_changes_and_survives_a_rest
             rounds += 1;
         }
         assert_eq!(
-            round_at(&continuous, t.state_version)
+            round_at(&*continuous, t.state_version)
                 .unwrap()
                 .map(|(_, round)| round),
             last,

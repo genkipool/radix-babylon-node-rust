@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, reason = "test")]
 
-use radixd_index_store::{Store, Table};
+use radixd_index_store::{Rows, Store, Table};
 
 use super::{Budget, Pending, PendingTag, Spill};
 use crate::SeedFailure;

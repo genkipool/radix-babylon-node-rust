@@ -3,7 +3,7 @@
 
 use radix_common::data::scrypto::{ScryptoDecode, ScryptoValue, scrypto_decode, scrypto_encode};
 use radix_common::prelude::NodeId;
-use radixd_index_store::{Store, Table, decode_substate_key, substate_prefix};
+use radixd_index_store::{Rows, Table, View, decode_substate_key, substate_prefix};
 use radixd_ingest::{decode_versioned, entry_parts, unversion};
 
 use crate::nf_data::DataError;
@@ -14,7 +14,7 @@ use crate::nf_data::DataError;
 /// # Errors
 /// [`DataError`]: the store's, or a malformed row key.
 pub(crate) fn substate_at(
-    store: &Store,
+    store: &View<'_>,
     node: &NodeId,
     partition: u8,
     key: &[u8],
@@ -40,7 +40,7 @@ pub(crate) type DatedEntry = (Vec<u8>, u64, Vec<u8>);
 /// # Errors
 /// [`DataError`]: the store's, or a malformed row key.
 pub(crate) fn map_at(
-    store: &Store,
+    store: &View<'_>,
     node: &NodeId,
     partition: u8,
     at: u64,
@@ -53,7 +53,7 @@ pub(crate) fn map_at(
 
 /// [`map_at`] with the version of each key's last write.
 pub(crate) fn dated_map_at(
-    store: &Store,
+    store: &View<'_>,
     node: &NodeId,
     partition: u8,
     at: u64,

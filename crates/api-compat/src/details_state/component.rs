@@ -13,7 +13,7 @@ use radix_common::prelude::NodeId;
 use radix_common::types::RoyaltyAmount;
 use radix_engine_interface::api::AttachedModuleId;
 use radix_engine_interface::types::{ObjectInfo, ObjectType};
-use radixd_index_store::Store;
+use radixd_index_store::View;
 use serde_json::{Value, json};
 
 use super::state_json::{native_state, scrypto_state};
@@ -40,7 +40,7 @@ const NATIVE_PACKAGES: [radix_common::types::PackageAddress; 13] = [
 ];
 
 pub(super) fn component_details(
-    store: &Store,
+    store: &View<'_>,
     enc: &AddressBech32Encoder,
     node: &NodeId,
     info: &ObjectInfo,

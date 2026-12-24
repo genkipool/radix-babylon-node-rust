@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use radix_common::crypto::Hash;
 use radix_common::network::NetworkDefinition;
-use radixd_index_store::Store;
+use radixd_index_store::{Rows, Store};
 use radixd_ingest::Ancestry;
 use radixd_ledger_types::{LedgerHashes, RoundInfo};
 use serde_json::Value;

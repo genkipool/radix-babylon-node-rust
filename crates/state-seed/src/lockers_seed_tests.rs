@@ -1,7 +1,9 @@
 #![allow(clippy::unwrap_used, reason = "test")]
 
 use radix_common::prelude::*;
-use radixd_index_store::{Store, Table, first_seen_value, kv_entry_value, vault_balance_value};
+use radixd_index_store::{
+    Rows, Store, Table, first_seen_value, kv_entry_value, vault_balance_value,
+};
 use radixd_ingest::LockerClaim;
 
 use super::{claim_rows, write_lockers};

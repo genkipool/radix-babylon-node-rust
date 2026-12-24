@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
 
 use radix_common::prelude::{EntityType, NodeId};
-use radixd_index_store::{Store, Table, decode_substate_key, package_touch_key};
+use radixd_index_store::{Rows, Store, Table, decode_substate_key, package_touch_key};
 use radixd_ingest::{MAIN_FIELDS_PARTITION, PACKAGE_AUTH_TEMPLATE_PARTITION, blueprint_touches};
 use radixd_ledger_types::LedgerTransactionReceipt;
 

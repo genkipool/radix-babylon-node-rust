@@ -1,4 +1,5 @@
 use super::*;
+use radixd_index_store::Rows;
 
 /// The badge's #9 location after a seed whose tombstone leaf is at version 2.
 fn seeded_burn(history: &History) -> (Option<Vec<u8>>, radixd_state_seed::SeedReport) {

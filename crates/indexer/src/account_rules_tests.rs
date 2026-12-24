@@ -3,7 +3,7 @@
 use radix_common::prelude::*;
 use radix_engine_interface::blueprints::account::ResourcePreference;
 use radixd_index_store::{
-    Store, Table, decode_first_seen, decode_first_seen_order_key, decode_kv_entry,
+    Rows, Store, Table, decode_first_seen, decode_first_seen_order_key, decode_kv_entry,
 };
 use radixd_ingest::{AUTHORIZED_DEPOSITORS_PARTITION, Ancestry, RESOURCE_PREFERENCES_PARTITION};
 use radixd_ledger_types::SubstateChangeAction::{Create, Delete, Update};

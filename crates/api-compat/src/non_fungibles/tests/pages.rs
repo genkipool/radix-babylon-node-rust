@@ -36,7 +36,7 @@ fn held_ids_page_newest_first_past_left_ones_and_the_cursor_walks_them_all_once(
     let mut from = None;
     let mut pages = 0;
     loop {
-        let (ids, next) = held_ids(&store, &vault, from, 100).unwrap();
+        let (ids, next) = held_ids(&store.view(), &vault, from, 100).unwrap();
         pages += 1;
         assert!(ids.len() <= 100);
         seen.extend(ids);
@@ -82,8 +82,14 @@ fn global_items_count_ids_and_vault_items_carry_them_when_asked() {
         include_ids,
         cursor: None,
     };
-    let global =
-        non_fungibles_page(&store, rows.clone(), &enc(), state(), &request(false, true)).unwrap();
+    let global = non_fungibles_page(
+        &store.view(),
+        rows.clone(),
+        &enc(),
+        state(),
+        &request(false, true),
+    )
+    .unwrap();
     let NonFungibleItem::Global {
         amount,
         last_updated_at_state_version,
@@ -94,7 +100,14 @@ fn global_items_count_ids_and_vault_items_carry_them_when_asked() {
     };
     assert_eq!((*amount, *last_updated_at_state_version), (2, 8));
     let per_vault = serde_json::to_value(
-        non_fungibles_page(&store, rows.clone(), &enc(), state(), &request(true, true)).unwrap(),
+        non_fungibles_page(
+            &store.view(),
+            rows.clone(),
+            &enc(),
+            state(),
+            &request(true, true),
+        )
+        .unwrap(),
     )
     .unwrap();
     let vaults = &per_vault["items"][0]["vaults"]["items"];
@@ -105,7 +118,7 @@ fn global_items_count_ids_and_vault_items_carry_them_when_asked() {
     assert_eq!(vaults[1]["items"], serde_json::json!(["#6#", "#1#"]));
     // Without the opt-in, no ids.
     let bare = serde_json::to_value(
-        non_fungibles_page(&store, rows, &enc(), state(), &request(true, false)).unwrap(),
+        non_fungibles_page(&store.view(), rows, &enc(), state(), &request(true, false)).unwrap(),
     )
     .unwrap();
     assert!(

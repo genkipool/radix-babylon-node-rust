@@ -9,7 +9,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use radixd_index_store::{Store, Table};
+use radixd_index_store::{Rows, Store, Table};
 use radixd_indexer::{Pipeline, round_at, rounds_known_from};
 use radixd_ledger_source::Transaction;
 
@@ -174,8 +174,8 @@ fn a_short_window_answers_every_read_it_allows_as_the_whole_history_does() {
         .collect();
     for &v in &versions {
         assert_eq!(
-            round_at(&cut, v).unwrap(),
-            round_at(&all, v).unwrap(),
+            round_at(&*cut, v).unwrap(),
+            round_at(&*all, v).unwrap(),
             "round at {v}"
         );
     }

@@ -84,7 +84,7 @@ fn page(
     cursor: Option<&str>,
     limit: usize,
 ) -> (u64, Vec<(String, u64)>, Option<String>) {
-    let (total, items, next) = keys_page(store, &enc(), kv, at, (cursor, limit)).unwrap();
+    let (total, items, next) = keys_page(&store.view(), &enc(), kv, at, (cursor, limit)).unwrap();
     let items = items
         .into_iter()
         .map(|i| (i.key.raw_hex, i.last_updated_at_state_version))
@@ -115,7 +115,7 @@ fn keys_come_newest_first_without_emptied_ones_with_the_count_then() {
     );
     // Before any write: no keys, count 0.
     assert_eq!(page(&store, &kv, 5, None, 100), (0, vec![], None));
-    let (_, items, _) = keys_page(&store, &enc(), &kv, 40, (None, 100)).unwrap();
+    let (_, items, _) = keys_page(&store.view(), &enc(), &kv, 40, (None, 100)).unwrap();
     assert_eq!(
         items[0].key.programmatic_json,
         json!({"kind": "U8", "value": "4"})
@@ -147,18 +147,19 @@ fn entries_come_once_each_in_the_order_asked_with_their_lock() {
     let dir = tempfile::tempdir().unwrap();
     let (store, kv) = store(dir.path());
     let asked: Vec<Vec<u8>> = [3, 1, 2, 3, 9].map(key).to_vec();
-    let got: Vec<(String, String, u64, bool)> = read_entries(&store, &enc(), &kv, &asked, 20)
-        .unwrap()
-        .into_iter()
-        .map(|e| {
-            (
-                e.key.raw_hex,
-                e.value.raw_hex,
-                e.last_updated_at_state_version,
-                e.is_locked,
-            )
-        })
-        .collect();
+    let got: Vec<(String, String, u64, bool)> =
+        read_entries(&store.view(), &enc(), &kv, &asked, 20)
+            .unwrap()
+            .into_iter()
+            .map(|e| {
+                (
+                    e.key.raw_hex,
+                    e.value.raw_hex,
+                    e.last_updated_at_state_version,
+                    e.is_locked,
+                )
+            })
+            .collect();
     let value = |v: u8| hex::encode(scrypto_encode(&v).unwrap());
     assert_eq!(
         got,
@@ -168,7 +169,7 @@ fn entries_come_once_each_in_the_order_asked_with_their_lock() {
         ]
     );
     // At 11: key 3 not written yet, key 2 still holding.
-    let at_11 = read_entries(&store, &enc(), &kv, &asked, 11).unwrap();
+    let at_11 = read_entries(&store.view(), &enc(), &kv, &asked, 11).unwrap();
     assert_eq!(
         at_11
             .iter()
@@ -182,15 +183,20 @@ fn entries_come_once_each_in_the_order_asked_with_their_lock() {
 fn a_store_is_known_by_its_types_and_counted_at_a_version() {
     let dir = tempfile::tempdir().unwrap();
     let (store, kv) = store(dir.path());
-    assert!(kv_known(&store, &kv).unwrap());
-    assert!(!kv_known(&store, &node(EntityType::InternalKeyValueStore, 4)).unwrap());
+    assert!(kv_known(&store.view(), &kv).unwrap());
+    assert!(!kv_known(&store.view(), &node(EntityType::InternalKeyValueStore, 4)).unwrap());
     let counts: Vec<u64> = [9, 10, 14, 15, 29, 30, 99]
-        .map(|at| count_at(&store, &kv, at).unwrap())
+        .map(|at| count_at(&store.view(), &kv, at).unwrap())
         .to_vec();
     assert_eq!(counts, [0, 2, 3, 2, 2, 3, 3]);
     // Another store's count is not this one's.
     assert_eq!(
-        count_at(&store, &node(EntityType::InternalKeyValueStore, 4), 99).unwrap(),
+        count_at(
+            &store.view(),
+            &node(EntityType::InternalKeyValueStore, 4),
+            99
+        )
+        .unwrap(),
         0
     );
 }
@@ -229,7 +235,7 @@ fn a_page_longer_than_one_index_read_holds_each_key_once() {
         );
     }
     store.commit(&rows).unwrap();
-    let (_, items, next) = keys_page(&store, &enc(), &kv, 1000, (None, 1000)).unwrap();
+    let (_, items, next) = keys_page(&store.view(), &enc(), &kv, 1000, (None, 1000)).unwrap();
     let versions: Vec<u64> = items
         .iter()
         .map(|i| i.last_updated_at_state_version)
@@ -244,7 +250,7 @@ fn the_read_limit_ends_a_page_with_a_cursor_past_the_last_key_read() {
     let (store, kv) = store(dir.path());
     let read = |cursor: Option<&str>, limit| {
         let (_, items, next) =
-            keys_page_reading(&store, &enc(), &kv, 20, (cursor, 100), limit).unwrap();
+            keys_page_reading(&store.view(), &enc(), &kv, 20, (cursor, 100), limit).unwrap();
         let items: Vec<String> = items.into_iter().map(|i| i.key.raw_hex).collect();
         (items, next)
     };

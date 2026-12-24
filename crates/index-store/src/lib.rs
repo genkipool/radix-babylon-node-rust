@@ -5,6 +5,8 @@
 #![warn(missing_docs)]
 
 mod batch;
+mod rows;
+mod seeker;
 mod store;
 
 pub use batch::{
@@ -22,4 +24,6 @@ pub use batch::{
     split_versioned_key, substate_key, substate_prefix, tx_fee_value, u64_value,
     vault_balance_value, version_key, versioned_key,
 };
-pub use store::{Applied, Row, Seeker, Store, StoreError};
+pub use rows::{Row, Rows, View};
+pub use seeker::Seeker;
+pub use store::{Applied, Store, StoreError};

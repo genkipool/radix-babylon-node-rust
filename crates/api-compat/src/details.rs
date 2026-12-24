@@ -24,7 +24,7 @@ use radix_common::prelude::{
 use radix_engine_interface::blueprints::resource::{
     AccessRule, BasicRequirement, CompositeRequirement, ResourceOrNonFungible,
 };
-use radixd_index_store::{Seeker, Store, Table};
+use radixd_index_store::{Rows, Seeker, Table, View};
 use radixd_indexer::stored_parent;
 use radixd_ingest::{Climb, climb};
 use serde_json::{Value, json};
@@ -40,7 +40,7 @@ use crate::nf_data::DataError;
 /// # Errors
 /// [`DataError`]: the store's, or a stored value that is not a metadata value.
 pub fn explicit_metadata(
-    store: &Store,
+    store: &View<'_>,
     enc: &AddressBech32Encoder,
     entity: &NodeId,
     keys: &[(String, Vec<u8>)],
@@ -92,7 +92,7 @@ pub fn explicit_metadata_with(
 /// # Errors
 /// [`DataError`]: the store's, or a malformed `parent` row.
 pub fn ancestors(
-    store: &Store,
+    store: &View<'_>,
     entity: &NodeId,
 ) -> Result<Option<(NodeId, NodeId, NodeId)>, DataError> {
     let (mut parent, mut owner) = (None, None);

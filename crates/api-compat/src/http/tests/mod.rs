@@ -32,6 +32,7 @@ mod reads;
 mod resources;
 mod rules;
 mod tip;
+mod while_following;
 
 pub(super) use radixd_ledger_types::test_support::test_node_be as node;
 
@@ -135,7 +136,7 @@ pub(super) fn with_server(store: Store, client: impl FnOnce(&str) + Send + 'stat
 const ROUND_MS: i64 = 1_765_234_567_890;
 
 fn with_server_at(
-    store: Store,
+    store: impl Into<Arc<Store>>,
     max_lag: Option<std::time::Duration>,
     now_ms: fn() -> i64,
     node_tip: Option<Arc<super::NodeTip>>,
@@ -161,13 +162,14 @@ fn with_server_on(
 }
 
 fn serve(
-    store: Store,
+    store: impl Into<Arc<Store>>,
     network: NetworkDefinition,
     max_lag: Option<std::time::Duration>,
     now_ms: fn() -> i64,
     node_tip: Option<Arc<super::NodeTip>>,
     client: impl FnOnce(&str) + Send + 'static,
 ) {
+    let store = store.into();
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -176,7 +178,7 @@ fn serve(
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let app = router(Arc::new(ApiState {
-            store: Arc::new(store),
+            store,
             network,
             max_lag,
             now_ms,

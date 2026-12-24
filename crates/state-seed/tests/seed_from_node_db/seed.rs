@@ -1,4 +1,5 @@
 use super::*;
+use radixd_index_store::Rows;
 
 #[test]
 fn a_seed_reads_a_fixed_view_and_the_pipeline_resumes_at_the_epoch_start() {

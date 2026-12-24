@@ -3,7 +3,7 @@
 use radix_common::prelude::*;
 use radix_engine_interface::object_modules::metadata::MetadataValue;
 use radixd_index_store::{
-    PLACE_UNKNOWN, Store, Table, decode_first_seen, decode_kv_entry, first_seen_order_key,
+    PLACE_UNKNOWN, Rows, Store, Table, decode_first_seen, decode_kv_entry, first_seen_order_key,
 };
 use radixd_ingest::{Ancestry, METADATA_PARTITION};
 use radixd_ledger_types::SubstateChangeAction::{Create, Delete, Update};

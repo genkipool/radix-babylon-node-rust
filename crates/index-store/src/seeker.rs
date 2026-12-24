@@ -1,26 +1,29 @@
 //! "The last row of a key at or before a version", for tables keyed prefix ‖ version (8,
 //! big-endian), with or without a tail after the version.
 
-use super::{Row, Seeker, Store, StoreError};
-use crate::Table;
+use rocksdb::DB;
 
-impl Store {
-    /// The last row of `prefix` at or before version `at`: (its version, its value). See
-    /// [`Seeker::last_versioned`].
-    ///
-    /// # Errors
-    /// RocksDB's.
-    pub fn last_versioned(
-        &self,
-        table: Table,
-        prefix: &[u8],
-        at: u64,
-    ) -> Result<Option<(u64, Vec<u8>)>, StoreError> {
-        self.seeker(table).last_versioned(prefix, at)
+use crate::{Row, StoreError};
+
+/// One table's reverse lookups over a single iterator: see [`crate::Rows::seeker`].
+pub struct Seeker<'a>(pub(crate) rocksdb::DBRawIteratorWithThreadMode<'a, DB>);
+
+impl std::fmt::Debug for Seeker<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Seeker")
     }
 }
 
 impl Seeker<'_> {
+    /// The row with the greatest key at or before `key`, if any: [`crate::Rows::last_at_or_before`].
+    ///
+    /// # Errors
+    /// RocksDB's.
+    pub fn last_at_or_before(&mut self, key: &[u8]) -> Result<Option<Row>, StoreError> {
+        self.0.seek_for_prev(key);
+        self.row()
+    }
+
     /// The last row whose key is `prefix` ‖ a version at or before `at` (8, big-endian) ‖ any
     /// tail: (that version, its value). Of rows at the same version, the one with the greatest
     /// tail. `None` when there is none, or when the row found is not `prefix` ‖ at least 8 bytes.
@@ -58,7 +61,7 @@ impl Seeker<'_> {
     }
 
     /// The row the iterator is at; `None` past either end.
-    pub(super) fn row(&self) -> Result<Option<Row>, StoreError> {
+    fn row(&self) -> Result<Option<Row>, StoreError> {
         match (self.0.key(), self.0.value()) {
             (Some(k), Some(v)) => Ok(Some((k.to_vec(), v.to_vec()))),
             _ => self.0.status().map(|()| None).map_err(StoreError::from),
@@ -80,5 +83,5 @@ fn versions_end(prefix: &[u8], at: u64) -> Option<Vec<u8>> {
 }
 
 #[cfg(test)]
-#[path = "store_versioned_tests.rs"]
+#[path = "seeker_tests.rs"]
 mod tests;

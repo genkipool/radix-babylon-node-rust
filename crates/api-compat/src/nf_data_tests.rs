@@ -117,7 +117,7 @@ fn ids_are_answered_latest_mint_first_with_their_data_as_it_stood() {
     let (store, nft) = store(dir.path());
     // Asked twice, in another spelling, or never minted: answered once, or not at all.
     let asked = ids(&["#1#", "#2#", "#3#", "#4#", "#1#", "#01#", "#9#"]);
-    let items = read_data(&store, &enc(), &nft, &asked, 40).unwrap();
+    let items = read_data(&store.view(), &enc(), &nft, &asked, 40).unwrap();
     assert_eq!(
         summary(&items),
         [
@@ -135,7 +135,14 @@ fn ids_are_answered_latest_mint_first_with_their_data_as_it_stood() {
             {"kind": "U8", "field_name": "level", "value": "5"}]})
     );
     // Earlier: #2 not burned yet, #1 not updated yet, #3 minted at the version itself.
-    let items = read_data(&store, &enc(), &nft, &ids(&["#1#", "#2#", "#3#"]), 20).unwrap();
+    let items = read_data(
+        &store.view(),
+        &enc(),
+        &nft,
+        &ids(&["#1#", "#2#", "#3#"]),
+        20,
+    )
+    .unwrap();
     assert_eq!(
         summary(&items),
         [
@@ -146,7 +153,7 @@ fn ids_are_answered_latest_mint_first_with_their_data_as_it_stood() {
     );
     // Before #1's mint: left out.
     assert_eq!(
-        read_data(&store, &enc(), &nft, &ids(&["#1#", "#3#"]), 9)
+        read_data(&store.view(), &enc(), &nft, &ids(&["#1#", "#3#"]), 9)
             .unwrap()
             .len(),
         0
@@ -160,12 +167,12 @@ fn an_id_whose_state_then_is_only_known_from_later_is_not_answered() {
     // #4's mint is unverified (it may be before 29); #5's data is only known from 30.
     for (asked, at) in [("#4#", 29), ("#5#", 29)] {
         assert!(matches!(
-            read_data(&store, &enc(), &nft, &ids(&[asked]), at),
+            read_data(&store.view(), &enc(), &nft, &ids(&[asked]), at),
             Err(DataError::Unknowable)
         ));
     }
     assert_eq!(
-        read_data(&store, &enc(), &nft, &ids(&["#5#"]), 30)
+        read_data(&store.view(), &enc(), &nft, &ids(&["#5#"]), 30)
             .unwrap()
             .len(),
         1
@@ -176,7 +183,10 @@ fn an_id_whose_state_then_is_only_known_from_later_is_not_answered() {
 fn a_resource_s_id_type_and_its_schema_local_or_remote() {
     let dir = tempfile::tempdir().unwrap();
     let (store, nft) = store(dir.path());
-    assert_eq!(id_type(&store, &nft).unwrap(), NonFungibleIdType::Integer);
+    assert_eq!(
+        id_type(&store.view(), &nft).unwrap(),
+        NonFungibleIdType::Integer
+    );
     assert_eq!(
         [
             NonFungibleIdType::String,
@@ -189,7 +199,7 @@ fn a_resource_s_id_type_and_its_schema_local_or_remote() {
     );
     let (type_id, schema) = generate_full_schema_from_single_type::<Badge, ScryptoCustomSchema>();
     assert_eq!(
-        data_schema(&store, &nft).unwrap(),
+        data_schema(&store.view(), &nft).unwrap(),
         (schema.clone(), type_id)
     );
 
@@ -215,7 +225,7 @@ fn a_resource_s_id_type_and_its_schema_local_or_remote() {
     store.commit(&rows).unwrap();
     // The package's schema is not there yet.
     assert!(matches!(
-        data_schema(&store, &other),
+        data_schema(&store.view(), &other),
         Err(DataError::Malformed)
     ));
     let mut rows = Batch::new(42, 42);
@@ -225,11 +235,14 @@ fn a_resource_s_id_type_and_its_schema_local_or_remote() {
         scrypto_encode(&schema).unwrap(),
     );
     store.commit(&rows).unwrap();
-    assert_eq!(data_schema(&store, &other).unwrap(), (schema, type_id));
+    assert_eq!(
+        data_schema(&store.view(), &other).unwrap(),
+        (schema, type_id)
+    );
     // A resource the index knows nothing of.
     let unknown = node(EntityType::GlobalNonFungibleResourceManager, 8);
-    assert!(id_type(&store, &unknown).is_err());
-    assert!(data_schema(&store, &unknown).is_err());
+    assert!(id_type(&store.view(), &unknown).is_err());
+    assert!(data_schema(&store.view(), &unknown).is_err());
 }
 
 #[test]
@@ -255,7 +268,7 @@ fn ids_minted_together_with_unknown_places_come_by_their_hash_greatest_first() {
     expected.sort_by_key(|n| std::cmp::Reverse(by_hash(*n)));
     for asked in [["#4#", "#6#"], ["#6#", "#4#"]] {
         let asked: Vec<String> = asked.iter().map(|s| (*s).to_owned()).collect();
-        let got: Vec<String> = read_data(&store, &enc, &nft, &asked, 40)
+        let got: Vec<String> = read_data(&store.view(), &enc, &nft, &asked, 40)
             .unwrap()
             .into_iter()
             .map(|i| i.non_fungible_id)

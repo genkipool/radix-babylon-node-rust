@@ -26,7 +26,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use radix_common::network::NetworkDefinition;
 use radixd_api_compat::guard::{GuardedListener, LIMITS};
 use radixd_api_compat::http::{ApiState, MAX_LAG, NodeTip, router, system_now_ms};
-use radixd_index_store::Store;
+use radixd_index_store::{Rows, Store};
 
 fn status_kib(key: &str) -> u64 {
     std::fs::read_to_string("/proc/self/status")
@@ -240,7 +240,7 @@ fn lines(
         next_line += Duration::from_secs(60);
         let version = store.cursor().ok().flatten().unwrap_or(0);
         let now = system_now_ms();
-        let behind_s = radixd_api_compat::ledger::tip_round_ms(store)
+        let behind_s = radixd_api_compat::ledger::tip_round_ms(&store.view())
             .ok()
             .flatten()
             .map_or(-1, |ms| (now - ms) / 1000);

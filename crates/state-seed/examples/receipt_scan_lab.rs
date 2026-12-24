@@ -13,7 +13,7 @@ use std::path::Path;
 use std::time::Instant;
 
 use aho_corasick::AhoCorasick;
-use radixd_index_store::{Store, Table};
+use radixd_index_store::{Rows, Store, Table};
 use radixd_state_seed::node_db::NodeDb;
 
 fn main() -> Result<(), String> {

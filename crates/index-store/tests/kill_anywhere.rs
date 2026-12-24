@@ -4,7 +4,7 @@
 use std::process::Command;
 use std::time::Duration;
 
-use radixd_index_store::{Batch, Store, Table};
+use radixd_index_store::{Batch, Rows, Store, Table};
 
 const KEYS_PER_BATCH: u64 = 200;
 

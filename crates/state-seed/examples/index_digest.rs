@@ -6,7 +6,7 @@
 use std::hash::{DefaultHasher, Hasher};
 use std::path::Path;
 
-use radixd_index_store::{Store, Table};
+use radixd_index_store::{Rows, Store, Table};
 
 /// Rows read per piece, so a large table never sits whole in memory.
 const PIECE: usize = 100_000;

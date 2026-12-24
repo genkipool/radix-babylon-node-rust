@@ -4,13 +4,10 @@ use std::path::Path;
 
 use rocksdb::{ColumnFamilyDescriptor, DB, Options, WriteBatch, WriteOptions};
 
-use crate::{Batch, Table};
+use crate::{Batch, Rows, Table, View};
 
-/// A key and its value.
-pub type Row = (Vec<u8>, Vec<u8>);
-
-const META: &str = "meta";
-const CURSOR_KEY: &[u8] = b"cursor";
+pub(crate) const META: &str = "meta";
+pub(crate) const CURSOR_KEY: &[u8] = b"cursor";
 
 /// All memtables together, across every family. Without it each of the ~40 families keeps up
 /// to 2 × 64 MiB unflushed, so a node that writes a little at a time grows by its write rate
@@ -90,28 +87,22 @@ impl Store {
         Ok(Self { db, sync })
     }
 
-    fn family(&self, name: &str) -> &rocksdb::ColumnFamily {
+    /// The tables as they are now, all of them at once: what is committed later does not show in
+    /// it. For an answer that reads more than one row and must be of one ledger state.
+    #[must_use]
+    pub fn view(&self) -> View<'_> {
+        View::new(self)
+    }
+
+    pub(crate) fn db(&self) -> &DB {
+        &self.db
+    }
+
+    pub(crate) fn family(&self, name: &str) -> &rocksdb::ColumnFamily {
         // Every family is created by `open`, so a missing one is a bug, not a runtime state.
         self.db
             .cf_handle(name)
             .unwrap_or_else(|| unreachable!("column family {name} is opened"))
-    }
-
-    /// The last ledger version applied, if any.
-    ///
-    /// # Errors
-    /// RocksDB's, or a malformed cursor.
-    pub fn cursor(&self) -> Result<Option<u64>, StoreError> {
-        match self.db.get_cf(self.family(META), CURSOR_KEY)? {
-            None => Ok(None),
-            Some(bytes) => {
-                let bytes: [u8; 8] = bytes
-                    .as_slice()
-                    .try_into()
-                    .map_err(|_| StoreError::BadCursor)?;
-                Ok(Some(u64::from_be_bytes(bytes)))
-            }
-        }
     }
 
     /// Writes a batch and moves the cursor to its last version, all in one atomic write. The
@@ -199,134 +190,6 @@ impl Store {
         Ok(())
     }
 
-    /// A key's value.
-    ///
-    /// # Errors
-    /// RocksDB's.
-    pub fn lookup(&self, table: Table, key: &[u8]) -> Result<Option<Vec<u8>>, StoreError> {
-        Ok(self.db.get_cf(self.family(table.cf_name()), key)?)
-    }
-
-    /// Every key and value of a table starting with `prefix`, in key order.
-    ///
-    /// # Errors
-    /// RocksDB's.
-    pub fn scan_prefix(&self, table: Table, prefix: &[u8]) -> Result<Vec<Row>, StoreError> {
-        let mut out = Vec::new();
-        let iter = self.db.iterator_cf(
-            self.family(table.cf_name()),
-            rocksdb::IteratorMode::From(prefix, rocksdb::Direction::Forward),
-        );
-        for item in iter {
-            let (key, value) = item?;
-            if !key.starts_with(prefix) {
-                break;
-            }
-            out.push((key.to_vec(), value.to_vec()));
-        }
-        Ok(out)
-    }
-
-    /// A table's rows from `from` (inclusive) in key order, at most `limit` of them: a whole
-    /// table read in bounded pieces.
-    ///
-    /// # Errors
-    /// RocksDB's.
-    pub fn rows_from(
-        &self,
-        table: Table,
-        from: &[u8],
-        limit: usize,
-    ) -> Result<Vec<Row>, StoreError> {
-        let iter = self.db.iterator_cf(
-            self.family(table.cf_name()),
-            rocksdb::IteratorMode::From(from, rocksdb::Direction::Forward),
-        );
-        let mut out = Vec::new();
-        for item in iter {
-            if out.len() >= limit {
-                break;
-            }
-            let (key, value) = item?;
-            out.push((key.to_vec(), value.to_vec()));
-        }
-        Ok(out)
-    }
-
-    /// Rows starting with `prefix`, greatest key first, from `from` down (inclusive; `None`
-    /// starts at the prefix's greatest key), at most `limit` of them.
-    ///
-    /// # Errors
-    /// RocksDB's.
-    pub fn scan_prefix_rev(
-        &self,
-        table: Table,
-        prefix: &[u8],
-        from: Option<&[u8]>,
-        limit: usize,
-    ) -> Result<Vec<Row>, StoreError> {
-        // Past every key with the prefix: the prefix followed by 0xff bytes longer than any key.
-        let end = [prefix, &[0xff; 64]].concat();
-        let start = from.unwrap_or(&end);
-        let iter = self.db.iterator_cf(
-            self.family(table.cf_name()),
-            rocksdb::IteratorMode::From(start, rocksdb::Direction::Reverse),
-        );
-        let mut out = Vec::new();
-        for item in iter {
-            if out.len() >= limit {
-                break;
-            }
-            let (key, value) = item?;
-            if !key.starts_with(prefix) {
-                break;
-            }
-            out.push((key.to_vec(), value.to_vec()));
-        }
-        Ok(out)
-    }
-
-    /// The first row met from `key`, itself included, going `direction`.
-    fn nearest(
-        &self,
-        table: Table,
-        key: &[u8],
-        direction: rocksdb::Direction,
-    ) -> Result<Option<Row>, StoreError> {
-        let mut iter = self.db.iterator_cf(
-            self.family(table.cf_name()),
-            rocksdb::IteratorMode::From(key, direction),
-        );
-        Ok(iter
-            .next()
-            .transpose()?
-            .map(|(k, v)| (k.to_vec(), v.to_vec())))
-    }
-
-    /// The row with the greatest key at or before `key`, if any.
-    ///
-    /// # Errors
-    /// RocksDB's.
-    pub fn last_at_or_before(&self, table: Table, key: &[u8]) -> Result<Option<Row>, StoreError> {
-        self.nearest(table, key, rocksdb::Direction::Reverse)
-    }
-
-    /// A reader of `table` that answers many [`Seeker::last_at_or_before`] with one iterator,
-    /// instead of building one (over every memtable and SST level) per lookup. It reads the
-    /// table as it was when made, so it suits one request, not a long-lived reader.
-    #[must_use]
-    pub fn seeker(&self, table: Table) -> Seeker<'_> {
-        Seeker(self.db.raw_iterator_cf(self.family(table.cf_name())))
-    }
-
-    /// The row with the smallest key at or after `key`, if any.
-    ///
-    /// # Errors
-    /// RocksDB's.
-    pub fn first_at_or_after(&self, table: Table, key: &[u8]) -> Result<Option<Row>, StoreError> {
-        self.nearest(table, key, rocksdb::Direction::Forward)
-    }
-
     /// A table's size: (estimated keys, bytes on disk in SST files, bytes still in memtables).
     ///
     /// # Errors
@@ -362,31 +225,7 @@ impl Store {
 
 #[path = "store_clear.rs"]
 mod clear;
-#[path = "store_keys.rs"]
-mod keys;
-#[path = "store_versioned.rs"]
-mod versioned;
 
 #[cfg(test)]
 #[path = "store_tests.rs"]
 mod tests;
-
-/// One table's reverse lookups over a single iterator: see [`Store::seeker`].
-pub struct Seeker<'a>(rocksdb::DBRawIteratorWithThreadMode<'a, DB>);
-
-impl std::fmt::Debug for Seeker<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Seeker")
-    }
-}
-
-impl Seeker<'_> {
-    /// The row with the greatest key at or before `key`, if any: [`Store::last_at_or_before`].
-    ///
-    /// # Errors
-    /// RocksDB's.
-    pub fn last_at_or_before(&mut self, key: &[u8]) -> Result<Option<Row>, StoreError> {
-        self.0.seek_for_prev(key);
-        self.row()
-    }
-}

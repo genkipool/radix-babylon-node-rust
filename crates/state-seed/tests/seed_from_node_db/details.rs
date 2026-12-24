@@ -1,4 +1,5 @@
 use super::*;
+use radixd_index_store::Rows;
 
 #[test]
 fn details_substates_are_seeded_as_stored_at_their_leaf() {

@@ -11,7 +11,7 @@ use radix_engine_interface::blueprints::package::{
 };
 use radix_engine_interface::blueprints::resource::{AccessRule, ModuleRoleKey, OwnerRoleEntry};
 use radix_engine_interface::types::{ObjectInfo, ObjectType};
-use radixd_index_store::Store;
+use radixd_index_store::View;
 use serde_json::{Value, json};
 
 use super::{AUTH_TEMPLATES, OWNER_ROLE, ROLE_RULES};
@@ -35,7 +35,7 @@ fn module_name(module: ModuleId) -> &'static str {
 /// # Errors
 /// [`DataError`].
 pub(crate) fn role_assignments(
-    store: &Store,
+    store: &View<'_>,
     enc: &AddressBech32Encoder,
     node: &NodeId,
     info: &ObjectInfo,

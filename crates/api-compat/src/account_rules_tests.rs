@@ -77,7 +77,7 @@ fn order(rules: &[Rule]) -> Vec<(Vec<u8>, u64)> {
 fn entries_holding_a_value_are_read_by_their_last_write_newest_first() {
     let dir = tempfile::tempdir().unwrap();
     let (store, account) = store(dir.path());
-    let at = |v| order(&rules_at(&store, Rules::ResourcePreferences, &account, v).unwrap());
+    let at = |v| order(&rules_at(&store.view(), Rules::ResourcePreferences, &account, v).unwrap());
     // Two written together: the later write first.
     assert_eq!(at(10), vec![(key(2), 10), (key(1), 10)]);
     assert_eq!(at(12), vec![(key(3), 12), (key(2), 10), (key(1), 10)]);
@@ -89,11 +89,11 @@ fn entries_holding_a_value_are_read_by_their_last_write_newest_first() {
     assert!(at(9).is_empty());
     // The other account's entries and the other collection are apart.
     assert!(
-        rules_at(&store, Rules::AuthorizedDepositors, &account, 40)
+        rules_at(&store.view(), Rules::AuthorizedDepositors, &account, 40)
             .unwrap()
             .is_empty()
     );
-    let values = rules_at(&store, Rules::ResourcePreferences, &account, 40).unwrap();
+    let values = rules_at(&store.view(), Rules::ResourcePreferences, &account, 40).unwrap();
     assert!(values.iter().all(|r| r.value == allowed()));
 }
 
@@ -108,9 +108,10 @@ fn reads_past_a_chunk_of_rows_give_each_entry_once() {
         .collect();
     write(&mut rows, &account, &writes);
     store.commit(&rows).unwrap();
-    let got = order(&rules_at(&store, Rules::ResourcePreferences, &account, 10_000).unwrap());
+    let got =
+        order(&rules_at(&store.view(), Rules::ResourcePreferences, &account, 10_000).unwrap());
     assert_eq!(got, vec![(key(3), 5000), (key(2), 4999), (key(1), 4998)]);
-    let got = order(&rules_at(&store, Rules::ResourcePreferences, &account, 4).unwrap());
+    let got = order(&rules_at(&store.view(), Rules::ResourcePreferences, &account, 4).unwrap());
     assert_eq!(got, vec![(key(2), 4), (key(1), 3), (key(3), 2)]);
 }
 
@@ -126,7 +127,7 @@ fn a_page_holds_its_slice_and_an_untouched_account_none() {
         round: 1,
     };
     let page = rules_page(
-        &store,
+        &store.view(),
         (Rules::ResourcePreferences, Some(&account)),
         "acc".into(),
         state.clone(),
@@ -138,7 +139,7 @@ fn a_page_holds_its_slice_and_an_untouched_account_none() {
     assert_eq!(page.total_count, 3);
     assert_eq!(page.next_cursor, Some(offset_cursor(2)));
     let page = rules_page(
-        &store,
+        &store.view(),
         (Rules::ResourcePreferences, None),
         "acc".into(),
         state,

@@ -1,4 +1,5 @@
 use super::*;
+use radixd_index_store::Rows;
 
 fn seeded_balance_version(history: &History) -> (u64, radixd_state_seed::SeedReport) {
     seeded_balance_version_scanning(history, radixd_state_seed::DEFAULT_REWRITE_SCAN)

@@ -26,7 +26,7 @@ fn the_ids_page_walks_with_its_cursor_and_knows_only_the_entitys_vaults() {
     let mut cursor = None;
     loop {
         let page = ids_page(
-            &store,
+            &store.view(),
             &rows,
             &enc(),
             state(),
@@ -45,7 +45,7 @@ fn the_ids_page_walks_with_its_cursor_and_knows_only_the_entitys_vaults() {
     assert_eq!(seen, ["#5#", "#4#", "#2#", "#1#"]);
     let other = node(EntityType::InternalNonFungibleVault, 4);
     let page = ids_page(
-        &store,
+        &store.view(),
         &rows,
         &enc(),
         state(),
@@ -57,7 +57,7 @@ fn the_ids_page_walks_with_its_cursor_and_knows_only_the_entitys_vaults() {
     // A cursor that is not one of this route's: the first page.
     let ids = |cursor| {
         ids_page(
-            &store,
+            &store.view(),
             &rows,
             &enc(),
             state(),
@@ -89,16 +89,16 @@ fn the_walk_goes_on_past_more_left_ids_than_one_read() {
         .collect();
     ids.extend((1..=3u64).map(|n| (n, 0, true, NonFungibleLocalId::integer(n))));
     put_ids(&store, &vault, &ids);
-    let (held, next) = held_ids(&store, &vault, None, 2).unwrap();
+    let (held, next) = held_ids(&store.view(), &vault, None, 2).unwrap();
     assert_eq!(held, ["#3#", "#2#"]);
     let from = id_cursor_key(&vault, &next.unwrap()).unwrap();
     assert_eq!(
-        held_ids(&store, &vault, Some(from), 2).unwrap(),
+        held_ids(&store.view(), &vault, Some(from), 2).unwrap(),
         (vec!["#1#".to_owned()], None)
     );
     // From a cursor among the left ids: the same held ones.
     let among = nf_order_key(vault.as_bytes(), 1000, 400);
-    let (held, _) = held_ids(&store, &vault, Some(among), 5).unwrap();
+    let (held, _) = held_ids(&store.view(), &vault, Some(among), 5).unwrap();
     assert_eq!(held, ["#3#", "#2#", "#1#"]);
 }
 

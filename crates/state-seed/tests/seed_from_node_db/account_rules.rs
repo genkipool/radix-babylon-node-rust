@@ -1,5 +1,6 @@
 use radix_engine_interface::blueprints::account::ResourcePreference;
 use radix_engine_interface::blueprints::resource::ResourceOrNonFungible;
+use radixd_index_store::Rows;
 use radixd_ingest::{AUTHORIZED_DEPOSITORS_PARTITION, RESOURCE_PREFERENCES_PARTITION};
 
 use super::*;

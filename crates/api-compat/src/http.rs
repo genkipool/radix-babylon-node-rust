@@ -8,6 +8,7 @@
 //! version's ledger state. Otherwise it is refused: historical reads of changed entities are
 //! not built yet.
 
+use radixd_index_store::Store;
 use std::sync::Arc;
 
 use axum::Router;
@@ -15,9 +16,8 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
-use radix_common::address::AddressBech32Encoder;
 use radix_common::network::NetworkDefinition;
-use radixd_index_store::Store;
+use radixd_index_store::Rows;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -44,7 +44,7 @@ use crate::http::entity_routes::{
 };
 use crate::http::errors::{internal, not_synced, trace_id};
 use crate::http::nf_routes::{minted_ids, non_fungible_data, non_fungible_location};
-use crate::http::reads::{Answer, blocking, ok_page};
+use crate::http::reads::{Answer, Reading, blocking, ok_page};
 use crate::status::{gateway_status, network_configuration};
 
 /// What the routes read.
@@ -62,13 +62,6 @@ pub struct ApiState {
     /// a quiet network (rounds that time out without a commit), not an index behind, and the
     /// answer is given; without it the clock alone decides, as in the Gateway.
     pub node_tip: Option<Arc<NodeTip>>,
-}
-
-impl ApiState {
-    /// Writes addresses as the network's.
-    fn encoder(&self) -> AddressBech32Encoder {
-        AddressBech32Encoder::new(&self.network)
-    }
 }
 
 /// What the follower last saw of the node, shared with the API (see [`ApiState::node_tip`]).
@@ -144,7 +137,7 @@ pub fn system_now_ms() -> i64 {
 
 /// Refuses as the Gateway does when the index's round is more than `max_lag` behind the
 /// clock: `NotSyncedUpError`, status 500, for a `Read` or a `Construction` request.
-fn check_lag(api: &ApiState, request_type: &'static str) -> Result<(), Response> {
+fn check_lag(api: &Reading<'_>, request_type: &'static str) -> Result<(), Response> {
     let Some(max) = api.max_lag else {
         return Ok(());
     };
@@ -159,7 +152,7 @@ fn check_lag(api: &ApiState, request_type: &'static str) -> Result<(), Response>
     if behind <= i64::try_from(max.as_millis()).unwrap_or(i64::MAX) {
         return Ok(());
     }
-    if let Some(node) = &api.node_tip
+    if let Some(node) = api.node_tip
         && let Ok(Some(version)) = api.store.cursor()
         && node.level_with(version, now)
     {
@@ -212,13 +205,13 @@ fn parse_ids(value: &Value) -> Vec<String> {
 }
 
 async fn construction(State(api): State<Arc<ApiState>>) -> Answer {
-    blocking(move || -> Answer {
-        check_lag(&api, "Construction")?;
+    blocking(api, move |api| -> Answer {
+        check_lag(api, "Construction")?;
         #[derive(Serialize)]
         struct Body {
             ledger_state: LedgerState,
         }
-        let ledger_state = current_state(&api)?;
+        let ledger_state = current_state(api)?;
         ok_page(Body { ledger_state })
     })
     .await
@@ -297,8 +290,8 @@ struct ErrorBody {
 }
 
 async fn status(State(api): State<Arc<ApiState>>) -> Answer {
-    blocking(move || -> Answer {
-        let state = current_state(&api)?;
+    blocking(api, move |api| -> Answer {
+        let state = current_state(api)?;
         ok_page(gateway_status(state))
     })
     .await

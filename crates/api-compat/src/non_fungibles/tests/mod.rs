@@ -112,7 +112,7 @@ fn rebuild_and_compare(network: &NetworkDefinition, record: &serde_json::Value) 
         }
     }
     let ours = non_fungibles_page(
-        &store,
+        &store.view(),
         rows,
         &AddressBech32Encoder::new(network),
         serde_json::from_value::<LedgerStateIn>(response["ledger_state"].clone())
@@ -211,7 +211,7 @@ fn rebuild_vaults(network: &NetworkDefinition, record: &serde_json::Value) -> bo
         }
     }
     let ours = resource_vaults_page(
-        &store,
+        &store.view(),
         rows,
         &AddressBech32Encoder::new(network),
         ledger_state_of(response),
@@ -249,7 +249,7 @@ fn rebuild_ids(network: &NetworkDefinition, record: &serde_json::Value) -> bool 
         }]
     };
     let ours = ids_page(
-        &store,
+        &store.view(),
         &rows,
         &AddressBech32Encoder::new(network),
         ledger_state_of(response),

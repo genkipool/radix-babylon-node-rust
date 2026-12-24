@@ -7,7 +7,7 @@
 //! epochs, rounds and timestamps grow with the version. Each selector is then a bisection over
 //! versions, about 30 reads of that table on mainnet.
 
-use radixd_index_store::Store;
+use radixd_index_store::View;
 use radixd_indexer::{PipelineError, first_round, round_at};
 use radixd_ledger_types::RoundInfo;
 
@@ -47,7 +47,7 @@ impl From<PipelineError> for Unresolved {
 ///
 /// # Errors
 /// [`Unresolved`].
-pub(crate) fn resolve(store: &Store, at: At, tip: u64) -> Result<u64, Unresolved> {
+pub(crate) fn resolve(store: &View<'_>, at: At, tip: u64) -> Result<u64, Unresolved> {
     let rounds = Rounds { store };
     match at {
         At::Version(v) if v > tip => Err(Unresolved::Gateway(
@@ -74,7 +74,7 @@ pub(crate) fn resolve(store: &Store, at: At, tip: u64) -> Result<u64, Unresolved
 }
 
 struct Rounds<'a> {
-    store: &'a Store,
+    store: &'a View<'a>,
 }
 
 impl Rounds<'_> {

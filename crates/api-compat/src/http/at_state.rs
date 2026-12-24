@@ -5,9 +5,10 @@ use axum::response::Response;
 use radix_common::types::NodeId;
 
 use crate::at_ledger::At;
+use crate::http::check_lag;
 use crate::http::errors::{entity_not_found, internal, invalid, not_synced, one};
 use crate::http::parse::resolve_at;
-use crate::http::{ApiState, check_lag};
+use crate::http::reads::Reading;
 use crate::ledger::{ledger_state, ledger_state_at};
 use crate::metadata::{Lookup, lookup};
 use crate::model::LedgerState;
@@ -23,7 +24,7 @@ pub(super) struct Pinned {
 }
 
 /// The index's top.
-pub(super) fn current_state(api: &ApiState) -> Result<LedgerState, Response> {
+pub(super) fn current_state(api: &Reading<'_>) -> Result<LedgerState, Response> {
     match ledger_state(&api.store, &api.network.logical_name) {
         Ok(Some(state)) => Ok(state),
         Ok(None) => Err(not_synced()),
@@ -34,7 +35,7 @@ pub(super) fn current_state(api: &ApiState) -> Result<LedgerState, Response> {
 /// The ledger state to answer at: the top (if the index is not too far behind) or an earlier
 /// version the index holds a ledger state for (so never beyond the index: [`resolve_at`] refuses that). When it holds none, see [`refused`].
 pub(super) fn pinned(
-    api: &ApiState,
+    api: &Reading<'_>,
     at: Option<At>,
     asked: AskedEntities<'_>,
 ) -> Result<Pinned, Response> {
@@ -56,7 +57,7 @@ pub(super) fn pinned(
 /// The refusal of an earlier version: the Gateway's "Entity not found" for the first of
 /// `asked` that did not exist yet then, which needs no ledger state of then; else that the
 /// version cannot be read.
-pub(super) fn refused(api: &ApiState, asked: AskedEntities<'_>, at: u64) -> Response {
+pub(super) fn refused(api: &Reading<'_>, asked: AskedEntities<'_>, at: u64) -> Response {
     asked
         .iter()
         .find(|(entity, _)| matches!(lookup(&api.store, entity, at), Ok(Lookup::NotFound)))

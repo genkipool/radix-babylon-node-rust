@@ -1,7 +1,7 @@
 //! The ancestry links read back from the indexer's own `parent` and `vault_resource` tables.
 
 use radix_common::prelude::{NodeId, PartitionNumber};
-use radixd_index_store::{Store, StoreError, Table, decode_parent};
+use radixd_index_store::{Rows, Store, StoreError, Table, decode_parent};
 use radixd_ingest::Parent;
 
 /// Why a row does not read.
@@ -29,7 +29,7 @@ pub(crate) fn parent_row(value: &[u8]) -> Option<Parent> {
 ///
 /// # Errors
 /// [`RowError`].
-pub fn stored_parent(store: &Store, node: &NodeId) -> Result<Option<Parent>, RowError> {
+pub fn stored_parent(store: &impl Rows, node: &NodeId) -> Result<Option<Parent>, RowError> {
     store
         .lookup(Table::Parent, node.as_bytes())
         .map_err(RowError::Store)?
@@ -44,7 +44,7 @@ pub struct StoreLookup(pub std::sync::Arc<Store>);
 impl radixd_ingest::AncestryLookup for StoreLookup {
     fn stored_parent(&self, node: &NodeId) -> Option<Parent> {
         // A read error looks like an unknown link: indexing then stops with UnknownOwner.
-        stored_parent(&self.0, node).ok()?
+        stored_parent(&*self.0, node).ok()?
     }
 
     fn stored_resource(&self, vault: &NodeId) -> Option<NodeId> {

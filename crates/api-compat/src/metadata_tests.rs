@@ -90,7 +90,8 @@ fn store(dir: &std::path::Path) -> (Store, NodeId) {
 type Page = (u64, Vec<(String, u64)>, Option<String>);
 
 fn page(store: &Store, entity: &NodeId, at: u64, cursor: Option<&str>, limit: usize) -> Page {
-    let (total, items, next) = metadata_page(store, &enc(), entity, at, (cursor, limit)).unwrap();
+    let (total, items, next) =
+        metadata_page(&store.view(), &enc(), entity, at, (cursor, limit)).unwrap();
     let items = items
         .into_iter()
         .map(|i| (i.key, i.last_updated_at_state_version))
@@ -126,7 +127,7 @@ fn keys_come_newest_first_without_emptied_ones_with_the_count_then() {
 fn an_item_holds_the_value_its_lock_and_its_last_write() {
     let dir = tempfile::tempdir().unwrap();
     let (store, entity) = store(dir.path());
-    let (_, items, _) = metadata_page(&store, &enc(), &entity, 40, (None, 100)).unwrap();
+    let (_, items, _) = metadata_page(&store.view(), &enc(), &entity, 40, (None, 100)).unwrap();
     let tags = items.iter().find(|i| i.key == "tags").unwrap();
     assert!(tags.is_locked);
     assert_eq!(
@@ -174,7 +175,8 @@ fn the_read_limit_ends_a_page_with_a_cursor_past_the_last_key_read() {
     let (store, entity) = store(dir.path());
     let read = |cursor: Option<&str>, limit| {
         let (_, items, next) =
-            metadata_page_reading(&store, &enc(), &entity, 20, (cursor, 100), limit).unwrap();
+            metadata_page_reading(&store.view(), &enc(), &entity, 20, (cursor, 100), limit)
+                .unwrap();
         let items: Vec<String> = items.into_iter().map(|i| i.key).collect();
         (items, next)
     };
@@ -189,10 +191,13 @@ fn the_read_limit_ends_a_page_with_a_cursor_past_the_last_key_read() {
 fn an_entity_is_found_once_created_and_pre_allocated_ones_always() {
     let dir = tempfile::tempdir().unwrap();
     let (store, entity) = store(dir.path());
-    assert_eq!(lookup(&store, &entity, 5).unwrap(), Lookup::Exists);
-    assert_eq!(lookup(&store, &entity, 4).unwrap(), Lookup::NotFound);
+    assert_eq!(lookup(&store.view(), &entity, 5).unwrap(), Lookup::Exists);
+    assert_eq!(lookup(&store.view(), &entity, 4).unwrap(), Lookup::NotFound);
     let unknown = node(EntityType::GlobalFungibleResourceManager, 8);
-    assert_eq!(lookup(&store, &unknown, 40).unwrap(), Lookup::NotFound);
+    assert_eq!(
+        lookup(&store.view(), &unknown, 40).unwrap(),
+        Lookup::NotFound
+    );
     for kind in [
         EntityType::GlobalPreallocatedSecp256k1Account,
         EntityType::GlobalPreallocatedEd25519Account,
@@ -200,13 +205,13 @@ fn an_entity_is_found_once_created_and_pre_allocated_ones_always() {
         EntityType::GlobalPreallocatedEd25519Identity,
     ] {
         assert_eq!(
-            lookup(&store, &node(kind, 9), 40).unwrap(),
+            lookup(&store.view(), &node(kind, 9), 40).unwrap(),
             Lookup::PreAllocated
         );
     }
     // Internal entities: known by their parent.
     let vault = node(EntityType::InternalFungibleVault, 6);
-    assert_eq!(lookup(&store, &vault, 40).unwrap(), Lookup::NotFound);
+    assert_eq!(lookup(&store.view(), &vault, 40).unwrap(), Lookup::NotFound);
 }
 
 #[test]

@@ -1,4 +1,5 @@
 use super::*;
+use radixd_index_store::Rows;
 
 /// The metadata substates the metadata tests seed: the account's "name" (a value) and "gone"
 /// (removed, locked), the resource's "symbol", a component's removed "old"; and a vault's

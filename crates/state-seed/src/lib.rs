@@ -32,7 +32,7 @@ pub use supply_seed::{SupplySeed, seed_supply};
 use std::time::Instant;
 
 use radix_common::prelude::NodeId;
-use radixd_index_store::{Store, Table, vault_balance_value};
+use radixd_index_store::{Rows, Store, Table, vault_balance_value};
 use radixd_indexer::seed_end;
 
 use crate::chunked::Chunked;

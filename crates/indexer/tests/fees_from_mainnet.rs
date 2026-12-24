@@ -12,7 +12,7 @@ use radix_common::address::AddressBech32Decoder;
 use radix_common::math::{CheckedAdd, Decimal};
 use radix_common::network::NetworkDefinition;
 use radix_common::types::{NodeId, PartitionNumber};
-use radixd_index_store::{Applied, Store, Table};
+use radixd_index_store::{Applied, Rows, Store, Table};
 use radixd_indexer::stretch_batch;
 use radixd_ingest::{Ancestry, Parent};
 

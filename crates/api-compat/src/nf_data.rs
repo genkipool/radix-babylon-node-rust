@@ -11,7 +11,7 @@ use radix_common::prelude::{
     GenericSubstitution, LocalTypeId, NodeId, SchemaHash, ScopedTypeId, VersionedScryptoSchema,
 };
 use radixd_index_store::{
-    PLACE_UNKNOWN, Store, StoreError, Table, blueprint_type_key, decode_blueprint_type,
+    PLACE_UNKNOWN, Rows, StoreError, Table, View, blueprint_type_key, decode_blueprint_type,
     decode_first_seen, decode_nf_data, node_entry_key, schema_row_key,
 };
 
@@ -63,7 +63,7 @@ pub(crate) fn id_type_name(kind: NonFungibleIdType) -> &'static str {
 ///
 /// # Errors
 /// [`DataError`].
-pub(crate) fn id_type(store: &Store, resource: &NodeId) -> Result<NonFungibleIdType, DataError> {
+pub(crate) fn id_type(store: &View<'_>, resource: &NodeId) -> Result<NonFungibleIdType, DataError> {
     let row = store
         .lookup(Table::NfIdType, resource.as_bytes())?
         .ok_or(DataError::Malformed)?;
@@ -77,7 +77,7 @@ pub(crate) fn id_type(store: &Store, resource: &NodeId) -> Result<NonFungibleIdT
 /// # Errors
 /// [`DataError`].
 pub(crate) fn data_schema(
-    store: &Store,
+    store: &View<'_>,
     resource: &NodeId,
 ) -> Result<(VersionedScryptoSchema, LocalTypeId), DataError> {
     let row = store
@@ -93,7 +93,7 @@ pub(crate) fn data_schema(
 /// # Errors
 /// [`DataError`].
 pub(crate) fn substitution_schema(
-    store: &Store,
+    store: &View<'_>,
     owner: &NodeId,
     substitution: &GenericSubstitution,
 ) -> Result<(VersionedScryptoSchema, LocalTypeId), DataError> {
@@ -133,7 +133,7 @@ pub(crate) fn substitution_schema(
 /// # Errors
 /// [`DataError`]; [`DataError::Unknowable`] when an asked id's state at `at` is not known.
 pub(crate) fn read_data(
-    store: &Store,
+    store: &View<'_>,
     enc: &AddressBech32Encoder,
     resource: &NodeId,
     ids: &[String],
@@ -191,7 +191,7 @@ pub(crate) fn read_data(
 
 /// An id's last data write at or before `at`: its version and payload (`None` when emptied).
 fn data_at(
-    store: &Store,
+    store: &View<'_>,
     resource: &NodeId,
     id: &[u8],
     at: u64,

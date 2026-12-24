@@ -9,9 +9,9 @@ use std::collections::BTreeSet;
 
 use radix_common::prelude::NodeId;
 use radixd_index_store::{
-    Store, Table, decode_first_seen, decode_kv_entry, decode_locker_entry, decode_node_entry_key,
-    decode_vault_balance, decode_versioned_key, locker_entry_value, locker_vault_key,
-    locker_vault_value, versioned_key,
+    Rows, Store, Table, decode_first_seen, decode_kv_entry, decode_locker_entry,
+    decode_node_entry_key, decode_vault_balance, decode_versioned_key, locker_entry_value,
+    locker_vault_key, locker_vault_value, versioned_key,
 };
 use radixd_indexer::locker_pair;
 use radixd_ingest::{ACCOUNT_CLAIMS_PARTITION, LockerClaim, owned_node, referenced_node};

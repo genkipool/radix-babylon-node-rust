@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "tests")]
 
-use radixd_index_store::{Batch, Store, Table};
+use radixd_index_store::{Batch, Rows, Store, Table};
 use radixd_ledger_types::RoundInfo;
 
 use radixd_index_store::versioned_key;

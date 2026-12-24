@@ -3,7 +3,7 @@
 //! genesis (see `radixd_ingest::supply_changes`).
 
 use radix_common::prelude::NodeId;
-use radixd_index_store::{SUPPLY_FROM_GENESIS, Store, Table};
+use radixd_index_store::{Rows, SUPPLY_FROM_GENESIS, Table, View};
 use radixd_ingest::{Supply, token_string};
 use serde_json::{Value, json};
 
@@ -15,7 +15,7 @@ use crate::nf_data::DataError;
 /// # Errors
 /// The store's, or a malformed row.
 pub(crate) fn supply_at(
-    store: &Store,
+    store: &View<'_>,
     resource: &NodeId,
     at: u64,
 ) -> Result<Option<Supply>, DataError> {

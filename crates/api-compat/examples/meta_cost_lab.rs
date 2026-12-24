@@ -13,7 +13,7 @@ use radix_common::data::scrypto::scrypto_encode;
 use radix_common::network::NetworkDefinition;
 use radix_common::prelude::NodeId;
 use radixd_api_compat::details::explicit_metadata;
-use radixd_index_store::{Store, Table};
+use radixd_index_store::{Rows, Store, Table};
 
 fn main() -> Result<(), String> {
     let args: Vec<String> = std::env::args().collect();
@@ -104,7 +104,7 @@ fn main() -> Result<(), String> {
         nodes
             .iter()
             .map(|node| {
-                explicit_metadata(&store, &enc, node, &keys, at).map_or(0, |m| m.total_count)
+                explicit_metadata(&store.view(), &enc, node, &keys, at).map_or(0, |m| m.total_count)
             })
             .sum()
     });
@@ -112,7 +112,7 @@ fn main() -> Result<(), String> {
         nodes
             .iter()
             .map(|node| {
-                explicit_metadata(&store, &enc, node, &keys, at)
+                explicit_metadata(&store.view(), &enc, node, &keys, at)
                     .ok()
                     .and_then(|m| serde_json::to_value(m).ok())
                     .map_or(0, |v| v.to_string().len() as u64)

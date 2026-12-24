@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use radix_common::address::AddressBech32Encoder;
 use radix_common::math::Decimal;
 use radix_common::prelude::*;
-use radixd_index_store::{Store, Table, decode_entity_vault, decode_vault_balance};
+use radixd_index_store::{Rows, Store, Table, decode_entity_vault, decode_vault_balance};
 use serde_json::json;
 
 use super::{changed_since, decimal_of, node_of, post};

@@ -1,4 +1,5 @@
 use super::*;
+use radixd_index_store::Rows;
 
 /// A key-value entry holding `value`, unlocked.
 fn kv_entry(value: ScryptoValue) -> Vec<u8> {

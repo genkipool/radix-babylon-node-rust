@@ -17,7 +17,7 @@ use crate::http::ApiState;
 use crate::http::entity_routes::parse_limit;
 use crate::http::errors::{entity_not_found, invalid_entity, null_result, unread};
 use crate::http::parse::{AddressField, parse_address, parse_body, parse_paging};
-use crate::http::reads::{Answer, bad_cursor, blocking, ok_page};
+use crate::http::reads::{Answer, Reading, bad_cursor, blocking, ok_page};
 use crate::metadata::{Lookup, lookup};
 use crate::model::LedgerState;
 use crate::nf_data::DataError;
@@ -47,7 +47,7 @@ where
     R: shapes::Shape,
     P: serde::Serialize,
     F: FnOnce(
-            &ApiState,
+            &Reading<'_>,
             (&NodeId, String),
             LedgerState,
             (i32, i32),
@@ -62,8 +62,8 @@ where
     let Some(offset) = read_offset(cursor.as_deref()) else {
         return Err(bad_cursor());
     };
-    blocking(move || -> Answer {
-        let state = pinned(&api, at_version, &[(&package, &address)])?.state;
+    blocking(api, move |api| -> Answer {
+        let state = pinned(api, at_version, &[(&package, &address)])?.state;
         match lookup(&api.store, &package, state.state_version) {
             Ok(Lookup::Exists | Lookup::PreAllocated) => {}
             Ok(Lookup::NotFound) => return Err(entity_not_found(&address)),
@@ -72,7 +72,7 @@ where
         if package.entity_type() != Some(EntityType::GlobalPackage) {
             return Err(invalid_entity(&address));
         }
-        match read(&api, (&package, address), state, (offset, limit)) {
+        match read(api, (&package, address), state, (offset, limit)) {
             Ok(Some(page)) => ok_page(page),
             Ok(None) => Ok(null_result()),
             Err(e) => Err(unread(e)),

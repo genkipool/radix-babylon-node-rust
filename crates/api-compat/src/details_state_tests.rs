@@ -8,6 +8,7 @@ use radix_common::prelude::{
 use radix_engine_interface::blueprints::package::{BlueprintVersion, StaticRoleDefinition};
 use radix_engine_interface::blueprints::resource::{OwnerRoleUpdater, RoleKey, RoleList};
 use radix_engine_interface::types::{BlueprintInfo, OuterObjectInfo};
+use radixd_index_store::Store;
 
 use super::state_json::native_state;
 use super::validator::{FeeChange, ValidatorState, validator_json};
@@ -152,24 +153,30 @@ fn substates_are_read_as_they_stood_at_a_version() {
             row(&other, 6, &k(1), 1, vec![8]),
         ])
         .unwrap();
-    assert_eq!(substate_at(&store, &c, 64, &[0], 4).unwrap(), None);
-    assert_eq!(substate_at(&store, &c, 64, &[0], 5).unwrap(), Some(vec![1]));
+    assert_eq!(substate_at(&store.view(), &c, 64, &[0], 4).unwrap(), None);
     assert_eq!(
-        substate_at(&store, &c, 64, &[0], 20).unwrap(),
+        substate_at(&store.view(), &c, 64, &[0], 5).unwrap(),
+        Some(vec![1])
+    );
+    assert_eq!(
+        substate_at(&store.view(), &c, 64, &[0], 20).unwrap(),
         Some(vec![2])
     );
-    assert_eq!(substate_at(&store, &c, 64, &[1], 7).unwrap(), Some(vec![3]));
-    // Deleted at 8.
-    assert_eq!(substate_at(&store, &c, 64, &[1], 8).unwrap(), None);
-    // Another key's row is not this one's.
-    assert_eq!(substate_at(&store, &c, 64, &[2], 20).unwrap(), None);
     assert_eq!(
-        map_at(&store, &c, 6, 4).unwrap(),
+        substate_at(&store.view(), &c, 64, &[1], 7).unwrap(),
+        Some(vec![3])
+    );
+    // Deleted at 8.
+    assert_eq!(substate_at(&store.view(), &c, 64, &[1], 8).unwrap(), None);
+    // Another key's row is not this one's.
+    assert_eq!(substate_at(&store.view(), &c, 64, &[2], 20).unwrap(), None);
+    assert_eq!(
+        map_at(&store.view(), &c, 6, 4).unwrap(),
         [(k(1), vec![4]), (k(2), vec![6])]
     );
-    assert_eq!(map_at(&store, &c, 6, 7).unwrap(), [(k(1), vec![5])]);
+    assert_eq!(map_at(&store.view(), &c, 6, 7).unwrap(), [(k(1), vec![5])]);
     assert_eq!(
-        map_at(&store, &c, 6, 9).unwrap(),
+        map_at(&store.view(), &c, 6, 9).unwrap(),
         [(k(1), vec![5]), (k(3), vec![7])]
     );
 }
@@ -235,8 +242,8 @@ fn roles_come_in_the_gateway_s_order_each_with_its_rule_then() {
             row(&package, 68, &template_key, 1, entry_row(&config)),
         ])
         .unwrap();
-    let info = entity_info(&store, &c, 6).unwrap().unwrap();
-    let roles = role_assignments(&store, &enc, &c, &info, 6)
+    let info = entity_info(&store.view(), &c, 6).unwrap().unwrap();
+    let roles = role_assignments(&store.view(), &enc, &c, &info, 6)
         .unwrap()
         .unwrap();
     assert_eq!(
@@ -275,7 +282,7 @@ fn roles_come_in_the_gateway_s_order_each_with_its_rule_then() {
         json!({"resolution": "Explicit", "explicit_rule": {"type": "AllowAll"}})
     );
     // The minter's rule was taken away at 9: left to the owner again.
-    let later = role_assignments(&store, &enc, &c, &info, 9)
+    let later = role_assignments(&store.view(), &enc, &c, &info, 9)
         .unwrap()
         .unwrap();
     assert_eq!(
@@ -284,7 +291,7 @@ fn roles_come_in_the_gateway_s_order_each_with_its_rule_then() {
     );
     // Before its owner role was written, no role assignments.
     assert!(
-        role_assignments(&store, &enc, &c, &info, 1)
+        role_assignments(&store.view(), &enc, &c, &info, 1)
             .unwrap()
             .is_none()
     );

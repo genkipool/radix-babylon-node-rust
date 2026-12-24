@@ -217,7 +217,10 @@ fn the_owner_is_the_nearest_ancestor() {
     let vault = node(EntityType::InternalNonFungibleVault, 6);
     let component = node(EntityType::InternalGenericComponent, 7);
     let account = node(EntityType::GlobalAccount, 1);
-    let found = crate::details::ancestors(&store, &vault).unwrap();
+    let found = crate::details::ancestors(&store.view(), &vault).unwrap();
     assert_eq!(found, Some((component, component, account)));
-    assert_eq!(crate::details::ancestors(&store, &account).unwrap(), None);
+    assert_eq!(
+        crate::details::ancestors(&store.view(), &account).unwrap(),
+        None
+    );
 }

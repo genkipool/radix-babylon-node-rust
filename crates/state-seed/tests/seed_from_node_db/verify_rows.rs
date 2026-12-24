@@ -2,6 +2,7 @@
 //! or receipt can date stays as it is and is counted, and a receipt that cannot be read stops
 //! the seed.
 use super::*;
+use radixd_index_store::Rows;
 
 /// The seed of the usual node (its vault changed at 2, the account's changes indexed, the ids
 /// minted at 2), with

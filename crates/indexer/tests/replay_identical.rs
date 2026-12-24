@@ -5,7 +5,7 @@
     reason = "test helpers outside #[test] functions: a failure is the test failing"
 )]
 
-use radixd_index_store::{Applied, Store, Table};
+use radixd_index_store::{Applied, Rows, Store, Table};
 use radixd_indexer::{index_and_commit, restore_ancestry, store_backed_ancestry, stretch_batch};
 use radixd_ingest::Ancestry;
 use radixd_ledger_types::LedgerTransactionReceipt;

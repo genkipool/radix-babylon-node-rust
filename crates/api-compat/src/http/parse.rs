@@ -4,12 +4,14 @@ use axum::response::Response;
 use radix_common::address::{AddressBech32Decoder, AddressBech32Encoder};
 use radix_common::network::NetworkDefinition;
 use radix_common::types::{EntityType, NodeId};
+use radixd_index_store::Rows;
 use serde_json::Value;
 
 use crate::at_ledger::{self, At, Unresolved};
 use crate::http::errors::{
     entity_not_found, internal, invalid, invalid_entity, not_synced, one, other_error, unread,
 };
+use crate::http::reads::Reading;
 use crate::http::{ApiState, ValidationError, system_now_ms};
 use crate::shapes;
 
@@ -120,7 +122,7 @@ pub(super) fn parse_at_version(value: &Value) -> Result<Option<At>, Response> {
 /// The version an `at_ledger_state` selector names (`None`: the top), read from the index's
 /// rounds; refused as the Gateway refuses it, or, before the rounds the index keeps, as any
 /// version before its history.
-pub(super) fn resolve_at(api: &ApiState, at: Option<At>) -> Result<Option<u64>, Response> {
+pub(super) fn resolve_at(api: &Reading<'_>, at: Option<At>) -> Result<Option<u64>, Response> {
     let Some(at) = at else {
         return Ok(None);
     };

@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::metadata::{metadata_rows, metadata_substates, seed_metadata};
+use radixd_index_store::Rows;
 
 #[test]
 fn entries_created_before_their_leaf_are_read_back_to_their_creation() {

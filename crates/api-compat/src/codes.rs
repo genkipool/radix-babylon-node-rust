@@ -5,7 +5,7 @@
 //! original code (kept once per hash).
 
 use radix_common::prelude::*;
-use radixd_index_store::{Store, Table, decode_code_touch};
+use radixd_index_store::{Rows, Table, View, decode_code_touch};
 use radixd_ingest::{PACKAGE_VM_TYPE_PARTITION, vm_type_name};
 use serde::Serialize;
 
@@ -41,7 +41,7 @@ pub(crate) struct CodePage {
 /// # Errors
 /// The store's, or a malformed row.
 pub(crate) fn code_order(
-    store: &Store,
+    store: &View<'_>,
     package: &NodeId,
     at: u64,
 ) -> Result<Vec<[u8; 32]>, DataError> {
@@ -59,7 +59,7 @@ pub(crate) fn code_order(
 /// The store's; a malformed substate; or [`DataError::Malformed`] when the index holds no VM
 /// type or code for a hash its touches list (the indexer writes all three together).
 pub(crate) fn code_item(
-    store: &Store,
+    store: &View<'_>,
     package: &NodeId,
     hash: &[u8; 32],
     at: u64,
@@ -87,7 +87,7 @@ pub(crate) fn code_item(
 /// # Errors
 /// The store's, or a malformed row or substate.
 pub(crate) fn codes_page(
-    store: &Store,
+    store: &View<'_>,
     (package, address): (&NodeId, String),
     state: LedgerState,
     (offset, limit): (i32, i32),

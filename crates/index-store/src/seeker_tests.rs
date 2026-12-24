@@ -1,7 +1,7 @@
 //! `last_versioned` against a plain search of every row, on many random tables.
 
 use super::versions_end;
-use crate::{Batch, Store, Table};
+use crate::{Batch, Rows, Store, Table};
 use radixd_testdata::fuzz::Rng;
 
 /// Prefixes of one length (as a table's nodes are), the all-0xff one included.

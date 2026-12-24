@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 
 use radix_common::prelude::*;
 use radixd_index_store::{
-    Store, StoreError, Table, locker_entry_value, locker_vault_key, locker_vault_value,
+    Rows, Store, StoreError, Table, locker_entry_value, locker_vault_key, locker_vault_value,
     versioned_key,
 };
 use radixd_ingest::{MapWrite, locker_claims, owned_node, referenced_node, vault_balance_writes};

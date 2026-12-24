@@ -30,7 +30,7 @@ fn a_later_write_moves_a_blueprint_first_and_earlier_versions_keep_their_order()
         );
     }
     store.commit(&rows).unwrap();
-    let order = |at| blueprint_order(&store, &package, at).unwrap();
+    let order = |at| blueprint_order(&store.view(), &package, at).unwrap();
     assert_eq!(order(20), [bp("A"), bp("C"), bp("B")]);
     assert_eq!(order(19), [bp("C"), bp("B"), bp("A")]);
     assert!(order(9).is_empty());

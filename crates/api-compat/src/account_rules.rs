@@ -21,7 +21,7 @@ use radix_common::prelude::{NodeId, ResourceAddress};
 use radix_engine_interface::blueprints::account::ResourcePreference;
 use radix_engine_interface::blueprints::resource::ResourceOrNonFungible;
 use radixd_index_store::{
-    Store, decode_first_seen_order_key, decode_kv_entry, first_seen_order_key, map_entry_key,
+    Rows, View, decode_first_seen_order_key, decode_kv_entry, first_seen_order_key, map_entry_key,
 };
 use radixd_indexer::{AUTHORIZED_DEPOSITORS_MAP, MapTables, RESOURCE_PREFERENCES_MAP};
 use serde::Serialize;
@@ -63,7 +63,7 @@ pub(crate) struct Rule {
 /// # Errors
 /// The store's, or a malformed row.
 pub(crate) fn rules_at(
-    store: &Store,
+    store: &View<'_>,
     rules: Rules,
     account: &NodeId,
     at: u64,
@@ -205,7 +205,7 @@ pub(crate) struct AccountRulesPage<T> {
 /// # Errors
 /// The store's, a malformed row, or `item`'s.
 pub(crate) fn rules_page<T>(
-    store: &Store,
+    store: &View<'_>,
     (rules, account): (Rules, Option<&NodeId>),
     address: String,
     state: LedgerState,

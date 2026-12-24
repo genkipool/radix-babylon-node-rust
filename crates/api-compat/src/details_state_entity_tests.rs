@@ -1,4 +1,5 @@
 use super::*;
+use radixd_index_store::Store;
 
 #[test]
 fn an_account_s_details_hold_its_deposit_rule_and_royalty_config() {
@@ -29,7 +30,7 @@ fn an_account_s_details_hold_its_deposit_rule_and_royalty_config() {
         royalty_config: true,
         ..DetailsOptIns::default()
     };
-    let details = entity_details(&store, &enc, &account, 3, opt_ins)
+    let details = entity_details(&store.view(), &enc, &account, 3, opt_ins)
         .unwrap()
         .unwrap();
     assert_eq!(details["type"], "Component");
@@ -45,7 +46,7 @@ fn an_account_s_details_hold_its_deposit_rule_and_royalty_config() {
     assert!(details.get("role_assignments").is_none());
     // Before the account existed, no details.
     assert!(
-        entity_details(&store, &enc, &account, 1, opt_ins)
+        entity_details(&store.view(), &enc, &account, 1, opt_ins)
             .unwrap()
             .is_none()
     );
@@ -122,9 +123,12 @@ fn a_royalty_vault_is_found_where_its_entity_keeps_it() {
             row(&package, 64, &[0], 2, field_row(&(Own(v2),))),
         ])
         .unwrap();
-    assert_eq!(royalty_vault(&store, &component, 5).unwrap(), Some(v1));
-    assert_eq!(royalty_vault(&store, &package, 5).unwrap(), Some(v2));
-    assert_eq!(royalty_vault(&store, &component, 1).unwrap(), None);
+    assert_eq!(
+        royalty_vault(&store.view(), &component, 5).unwrap(),
+        Some(v1)
+    );
+    assert_eq!(royalty_vault(&store.view(), &package, 5).unwrap(), Some(v2));
+    assert_eq!(royalty_vault(&store.view(), &component, 1).unwrap(), None);
 }
 
 /// A component with a royalty module shows its royalty vault's balance when asked; a royalty
@@ -173,13 +177,13 @@ fn a_component_s_royalty_vault_balance_is_shown_and_an_unreadable_rule_skipped()
         royalty_config: true,
         ..DetailsOptIns::default()
     };
-    let details = entity_details(&store, &enc, &component, 2, opt_ins)
+    let details = entity_details(&store.view(), &enc, &component, 2, opt_ins)
         .unwrap()
         .unwrap();
     assert_eq!(details["royalty_vault_balance"], "5");
     assert_eq!(details["royalty_config"], json!({"is_enabled": false}));
     // Not asked for: no balance.
-    let details = entity_details(&store, &enc, &component, 2, DetailsOptIns::default())
+    let details = entity_details(&store.view(), &enc, &component, 2, DetailsOptIns::default())
         .unwrap()
         .unwrap();
     assert!(details.get("royalty_vault_balance").is_none());
@@ -191,7 +195,7 @@ fn a_component_s_royalty_vault_balance_is_shown_and_an_unreadable_rule_skipped()
             Vec::new(),
         )])
         .unwrap();
-    let details = entity_details(&store, &enc, &component, 3, opt_ins)
+    let details = entity_details(&store.view(), &enc, &component, 3, opt_ins)
         .unwrap()
         .unwrap();
     assert!(details.get("royalty_vault_balance").is_none());
@@ -345,7 +349,7 @@ fn kept_component_royalty_configs_come_out_the_same() {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(dir.path(), false).unwrap();
         store.seed(&rows).unwrap();
-        let details = entity_details(&store, &enc, &component, u64::MAX, opt_ins)
+        let details = entity_details(&store.view(), &enc, &component, u64::MAX, opt_ins)
             .unwrap()
             .unwrap();
         assert_eq!(&details["royalty_config"], want, "record {n}");

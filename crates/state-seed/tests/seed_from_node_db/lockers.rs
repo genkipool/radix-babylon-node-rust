@@ -1,3 +1,4 @@
+use radixd_index_store::Rows;
 use radixd_ingest::ACCOUNT_CLAIMS_PARTITION;
 
 use super::*;

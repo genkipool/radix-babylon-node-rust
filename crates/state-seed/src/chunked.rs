@@ -1,7 +1,7 @@
 //! The seed's bounded reader and writer: a table walked `PIECE` rows at a time, and rows
 //! written in atomic chunks of at most `CHUNK` rows or `CHUNK_BYTES` bytes.
 
-use radixd_index_store::{Store, StoreError, Table};
+use radixd_index_store::{Rows, Store, StoreError, Table};
 
 use crate::SeedFailure;
 use crate::rules::SeedRow;

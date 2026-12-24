@@ -17,7 +17,7 @@ use radix_common::crypto::hash;
 use radix_common::math::{Decimal, I192};
 use radix_common::prelude::NodeId;
 use radixd_index_store::{
-    Store, StoreError, Table, decode_locker_entry, decode_locker_vault_key,
+    Rows, StoreError, Table, View, decode_locker_entry, decode_locker_vault_key,
     decode_locker_vault_value, decode_vault_balance,
 };
 use serde::Serialize;
@@ -35,7 +35,11 @@ pub(crate) use radixd_indexer::locker_pair as pair;
 ///
 /// # Errors
 /// The store's.
-pub(crate) fn entry_defined(store: &Store, pair: &[u8], version: u64) -> Result<bool, DataError> {
+pub(crate) fn entry_defined(
+    store: &View<'_>,
+    pair: &[u8],
+    version: u64,
+) -> Result<bool, DataError> {
     Ok(entry_defined_at(store, pair)?.is_some_and(|defined| defined <= version))
 }
 
@@ -43,7 +47,7 @@ pub(crate) fn entry_defined(store: &Store, pair: &[u8], version: u64) -> Result<
 ///
 /// # Errors
 /// The store's.
-pub(crate) fn entry_defined_at(store: &Store, pair: &[u8]) -> Result<Option<u64>, DataError> {
+pub(crate) fn entry_defined_at(store: &View<'_>, pair: &[u8]) -> Result<Option<u64>, DataError> {
     store
         .lookup(Table::LockerEntry, pair)?
         .map(|row| decode_locker_entry(&row).ok_or(DataError::Malformed))
@@ -70,7 +74,7 @@ pub(crate) fn definition_order(
 /// # Errors
 /// The store's.
 pub(crate) fn last_touch(
-    store: &Store,
+    store: &View<'_>,
     pair: &[u8],
     version: u64,
 ) -> Result<Option<u64>, StoreError> {
@@ -97,7 +101,7 @@ pub(crate) type Bound = (i64, i64);
 /// # Errors
 /// The store's, or a malformed row.
 pub(crate) fn definitions(
-    store: &Store,
+    store: &View<'_>,
     pair: &[u8],
     version: u64,
     bound: Bound,
@@ -135,7 +139,7 @@ pub(crate) fn definitions(
 /// # Errors
 /// The store's, or a malformed row.
 pub(crate) fn balance_at(
-    store: &Store,
+    store: &View<'_>,
     vault: &NodeId,
     at: u64,
 ) -> Result<Option<(Decimal, u64)>, DataError> {

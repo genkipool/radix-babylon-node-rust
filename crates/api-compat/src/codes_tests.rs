@@ -62,7 +62,7 @@ fn a_later_write_moves_a_code_first_and_a_deletion_drops_it() {
         (p, 30, 0, 2, true),
         (package(2), 15, 0, 7, false),
     ]);
-    let order = |at| code_order(&store, &p, at).unwrap();
+    let order = |at| code_order(&store.view(), &p, at).unwrap();
     assert_eq!(order(20), [[1; 32], [3; 32], [2; 32]]);
     assert_eq!(order(19), [[3; 32], [2; 32], [1; 32]]);
     assert_eq!(order(30), [[1; 32], [3; 32]]);
@@ -80,7 +80,7 @@ fn a_page_lists_the_vm_type_and_the_code_and_is_none_when_empty() {
         epoch: 1,
         round: 1,
     };
-    let page = codes_page(&store, (&p, "package_x".into()), state(10), (0, 1))
+    let page = codes_page(&store.view(), (&p, "package_x".into()), state(10), (0, 1))
         .unwrap()
         .unwrap();
     let json = serde_json::to_value(&page).unwrap();
@@ -94,18 +94,18 @@ fn a_page_lists_the_vm_type_and_the_code_and_is_none_when_empty() {
             "code_hex": "0404",
         }])
     );
-    let second = codes_page(&store, (&p, "package_x".into()), state(10), (1, 1))
+    let second = codes_page(&store.view(), (&p, "package_x".into()), state(10), (1, 1))
         .unwrap()
         .unwrap();
     assert_eq!(second.items[0].vm_type, "Native");
     assert!(second.next_cursor.is_none());
     assert!(
-        codes_page(&store, (&p, "package_x".into()), state(9), (0, 1))
+        codes_page(&store.view(), (&p, "package_x".into()), state(9), (0, 1))
             .unwrap()
             .is_none()
     );
     assert!(
-        codes_page(&store, (&p, "package_x".into()), state(10), (2, 1))
+        codes_page(&store.view(), (&p, "package_x".into()), state(10), (2, 1))
             .unwrap()
             .is_none()
     );

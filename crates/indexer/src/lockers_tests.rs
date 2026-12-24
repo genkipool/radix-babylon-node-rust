@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used, reason = "test")]
 
 use radix_common::prelude::*;
-use radixd_index_store::{Batch, Store, Table};
+use radixd_index_store::{Batch, Rows, Store, Table};
 use radixd_ingest::{ACCOUNT_CLAIMS_PARTITION, KV_ENTRIES_PARTITION, kv_writes};
 use radixd_ledger_types::SubstateChangeAction::{Create, Update};
 use radixd_ledger_types::{LedgerTransactionReceipt, SubstateChangeAction};

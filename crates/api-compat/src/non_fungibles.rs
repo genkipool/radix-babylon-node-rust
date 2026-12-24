@@ -21,7 +21,7 @@ use radix_common::data::scrypto::scrypto_decode;
 use radix_common::math::Decimal;
 use radix_common::prelude::NonFungibleLocalId;
 use radix_common::types::NodeId;
-use radixd_index_store::{Store, Table, decode_nf_order_value};
+use radixd_index_store::{Rows, Table, View, decode_nf_order_value};
 
 use crate::fungibles::{
     FungiblesError, PAGE_SIZE, VaultRow, encode, encode_cursor, resource_vaults, resources_page,
@@ -48,7 +48,7 @@ pub(crate) struct NonFungiblesRequest<'a> {
 /// [`FungiblesError`]: a bad cursor, an address that does not encode, a count that is not a
 /// whole number of ids, or the store's.
 pub(crate) fn non_fungibles_page(
-    store: &Store,
+    store: &View<'_>,
     rows: Vec<VaultRow>,
     enc: &AddressBech32Encoder,
     ledger_state: LedgerState,
@@ -73,7 +73,7 @@ pub(crate) fn non_fungibles_page(
 /// # Errors
 /// As [`non_fungibles_page`].
 pub(crate) fn resource_vaults_page(
-    store: &Store,
+    store: &View<'_>,
     rows: Vec<VaultRow>,
     enc: &AddressBech32Encoder,
     ledger_state: LedgerState,
@@ -104,7 +104,7 @@ pub(crate) fn resource_vaults_page(
 /// # Errors
 /// As [`non_fungibles_page`].
 pub(crate) fn ids_page(
-    store: &Store,
+    store: &View<'_>,
     rows: &[VaultRow],
     enc: &AddressBech32Encoder,
     ledger_state: LedgerState,
@@ -140,7 +140,7 @@ fn count(amount: Decimal) -> Result<u64, FungiblesError> {
 }
 
 fn item(
-    store: &Store,
+    store: &View<'_>,
     enc: &AddressBech32Encoder,
     resource: &NodeId,
     vaults: &[VaultRow],
@@ -179,7 +179,7 @@ fn item(
 }
 
 fn vault_item(
-    store: &Store,
+    store: &View<'_>,
     enc: &AddressBech32Encoder,
     v: &VaultRow,
     include_ids: bool,
@@ -208,7 +208,7 @@ const ID_READ: usize = 256;
 /// # Errors
 /// The store's, or a malformed row.
 pub(crate) fn held_ids(
-    store: &Store,
+    store: &View<'_>,
     vault: &NodeId,
     from: Option<Vec<u8>>,
     n: usize,

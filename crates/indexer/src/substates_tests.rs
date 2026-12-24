@@ -4,7 +4,7 @@
 //! packages' blueprint and code pages.
 
 use radix_common::prelude::*;
-use radixd_index_store::{Store, Table};
+use radixd_index_store::{Rows, Store, Table};
 use radixd_ingest::Ancestry;
 use radixd_ledger_types::SubstateChangeAction::{Create, Delete, Update};
 use radixd_ledger_types::{LedgerTransactionReceipt, SubstateChangeAction};

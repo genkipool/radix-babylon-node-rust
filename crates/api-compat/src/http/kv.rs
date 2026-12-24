@@ -16,7 +16,7 @@ use crate::http::at_state::pinned;
 use crate::http::entity_routes::parse_limit;
 use crate::http::errors::{entity_not_found, unread};
 use crate::http::parse::{AddressField, parse_at_version, parse_body, parse_paging, parse_typed};
-use crate::http::reads::{Answer, blocking, ok_page};
+use crate::http::reads::{Answer, Reading, blocking, ok_page};
 use crate::kv::{keys_page, kv_known, read_entries};
 use crate::model::{KeyValueStoreDataResponse, KeyValueStoreKeysResponse, LedgerState};
 use crate::shapes;
@@ -30,7 +30,7 @@ const KV_ADDRESS: AddressField = (
 /// The ledger state to answer at, once the index is known to hold the store: refused else as
 /// the Gateway refuses an unknown entity.
 fn state_with(
-    api: &ApiState,
+    api: &Reading<'_>,
     at: Option<At>,
     kv: &NodeId,
     address: &str,
@@ -66,8 +66,8 @@ pub(super) async fn kv_keys(State(api): State<Arc<ApiState>>, body: Bytes) -> An
     let (kv, address) = parse_typed(&value, KV_ADDRESS, EntityType::InternalKeyValueStore, &api)?;
     let limit = parse_limit(&value);
     let (cursor, at_version) = parse_paging(&value)?;
-    blocking(move || -> Answer {
-        let state = state_with(&api, at_version, &kv, &address)?;
+    blocking(api, move |api| -> Answer {
+        let state = state_with(api, at_version, &kv, &address)?;
         let enc = api.encoder();
         let (total_count, items, next_cursor) = keys_page(
             &api.store,
@@ -95,8 +95,8 @@ pub(super) async fn kv_data(State(api): State<Arc<ApiState>>, body: Bytes) -> An
     let (kv, address) = parse_typed(&value, KV_ADDRESS, EntityType::InternalKeyValueStore, &api)?;
     let keys = parse_keys(&value);
     let at_version = parse_at_version(&value)?;
-    blocking(move || -> Answer {
-        let state = state_with(&api, at_version, &kv, &address)?;
+    blocking(api, move |api| -> Answer {
+        let state = state_with(api, at_version, &kv, &address)?;
         let enc = api.encoder();
         let entries =
             read_entries(&api.store, &enc, &kv, &keys, state.state_version).map_err(unread)?;

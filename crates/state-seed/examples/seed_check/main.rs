@@ -13,7 +13,7 @@ use radix_common::address::AddressBech32Encoder;
 use radix_common::math::{Decimal, I192};
 use radix_common::network::NetworkDefinition;
 use radix_common::prelude::*;
-use radixd_index_store::{Store, Table, decode_vault_balance};
+use radixd_index_store::{Rows, Store, Table, decode_vault_balance};
 use serde_json::{Value, json};
 
 mod gateway;

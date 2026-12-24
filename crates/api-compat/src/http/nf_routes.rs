@@ -41,16 +41,16 @@ fn parse_asked_ids<T: shapes::Shape>(body: &[u8], api: &ApiState) -> Result<Aske
 pub(super) async fn non_fungible_location(State(api): State<Arc<ApiState>>, body: Bytes) -> Answer {
     let ((resource, resource_address), ids, at_version) =
         parse_asked_ids::<shapes::StateNonFungibleLocationRequest>(&body, &api)?;
-    blocking(move || -> Answer {
+    blocking(api, move |api| -> Answer {
         let asked = [(&resource, resource_address.as_str())];
-        let state = pinned(&api, at_version, &asked)?.state;
+        let state = pinned(api, at_version, &asked)?.state;
         let enc = api.encoder();
         let items = locate(&api.store, &enc, &resource, &ids).map_err(unread)?;
         // Only the current location is kept: an earlier version is answered while no asked id
         // has moved since.
         let at = state.state_version;
         if items.iter().any(|i| i.last_updated_at_state_version > at) {
-            return Err(refused(&api, &asked, at));
+            return Err(refused(api, &asked, at));
         }
         let page = NonFungibleLocationPage {
             ledger_state: state,
@@ -67,8 +67,8 @@ pub(super) async fn non_fungible_location(State(api): State<Arc<ApiState>>, body
 pub(super) async fn non_fungible_data(State(api): State<Arc<ApiState>>, body: Bytes) -> Answer {
     let ((resource, resource_address), ids, at_version) =
         parse_asked_ids::<shapes::StateNonFungibleDataRequest>(&body, &api)?;
-    blocking(move || -> Answer {
-        let state = pinned(&api, at_version, &[(&resource, &resource_address)])?.state;
+    blocking(api, move |api| -> Answer {
+        let state = pinned(api, at_version, &[(&resource, &resource_address)])?.state;
         let kind = match id_type(&api.store, &resource) {
             Ok(kind) => kind,
             Err(_) => return Err(entity_not_found(&resource_address)),
@@ -99,8 +99,8 @@ pub(super) async fn minted_ids(State(api): State<Arc<ApiState>>, body: Bytes) ->
     let (resource, resource_address) = parse_typed(&value, RESOURCE_ADDRESS, NON_FUNGIBLE, &api)?;
     let limit = parse_limit(&value);
     let (cursor, at_version) = parse_paging(&value)?;
-    blocking(move || -> Answer {
-        let Pinned { state, .. } = pinned(&api, at_version, &[(&resource, &resource_address)])?;
+    blocking(api, move |api| -> Answer {
+        let Pinned { state, .. } = pinned(api, at_version, &[(&resource, &resource_address)])?;
         let (total_count, items, next_cursor) = minted_page(
             &api.store,
             &resource,

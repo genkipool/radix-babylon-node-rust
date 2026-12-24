@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use radixd_index_store::{Store, Table, decode_node_entry_key, decode_u64_value};
+use radixd_index_store::{Rows, Store, Table, decode_node_entry_key, decode_u64_value};
 use radixd_ledger_types::LedgerTransactionReceipt;
 
 use super::collection::{AUTHORIZED_DEPOSITORS, Collection, KV, METADATA, RESOURCE_PREFERENCES};

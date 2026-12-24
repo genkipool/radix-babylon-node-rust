@@ -5,7 +5,7 @@
 
 use radix_common::address::AddressBech32Encoder;
 use radix_common::network::NetworkDefinition;
-use radixd_index_store::{Store, Table};
+use radixd_index_store::{Rows, Store, Table};
 use std::str::FromStr as _;
 
 fn main() -> Result<(), String> {

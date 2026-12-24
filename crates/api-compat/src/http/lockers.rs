@@ -11,7 +11,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use radix_common::types::{EntityType, NodeId};
-use radixd_index_store::Store;
+use radixd_index_store::View;
 use radixd_ingest::is_account;
 use serde::Serialize;
 use serde_json::Value;
@@ -46,12 +46,12 @@ pub(super) async fn vaults(State(api): State<Arc<ApiState>>, body: Bytes) -> Ans
     let Some(bound) = read_bound(cursor.as_deref()) else {
         return Err(bad_cursor());
     };
-    blocking(move || -> Answer {
+    blocking(api, move |api| -> Answer {
         let entities = [
             (&locker, locker_address.as_str()),
             (&account, account_address.as_str()),
         ];
-        let state = pinned(&api, at_version, &entities)?.state;
+        let state = pinned(api, at_version, &entities)?.state;
         let v = state.state_version;
         // GetEntity<GlobalAccountLockerEntity>, then GetEntity<GlobalAccountEntity>.
         typed_entity(&api.store, (&locker, &locker_address), v, |n| {
@@ -150,13 +150,13 @@ pub(super) async fn touched_at(State(api): State<Arc<ApiState>>, body: Bytes) ->
         }
         asked.push(one_pair);
     }
-    blocking(move || -> Answer {
+    blocking(api, move |api| -> Answer {
         let entities: Vec<(&NodeId, &str)> = asked
             .iter()
             .flatten()
             .map(|(node, address)| (node, address.as_str()))
             .collect();
-        let state = pinned(&api, at_version, &entities)?.state;
+        let state = pinned(api, at_version, &entities)?.state;
         let v = state.state_version;
         // GetEntities: an address the index holds no entity for (nor pre-allocated) is
         // refused, the first in the request's order; no entity type is checked.
@@ -214,7 +214,7 @@ pub(super) async fn touched_at(State(api): State<Arc<ApiState>>, body: Bytes) ->
 /// `GetEntity<T>`: an entity the index holds at `version`, or a pre-allocated one, of the kind
 /// `is_kind` accepts; else `EntityNotFound` or `InvalidEntity`.
 fn typed_entity(
-    store: &Store,
+    store: &View<'_>,
     (node, address): (&NodeId, &str),
     version: u64,
     is_kind: impl Fn(&NodeId) -> bool,

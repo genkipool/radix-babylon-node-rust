@@ -8,7 +8,7 @@ use std::str::FromStr as _;
 
 use radix_common::address::AddressBech32Encoder;
 use radix_common::network::NetworkDefinition;
-use radixd_index_store::{Store, Table};
+use radixd_index_store::{Rows, Store, Table};
 
 fn main() -> Result<(), String> {
     let args: Vec<String> = std::env::args().collect();

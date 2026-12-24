@@ -10,7 +10,7 @@
 use std::sync::Arc;
 
 use radix_common::prelude::*;
-use radixd_index_store::Store;
+use radixd_index_store::{Rows, Store};
 use radixd_indexer::{index_and_commit, store_backed_ancestry};
 use radixd_ledger_types::test_support::{add_change, empty_receipt};
 use radixd_ledger_types::{LedgerTransactionReceipt, SubstateChangeAction};

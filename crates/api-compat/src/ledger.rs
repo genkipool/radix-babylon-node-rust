@@ -1,6 +1,6 @@
 //! The `ledger_state` every answer carries: the index's cursor and the round it stands in.
 
-use radixd_index_store::{Store, StoreError};
+use radixd_index_store::{Rows, StoreError, View};
 use radixd_indexer::{PipelineError, round_at};
 
 use crate::model::LedgerState;
@@ -16,7 +16,10 @@ pub enum LedgerStateError {
 ///
 /// # Errors
 /// [`LedgerStateError`].
-pub fn ledger_state(store: &Store, network: &str) -> Result<Option<LedgerState>, LedgerStateError> {
+pub fn ledger_state(
+    store: &View<'_>,
+    network: &str,
+) -> Result<Option<LedgerState>, LedgerStateError> {
     let Some(cursor) = store.cursor().map_err(LedgerStateError::Store)? else {
         return Ok(None);
     };
@@ -27,7 +30,7 @@ pub fn ledger_state(store: &Store, network: &str) -> Result<Option<LedgerState>,
 ///
 /// # Errors
 /// [`LedgerStateError`].
-pub fn tip_round_ms(store: &Store) -> Result<Option<i64>, LedgerStateError> {
+pub fn tip_round_ms(store: &View<'_>) -> Result<Option<i64>, LedgerStateError> {
     let Some(cursor) = store.cursor().map_err(LedgerStateError::Store)? else {
         return Ok(None);
     };
@@ -76,7 +79,7 @@ pub fn human_duration(ms: i64) -> String {
 /// # Errors
 /// [`LedgerStateError`].
 pub fn ledger_state_at(
-    store: &Store,
+    store: &View<'_>,
     network: &str,
     state_version: u64,
 ) -> Result<Option<LedgerState>, LedgerStateError> {

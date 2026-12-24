@@ -3,7 +3,7 @@
 use rocksdb::{IteratorMode, WriteBatch, WriteOptions};
 
 use super::{META, Store, StoreError};
-use crate::Table;
+use crate::{Rows, Table};
 
 impl Store {
     /// Deletes every row of a store that has no cursor, in one atomic write, then compacts the

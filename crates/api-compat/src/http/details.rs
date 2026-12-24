@@ -18,7 +18,7 @@ use axum::extract::State;
 use axum::response::Response;
 use radix_common::address::{AddressBech32Decoder, AddressBech32Encoder};
 use radix_common::types::{EntityType, NodeId};
-use radixd_index_store::Table;
+use radixd_index_store::{Rows, Table};
 use serde_json::Value;
 
 use super::at_state::{Pinned, pinned};
@@ -28,7 +28,7 @@ use crate::fungibles::{FungiblesRequest, PAGE_SIZE, page_from_rows};
 use crate::http::ApiState;
 use crate::http::errors::{internal, unread};
 use crate::http::parse::{parse_at_version, parse_body, parse_level};
-use crate::http::reads::{Answer, blocking, ok_page, rows_at};
+use crate::http::reads::{Answer, Reading, blocking, ok_page, rows_at};
 use crate::metadata::{Lookup, lookup, metadata_page, pre_allocated_page};
 use crate::model::{
     AncestorIdentities, EntityMetadataCollection, LedgerState, ResourcesCollection,
@@ -45,7 +45,7 @@ pub(super) use request::{Keys, opt_in, parse_explicit};
 /// The answer's entities: those the ledger holds at `at` in address order, then the
 /// pre-allocated ones not on it in the order asked; each once.
 fn entities(
-    api: &ApiState,
+    api: &Reading<'_>,
     enc: &AddressBech32Encoder,
     nodes: &[NodeId],
     at: u64,
@@ -74,7 +74,7 @@ fn entities(
 
 /// The explicit metadata of the resource each item names (its `resource_address`).
 pub(super) fn with_resource_metadata(
-    api: &ApiState,
+    api: &Reading<'_>,
     (enc, dec): (&AddressBech32Encoder, &AddressBech32Decoder),
     items: Vec<Value>,
     keys: Option<&Keys>,
@@ -114,7 +114,7 @@ pub(super) fn to_values<T: serde::Serialize>(items: Vec<T>) -> Result<Vec<Value>
 
 /// The entity's fungible and non-fungible resources at `state`.
 fn resources(
-    api: &ApiState,
+    api: &Reading<'_>,
     (enc, dec): (&AddressBech32Encoder, &AddressBech32Decoder),
     (node, address): (&NodeId, &str),
     (state, current): (&LedgerState, &LedgerState),
@@ -188,7 +188,7 @@ fn empty_collection() -> ResourcesCollection {
 
 /// One entity's item at `state`.
 fn item(
-    api: &ApiState,
+    api: &Reading<'_>,
     codec: (&AddressBech32Encoder, &AddressBech32Decoder),
     (node, address, pre_allocated): (&NodeId, String, bool),
     (state, current): (&LedgerState, &LedgerState),
@@ -281,15 +281,15 @@ pub(super) async fn details(State(api): State<Arc<ApiState>>, body: Bytes) -> An
             package_royalty_vault_balance: opt_in(&value, "package_royalty_vault_balance"),
         },
     };
-    blocking(move || -> Answer {
-        let Pinned { state, current } = pinned(&api, at_version, &[])?;
+    blocking(api, move |api| -> Answer {
+        let Pinned { state, current } = pinned(api, at_version, &[])?;
         let enc = api.encoder();
-        let dec = AddressBech32Decoder::new(&api.network);
-        let found = entities(&api, &enc, &nodes, state.state_version)?;
+        let dec = AddressBech32Decoder::new(api.network);
+        let found = entities(api, &enc, &nodes, state.state_version)?;
         let mut items = Vec::with_capacity(found.len());
         for (node, address, pre_allocated) in found {
             match item(
-                &api,
+                api,
                 (&enc, &dec),
                 (&node, address, pre_allocated),
                 (&state, &current),

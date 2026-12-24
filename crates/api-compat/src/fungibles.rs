@@ -29,8 +29,8 @@ use radix_common::address::AddressBech32Encoder;
 use radix_common::math::{CheckedAdd, Decimal, I192};
 use radix_common::types::{EntityType, NodeId};
 use radixd_index_store::{
-    Store, StoreError, Table, decode_entity_vault, decode_entity_vault_key, decode_vault_balance,
-    versioned_key,
+    Rows, StoreError, Table, View, decode_entity_vault, decode_entity_vault_key,
+    decode_vault_balance, versioned_key,
 };
 
 use crate::model::{
@@ -93,7 +93,7 @@ pub struct VaultRow {
 /// # Errors
 /// [`FungiblesError`].
 pub fn fungibles_page(
-    store: &Store,
+    store: &View<'_>,
     enc: &AddressBech32Encoder,
     ledger_state: LedgerState,
     request: &FungiblesRequest<'_>,
@@ -106,7 +106,7 @@ pub fn fungibles_page(
 ///
 /// # Errors
 /// [`FungiblesError::Store`] or [`FungiblesError::BadRow`].
-pub fn entity_rows(store: &Store, owner: &NodeId) -> Result<Vec<VaultRow>, FungiblesError> {
+pub fn entity_rows(store: &View<'_>, owner: &NodeId) -> Result<Vec<VaultRow>, FungiblesError> {
     vault_rows(store, owner, EntityType::InternalFungibleVault)
 }
 
@@ -116,7 +116,7 @@ type OwnedVault = (NodeId, NodeId, (u64, u32));
 
 /// The vaults of one kind the entity ever owned, whether or not they still exist.
 fn owned_vaults(
-    store: &Store,
+    store: &View<'_>,
     owner: &NodeId,
     kind: EntityType,
 ) -> Result<Vec<OwnedVault>, FungiblesError> {
@@ -139,7 +139,7 @@ fn owned_vaults(
 /// # Errors
 /// [`FungiblesError::Store`] or [`FungiblesError::BadRow`].
 pub fn vault_rows(
-    store: &Store,
+    store: &View<'_>,
     owner: &NodeId,
     kind: EntityType,
 ) -> Result<Vec<VaultRow>, FungiblesError> {
@@ -170,7 +170,7 @@ pub fn vault_rows(
 /// # Errors
 /// [`FungiblesError::Store`] or [`FungiblesError::BadRow`].
 pub fn vault_rows_at(
-    store: &Store,
+    store: &View<'_>,
     owner: &NodeId,
     kind: EntityType,
     version: u64,
@@ -209,7 +209,7 @@ pub fn vault_rows_at(
 /// # Errors
 /// [`FungiblesError::Store`].
 pub fn unchanged_since(
-    store: &Store,
+    store: &View<'_>,
     owner: &NodeId,
     rows: &[VaultRow],
     version: u64,

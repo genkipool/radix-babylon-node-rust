@@ -2,6 +2,7 @@
 //! burns it, as the Gateway's `resource_entity_supply_history`.
 
 use super::*;
+use radixd_index_store::Rows;
 
 impl StretchState<'_> {
     /// A resource's totals before the next change: this stretch's, or its last row's (none:

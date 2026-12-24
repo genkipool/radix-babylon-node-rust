@@ -86,7 +86,7 @@ fn recorded_vault_details_come_out_the_same() {
         for item in record["answer"]["items"].as_array().unwrap() {
             let want = &item["details"];
             let vault = put_vault(&store, &dec, want);
-            let ours = vault_details(&store, &enc, &vault, u64::MAX, true).unwrap();
+            let ours = vault_details(&store.view(), &enc, &vault, u64::MAX, true).unwrap();
             assert_eq!(ours.as_ref(), Some(want), "{}", item["address"]);
             match want["type"].as_str() {
                 Some("FungibleVault") => fungible += 1,
@@ -136,7 +136,7 @@ fn ids_when_asked_none_where_unknown_and_a_bad_row_refused() {
     }
     store.seed(b.puts()).unwrap();
 
-    let full = vault_details(&store, &enc, &vault, 60, true)
+    let full = vault_details(&store.view(), &enc, &vault, 60, true)
         .unwrap()
         .unwrap();
     let balance = &full["balance"];
@@ -148,7 +148,7 @@ fn ids_when_asked_none_where_unknown_and_a_bad_row_refused() {
     assert_eq!(balance["last_updated_at_state_version"], 50);
 
     // Before the current balance was written: from the history, ids left out when not asked.
-    let older = vault_details(&store, &enc, &vault, 30, false)
+    let older = vault_details(&store.view(), &enc, &vault, 30, false)
         .unwrap()
         .unwrap();
     assert_eq!(
@@ -160,14 +160,17 @@ fn ids_when_asked_none_where_unknown_and_a_bad_row_refused() {
         })
     );
     // Before any balance; a vault the index does not know; an entity that is no vault.
-    assert_eq!(vault_details(&store, &enc, &vault, 10, true).unwrap(), None);
+    assert_eq!(
+        vault_details(&store.view(), &enc, &vault, 10, true).unwrap(),
+        None
+    );
     let unknown = node(EntityType::InternalFungibleVault, 3);
     assert_eq!(
-        vault_details(&store, &enc, &unknown, 60, true).unwrap(),
+        vault_details(&store.view(), &enc, &unknown, 60, true).unwrap(),
         None
     );
     assert_eq!(
-        vault_details(&store, &enc, &resource, 60, true).unwrap(),
+        vault_details(&store.view(), &enc, &resource, 60, true).unwrap(),
         None
     );
 
@@ -179,7 +182,7 @@ fn ids_when_asked_none_where_unknown_and_a_bad_row_refused() {
     );
     store.seed(bad.puts()).unwrap();
     assert!(matches!(
-        vault_details(&store, &enc, &unknown, 60, true),
+        vault_details(&store.view(), &enc, &unknown, 60, true),
         Err(FungiblesError::BadRow(_))
     ));
 }

@@ -7,7 +7,7 @@
 
 use radix_common::address::AddressBech32Encoder;
 use radix_common::types::{EntityType, NodeId};
-use radixd_index_store::{Store, Table};
+use radixd_index_store::{Rows, Table, View};
 use serde_json::{Value, json};
 
 use crate::fungibles::{FungiblesError, PAGE_SIZE, encode};
@@ -20,7 +20,7 @@ use crate::non_fungibles::held_ids;
 /// # Errors
 /// [`FungiblesError`]: the store's, a malformed row, or an address that does not encode.
 pub(crate) fn vault_details(
-    store: &Store,
+    store: &View<'_>,
     enc: &AddressBech32Encoder,
     vault: &NodeId,
     at: u64,

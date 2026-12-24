@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::hash::Hash;
 
 use radix_common::prelude::NodeId;
-use radixd_index_store::{Store, Table, decode_package_touch_key};
+use radixd_index_store::{Rows, Table, View, decode_package_touch_key};
 
 use crate::nf_data::DataError;
 
@@ -16,7 +16,7 @@ use crate::nf_data::DataError;
 /// # Errors
 /// The store's, or a malformed row.
 pub(crate) fn last_touches<K: Eq + Hash, V>(
-    store: &Store,
+    store: &View<'_>,
     (table, package): (Table, &NodeId),
     at: u64,
     item: impl Fn(&[u8]) -> Option<(K, V)>,

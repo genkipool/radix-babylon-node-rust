@@ -6,7 +6,7 @@ use radix_common::data::scrypto::{ScryptoCustomValue, ScryptoValue, scrypto_enco
 use radix_common::prelude::NodeId;
 use radix_engine_interface::blueprints::package::{BlueprintPayloadDef, BlueprintVersionKey};
 use radix_engine_interface::types::ObjectInfo;
-use radixd_index_store::Store;
+use radixd_index_store::View;
 use radixd_ingest::{blueprint_definition, unversion};
 use serde_json::{Value, json};
 
@@ -128,7 +128,7 @@ pub(super) fn native_state(
 /// A Scrypto component's state as programmatic JSON of its blueprint's state type; `None`
 /// when the index lacks the blueprint's definition or schema.
 pub(super) fn scrypto_state(
-    store: &Store,
+    store: &View<'_>,
     enc: &AddressBech32Encoder,
     node: &NodeId,
     info: &ObjectInfo,

@@ -111,50 +111,53 @@ fn entries_touches_definitions_and_balances() {
             ),
         ],
     );
-    assert!(!entry_defined(&store, &key, 9).unwrap());
-    assert!(entry_defined(&store, &key, 10).unwrap());
-    assert!(!entry_defined(&store, &pair(&locker, &locker), 99).unwrap());
-    assert_eq!(last_touch(&store, &key, 9).unwrap(), None);
-    assert_eq!(last_touch(&store, &key, 25).unwrap(), Some(20));
-    assert_eq!(last_touch(&store, &key, 99).unwrap(), Some(30));
+    assert!(!entry_defined(&store.view(), &key, 9).unwrap());
+    assert!(entry_defined(&store.view(), &key, 10).unwrap());
+    assert!(!entry_defined(&store.view(), &pair(&locker, &locker), 99).unwrap());
+    assert_eq!(last_touch(&store.view(), &key, 9).unwrap(), None);
+    assert_eq!(last_touch(&store.view(), &key, 25).unwrap(), Some(20));
+    assert_eq!(last_touch(&store.view(), &key, 99).unwrap(), Some(30));
 
     let open = (i64::MAX, i64::MAX);
     let order = |defs: Vec<VaultDefinition>| -> Vec<(u64, u32)> {
         defs.iter().map(|d| (d.version, d.place)).collect()
     };
     assert_eq!(
-        order(definitions(&store, &key, 99, open, 10).unwrap()),
+        order(definitions(&store.view(), &key, 99, open, 10).unwrap()),
         vec![(20, 1), (20, 0), (10, 0)]
     );
     assert_eq!(
-        order(definitions(&store, &key, 15, open, 10).unwrap()),
+        order(definitions(&store.view(), &key, 15, open, 10).unwrap()),
         vec![(10, 0)]
     );
     // The bound is inclusive, compared as a pair.
     assert_eq!(
-        order(definitions(&store, &key, 99, (20, 0), 10).unwrap()),
+        order(definitions(&store.view(), &key, 99, (20, 0), 10).unwrap()),
         vec![(20, 0), (10, 0)]
     );
     assert_eq!(
-        order(definitions(&store, &key, 99, (19, i64::MAX), 10).unwrap()),
+        order(definitions(&store.view(), &key, 99, (19, i64::MAX), 10).unwrap()),
         vec![(10, 0)]
     );
     assert_eq!(
-        order(definitions(&store, &key, 99, (-1, 0), 10).unwrap()),
+        order(definitions(&store.view(), &key, 99, (-1, 0), 10).unwrap()),
         vec![]
     );
-    assert_eq!(definitions(&store, &key, 99, open, 2).unwrap().len(), 2);
+    assert_eq!(
+        definitions(&store.view(), &key, 99, open, 2).unwrap().len(),
+        2
+    );
 
     // From the history, else the current balance when written by then, else unknown.
     assert_eq!(
-        balance_at(&store, &v1, 15).unwrap(),
+        balance_at(&store.view(), &v1, 15).unwrap(),
         Some((Decimal::from(1), 10))
     );
     assert_eq!(
-        balance_at(&store, &v1, 30).unwrap(),
+        balance_at(&store.view(), &v1, 30).unwrap(),
         Some((Decimal::from(5), 30))
     );
-    assert_eq!(balance_at(&store, &v2, 30).unwrap(), None);
+    assert_eq!(balance_at(&store.view(), &v2, 30).unwrap(), None);
 }
 
 /// Three entries one mainnet transaction (95 239 901) defined in one locker: the C# Gateway's

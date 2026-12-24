@@ -19,7 +19,7 @@ use radix_common::address::AddressBech32Encoder;
 use radix_common::network::NetworkDefinition;
 use radix_common::types::{EntityType, NodeId};
 use radixd_api_compat::{FungiblesRequest, LedgerState, fungibles_page};
-use radixd_index_store::{Store, Table};
+use radixd_index_store::{Rows, Store, Table};
 use serde_json::{Value, json};
 
 fn post(agent: &ureq::Agent, url: &str, body: &Value) -> Value {
@@ -58,7 +58,7 @@ fn sorted(items: &Value) -> Vec<String> {
 /// Whether two of the entity's vaults were created in one transaction whose receipt is pruned
 /// (their places unknown): the one order the index cannot know.
 fn has_unknown_tie(store: &Store, owner: &NodeId) -> bool {
-    let rows = radixd_api_compat::fungibles::entity_rows(store, owner).expect("rows");
+    let rows = radixd_api_compat::fungibles::entity_rows(&store.view(), owner).expect("rows");
     let mut versions: Vec<u64> = rows
         .iter()
         .filter(|r| r.created.1 == radixd_index_store::CREATION_ORDER_UNKNOWN)
@@ -83,7 +83,7 @@ fn main() {
     let enc = AddressBech32Encoder::new(&network);
     let store = Store::open(Path::new(index), false).expect("index");
     let tip = store.cursor().expect("cursor").expect("a seeded index");
-    let state = radixd_api_compat::ledger_state(&store, "")
+    let state = radixd_api_compat::ledger_state(&store.view(), "")
         .expect("ledger state")
         .expect("a round");
     println!(
@@ -148,7 +148,7 @@ fn main() {
                 continue;
             }
             let ours = fungibles_page(
-                &store,
+                &store.view(),
                 &enc,
                 LedgerState {
                     network: String::new(),

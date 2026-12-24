@@ -5,7 +5,7 @@ use radix_common::data::scrypto::ScryptoValue;
 use radix_common::math::Decimal;
 use radix_common::prelude::NodeId;
 use radix_common::types::EntityType;
-use radixd_index_store::Store;
+use radixd_index_store::View;
 use radixd_ingest::unversion;
 use serde_json::{Value, json};
 
@@ -16,7 +16,7 @@ use crate::substates::{field_payload, substate_at};
 
 /// `royalty_vault_balance`, when the entity has a royalty vault whose amount the index knows.
 pub(super) fn royalty_balance(
-    store: &Store,
+    store: &View<'_>,
     node: &NodeId,
     at: u64,
     details: &mut Value,
@@ -35,7 +35,7 @@ pub(super) fn royalty_balance(
 /// # Errors
 /// [`DataError`].
 pub(crate) fn royalty_vault(
-    store: &Store,
+    store: &View<'_>,
     node: &NodeId,
     at: u64,
 ) -> Result<Option<NodeId>, DataError> {
@@ -59,7 +59,11 @@ pub(crate) fn royalty_vault(
 
 /// A vault's amount at `at` ([`crate::lockers::balance_at`]); `None` when the index cannot tell
 /// or the vault was deleted by then.
-fn vault_amount_at(store: &Store, vault: &NodeId, at: u64) -> Result<Option<Decimal>, DataError> {
+fn vault_amount_at(
+    store: &View<'_>,
+    vault: &NodeId,
+    at: u64,
+) -> Result<Option<Decimal>, DataError> {
     Ok(crate::lockers::balance_at(store, vault, at)?.map(|(amount, _)| amount))
 }
 

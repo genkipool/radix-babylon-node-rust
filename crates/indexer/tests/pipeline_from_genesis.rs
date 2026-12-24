@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use radixd_index_store::{Store, Table};
+use radixd_index_store::{Rows, Store, Table};
 use radixd_indexer::Pipeline;
 use radixd_ledger_source::Transaction;
 

@@ -22,8 +22,8 @@ pub(super) async fn metadata(State(api): State<Arc<ApiState>>, body: Bytes) -> A
     let (entity, address) = parse_address(&value, ADDRESS, &api.network)?;
     let limit = parse_limit(&value);
     let (cursor, at_version) = parse_paging(&value)?;
-    blocking(move || -> Answer {
-        let state = pinned(&api, at_version, &[(&entity, &address)])?.state;
+    blocking(api, move |api| -> Answer {
+        let state = pinned(api, at_version, &[(&entity, &address)])?.state;
         let enc = api.encoder();
         let page = match lookup(&api.store, &entity, state.state_version) {
             Ok(Lookup::Exists) => metadata_page(

@@ -52,8 +52,8 @@ async fn rules_route<T: Serialize + Send + 'static>(
     let Some(offset) = read_offset(cursor.as_deref()) else {
         return Err(bad_cursor());
     };
-    blocking(move || -> Answer {
-        let state = pinned(&api, at_version, &[(&account, &address)])?.state;
+    blocking(api, move |api| -> Answer {
+        let state = pinned(api, at_version, &[(&account, &address)])?.state;
         let held = match lookup(&api.store, &account, state.state_version) {
             Ok(Lookup::Exists) => Some(&account),
             Ok(Lookup::PreAllocated) => None,

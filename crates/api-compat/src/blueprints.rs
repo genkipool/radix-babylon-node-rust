@@ -9,7 +9,7 @@ use radix_engine_interface::blueprints::package::{
     AuthConfig, BlueprintDefinition, BlueprintDependencies, BlueprintVersionKey,
 };
 use radix_engine_interface::prelude::PackageRoyaltyConfig;
-use radixd_index_store::{Store, Table};
+use radixd_index_store::{Table, View};
 use radixd_ingest::{
     BLUEPRINT_DEFINITIONS_PARTITION, PACKAGE_AUTH_TEMPLATE_PARTITION, decode_versioned, entry_parts,
 };
@@ -62,7 +62,7 @@ pub(crate) struct BlueprintPage {
 /// # Errors
 /// The store's, or a malformed row.
 pub(crate) fn blueprint_order(
-    store: &Store,
+    store: &View<'_>,
     package: &NodeId,
     at: u64,
 ) -> Result<Vec<Vec<u8>>, DataError> {
@@ -73,7 +73,7 @@ pub(crate) fn blueprint_order(
 
 /// A blueprint entry's value and lock at `at`; `None` when it holds none then.
 fn entry_at<T: ScryptoDecode>(
-    store: &Store,
+    store: &View<'_>,
     package: &NodeId,
     partition: u8,
     key: &[u8],
@@ -95,7 +95,7 @@ fn entry_at<T: ScryptoDecode>(
 /// # Errors
 /// The store's, or a malformed row or substate.
 pub(crate) fn blueprint_item(
-    store: &Store,
+    store: &View<'_>,
     enc: &AddressBech32Encoder,
     package: &NodeId,
     key: &[u8],
@@ -144,7 +144,7 @@ pub(crate) fn blueprint_item(
 /// # Errors
 /// The store's, or a malformed row or substate.
 pub(crate) fn blueprints_page(
-    store: &Store,
+    store: &View<'_>,
     enc: &AddressBech32Encoder,
     (package, address): (&NodeId, String),
     state: LedgerState,

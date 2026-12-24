@@ -21,7 +21,7 @@ use radix_common::prelude::IndexMap;
 use radix_common::prelude::{NodeId, NonFungibleIdType, ScryptoSbor};
 use radix_common::types::EntityType;
 use radix_engine_interface::types::ObjectInfo;
-use radixd_index_store::Store;
+use radixd_index_store::View;
 use radixd_ingest::object_info;
 use serde_json::{Value, json};
 
@@ -74,7 +74,7 @@ fn encode(enc: &AddressBech32Encoder, node: &NodeId) -> Result<String, DataError
 /// # Errors
 /// [`DataError`].
 pub(crate) fn entity_info(
-    store: &Store,
+    store: &View<'_>,
     node: &NodeId,
     at: u64,
 ) -> Result<Option<ObjectInfo>, DataError> {
@@ -87,7 +87,7 @@ pub(crate) fn entity_info(
 /// # Errors
 /// [`DataError`].
 pub(crate) fn entity_details(
-    store: &Store,
+    store: &View<'_>,
     enc: &AddressBech32Encoder,
     node: &NodeId,
     at: u64,
@@ -117,7 +117,7 @@ pub(crate) fn entity_details(
     Ok(Some(details))
 }
 
-fn fungible_details(store: &Store, node: &NodeId, at: u64) -> Result<Value, DataError> {
+fn fungible_details(store: &View<'_>, node: &NodeId, at: u64) -> Result<Value, DataError> {
     let mut details = json!({"type": "FungibleResource"});
     if let Some(row) = substate_at(store, node, MAIN_FIELDS, &[0], at)? {
         let divisibility: u8 = field(&row).ok_or(DataError::Malformed)?;
@@ -138,7 +138,7 @@ struct MutableFields {
     mutable_field_index: IndexMap<String, u64>,
 }
 
-fn non_fungible_details(store: &Store, node: &NodeId, at: u64) -> Result<Value, DataError> {
+fn non_fungible_details(store: &View<'_>, node: &NodeId, at: u64) -> Result<Value, DataError> {
     let mut details = json!({"type": "NonFungibleResource"});
     if let Some(row) = substate_at(store, node, MAIN_FIELDS, &[0], at)? {
         let kind: NonFungibleIdType = field(&row).ok_or(DataError::Malformed)?;

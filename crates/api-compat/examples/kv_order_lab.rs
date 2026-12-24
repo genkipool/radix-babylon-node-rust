@@ -9,7 +9,7 @@
 use radix_common::address::{AddressBech32Decoder, AddressBech32Encoder};
 use radix_common::network::NetworkDefinition;
 use radixd_index_store::{
-    PLACE_UNKNOWN, Store, Table, decode_first_seen, decode_first_seen_order_key,
+    PLACE_UNKNOWN, Rows, Store, Table, decode_first_seen, decode_first_seen_order_key,
 };
 use radixd_ingest::storage_order_place;
 use std::str::FromStr as _;

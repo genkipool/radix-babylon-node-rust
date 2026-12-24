@@ -20,7 +20,8 @@
 use std::collections::HashSet;
 
 use radixd_index_store::{
-    Store, Table, decode_history_by_version_key, split_versioned_key, version_key, versioned_key,
+    Rows, Store, Table, decode_history_by_version_key, split_versioned_key, version_key,
+    versioned_key,
 };
 
 use crate::PipelineError;

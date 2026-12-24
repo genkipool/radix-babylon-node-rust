@@ -8,7 +8,7 @@ use radix_common::address::AddressBech32Encoder;
 use radix_common::data::scrypto::model::NonFungibleLocalId;
 use radix_common::data::scrypto::scrypto_encode;
 use radix_common::types::NodeId;
-use radixd_index_store::{Store, StoreError, Table, decode_nf_location, node_entry_key};
+use radixd_index_store::{Rows, StoreError, Table, View, decode_nf_location, node_entry_key};
 
 use crate::details;
 use crate::model::NonFungibleLocationItem;
@@ -39,7 +39,7 @@ pub(crate) fn id_key(text: &str) -> Option<Vec<u8>> {
 }
 
 /// A vault's parent and global ancestor.
-fn ancestors(store: &Store, vault: &NodeId) -> Result<(NodeId, NodeId), LocationError> {
+fn ancestors(store: &View<'_>, vault: &NodeId) -> Result<(NodeId, NodeId), LocationError> {
     match details::ancestors(store, vault) {
         Ok(Some((parent, _, root))) => Ok((parent, root)),
         Err(DataError::Store(_)) => Err(LocationError::Store),
@@ -53,7 +53,7 @@ fn ancestors(store: &Store, vault: &NodeId) -> Result<(NodeId, NodeId), Location
 ///
 /// # Errors
 /// [`LocationError`].
-pub(crate) fn holder(store: &Store, vault: &NodeId) -> Result<Option<NodeId>, LocationError> {
+pub(crate) fn holder(store: &View<'_>, vault: &NodeId) -> Result<Option<NodeId>, LocationError> {
     if store.lookup(Table::Parent, vault.as_bytes())?.is_none() {
         return Ok(None);
     }
@@ -66,7 +66,7 @@ pub(crate) fn holder(store: &Store, vault: &NodeId) -> Result<Option<NodeId>, Lo
 /// # Errors
 /// [`LocationError`].
 pub(crate) fn locate(
-    store: &Store,
+    store: &View<'_>,
     enc: &AddressBech32Encoder,
     resource: &NodeId,
     ids: &[String],

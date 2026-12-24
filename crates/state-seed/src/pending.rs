@@ -11,7 +11,7 @@
 use std::cell::Cell;
 use std::collections::HashMap;
 
-use radixd_index_store::{Store, Table};
+use radixd_index_store::{Rows, Store, Table};
 
 use crate::SeedFailure;
 use crate::chunked::PIECE;

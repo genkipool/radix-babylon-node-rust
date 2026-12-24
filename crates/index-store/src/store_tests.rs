@@ -1,5 +1,5 @@
 use super::{Applied, Store, StoreError};
-use crate::{Batch, Table};
+use crate::{Batch, Rows, Table};
 
 fn batch(first: u64, last: u64, writes: &[(&str, &str)]) -> Batch {
     let mut b = Batch::new(first, last);

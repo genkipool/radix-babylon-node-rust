@@ -22,7 +22,7 @@ use radix_common::address::AddressBech32Encoder;
 use radix_common::data::scrypto::scrypto_decode;
 use radix_common::prelude::{GenericSubstitution, LocalTypeId, NodeId, VersionedScryptoSchema};
 use radixd_index_store::{
-    Seeker, Store, StoreError, Table, decode_first_seen_order_key, decode_kv_entry,
+    Rows, Seeker, StoreError, Table, View, decode_first_seen_order_key, decode_kv_entry,
     decode_u64_value, node_entry_key,
 };
 
@@ -45,7 +45,7 @@ type Typed = (VersionedScryptoSchema, LocalTypeId);
 
 /// A store's key and value types, read once they are needed.
 struct Types<'a> {
-    store: &'a Store,
+    store: &'a View<'a>,
     kv: &'a NodeId,
     read: Option<(Typed, Typed)>,
 }
@@ -84,7 +84,7 @@ fn sbor_value(
 ///
 /// # Errors
 /// The store's.
-pub(crate) fn kv_known(store: &Store, kv: &NodeId) -> Result<bool, StoreError> {
+pub(crate) fn kv_known(store: &View<'_>, kv: &NodeId) -> Result<bool, StoreError> {
     Ok(store.lookup(Table::KvType, kv.as_bytes())?.is_some())
 }
 
@@ -111,13 +111,13 @@ pub(crate) fn entry_with(
 ///
 /// # Errors
 /// [`DataError`].
-pub(crate) fn count_at(store: &Store, kv: &NodeId, at: u64) -> Result<u64, DataError> {
+pub(crate) fn count_at(store: &View<'_>, kv: &NodeId, at: u64) -> Result<u64, DataError> {
     count_in(store, Table::KvCount, kv, at)
 }
 
 /// [`count_at`] in `table` (node ‖ version → count).
 pub(crate) fn count_in(
-    store: &Store,
+    store: &View<'_>,
     table: Table,
     node: &NodeId,
     at: u64,
@@ -150,7 +150,7 @@ fn read_cursor(node: &NodeId, cursor: &str) -> Option<(Vec<u8>, bool)> {
 /// # Errors
 /// [`DataError`].
 pub(crate) fn keys_page(
-    store: &Store,
+    store: &View<'_>,
     enc: &AddressBech32Encoder,
     kv: &NodeId,
     at: u64,
@@ -164,7 +164,7 @@ pub(crate) type KeysPage = (u64, Vec<KeyValueStoreKeyItem>, Option<String>);
 
 /// [`keys_page`], reading at most `read_limit` key definitions.
 fn keys_page_reading(
-    store: &Store,
+    store: &View<'_>,
     enc: &AddressBech32Encoder,
     kv: &NodeId,
     at: u64,
@@ -203,7 +203,7 @@ fn keys_page_reading(
 /// # Errors
 /// `item`'s.
 pub(crate) fn definitions_page<T>(
-    store: &Store,
+    store: &View<'_>,
     (order, entries): (Table, Table),
     node: &NodeId,
     at: u64,
@@ -272,7 +272,7 @@ pub(crate) fn definitions_page<T>(
 /// # Errors
 /// [`DataError`].
 pub(crate) fn read_entries(
-    store: &Store,
+    store: &View<'_>,
     enc: &AddressBech32Encoder,
     kv: &NodeId,
     keys: &[Vec<u8>],

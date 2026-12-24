@@ -12,7 +12,7 @@ use std::time::Duration;
 use radix_common::address::AddressBech32Encoder;
 use radix_common::math::{CheckedAdd, CheckedMul, U256};
 use radix_common::network::NetworkDefinition;
-use radixd_index_store::{SUPPLY_FROM_GENESIS, Store, Table};
+use radixd_index_store::{Rows, SUPPLY_FROM_GENESIS, Store, Table};
 use radixd_ingest::Supply;
 use serde_json::{Value, json};
 

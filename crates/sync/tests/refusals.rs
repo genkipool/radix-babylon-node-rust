@@ -6,6 +6,7 @@
 
 mod common;
 
+use radixd_index_store::Rows;
 use std::net::TcpListener;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};

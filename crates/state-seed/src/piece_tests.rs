@@ -2,7 +2,7 @@
 
 use crate::history::write_mint_order;
 
-use radixd_index_store::{Batch, Store, Table};
+use radixd_index_store::{Batch, Rows, Store, Table};
 
 #[test]
 fn each_resource_s_mints_are_counted_from_one_in_mint_order() {

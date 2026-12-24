@@ -12,7 +12,7 @@ use std::str::FromStr as _;
 use radix_common::address::{AddressBech32Decoder, AddressBech32Encoder};
 use radix_common::network::NetworkDefinition;
 use radixd_index_store::{
-    PLACE_UNKNOWN, Store, Table, decode_first_seen, decode_first_seen_order_key,
+    PLACE_UNKNOWN, Rows, Store, Table, decode_first_seen, decode_first_seen_order_key,
 };
 
 /// A metadata key's name: the key is the name's SBOR string (`5c` when present, `0c`, LEB128

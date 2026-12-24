@@ -29,7 +29,7 @@ use radixd_api_compat::http::{
 };
 use radixd_config::{IndexStart, Network};
 use radixd_i18n::{Arg, Catalog};
-use radixd_index_store::Store;
+use radixd_index_store::{Rows, Store};
 use report::describe;
 pub(crate) use report::start_reported;
 use seed::{Seed, fill};

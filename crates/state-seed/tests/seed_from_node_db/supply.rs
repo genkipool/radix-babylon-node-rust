@@ -2,6 +2,7 @@
 //! writes from the same transactions (whose totals match the mainnet Gateway's), and a node
 //! missing a receipt, or holding ones that do not add up, gives none.
 use super::*;
+use radixd_index_store::Rows;
 use radixd_state_seed::{SupplySeed, seed_supply};
 
 /// Mainnet's genesis (versions 1 to 9) from the corpus every `cargo test` has.

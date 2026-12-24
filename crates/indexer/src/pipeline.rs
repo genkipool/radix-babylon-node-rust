@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use radix_common::prelude::*;
 use radixd_index_store::{
-    Applied, Batch, Store, StoreError, Table, decode_version_key, version_key,
+    Applied, Batch, Rows, Store, StoreError, Table, decode_version_key, version_key,
 };
 use radixd_ingest::Ancestry;
 use radixd_ledger_source::Transaction;
@@ -25,7 +25,10 @@ const EPOCH_START: &[u8] = b"epoch_start";
 ///
 /// # Errors
 /// The store's, or a malformed row.
-pub fn round_at(store: &Store, version: u64) -> Result<Option<(u64, RoundInfo)>, PipelineError> {
+pub fn round_at(
+    store: &impl Rows,
+    version: u64,
+) -> Result<Option<(u64, RoundInfo)>, PipelineError> {
     store
         .last_at_or_before(Table::Round, &version_key(version))
         .map_err(PipelineError::Store)?
@@ -37,7 +40,7 @@ pub fn round_at(store: &Store, version: u64) -> Result<Option<(u64, RoundInfo)>,
 ///
 /// # Errors
 /// The store's, or a malformed row.
-pub fn first_round(store: &Store) -> Result<Option<(u64, RoundInfo)>, PipelineError> {
+pub fn first_round(store: &impl Rows) -> Result<Option<(u64, RoundInfo)>, PipelineError> {
     store
         .first_at_or_after(Table::Round, &version_key(0))
         .map_err(PipelineError::Store)?

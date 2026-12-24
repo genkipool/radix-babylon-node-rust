@@ -1,6 +1,7 @@
 use radix_common::math::U256;
 use radix_common::prelude::EntityType;
 use radixd_index_store::Batch;
+use radixd_index_store::Store;
 
 use super::*;
 
@@ -38,18 +39,24 @@ fn totals_are_read_at_a_version_only_from_an_index_that_holds_them_from_genesis(
     batch.put(Table::ResourceSupply, row(&c, 2), vec![1, 2, 3]);
     store.commit(&batch).unwrap();
     // Rows without the mark (an index made before them) are not read.
-    assert_eq!(supply_at(&store, &a, 9).unwrap(), None);
+    assert_eq!(supply_at(&store.view(), &a, 9).unwrap(), None);
     let mut mark = Batch::new(10, 10);
     mark.put(Table::Checkpoint, SUPPLY_FROM_GENESIS.to_vec(), Vec::new());
     store.commit(&mark).unwrap();
-    assert_eq!(supply_at(&store, &a, 4).unwrap(), Some(Supply::default()));
-    assert_eq!(supply_at(&store, &a, 5).unwrap(), Some(at_5));
-    assert_eq!(supply_at(&store, &a, 8).unwrap(), Some(at_5));
-    assert_eq!(supply_at(&store, &a, 20).unwrap(), Some(at_9));
+    assert_eq!(
+        supply_at(&store.view(), &a, 4).unwrap(),
+        Some(Supply::default())
+    );
+    assert_eq!(supply_at(&store.view(), &a, 5).unwrap(), Some(at_5));
+    assert_eq!(supply_at(&store.view(), &a, 8).unwrap(), Some(at_5));
+    assert_eq!(supply_at(&store.view(), &a, 20).unwrap(), Some(at_9));
     // `b` sorts between `a` and `c`: `a`'s rows are not its own.
-    assert_eq!(supply_at(&store, &b, 20).unwrap(), Some(Supply::default()));
+    assert_eq!(
+        supply_at(&store.view(), &b, 20).unwrap(),
+        Some(Supply::default())
+    );
     assert!(matches!(
-        supply_at(&store, &c, 2),
+        supply_at(&store.view(), &c, 2),
         Err(DataError::Malformed)
     ));
 }
