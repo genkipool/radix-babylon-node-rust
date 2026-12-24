@@ -5,9 +5,7 @@ use super::*;
 /// What `event` means, in the catalog's language.
 pub(super) fn describe(event: Event, catalog: &Catalog) -> String {
     match event {
-        Event::SyncError(reason) => {
-            catalog.text("run-index-sync-error", &[("reason", Arg::Text(&reason))])
-        }
+        Event::SyncError(failure) => failure.describe(catalog),
         Event::Seeding { node_db } => {
             catalog.text("run-index-seeding", &[("node", Arg::Text(&node_db))])
         }
@@ -104,12 +102,12 @@ const TOLD_KEPT: usize = 8;
 /// [`RETELL`], also when errors alternate (two that alternate were told on every retry,
 /// every 5 s, while only the last one was remembered).
 #[derive(Default)]
-pub(super) struct Told(Vec<(String, Instant)>);
+pub(super) struct Told(Vec<(Failure, Instant)>);
 
 impl Told {
     /// Whether `error`, met at `now`, is to be told; if so, it is remembered as told.
-    pub(super) fn due(&mut self, error: &str, now: Instant) -> bool {
-        let seen = self.0.iter().position(|(text, _)| text == error);
+    pub(super) fn due(&mut self, error: &Failure, now: Instant) -> bool {
+        let seen = self.0.iter().position(|(known, _)| known == error);
         if let Some(i) = seen
             && now.saturating_duration_since(self.0[i].1) < RETELL
         {
@@ -123,25 +121,30 @@ impl Told {
                 {
                     self.0.swap_remove(oldest);
                 }
-                self.0.push((error.to_owned(), now));
+                self.0.push((error.clone(), now));
             }
         }
         true
     }
 }
 
+#[cfg(test)]
+fn no_answer(text: &str) -> Failure {
+    Failure::NoAnswer(text.to_owned())
+}
+
 #[test]
 fn the_same_error_is_told_once_an_hour_and_a_new_one_at_once() {
     let t0 = Instant::now();
     let mut told = Told::default();
-    assert!(told.due("hex", t0));
-    assert!(!told.due("hex", t0 + RETRY));
-    assert!(!told.due("hex", t0 + RETELL - RETRY));
-    assert!(told.due("hex", t0 + RETELL));
-    assert!(!told.due("hex", t0 + RETELL + RETRY));
+    assert!(told.due(&no_answer("hex"), t0));
+    assert!(!told.due(&no_answer("hex"), t0 + RETRY));
+    assert!(!told.due(&no_answer("hex"), t0 + RETELL - RETRY));
+    assert!(told.due(&no_answer("hex"), t0 + RETELL));
+    assert!(!told.due(&no_answer("hex"), t0 + RETELL + RETRY));
     // Another error is told at once; the first one, told less than an hour ago, is not.
-    assert!(told.due("gap", t0 + RETELL + RETRY));
-    assert!(!told.due("hex", t0 + RETELL + RETRY + RETRY));
+    assert!(told.due(&no_answer("gap"), t0 + RETELL + RETRY));
+    assert!(!told.due(&no_answer("hex"), t0 + RETELL + RETRY + RETRY));
 }
 
 #[test]
@@ -151,19 +154,21 @@ fn two_errors_that_alternate_are_each_told_once_an_hour() {
     let mut times = 0;
     for i in 0..(RETELL.as_secs() / RETRY.as_secs()) {
         let now = t0 + RETRY * u32::try_from(i).unwrap_or(u32::MAX);
-        let error = if i % 2 == 0 { "hex" } else { "gap" };
-        times += usize::from(told.due(error, now));
+        let error = no_answer(if i % 2 == 0 { "hex" } else { "gap" });
+        times += usize::from(told.due(&error, now));
     }
     assert_eq!(times, 2);
-    assert!(told.due("hex", t0 + RETELL));
-    assert!(told.due("gap", t0 + RETELL + RETRY));
+    assert!(told.due(&no_answer("hex"), t0 + RETELL));
+    assert!(told.due(&no_answer("gap"), t0 + RETELL + RETRY));
 }
 
 #[test]
 fn past_the_kept_errors_the_one_told_longest_ago_is_forgotten() {
     let t0 = Instant::now();
     let mut told = Told::default();
-    let names: Vec<String> = (0..=TOLD_KEPT).map(|i| format!("e{i}")).collect();
+    let names: Vec<Failure> = (0..=TOLD_KEPT)
+        .map(|i| no_answer(&format!("e{i}")))
+        .collect();
     for (i, name) in names.iter().enumerate() {
         assert!(told.due(name, t0 + RETRY * u32::try_from(i).unwrap_or(u32::MAX)));
     }
@@ -173,4 +178,59 @@ fn past_the_kept_errors_the_one_told_longest_ago_is_forgotten() {
     assert!(told.due(&names[0], later));
     assert!(!told.due(&names[TOLD_KEPT], later));
     assert!(!told.due(&names[2], later));
+}
+
+/// Every event reads in each language with its values in place: no message missing, no
+/// variable left unfilled, and a seed's seconds rounded up to whole minutes.
+#[test]
+fn every_event_is_told_in_each_language() {
+    for lang in radixd_i18n::Lang::ALL {
+        let catalog = Catalog::new(lang).unwrap();
+        let told = |event: Event, ids: &[&str]| {
+            let text = describe(event, &catalog);
+            assert!(!text.starts_with("run-index-"), "{lang:?}: {text}");
+            assert!(
+                !text.contains("{$") && !text.contains("{ $"),
+                "{lang:?}: {text}"
+            );
+            for id in ids {
+                assert!(text.contains(id), "{lang:?}: {id} not in {text}");
+            }
+        };
+        told(
+            Event::SyncError(Failure::NoAnswer("refused".into())),
+            &["refused"],
+        );
+        told(
+            Event::Seeding {
+                node_db: "/db/x".into(),
+            },
+            &["/db/x"],
+        );
+        told(
+            Event::Seeded {
+                version: 575_632_398,
+                seconds: 61,
+            },
+            &["575632398", "2 min"],
+        );
+        told(
+            Event::Seeded {
+                version: 7,
+                seconds: 120,
+            },
+            &["7", "2 min"],
+        );
+        told(
+            Event::SeedError {
+                node_db: "/db/y".into(),
+                reason: "locked".into(),
+            },
+            &["/db/y", "locked"],
+        );
+        told(Event::NoNodeDb, &["db.location"]);
+        told(Event::ClearedLeftovers, &[]);
+        told(Event::ClearError("busy".into()), &["busy"]);
+        told(Event::ReopenError("gone".into()), &["gone"]);
+    }
 }

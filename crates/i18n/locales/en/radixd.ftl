@@ -122,6 +122,11 @@ run-index = Index { $dir } at version { $version }, following the node at { $cor
 run-no-index-store = Could not open the index { $dir }: { $reason }. The node runs without its index and API.
 run-no-index-api = Could not listen for the API on { $bind } (address in use, or no permission: { $reason }); the node runs without its index and API.
 run-index-sync-error = The index stopped following the node: { $reason }. It starts again from where it stood every 5 s; the same error is told again at most once an hour.
+run-index-pruned = The node has already pruned version { $version }, the next one the index { $dir } needs, so the index cannot catch up. Stop radixd, delete { $dir } and start it again: with [index] start = "seed" (the default) the index is filled from the node's present state; "genesis" needs a node that keeps its whole history. Until then the API answers "not synced".
+run-index-old-node = the node is an older build than this radixd needs; update the node
+run-index-no-answer = the node did not give a page ({ $detail })
+run-index-bad-page = the node's page failed a check and nothing of it was used ({ $detail })
+run-index-own-error = the index could not take the page ({ $detail })
 run-index-not-built = [index] enabled is set, but this radixd was built without the index (feature "index"); the node runs without its index and API.
 run-index-seeding = The index is empty: it is being seeded from the node's database ({ $node }), read-only; on mainnet this takes about 2 h and ~2.2 GiB. The API answers "not synced" until it is done.
 run-index-seeded = Index seeded at version { $version } in { $minutes } min; now following the node.
@@ -195,7 +200,7 @@ doctor-password-in-env = { $path } holds the keystore password in plain text. Mo
 doctor-disk-ok = { $gb } GB free where the ledger lives ({ $path }).
 doctor-disk-low = Only { $gb } GB free where the ledger lives ({ $path }). Free space, or prune.
 doctor-disk-unknown = Could not tell how much space is free at { $path }.
-doctor-index-present = Index at { $dir }: radixd run follows it from where it stands.
+doctor-index-present = Index at { $dir }: radixd run follows it from where it stands. If the node has already pruned what the index is missing, radixd run says so and how to fill it again; this check cannot tell.
 doctor-index-will-seed = The index { $dir } is empty: radixd run will seed it from the node's database ({ $node }), read-only (on mainnet ~2 h and ~2.2 GiB; meanwhile the API answers "not synced").
 doctor-index-empty-genesis = The index { $dir } is empty and [index] start = "genesis": radixd run will fill it from genesis through the Core API, days on mainnet (~2000 versions/s), and only if the node keeps its whole history. Remove start to seed it from the node's database (~2 h).
 doctor-index-no-node-db = The index { $dir } is empty and the node's .config sets no db.location: radixd run will have nothing to seed it from and the index will not follow the node. Set db.location, or [index] start = "genesis".

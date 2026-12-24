@@ -22,6 +22,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use failure::Failure;
 use radix_common::network::NetworkDefinition;
 use radixd_admin_core::HostRule;
 use radixd_api_compat::http::{
@@ -84,7 +85,7 @@ pub(crate) enum StartError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Event {
     /// The follower stopped on an error and will start again after [`RETRY`].
-    SyncError(String),
+    SyncError(Failure),
     /// The index is empty and is being seeded from the node's database.
     Seeding { node_db: String },
     /// The seed is in, at this version, after this many seconds; following starts.
@@ -207,7 +208,7 @@ pub(crate) fn start(settings: &Settings) -> Result<IndexService, StartError> {
                     store
                 }
             };
-            follow(&store, &source, &tip, &stop, &events);
+            follow((&store, &dir), &source, &tip, &stop, &events);
         })
     };
     Ok(IndexService {
@@ -263,7 +264,7 @@ fn clear_leftovers(store: &Store, events: &Mutex<Vec<Event>>) -> bool {
 
 /// Follows the tip until `stop`, starting again from the index's cursor after each error.
 fn follow(
-    store: &Arc<Store>,
+    (store, dir): (&Arc<Store>, &str),
     source: &radixd_sync::Source,
     tip: &NodeTip,
     stop: &AtomicBool,
@@ -274,17 +275,17 @@ fn follow(
     let mut told = report::Told::default();
     while keep_going() {
         let result = radixd_indexer::Pipeline::resume(Arc::clone(store), PIPELINE_CACHE)
-            .map_err(|e| format!("{e:?}"))
+            .map_err(radixd_sync::SyncError::Pipeline)
             .and_then(|mut pipeline| {
                 radixd_sync::follow_tip(&mut pipeline, source, POLL, &keep_going, &on_top, |_| {})
-                    .map_err(|e| format!("{e:?}"))
             });
         if let Err(error) = result {
             if !keep_going() {
                 return;
             }
-            if told.due(&error, Instant::now()) {
-                say(events, Event::SyncError(error));
+            let failure = Failure::of(error, dir);
+            if told.due(&failure, Instant::now()) {
+                say(events, Event::SyncError(failure));
             }
         }
         pause(RETRY, stop);
@@ -344,6 +345,9 @@ impl Drop for IndexService {
         }
     }
 }
+
+#[path = "index_failure.rs"]
+mod failure;
 
 #[path = "index_report.rs"]
 mod report;

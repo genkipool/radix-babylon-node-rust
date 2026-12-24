@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use super::*;
 
-fn settings(dir: &str, api_bind: &str, node: &str) -> Settings {
+pub(super) fn settings(dir: &str, api_bind: &str, node: &str) -> Settings {
     Settings {
         network: Network::Stokenet,
         dir: dir.to_owned(),
@@ -100,7 +100,7 @@ fn seed_child_stub() {
 }
 
 /// The events until `enough` says so, or 20 s.
-fn events_until(index: &IndexService, enough: impl Fn(&[Event]) -> bool) -> Vec<Event> {
+pub(super) fn events_until(index: &IndexService, enough: impl Fn(&[Event]) -> bool) -> Vec<Event> {
     let until = Instant::now() + Duration::from_secs(20);
     let mut events = Vec::new();
     while !enough(&events) && Instant::now() < until {
@@ -112,16 +112,23 @@ fn events_until(index: &IndexService, enough: impl Fn(&[Event]) -> bool) -> Vec<
 
 /// A node that answers every request with `200 {}`, which no page check accepts.
 fn broken_node() -> String {
+    node_answering("200 OK", "{}")
+}
+
+/// A node that answers every request with `status` and `body`.
+pub(super) fn node_answering(status: &str, body: &str) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
+    let answer = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\
+         Connection: close\r\n\r\n{body}",
+        body.len()
+    );
     std::thread::spawn(move || {
         for mut stream in listener.incoming().flatten() {
             let mut buf = [0_u8; 4096];
             let _ = stream.read(&mut buf);
-            let _ = stream.write_all(
-                b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\
-                  Connection: close\r\n\r\n{}",
-            );
+            let _ = stream.write_all(answer.as_bytes());
         }
     });
     url
@@ -301,58 +308,6 @@ fn an_index_with_a_cursor_is_followed_not_seeded_again() {
     // The follower tries again after `RETRY`, meets the same refusal and does not tell it again.
     std::thread::sleep(RETRY + Duration::from_secs(1));
     assert_eq!(index.take_events(), []);
-}
-
-/// Every event reads in each language with its values in place: no message missing, no
-/// variable left unfilled, and a seed's seconds rounded up to whole minutes.
-#[test]
-fn every_event_is_told_in_each_language() {
-    for lang in radixd_i18n::Lang::ALL {
-        let catalog = Catalog::new(lang).unwrap();
-        let told = |event: Event, ids: &[&str]| {
-            let text = describe(event, &catalog);
-            assert!(!text.starts_with("run-index-"), "{lang:?}: {text}");
-            assert!(
-                !text.contains("{$") && !text.contains("{ $"),
-                "{lang:?}: {text}"
-            );
-            for id in ids {
-                assert!(text.contains(id), "{lang:?}: {id} not in {text}");
-            }
-        };
-        told(Event::SyncError("refused".into()), &["refused"]);
-        told(
-            Event::Seeding {
-                node_db: "/db/x".into(),
-            },
-            &["/db/x"],
-        );
-        told(
-            Event::Seeded {
-                version: 575_632_398,
-                seconds: 61,
-            },
-            &["575632398", "2 min"],
-        );
-        told(
-            Event::Seeded {
-                version: 7,
-                seconds: 120,
-            },
-            &["7", "2 min"],
-        );
-        told(
-            Event::SeedError {
-                node_db: "/db/y".into(),
-                reason: "locked".into(),
-            },
-            &["/db/y", "locked"],
-        );
-        told(Event::NoNodeDb, &["db.location"]);
-        told(Event::ClearedLeftovers, &[]);
-        told(Event::ClearError("busy".into()), &["busy"]);
-        told(Event::ReopenError("gone".into()), &["gone"]);
-    }
 }
 
 #[path = "index_seed_tests.rs"]

@@ -10,6 +10,7 @@ use radixd_history_export::{
 };
 use radixd_i18n::{Arg, Catalog};
 use radixd_ledger_source::{MAX_LIMIT, MAX_PAGE_BYTES};
+use radixd_stream_client::PostError;
 
 struct HttpPages {
     retries: u32,
@@ -28,7 +29,10 @@ impl LedgerPages for HttpPages {
             max_bytes: MAX_PAGE_BYTES,
             keep_going: &|| true,
         };
-        let bytes = post.send(&body).map_err(PageError::Http)?;
+        let bytes = post.send(&body).map_err(|e| match e {
+            PostError::Pruned => PageError::Pruned { from },
+            PostError::Failed(why) => PageError::Http(why),
+        })?;
         parse_page(&bytes, from, limit, MAX_PAGE_BYTES).map_err(PageError::Refused)
     }
 }

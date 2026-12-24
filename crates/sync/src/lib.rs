@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use radixd_indexer::{Pipeline, PipelineError};
 use radixd_ledger_source::{Cursor, PageError, RequestError, Transaction};
+use radixd_stream_client::PostError;
 
 /// Where to read and how much at once.
 #[derive(Debug, Clone)]
@@ -43,6 +44,12 @@ pub struct NodeTop {
 pub enum SyncError {
     Request(RequestError),
     Http(String),
+    /// The node has pruned version `from`, the next one the index needs: it cannot go on from
+    /// where it stands.
+    Pruned {
+        /// The version asked from.
+        from: u64,
+    },
     Page(PageError),
     Pipeline(PipelineError),
 }
@@ -140,7 +147,14 @@ fn download(
         let page = cursor
             .request()
             .map_err(SyncError::Request)
-            .and_then(|body| post.send(&body).map_err(SyncError::Http))
+            .and_then(|body| {
+                post.send(&body).map_err(|e| match e {
+                    PostError::Pruned => SyncError::Pruned {
+                        from: cursor.next_version(),
+                    },
+                    PostError::Failed(why) => SyncError::Http(why),
+                })
+            })
             .and_then(|bytes| cursor.accept(&bytes).map_err(SyncError::Page));
         let stop = page.is_err();
         // A stop asked during the attempts is not the node's failure: end quietly.

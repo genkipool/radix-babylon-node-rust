@@ -34,9 +34,9 @@ fn sync_with(
 #[test]
 fn a_pruned_node_stops_the_sync() {
     let node = Node::always("410 Gone", PRUNED);
-    let (result, cursor) = sync_with(&node.url, |_| {});
+    let (result, cursor) = sync_with(&node.url, |s| s.attempts = 3);
     assert!(
-        matches!(result, Err(SyncError::Http(ref e)) if e.contains("410")),
+        matches!(result, Err(SyncError::Pruned { from: 1 })),
         "{result:?}"
     );
     assert_eq!(cursor, None);
@@ -122,7 +122,7 @@ fn following_the_tip_stops_on_a_refusal() {
         |_| {},
     );
     assert!(
-        matches!(result, Err(SyncError::Http(ref e)) if e.contains("410")),
+        matches!(result, Err(SyncError::Pruned { from: 1 })),
         "{result:?}"
     );
 }

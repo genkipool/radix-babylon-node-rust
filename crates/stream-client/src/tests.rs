@@ -107,7 +107,7 @@ fn a_failed_post_is_tried_again_after_the_first_wait() {
         max_bytes: 4,
         keep_going: &keep_going,
     };
-    assert!(!post.send("{}").unwrap_err().is_empty());
+    assert!(matches!(post.send("{}"), Err(PostError::Failed(why)) if !why.is_empty()));
     assert_eq!(seen.load(Ordering::SeqCst), 2);
     assert!(
         started.elapsed() < FIRST_WAIT * 2,
@@ -144,7 +144,7 @@ fn a_stop_before_the_first_attempt_posts_nothing() {
         max_bytes: 4,
         keep_going: &|| false,
     };
-    assert_eq!(post.send("{}"), Err(String::new()));
+    assert_eq!(post.send("{}"), Err(PostError::Failed(String::new())));
 }
 
 #[test]

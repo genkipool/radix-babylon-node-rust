@@ -26,6 +26,18 @@ pub fn next_wait(wait: Duration) -> Duration {
     (wait * 2).min(MAX_WAIT)
 }
 
+/// Why a page request got no page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PostError {
+    /// The node has pruned the versions asked for (`410 Gone`): asking again changes nothing.
+    Pruned,
+    /// The last failure's text.
+    Failed(String),
+}
+
+/// The status a node answers with when it has pruned the versions asked for.
+const GONE: u16 = 410;
+
 /// How to post a page request.
 pub struct Post<'a> {
     /// The connection, reused from page to page.
@@ -53,9 +65,12 @@ impl std::fmt::Debug for Post<'_> {
 impl Post<'_> {
     /// Posts `body` (a JSON page request) and returns the answer's bytes. A failed request is
     /// tried again after [`FIRST_WAIT`], doubling up to [`MAX_WAIT`]; a body that cannot be read
-    /// whole is not, because the node answered. After the last attempt nothing waits. The error
-    /// is the last failure's text.
-    pub fn send(&self, body: &str) -> Result<Vec<u8>, String> {
+    /// whole is not, because the node answered, nor is a request for versions the node has
+    /// pruned. After the last attempt nothing waits.
+    ///
+    /// # Errors
+    /// [`PostError`].
+    pub fn send(&self, body: &str) -> Result<Vec<u8>, PostError> {
         let mut wait = FIRST_WAIT;
         let mut last = String::new();
         let attempts = self.attempts.max(1);
@@ -75,8 +90,9 @@ impl Post<'_> {
                         .with_config()
                         .limit(u64::try_from(self.max_bytes).unwrap_or(u64::MAX))
                         .read_to_vec()
-                        .map_err(|e| e.to_string());
+                        .map_err(|e| PostError::Failed(e.to_string()));
                 }
+                Err(ureq::Error::StatusCode(GONE)) => return Err(PostError::Pruned),
                 Err(e) => last = e.to_string(),
             }
             if attempt == attempts {
@@ -92,7 +108,7 @@ impl Post<'_> {
             }
             wait = next_wait(wait);
         }
-        Err(last)
+        Err(PostError::Failed(last))
     }
 }
 

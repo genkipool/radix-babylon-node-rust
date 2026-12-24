@@ -34,6 +34,11 @@ pub enum PageError {
     BadRequest(RequestError),
     /// The node could not be reached or answered with an error status.
     Http(String),
+    /// The node has pruned the versions asked for.
+    Pruned {
+        /// The version asked from.
+        from: u64,
+    },
     /// The node's answer failed a check; nothing of it is used.
     Refused(radixd_ledger_source::PageError),
     /// The node returned nothing where versions should exist.
