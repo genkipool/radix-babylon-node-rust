@@ -7,9 +7,9 @@
 //! row it found before:
 //! - `vault_history`: through `history_by_version`, each vault keeps its last row at or before
 //!   the floor.
-//! - `kv_entry`, `metadata_entry`, `nf_data`, `resource_supply` (versioned rows, one run per
-//!   entry, versions ascending): a row goes when a later row of the same entry is at or before
-//!   the floor.
+//! - the versioned tables (one run of rows per entry, versions ascending: `kv_entry`,
+//!   `substate`, the counts and the rest [`crate::sweep::how_kept`] names): a row goes when a later row of the same
+//!   entry is at or before the floor.
 //! - `entity_tx`: a row before the floor goes (a read at a version only looks at the rows after
 //!   it).
 //! - `tx_fee`: a row before the floor goes.
@@ -20,26 +20,39 @@
 use std::collections::HashSet;
 
 use radixd_index_store::{
-    Rows, Store, Table, decode_history_by_version_key, split_versioned_key, version_key,
-    versioned_key,
+    Rows, Store, Table, decode_history_by_version_key, version_key, versioned_key,
 };
 
 use crate::PipelineError;
-use crate::pipeline::rounds_known_from;
+use crate::pipeline::first_round_from;
 
-/// The table the sweep walks after `table`, round and round.
-const fn swept_after(table: Table) -> Table {
-    match table {
-        Table::EntityTx => Table::KvEntry,
-        Table::KvEntry => Table::MetadataEntry,
-        Table::MetadataEntry => Table::NfData,
-        Table::NfData => Table::ResourceSupply,
-        _ => Table::EntityTx,
-    }
+/// Where the last piece cut from the start of each table cut by version began. Until RocksDB
+/// compacts them, deleted rows stay as marks a read from the table's start walks one by one:
+/// after a long prune that was most of a page's time. The next piece is looked for from here,
+/// not from past what was cut, so a piece whose page was not written is found again.
+#[derive(Debug, Default)]
+pub(crate) struct Cuts {
+    rounds: Vec<u8>,
+    history: Vec<u8>,
+    fees: Vec<u8>,
 }
 
-/// How many tables the sweep walks.
-const SWEPT: usize = 5;
+/// A table's first keys below `before`, at most `limit`, looked for from `start`, which moves to
+/// the first one found.
+fn first_keys(
+    store: &Store,
+    (table, start): (Table, &mut Vec<u8>),
+    before: &[u8],
+    limit: usize,
+) -> Result<Vec<Vec<u8>>, PipelineError> {
+    let keys = store
+        .keys_between(table, start, before, limit)
+        .map_err(PipelineError::Store)?;
+    if let Some(first) = keys.first() {
+        start.clone_from(first);
+    }
+    Ok(keys)
+}
 
 /// The round rows, at most `limit`, that a window of `window` versions behind `cursor` no
 /// longer needs: all those before the last one at or before `cursor - window`, which still
@@ -49,6 +62,7 @@ const SWEPT: usize = 5;
 /// The store's.
 pub(crate) fn rounds_to_prune(
     store: &Store,
+    cuts: &mut Cuts,
     window: Option<u64>,
     cursor: u64,
     limit: usize,
@@ -62,9 +76,7 @@ pub(crate) fn rounds_to_prune(
     else {
         return Ok(Vec::new());
     };
-    store
-        .keys_before(Table::Round, &keep, limit)
-        .map_err(PipelineError::Store)
+    first_keys(store, (Table::Round, &mut cuts.rounds), &keep, limit)
 }
 
 /// Where the history tables may be cut while the cursor is at `cursor`: `cursor - window`, but
@@ -75,13 +87,15 @@ pub(crate) fn rounds_to_prune(
 /// The store's, or a malformed round row.
 pub(crate) fn history_floor(
     store: &Store,
+    cuts: &Cuts,
     window: Option<u64>,
     cursor: u64,
 ) -> Result<Option<u64>, PipelineError> {
     let Some(floor) = window.and_then(|w| cursor.checked_sub(w)) else {
         return Ok(None);
     };
-    Ok(rounds_known_from(store)?.map(|readable| readable.min(floor)))
+    let first = first_round_from(store, &cuts.rounds)?;
+    Ok(first.map(|(readable, _)| readable.min(floor)))
 }
 
 /// The `vault_history` rows a cut at `floor` no longer needs, with the `history_by_version`
@@ -93,16 +107,15 @@ pub(crate) fn history_floor(
 /// The store's.
 pub(crate) fn history_to_prune(
     store: &Store,
+    cuts: &mut Cuts,
     floor: u64,
     limit: usize,
 ) -> Result<Vec<(Table, Vec<u8>)>, PipelineError> {
     let store_err = PipelineError::Store;
     let mut out = Vec::new();
     let mut done = HashSet::new();
-    for entry in store
-        .keys_before(Table::HistoryByVersion, &version_key(floor), limit)
-        .map_err(store_err)?
-    {
+    let entries = (Table::HistoryByVersion, &mut cuts.history);
+    for entry in first_keys(store, entries, &version_key(floor), limit)? {
         let (_, vault) =
             decode_history_by_version_key(&entry).ok_or(PipelineError::BadHistoryEntry)?;
         out.push((Table::HistoryByVersion, entry));
@@ -136,82 +149,12 @@ pub(crate) fn history_to_prune(
 /// The store's.
 pub(crate) fn fees_to_prune(
     store: &Store,
+    cuts: &mut Cuts,
     floor: u64,
     limit: usize,
 ) -> Result<Vec<Vec<u8>>, PipelineError> {
-    store
-        .keys_before(Table::TxFee, &version_key(floor), limit)
-        .map_err(PipelineError::Store)
-}
-
-/// Where the sweep stands: the table it is in and the key it goes on from (inclusive, so a run
-/// of one entry split between two pieces is still seen whole).
-#[derive(Debug)]
-pub(crate) struct Sweep {
-    table: Table,
-    from: Vec<u8>,
-}
-
-impl Default for Sweep {
-    fn default() -> Self {
-        Self {
-            table: Table::EntityTx,
-            from: Vec::new(),
-        }
-    }
-}
-
-impl Sweep {
-    /// The swept rows a cut at `floor` no longer needs, reading at most `limit` keys; it goes on
-    /// from where this call stopped.
-    ///
-    /// # Errors
-    /// The store's, or a key too short to hold a state version.
-    pub(crate) fn next(
-        &mut self,
-        store: &Store,
-        floor: u64,
-        limit: usize,
-    ) -> Result<Vec<(Table, Vec<u8>)>, PipelineError> {
-        let mut budget = limit;
-        let mut out = Vec::new();
-        // Each table at most once a call, so a whole short pass ends here.
-        for _ in 0..SWEPT {
-            let table = self.table;
-            let keys = store
-                .keys_from(table, &self.from, budget)
-                .map_err(PipelineError::Store)?;
-            for (i, key) in keys.iter().enumerate() {
-                let (entry, version) =
-                    split_versioned_key(key).ok_or(PipelineError::BadSweptKey)?;
-                let stale = if table == Table::EntityTx {
-                    version < floor
-                } else {
-                    let next = keys.get(i + 1).map(|k| split_versioned_key(k));
-                    let next = next
-                        .map(|n| n.ok_or(PipelineError::BadSweptKey))
-                        .transpose()?;
-                    next.is_some_and(|(e, v)| e == entry && v <= floor)
-                };
-                if stale {
-                    out.push((table, key.clone()));
-                }
-            }
-            if keys.len() >= budget {
-                // Budget spent: go on from the last key read, whose successor is still unseen
-                // (a limit of 1 then reads it alone; the next call, with more, moves on).
-                if let Some(last) = keys.last() {
-                    self.from.clone_from(last);
-                }
-                break;
-            }
-            // The table's end: the next one, from its start.
-            budget -= keys.len();
-            self.table = swept_after(table);
-            self.from.clear();
-        }
-        Ok(out)
-    }
+    let fees = (Table::TxFee, &mut cuts.fees);
+    first_keys(store, fees, &version_key(floor), limit)
 }
 
 #[cfg(test)]

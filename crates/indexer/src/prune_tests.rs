@@ -3,13 +3,13 @@
 use radixd_index_store::{Batch, Rows, Store, Table};
 use radixd_ledger_types::RoundInfo;
 
-use radixd_index_store::versioned_key;
+use radixd_index_store::{version_key, versioned_key};
 
 use std::sync::Arc;
 
-use super::{Sweep, fees_to_prune, history_floor, history_to_prune, rounds_to_prune};
+use super::{Cuts, fees_to_prune, history_floor, history_to_prune, rounds_to_prune};
+use crate::Pipeline;
 use crate::pipeline::{round_at, round_row, rounds_known_from};
-use crate::{Pipeline, PipelineError};
 
 fn round(n: u64) -> RoundInfo {
     RoundInfo {
@@ -44,7 +44,7 @@ fn a_window_keeps_the_round_of_every_version_inside_it() {
     let dir = tempfile::tempdir().unwrap();
     let store = store_with_rounds(dir.path());
     // Cursor 50, window 15: versions from 35 on must still read; 35's round is 30's.
-    let keys = rounds_to_prune(&store, Some(15), 50, 100).unwrap();
+    let keys = rounds_to_prune(&store, &mut Cuts::default(), Some(15), 50, 100).unwrap();
     assert_eq!(
         keys,
         [10u64.to_be_bytes().to_vec(), 20u64.to_be_bytes().to_vec()]
@@ -55,7 +55,7 @@ fn a_window_keeps_the_round_of_every_version_inside_it() {
     assert_eq!(rounds_known_from(&store).unwrap(), Some(30));
     // Nothing more to prune at the same cursor.
     assert!(
-        rounds_to_prune(&store, Some(15), 50, 100)
+        rounds_to_prune(&store, &mut Cuts::default(), Some(15), 50, 100)
             .unwrap()
             .is_empty()
     );
@@ -65,21 +65,25 @@ fn a_window_keeps_the_round_of_every_version_inside_it() {
 fn no_window_a_short_ledger_or_a_small_limit_prune_less() {
     let dir = tempfile::tempdir().unwrap();
     let store = store_with_rounds(dir.path());
-    assert!(rounds_to_prune(&store, None, 50, 100).unwrap().is_empty());
+    assert!(
+        rounds_to_prune(&store, &mut Cuts::default(), None, 50, 100)
+            .unwrap()
+            .is_empty()
+    );
     // The cursor is not yet a window past genesis.
     assert!(
-        rounds_to_prune(&store, Some(60), 50, 100)
+        rounds_to_prune(&store, &mut Cuts::default(), Some(60), 50, 100)
             .unwrap()
             .is_empty()
     );
     // A floor at a round update keeps that one.
     assert_eq!(
-        rounds_to_prune(&store, Some(10), 40, 100).unwrap(),
+        rounds_to_prune(&store, &mut Cuts::default(), Some(10), 40, 100).unwrap(),
         [10u64.to_be_bytes().to_vec(), 20u64.to_be_bytes().to_vec()]
     );
     // At most `limit` a time, oldest first.
     assert_eq!(
-        rounds_to_prune(&store, Some(1), 50, 1).unwrap(),
+        rounds_to_prune(&store, &mut Cuts::default(), Some(1), 50, 1).unwrap(),
         [10u64.to_be_bytes().to_vec()]
     );
 }
@@ -115,7 +119,7 @@ fn history_out_of_the_window_goes_but_each_vault_keeps_its_balance_at_the_floor(
     let (a, b) = ([1u8; 30], [2u8; 30]);
     // A cut at 32: A's balance there is the row at 30, so the seed's row and the one at 20 go.
     // B's only row, at 25, stays.
-    let deletes = history_to_prune(&store, 32, 100).unwrap();
+    let deletes = history_to_prune(&store, &mut Cuts::default(), 32, 100).unwrap();
     let mut batch = Batch::new(46, 50);
     for (table, key) in deletes {
         batch.delete(table, key);
@@ -140,7 +144,11 @@ fn history_out_of_the_window_goes_but_each_vault_keeps_its_balance_at_the_floor(
         .collect();
     assert_eq!(entries, [45]);
     // Again at the same floor, nothing more goes.
-    assert!(history_to_prune(&store, 32, 100).unwrap().is_empty());
+    assert!(
+        history_to_prune(&store, &mut Cuts::default(), 32, 100)
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[test]
@@ -157,7 +165,7 @@ fn an_entry_whose_vault_has_no_row_goes_alone() {
     ];
     store.seed(&rows).unwrap();
     assert_eq!(
-        history_to_prune(&store, 32, 100).unwrap(),
+        history_to_prune(&store, &mut Cuts::default(), 32, 100).unwrap(),
         [(Table::HistoryByVersion, entry)]
     );
 }
@@ -167,15 +175,30 @@ fn the_history_floor_waits_for_a_window_and_a_round_and_never_passes_a_readable_
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(dir.path(), false).unwrap();
     // No round yet.
-    assert_eq!(history_floor(&store, Some(18), 50).unwrap(), None);
+    assert_eq!(
+        history_floor(&store, &Cuts::default(), Some(18), 50).unwrap(),
+        None
+    );
     drop(store);
     let store = store_with_rounds(dir.path());
-    assert_eq!(history_floor(&store, None, 50).unwrap(), None);
-    assert_eq!(history_floor(&store, Some(60), 50).unwrap(), None);
+    assert_eq!(
+        history_floor(&store, &Cuts::default(), None, 50).unwrap(),
+        None
+    );
+    assert_eq!(
+        history_floor(&store, &Cuts::default(), Some(60), 50).unwrap(),
+        None
+    );
     // The first round row, 10, is the first readable version: the floor waits for it.
-    assert_eq!(history_floor(&store, Some(18), 50).unwrap(), Some(10));
+    assert_eq!(
+        history_floor(&store, &Cuts::default(), Some(18), 50).unwrap(),
+        Some(10)
+    );
     // A first round row past `cursor - window` (rounds kept by hand) caps nothing.
-    assert_eq!(history_floor(&store, Some(45), 50).unwrap(), Some(5));
+    assert_eq!(
+        history_floor(&store, &Cuts::default(), Some(45), 50).unwrap(),
+        Some(5)
+    );
 }
 
 /// One page's prune, by the pipeline itself.
@@ -226,126 +249,28 @@ fn history_is_never_cut_past_the_first_version_still_readable() {
     assert_eq!(entries.len(), 1, "31's entry stays");
 }
 
-/// `entry ‖ version`, as the swept tables key their rows.
-fn versioned(entry: &[u8], v: u64) -> Vec<u8> {
-    [entry, &v.to_be_bytes()[..]].concat()
-}
-
-/// Rows in every swept table, and in `tx_fee`. Cut at 32, the stale ones are: `entity_tx`
-/// e@10 and f@31; `kv_entry` x@5 and x@20 (x keeps 30, its row at the floor, and 45); `nf_data`
-/// n@31 (n keeps 32); `tx_fee` 10 and 31. Nothing in `metadata_entry`, whose m@33 is past the
-/// floor, and y's only row stays.
-fn store_with_swept_rows(dir: &std::path::Path) -> (Store, Vec<(Table, Vec<u8>)>) {
-    let store = Store::open(dir, false).unwrap();
-    let (e, f, x, y, m, n) = (
-        [1u8; 30],
-        [2u8; 30],
-        b"x-key".as_slice(),
-        b"y".as_slice(),
-        b"m",
-        b"nn",
-    );
-    let rows = [
-        (Table::EntityTx, versioned(&e, 10)),
-        (Table::EntityTx, versioned(&e, 40)),
-        (Table::EntityTx, versioned(&f, 31)),
-        (Table::EntityTx, versioned(&f, 32)),
-        (Table::KvEntry, versioned(x, 5)),
-        (Table::KvEntry, versioned(x, 20)),
-        (Table::KvEntry, versioned(x, 30)),
-        (Table::KvEntry, versioned(x, 45)),
-        (Table::KvEntry, versioned(y, 25)),
-        (Table::MetadataEntry, versioned(m, 20)),
-        (Table::MetadataEntry, versioned(m, 33)),
-        (Table::NfData, versioned(n, 31)),
-        (Table::NfData, versioned(n, 32)),
-        (Table::ResourceSupply, versioned(&[3u8; 30], 12)),
-        (Table::ResourceSupply, versioned(&[3u8; 30], 30)),
-        (Table::ResourceSupply, versioned(&[3u8; 30], 50)),
-        (Table::ResourceSupply, versioned(&[4u8; 30], 31)),
-        (Table::TxFee, 10u64.to_be_bytes().to_vec()),
-        (Table::TxFee, 31u64.to_be_bytes().to_vec()),
-        (Table::TxFee, 32u64.to_be_bytes().to_vec()),
-    ];
-    let seeded: Vec<_> = rows.iter().map(|(t, k)| (*t, k.clone(), vec![1])).collect();
-    store.seed(&seeded).unwrap();
-    let stale = vec![
-        (Table::EntityTx, versioned(&e, 10)),
-        (Table::EntityTx, versioned(&f, 31)),
-        (Table::KvEntry, versioned(x, 5)),
-        (Table::KvEntry, versioned(x, 20)),
-        (Table::NfData, versioned(n, 31)),
-        (Table::ResourceSupply, versioned(&[3u8; 30], 12)),
-    ];
-    (store, stale)
-}
-
+/// Pieces of a cut go on from where the last one began: past what is already gone, and never past
+/// a piece whose page was not written.
 #[test]
-fn one_sweep_finds_every_stale_row_and_fees_before_the_floor_go() {
-    let dir = tempfile::tempdir().unwrap();
-    let (store, stale) = store_with_swept_rows(dir.path());
-    let mut sweep = Sweep::default();
-    assert_eq!(sweep.next(&store, 32, 100).unwrap(), stale);
-    assert_eq!(
-        fees_to_prune(&store, 32, 100).unwrap(),
-        [10u64.to_be_bytes().to_vec(), 31u64.to_be_bytes().to_vec()]
-    );
-}
-
-#[test]
-fn a_small_limit_sweeps_the_same_rows_over_several_calls_and_goes_round_again() {
-    let dir = tempfile::tempdir().unwrap();
-    let (store, stale) = store_with_swept_rows(dir.path());
-    let mut sweep = Sweep::default();
-    let mut found = Vec::new();
-    // 17 swept keys, read 2 a call with one read again where each piece ends: x's run is split.
-    for _ in 0..16 {
-        found.extend(sweep.next(&store, 32, 2).unwrap());
-    }
-    found.dedup();
-    assert_eq!(found, stale);
-    // Delete them; a second round finds nothing more.
-    let mut batch = Batch::new(1, 50);
-    for (table, key) in found {
-        batch.delete(table, key);
-    }
-    store.commit(&batch).unwrap();
-    for _ in 0..16 {
-        assert!(sweep.next(&store, 32, 2).unwrap().is_empty());
-    }
-}
-
-#[test]
-fn a_swept_key_without_a_version_stops_the_sweep() {
+fn a_piece_that_was_not_written_is_found_again() {
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(dir.path(), false).unwrap();
-    store
-        .seed(&[(Table::KvEntry, b"short".to_vec(), vec![1])])
-        .unwrap();
-    // `entity_tx` is empty, so the sweep reaches `kv_entry` in the same call.
-    assert!(matches!(
-        Sweep::default().next(&store, 32, 100),
-        Err(PipelineError::BadSweptKey)
-    ));
-    let store2_dir = tempfile::tempdir().unwrap();
-    let store2 = Store::open(store2_dir.path(), false).unwrap();
-    let rows = [
-        (Table::KvEntry, versioned(b"k", 1), vec![1]),
-        (Table::KvEntry, b"tiny".to_vec(), vec![1]),
-    ];
-    store2.seed(&rows).unwrap();
-    // A short key after a good one: found as the good one's successor.
-    assert!(matches!(
-        Sweep::default().next(&store2, 32, 100),
-        Err(PipelineError::BadSweptKey)
-    ));
-}
-
-#[test]
-fn a_zero_limit_sweeps_nothing_and_starts_again_where_it_was() {
-    let dir = tempfile::tempdir().unwrap();
-    let (store, stale) = store_with_swept_rows(dir.path());
-    let mut sweep = Sweep::default();
-    assert!(sweep.next(&store, 32, 0).unwrap().is_empty());
-    assert_eq!(sweep.next(&store, 32, 100).unwrap(), stale);
+    let rows = [10u64, 11, 12, 13, 40].map(|v| (Table::TxFee, version_key(v), vec![1]));
+    store.seed(&rows).unwrap();
+    let mut cuts = Cuts::default();
+    let piece = [version_key(10), version_key(11)];
+    for _ in 0..2 {
+        assert_eq!(fees_to_prune(&store, &mut cuts, 32, 2).unwrap(), piece);
+        assert_eq!(cuts.fees, version_key(10));
+    }
+    let mut batch = Batch::new(1, 50);
+    for key in piece {
+        batch.delete(Table::TxFee, key);
+    }
+    store.commit(&batch).unwrap();
+    assert_eq!(
+        fees_to_prune(&store, &mut cuts, 32, 9).unwrap(),
+        [version_key(12), version_key(13)]
+    );
+    assert_eq!(cuts.fees, version_key(12));
 }

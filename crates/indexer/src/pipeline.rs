@@ -14,7 +14,8 @@ use radixd_ledger_types::{
     LedgerHashes, LedgerTransactionReceipt, RoundInfo, StreamVerifier, VerifyError, round_update,
 };
 
-use crate::prune::{Sweep, fees_to_prune, history_floor, history_to_prune, rounds_to_prune};
+use crate::prune::{Cuts, fees_to_prune, history_floor, history_to_prune, rounds_to_prune};
+use crate::sweep::Sweep;
 use crate::{IndexError, store_backed_ancestry, stretch_batch};
 
 const EPOCH_START: &[u8] = b"epoch_start";
@@ -41,8 +42,16 @@ pub fn round_at(
 /// # Errors
 /// The store's, or a malformed row.
 pub fn first_round(store: &impl Rows) -> Result<Option<(u64, RoundInfo)>, PipelineError> {
+    first_round_from(store, &[])
+}
+
+/// [`first_round`], looked for from the key `from`: no round row is before it.
+pub(crate) fn first_round_from(
+    store: &impl Rows,
+    from: &[u8],
+) -> Result<Option<(u64, RoundInfo)>, PipelineError> {
     store
-        .first_at_or_after(Table::Round, &version_key(0))
+        .first_at_or_after(Table::Round, from)
         .map_err(PipelineError::Store)?
         .map(read_round)
         .transpose()
@@ -109,6 +118,7 @@ pub struct Pipeline {
     ancestry: Ancestry,
     round_window: Option<u64>,
     sweep: Sweep,
+    cuts: Cuts,
 }
 
 /// Versions behind the cursor whose round the index keeps by default (a few days of Stokenet,
@@ -204,6 +214,7 @@ impl Pipeline {
             ancestry,
             round_window: Some(DEFAULT_ROUND_WINDOW),
             sweep: Sweep::default(),
+            cuts: Cuts::default(),
         })
     }
 
@@ -223,16 +234,16 @@ impl Pipeline {
         cursor: u64,
     ) -> Result<(), PipelineError> {
         let window = self.round_window;
-        for key in rounds_to_prune(&self.store, window, cursor, PRUNE_PER_PAGE)? {
+        for key in rounds_to_prune(&self.store, &mut self.cuts, window, cursor, PRUNE_PER_PAGE)? {
             batch.delete(Table::Round, key);
         }
-        let Some(floor) = history_floor(&self.store, window, cursor)? else {
+        let Some(floor) = history_floor(&self.store, &self.cuts, window, cursor)? else {
             return Ok(());
         };
-        for (table, key) in history_to_prune(&self.store, floor, PRUNE_PER_PAGE)? {
+        for (table, key) in history_to_prune(&self.store, &mut self.cuts, floor, PRUNE_PER_PAGE)? {
             batch.delete(table, key);
         }
-        for key in fees_to_prune(&self.store, floor, PRUNE_PER_PAGE)? {
+        for key in fees_to_prune(&self.store, &mut self.cuts, floor, PRUNE_PER_PAGE)? {
             batch.delete(Table::TxFee, key);
         }
         for (table, key) in self.sweep.next(&self.store, floor, PRUNE_PER_PAGE)? {

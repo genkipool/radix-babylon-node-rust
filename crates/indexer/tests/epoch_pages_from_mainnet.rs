@@ -17,7 +17,7 @@ use radix_common::address::{AddressBech32Decoder, AddressBech32Encoder};
 use radix_common::crypto::Hash;
 use radix_common::network::NetworkDefinition;
 use radix_common::types::NodeId;
-use radixd_index_store::{Applied, Rows, Store, Table};
+use radixd_index_store::{Applied, Rows, Store, Table, split_versioned_key};
 use radixd_indexer::{Pipeline, restore_ancestry, round_at, seed_end, stretch_batch};
 use radixd_ledger_source::Transaction;
 use radixd_ledger_types::{LedgerHashes, RoundInfo, round_update};
@@ -325,6 +325,27 @@ fn a_malformed_ancestry_row_is_refused_not_guessed() {
 
 /// Lists the vaults the epoch pages touch without making them (`VAULT <address>` lines), for
 /// `scripts/testdata/epoch-vault-seed.py` to record from a Gateway.
+/// With a short window, `substate` keeps each entry's last row before it, and none before that.
+#[test]
+fn real_pages_leave_no_substate_row_the_window_does_not_need() {
+    let txs = transactions();
+    let dir = tempfile::tempdir().unwrap();
+    let store = seeded(dir.path());
+    let pipeline = Pipeline::resume(store.clone(), 4096).unwrap();
+    let mut pipeline = pipeline.with_round_window(Some(500));
+    for page in txs.chunks(20) {
+        pipeline.take_page(page).unwrap();
+    }
+    let floor = txs.last().unwrap().state_version - 500;
+    let keys = store.keys_from(Table::Substate, b"", usize::MAX).unwrap();
+    let split = |k| split_versioned_key(k).unwrap();
+    let rows: Vec<_> = keys.iter().map(|k| split(k)).collect();
+    let stale = rows
+        .windows(2)
+        .filter(|w| w[0].0 == w[1].0 && w[1].1 <= floor);
+    assert_eq!((rows.len(), stale.count()), (106, 0));
+}
+
 #[test]
 #[ignore = "lists what to record; run by hand when the epoch pages change"]
 #[allow(

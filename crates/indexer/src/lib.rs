@@ -16,6 +16,7 @@ mod metadata;
 mod pipeline;
 mod prune;
 mod substates;
+mod sweep;
 
 pub use pipeline::{
     DEFAULT_ROUND_WINDOW, Fed, Pipeline, PipelineError, first_round, ledger_round, round_at,

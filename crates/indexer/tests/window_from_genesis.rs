@@ -15,11 +15,18 @@ use radixd_ledger_source::Transaction;
 
 /// The versioned history tables: `entry ‖ version` keys, the last row at or before a version
 /// is the entry then.
-const VERSIONED: [Table; 4] = [
+const VERSIONED: [Table; 11] = [
     Table::VaultHistory,
     Table::KvEntry,
+    Table::KvCount,
     Table::MetadataEntry,
+    Table::MetadataCount,
     Table::NfData,
+    Table::Substate,
+    Table::ResourcePreferenceEntry,
+    Table::AuthorizedDepositorEntry,
+    Table::LockerTouch,
+    Table::ResourceSupply,
 ];
 
 fn transactions() -> Vec<Transaction> {
@@ -203,7 +210,7 @@ fn a_short_window_answers_every_read_it_allows_as_the_whole_history_does() {
         eprintln!("{table:?}: {kept} of {whole} rows kept");
         assert!(kept < whole, "{table:?}: {kept} of {whole}");
     }
-    for table in [Table::KvEntry, Table::MetadataEntry, Table::NfData] {
+    for table in VERSIONED {
         eprintln!(
             "{table:?}: {} of {} rows kept",
             rows(&cut, table),
