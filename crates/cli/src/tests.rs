@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::os::unix::ffi::OsStringExt as _;
 
@@ -46,6 +46,8 @@ pub(crate) struct FakeHost {
     pub(crate) ran: std::cell::RefCell<Vec<String>>,
     /// Commands missing from `commands` succeed with no output instead of failing.
     pub(crate) commands_succeed: bool,
+    /// Commands that fail only on one of their runs, counted from 1.
+    pub(crate) fails_at: std::cell::RefCell<BTreeSet<(String, usize)>>,
     /// Seconds `pause` was asked to wait, in all.
     pub(crate) paused: std::cell::Cell<u64>,
 }
@@ -68,6 +70,7 @@ impl FakeHost {
             now: 0,
             ran: std::cell::RefCell::new(Vec::new()),
             commands_succeed: false,
+            fails_at: std::cell::RefCell::new(BTreeSet::new()),
             paused: std::cell::Cell::new(0),
         }
     }
@@ -133,6 +136,10 @@ impl Host for FakeHost {
             .collect::<Vec<_>>()
             .join(" ");
         self.ran.borrow_mut().push(key.clone());
+        let run = self.ran.borrow().iter().filter(|r| **r == key).count();
+        if self.fails_at.borrow().contains(&(key.clone(), run)) {
+            return None;
+        }
         match self.commands.borrow().get(&key) {
             Some(a) if a == FAILS => None,
             Some(a) => Some(a.clone()),

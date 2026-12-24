@@ -301,11 +301,15 @@ snapshot-other-network = Ese snapshot es de { $value }, no de la red de este nod
 snapshot-needs-sha256 = { $value } no tiene manifiesto: da su sha256 con --sha256=HEX, de quien lo publica. No se ha cambiado nada.
 snapshot-download-failed = Ha fallado la descarga de { $value }. No se ha cambiado nada.
 snapshot-fetched = { $path } está verificado. Para ponerlo en lugar de la base de { $ledger }, repite con --yes: el nodo se para mientras se desempaqueta, y su address_book y su consensus_safety_store se quedan como están.
-snapshot-install-failed = Ha fallado el desempaquetado del snapshot; se ha devuelto la base anterior. No se ha cambiado nada más.
+snapshot-install-failed = { $reason } Se ha devuelto la base anterior. No se ha cambiado nada más.
 snapshot-installed = El snapshot está en su sitio y el nodo responde. La base anterior queda en { $old }: bórrala cuando ya no la necesites.
 snapshot-installed-stopped = El snapshot está en su sitio; el nodo estaba parado y sigue parado (arráncalo con radix-cli systemd start). La base anterior queda en { $old }.
 snapshot-rolled-back = El nodo no volvió sano con el snapshot, así que se ha devuelto la base anterior. El snapshot queda en { $failed }. Lo que dijo el arranque: { $reason }
-snapshot-rollback-failed = El nodo no volvió sano con el snapshot, y ha fallado devolver la base anterior. A mano: para el nodo, aparta { $failed }, mueve { $old } a state_manager y arráncalo. Lo que dijo el arranque: { $reason }
+snapshot-rollback-failed = { $reason } Ha fallado devolver la base anterior, así que el nodo no se ha vuelto a arrancar. A mano: para el nodo, aparta { $state } si está ahí, mueve { $old } a { $state } y arranca el nodo.
+snapshot-unpack-failed = Ha fallado el desempaquetado del snapshot.
+snapshot-not-stopped = No se ha podido parar el nodo, así que no se ha tocado su base de datos. No se ha cambiado nada. Lo que dijo la parada: { $reason }
+snapshot-not-moved = No se ha podido apartar { $state } (¿es un punto de montaje?), así que se ha dejado donde está. No se ha cambiado nada.
+snapshot-back-not-started = El snapshot no se ha conservado y la base anterior está en { $state }, pero el nodo no ha vuelto a arrancar con ella. Lo que dijo el arranque: { $reason }
 keystore-prompt = Contraseña del keystore del nodo radixd:
 init-ask-password = La contraseña del keystore se escribe en cada arranque y nunca se guarda: radix-cli systemd start la pide aquí; tras reiniciar la máquina, respóndela con sudo systemd-tty-ask-password-agent. El primer arranque crea la clave con la contraseña que se escriba entonces, así que escríbela con cuidado.
 systemd-no-password = El servicio { $unit } no pidió la contraseña del keystore en un minuto, o no se respondió. Mira journalctl -u { $unit } -n 50.

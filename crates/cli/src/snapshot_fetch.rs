@@ -159,8 +159,78 @@ pub(crate) fn fetch(
     install(name, &t, &file, vars, catalog, host)
 }
 
+/// The swap of the node's database, and what it needs to go back.
+struct Swap<'a> {
+    name: &'a str,
+    kind: Option<&'static str>,
+    vars: Vec<(OsString, OsString)>,
+    catalog: &'a Catalog,
+    host: &'a dyn Host,
+    /// Whether the node was running, and so has to run again.
+    was_active: bool,
+    /// Where the node's database is.
+    state: String,
+    /// Where the previous one waits; `None` when there was none.
+    aside: Option<String>,
+}
+
+impl Swap<'_> {
+    /// Asks the service to `start` or `stop`; what it said when it did not.
+    fn service(&self, action: &str) -> Result<(), String> {
+        let out = systemd_action(
+            self.name,
+            action,
+            self.kind,
+            self.vars.clone(),
+            self.catalog,
+            self.host,
+        );
+        if out.code == exit::OK {
+            return Ok(());
+        }
+        Err(format!("{}{}", out.stdout, out.stderr).trim().to_owned())
+    }
+
+    fn moved(&self, from: &str, to: &str) -> bool {
+        self.host.command("mv", &["-T", from, to]).is_some()
+    }
+
+    /// The end of a swap that did not work: `id` when the node is as it was before.
+    /// `cleared` is whether the new database is out of the way. The node is never started
+    /// without its previous database: it would begin a new one from nothing.
+    fn go_back(&self, cleared: bool, id: &str, reason: &str, failed: &str) -> Outcome {
+        let old = self.aside.as_deref();
+        let back = cleared && old.is_none_or(|aside| self.moved(aside, &self.state));
+        if !back {
+            return self.refused("snapshot-rollback-failed", reason, failed);
+        }
+        self.run_again(id, reason, failed)
+    }
+
+    /// Starts the node again on its own database, if it was running, and says `id`.
+    fn run_again(&self, id: &str, reason: &str, failed: &str) -> Outcome {
+        if self.was_active
+            && let Err(said) = self.service("start")
+        {
+            return self.refused("snapshot-back-not-started", &said, failed);
+        }
+        self.refused(id, reason, failed)
+    }
+
+    fn refused(&self, id: &str, reason: &str, failed: &str) -> Outcome {
+        let args = [
+            ("reason", Arg::Text(reason)),
+            ("failed", Arg::Text(failed)),
+            ("state", Arg::Text(&self.state)),
+            ("old", Arg::Text(self.aside.as_deref().unwrap_or("-"))),
+        ];
+        fail(exit::CRITICAL, self.catalog, id, &args)
+    }
+}
+
 /// Stops the node, moves its database aside, unpacks, starts it again, and goes back when it
-/// does not come back healthy. A node that was stopped stays stopped.
+/// does not come back healthy. A node that was stopped stays stopped. Nothing is removed unless
+/// the previous database is already aside.
 fn install(
     name: &str,
     t: &Target,
@@ -169,58 +239,51 @@ fn install(
     catalog: &Catalog,
     host: &dyn Host,
 ) -> Outcome {
-    let kind = t.service.kind();
-    let was_active = t.active(host);
     let state = format!("{}/{STATE_DIR}", t.ledger);
-    let aside = format!("{state}.before-snapshot-{}", host.now_unix());
-    let owner = host
-        .command("stat", &["-c", "%U:%G", &t.ledger])
-        .map_or_else(String::new, |o| o.trim().to_owned());
-    let program = Packing::of(file).map_or("zstd", Packing::program);
-    let stopped = !was_active
-        || systemd_action(name, "stop", kind, vars.clone(), catalog, host).code == exit::OK;
     let had_state = host.mode(&state).is_some();
-    let placed = stopped
-        && (!had_state || host.command("mv", &["-T", &state, &aside]).is_some())
-        && unpack(host, file, program, &t.ledger)
-        && host.command("chown", &["-R", &owner, &state]).is_some();
-    if !placed {
-        let _ = host.command("rm", &["-rf", &state]);
-        if had_state {
-            let _ = host.command("mv", &["-T", &aside, &state]);
-        }
-        if was_active {
-            let _ = systemd_action(name, "start", kind, vars, catalog, host);
-        }
-        return fail(exit::CRITICAL, catalog, "snapshot-install-failed", &[]);
+    let swap = Swap {
+        name,
+        kind: t.service.kind(),
+        vars,
+        catalog,
+        host,
+        was_active: t.active(host),
+        aside: had_state.then(|| format!("{state}.before-snapshot-{}", host.now_unix())),
+        state,
+    };
+    let owner = host.command("stat", &["-c", "%U:%G", &t.ledger]);
+    if swap.was_active
+        && let Err(said) = swap.service("stop")
+    {
+        return swap.refused("snapshot-not-stopped", &said, "-");
     }
-    let kept = if had_state { aside.as_str() } else { "-" };
-    let args = [("old", Arg::Text(kept))];
-    if !was_active {
+    if let Some(aside) = &swap.aside
+        && !swap.moved(&swap.state, aside)
+    {
+        return swap.run_again("snapshot-not-moved", "-", "-");
+    }
+    let program = Packing::of(file).map_or("zstd", Packing::program);
+    let placed = unpack(host, file, program, &t.ledger)
+        && owner.is_some_and(|o| {
+            host.command("chown", &["-R", o.trim(), &swap.state])
+                .is_some()
+        });
+    if !placed {
+        let cleared = host.command("rm", &["-rf", &swap.state]).is_some();
+        let reason = catalog.text("snapshot-unpack-failed", &[]);
+        return swap.go_back(cleared, "snapshot-install-failed", &reason, "-");
+    }
+    let args = [("old", Arg::Text(swap.aside.as_deref().unwrap_or("-")))];
+    if !swap.was_active {
         let text = catalog.text("snapshot-installed-stopped", &args);
         return Outcome::out(exit::OK, line(text));
     }
-    let started = systemd_action(name, "start", kind, vars.clone(), catalog, host);
-    if started.code == exit::OK {
+    let Err(said) = swap.service("start") else {
         return Outcome::out(exit::OK, line(catalog.text("snapshot-installed", &args)));
-    }
-    let failed = format!("{state}.failed-snapshot-{}", host.now_unix());
-    let _ = systemd_action(name, "stop", kind, vars.clone(), catalog, host);
-    let back = host.command("mv", &["-T", &state, &failed]).is_some()
-        && (!had_state || host.command("mv", &["-T", &aside, &state]).is_some())
-        && systemd_action(name, "start", kind, vars, catalog, host).code == exit::OK;
-    let reason = format!("{}{}", started.stdout, started.stderr);
-    let args = [
-        ("reason", Arg::Text(reason.trim())),
-        ("failed", Arg::Text(&failed)),
-        ("old", Arg::Text(&aside)),
-    ];
-    let id = if back {
-        "snapshot-rolled-back"
-    } else {
-        "snapshot-rollback-failed"
     };
-    fail(exit::CRITICAL, catalog, id, &args)
+    let failed = format!("{}.failed-snapshot-{}", swap.state, host.now_unix());
+    let cleared = swap.service("stop").is_ok() && swap.moved(&swap.state, &failed);
+    swap.go_back(cleared, "snapshot-rolled-back", &said, &failed)
 }
 
 #[cfg(test)]
