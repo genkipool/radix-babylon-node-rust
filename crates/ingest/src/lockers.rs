@@ -14,6 +14,7 @@ use radixd_ledger_types::{LedgerTransactionReceipt, SubstateChangeAction};
 
 use crate::ChangeError;
 use crate::metadata::metadata_entry;
+use crate::partition::{changes_in, written};
 
 /// A locker's account claims (`AccountLockerPartitionOffset::AccountClaimsKeyValue`).
 pub const ACCOUNT_CLAIMS_PARTITION: u8 = 64;
@@ -71,23 +72,13 @@ pub fn locker_claim(locker: NodeId, key: &[u8], entry: &[u8]) -> Option<LockerCl
 /// A claims entry whose key is not a map key.
 pub fn locker_claims(receipt: &LedgerTransactionReceipt) -> Result<Vec<LockerClaim>, ChangeError> {
     let mut out = Vec::new();
-    for (locker, partitions) in &receipt.state_changes.substate_level_changes.by_node_id {
-        if locker.entity_type() != Some(EntityType::GlobalAccountLocker) {
-            continue;
-        }
-        let Some(entries) = partitions.get(&PartitionNumber(ACCOUNT_CLAIMS_PARTITION)) else {
-            continue;
-        };
+    let partition = PartitionNumber(ACCOUNT_CLAIMS_PARTITION);
+    for (locker, entries) in changes_in(receipt, EntityType::GlobalAccountLocker, partition) {
         for (key, change) in entries {
             let SubstateKey::Map(key) = key else {
                 return Err(ChangeError::UndecodableId(*locker));
             };
-            let new = match change {
-                SubstateChangeAction::Create { new } | SubstateChangeAction::Update { new, .. } => {
-                    new
-                }
-                SubstateChangeAction::Delete { .. } => continue,
-            };
+            let Some(new) = written(change) else { continue };
             if let Some(claim) = locker_claim(*locker, key, new) {
                 out.push(claim);
             }

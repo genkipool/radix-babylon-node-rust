@@ -24,8 +24,7 @@ use radix_common::types::NodeId;
 use radixd_index_store::{Store, Table, decode_nf_order_value};
 
 use crate::fungibles::{
-    FungiblesError, PAGE_SIZE, VaultRow, by_resource, encode, encode_cursor, resource_vaults,
-    start_of,
+    FungiblesError, PAGE_SIZE, VaultRow, encode, encode_cursor, resource_vaults, resources_page,
 };
 use crate::model::{
     LedgerState, NonFungibleIdsPage, NonFungibleItem, NonFungibleResourceVaultsPage,
@@ -55,16 +54,10 @@ pub(crate) fn non_fungibles_page(
     ledger_state: LedgerState,
     request: &NonFungiblesRequest<'_>,
 ) -> Result<NonFungiblesPage, FungiblesError> {
-    let resources = by_resource(rows);
-    let total_count = resources.len() as u64;
-    let from = start_of(&resources, request.cursor);
-    let rest = resources.get(from..).unwrap_or_default();
-    let next_cursor = rest.get(PAGE_SIZE).map(|(key, _)| encode_cursor(key));
-    let items = rest
-        .iter()
-        .take(PAGE_SIZE)
-        .map(|((_, resource), vaults)| item(store, enc, resource, vaults, request))
-        .collect::<Result<_, _>>()?;
+    let (total_count, next_cursor, items) =
+        resources_page(rows, request.cursor, |resource, vaults| {
+            item(store, enc, resource, vaults, request)
+        })?;
     Ok(NonFungiblesPage {
         ledger_state,
         total_count,

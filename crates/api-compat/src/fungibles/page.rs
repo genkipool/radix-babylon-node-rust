@@ -37,6 +37,26 @@ pub(crate) fn start_of<T>(resources: &[(OrderKey, T)], cursor: Option<&str>) -> 
     }
 }
 
+/// One page of the entity's resources, newest first: their count, the next page's cursor and
+/// what `item` makes of each resource and its vaults.
+pub(crate) fn resources_page<T>(
+    rows: Vec<VaultRow>,
+    cursor: Option<&str>,
+    item: impl Fn(&NodeId, &[VaultRow]) -> Result<T, FungiblesError>,
+) -> Result<(u64, Option<String>, Vec<T>), FungiblesError> {
+    let resources = by_resource(rows);
+    let total_count = resources.len() as u64;
+    let from = start_of(&resources, cursor);
+    let rest = resources.get(from..).unwrap_or_default();
+    let next_cursor = rest.get(PAGE_SIZE).map(|(key, _)| encode_cursor(key));
+    let items = rest
+        .iter()
+        .take(PAGE_SIZE)
+        .map(|((_, resource), vaults)| item(resource, vaults))
+        .collect::<Result<_, _>>()?;
+    Ok((total_count, next_cursor, items))
+}
+
 /// The answer from the entity's vaults.
 ///
 /// # Errors
@@ -47,16 +67,10 @@ pub fn page_from_rows(
     ledger_state: LedgerState,
     request: &FungiblesRequest<'_>,
 ) -> Result<FungiblesPage, FungiblesError> {
-    let resources = by_resource(rows);
-    let total_count = resources.len() as u64;
-    let from = start_of(&resources, request.cursor);
-    let rest = resources.get(from..).unwrap_or_default();
-    let next_cursor = rest.get(PAGE_SIZE).map(|(key, _)| encode_cursor(key));
-    let items = rest
-        .iter()
-        .take(PAGE_SIZE)
-        .map(|((_, resource), vaults)| item(enc, resource, vaults, request.per_vault))
-        .collect::<Result<_, _>>()?;
+    let (total_count, next_cursor, items) =
+        resources_page(rows, request.cursor, |resource, vaults| {
+            item(enc, resource, vaults, request.per_vault)
+        })?;
     Ok(FungiblesPage {
         ledger_state,
         total_count,

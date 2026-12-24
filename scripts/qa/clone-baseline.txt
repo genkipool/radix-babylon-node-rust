@@ -1,13 +1,7 @@
 # Code shared between two files that existed before the copied-code gate (2026-12-19).
 # group<TAB>file A<TAB>file B<TAB>clones allowed<TAB>reason. Only ever shrinks: remove a line once
 # the copy is gone (the gate says so); a new line needs a reason a reviewer accepts.
-src	crates/api-compat/src/fungibles/page.rs	crates/api-compat/src/non_fungibles.rs	1	before the gate: the F1/F2 refactoring rounds remove it
-src	crates/api-compat/src/shapes.rs	crates/api-compat/src/shapes/non_fungibles.rs	1	before the gate: the F1/F2 refactoring rounds remove it
-src	crates/config/src/model/defaults.rs	crates/config/src/model/defaults.rs	1	before the gate: the F1/F2 refactoring rounds remove it
-src	crates/index-store/src/store.rs	crates/index-store/src/store.rs	1	before the gate: the F1/F2 refactoring rounds remove it
-src	crates/ingest/src/nf_changes.rs	crates/ingest/src/nf_changes.rs	1	before the gate: the F1/F2 refactoring rounds remove it
-src	crates/ingest/src/nf_schema/writes.rs	crates/ingest/src/nf_schema/writes.rs	1	before the gate: the F1/F2 refactoring rounds remove it
-src	crates/state-seed/src/verify_versions.rs	crates/state-seed/src/verify_versions.rs	1	before the gate: the F1/F2 refactoring rounds remove it
+src	crates/config/src/model/defaults.rs	crates/config/src/model/defaults.rs	1	not a copy: one accessor per configuration key, each naming its own key and default; only the shape `key.unwrap_or(default)` repeats
 tests	crates/api-compat/src/http/packages/tests.rs	crates/api-compat/src/http/tests/mod.rs	2	before the gate: the F1/F2 refactoring rounds remove it
 tests	crates/api-compat/src/http/tests/ids.rs	crates/api-compat/src/nf_data_tests.rs	1	before the gate: the F1/F2 refactoring rounds remove it
 tests	crates/api-compat/src/http/tests/kv.rs	crates/api-compat/src/http/tests/metadata.rs	1	before the gate: the F1/F2 refactoring rounds remove it

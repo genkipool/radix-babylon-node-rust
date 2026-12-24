@@ -6,6 +6,7 @@ use radix_common::prelude::*;
 use radix_engine_interface::blueprints::package::CodeHash;
 use radixd_ledger_types::{LedgerTransactionReceipt, SubstateChangeAction};
 
+use crate::partition::{changes_in, written};
 use crate::{NotAnEntry, PACKAGE_VM_TYPE_PARTITION, entry_payload};
 
 /// A package's partition of original code (`PackageCodeOriginalCodeEntrySubstate`), keyed by
@@ -126,29 +127,18 @@ pub type OriginalCode = ([u8; 32], Vec<u8>);
 /// # Errors
 /// [`NotAnEntry`] when a substate of partition 70 is not an entry.
 pub fn original_codes(receipt: &LedgerTransactionReceipt) -> Result<Vec<OriginalCode>, NotAnEntry> {
+    let partition = PartitionNumber(PACKAGE_ORIGINAL_CODE_PARTITION);
     let mut out = Vec::new();
-    for (node, partitions) in &receipt.state_changes.substate_level_changes.by_node_id {
-        if node.entity_type() != Some(EntityType::GlobalPackage) {
-            continue;
-        }
-        for (partition, entries) in partitions {
-            if partition.0 != PACKAGE_ORIGINAL_CODE_PARTITION {
+    for (_, entries) in changes_in(receipt, EntityType::GlobalPackage, partition) {
+        for (key, change) in entries {
+            let (SubstateKey::Map(key), Some(new)) = (key, written(change)) else {
                 continue;
-            }
-            for (key, change) in entries {
-                let (
-                    SubstateKey::Map(key),
-                    SubstateChangeAction::Create { new } | SubstateChangeAction::Update { new, .. },
-                ) = (key, change)
-                else {
-                    continue;
-                };
-                let Some(hash) = code_hash_of_key(key) else {
-                    continue;
-                };
-                if let Some(code) = original_code(new)? {
-                    out.push((hash, code));
-                }
+            };
+            let Some(hash) = code_hash_of_key(key) else {
+                continue;
+            };
+            if let Some(code) = original_code(new)? {
+                out.push((hash, code));
             }
         }
     }

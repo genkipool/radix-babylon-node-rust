@@ -115,6 +115,22 @@ fn paging(request: &Value, f: &mut Failures) {
     f.limit(request);
 }
 
+/// The checks both routes that page an entity's resources start with; they run the rest in
+/// different orders.
+fn resources_start(request: &Value, cx: &Context<'_>, f: &mut Failures) {
+    f.address(request, ADDRESS, cx);
+    f.level(request);
+    f.ledger_state(request, cx);
+}
+
+/// The checks of both routes that page one resource's vaults in an entity.
+fn resource_vaults(request: &Value, cx: &Context<'_>, f: &mut Failures) {
+    f.address(request, ADDRESS, cx);
+    f.address(request, RESOURCE, cx);
+    f.ledger_state(request, cx);
+    paging(request, f);
+}
+
 /// A route's request type: the struct naming it, its class and its validator.
 macro_rules! request {
     ($(#[$doc:meta])* $name:ident, $fields:expr, |$r:ident, $cx:ident, $f:ident| $body:block) => {
@@ -152,12 +168,8 @@ request!(
         field("opt_ins", Ty::Obj(&FUNGIBLES_OPT_INS)),
     ],
     |r, cx, f| {
-        f.address(r, ADDRESS, cx);
-        f.level(r);
-        f.ledger_state(r, cx);
-        f.cursor(r);
-        f.paginable(r);
-        f.limit(r);
+        resources_start(r, cx, f);
+        paging(r, f);
         f.explicit_metadata(r);
     }
 );
@@ -173,10 +185,7 @@ request!(
         required("resource_address", STR)
     ],
     |r, cx, f| {
-        f.address(r, ADDRESS, cx);
-        f.address(r, RESOURCE, cx);
-        f.ledger_state(r, cx);
-        paging(r, f);
+        resource_vaults(r, cx, f);
     }
 );
 

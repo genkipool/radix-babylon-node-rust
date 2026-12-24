@@ -17,6 +17,7 @@ mod metadata;
 mod nf_changes;
 mod nf_schema;
 mod package_code;
+mod partition;
 mod substates;
 mod supply;
 

@@ -12,7 +12,7 @@
 use radix_common::prelude::*;
 use radix_engine_interface::blueprints::package::{BlueprintDefinition, BlueprintVersionKey};
 use radix_engine_interface::types::{KeyValueStoreInfo, ObjectInfo};
-use radixd_ledger_types::{LedgerTransactionReceipt, SubstateChangeAction};
+use radixd_ledger_types::LedgerTransactionReceipt;
 
 use crate::ChangeError;
 

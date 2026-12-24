@@ -4,6 +4,7 @@
 use radix_common::prelude::*;
 use radixd_ledger_types::{LedgerTransactionReceipt, SubstateChangeAction};
 
+use crate::partition::{changes_in, written};
 use crate::{Ancestry, ChangeError};
 
 /// A non-fungible vault's index of the ids it holds (its first collection).
@@ -44,13 +45,12 @@ pub fn non_fungible_changes(
         (NodeId, NodeId),
         (IndexSet<NonFungibleLocalId>, IndexSet<NonFungibleLocalId>),
     > = index_map_new();
-    for (vault, partitions) in &receipt.state_changes.substate_level_changes.by_node_id {
-        if vault.entity_type() != Some(EntityType::InternalNonFungibleVault) {
-            continue;
-        }
-        let Some(ids) = partitions.get(&ID_INDEX_PARTITION) else {
-            continue;
-        };
+    let changed = changes_in(
+        receipt,
+        EntityType::InternalNonFungibleVault,
+        ID_INDEX_PARTITION,
+    );
+    for (vault, ids) in changed {
         let owner = ancestry
             .global_root(vault)
             .ok_or(ChangeError::UnknownOwner(*vault))?;
@@ -107,13 +107,12 @@ pub fn vault_id_changes(
     receipt: &LedgerTransactionReceipt,
 ) -> Result<Vec<VaultIdChange>, ChangeError> {
     let mut out = Vec::new();
-    for (vault, partitions) in &receipt.state_changes.substate_level_changes.by_node_id {
-        if vault.entity_type() != Some(EntityType::InternalNonFungibleVault) {
-            continue;
-        }
-        let Some(ids) = partitions.get(&ID_INDEX_PARTITION) else {
-            continue;
-        };
+    let changed = changes_in(
+        receipt,
+        EntityType::InternalNonFungibleVault,
+        ID_INDEX_PARTITION,
+    );
+    for (vault, ids) in changed {
         for (key, change) in ids {
             let deposited = match change {
                 SubstateChangeAction::Create { .. } => true,
@@ -166,31 +165,16 @@ pub fn is_burned_entry(bytes: &[u8]) -> bool {
     )
 }
 
-/// The ids one transaction burned: (resource, the id's SBOR key), in the receipt's order.
-///
-/// # Errors
-/// A data entry whose key is not a map key.
-pub fn burned_ids(
+/// The ids (resource, the id's SBOR key) whose data entry one transaction changed as `counts`
+/// says, in the receipt's order.
+fn data_ids(
     receipt: &LedgerTransactionReceipt,
+    counts: impl Fn(&SubstateChangeAction) -> bool,
 ) -> Result<Vec<(NodeId, Vec<u8>)>, ChangeError> {
+    let kind = EntityType::GlobalNonFungibleResourceManager;
     let mut out = Vec::new();
-    for (resource, partitions) in &receipt.state_changes.substate_level_changes.by_node_id {
-        if resource.entity_type() != Some(EntityType::GlobalNonFungibleResourceManager) {
-            continue;
-        }
-        let Some(entries) = partitions.get(&DATA_PARTITION) else {
-            continue;
-        };
-        for (key, change) in entries {
-            let new = match change {
-                SubstateChangeAction::Create { new } | SubstateChangeAction::Update { new, .. } => {
-                    new
-                }
-                SubstateChangeAction::Delete { .. } => continue,
-            };
-            if !is_burned_entry(new) {
-                continue;
-            }
+    for (resource, entries) in changes_in(receipt, kind, DATA_PARTITION) {
+        for (key, _) in entries.iter().filter(|(_, change)| counts(change)) {
             let SubstateKey::Map(bytes) = key else {
                 return Err(ChangeError::UndecodableId(*resource));
             };
@@ -198,6 +182,18 @@ pub fn burned_ids(
         }
     }
     Ok(out)
+}
+
+/// The ids one transaction burned: (resource, the id's SBOR key), in the receipt's order.
+///
+/// # Errors
+/// A data entry whose key is not a map key.
+pub fn burned_ids(
+    receipt: &LedgerTransactionReceipt,
+) -> Result<Vec<(NodeId, Vec<u8>)>, ChangeError> {
+    data_ids(receipt, |change| {
+        written(change).is_some_and(|new| is_burned_entry(new))
+    })
 }
 
 /// The ids one transaction minted: (resource, the id's SBOR key), in the receipt's order. A
@@ -210,25 +206,9 @@ pub fn burned_ids(
 pub fn minted_ids(
     receipt: &LedgerTransactionReceipt,
 ) -> Result<Vec<(NodeId, Vec<u8>)>, ChangeError> {
-    let mut out = Vec::new();
-    for (resource, partitions) in &receipt.state_changes.substate_level_changes.by_node_id {
-        if resource.entity_type() != Some(EntityType::GlobalNonFungibleResourceManager) {
-            continue;
-        }
-        let Some(entries) = partitions.get(&DATA_PARTITION) else {
-            continue;
-        };
-        for (key, change) in entries {
-            if !matches!(change, SubstateChangeAction::Create { .. }) {
-                continue;
-            }
-            let SubstateKey::Map(bytes) = key else {
-                return Err(ChangeError::UndecodableId(*resource));
-            };
-            out.push((*resource, bytes.clone()));
-        }
-    }
-    Ok(out)
+    data_ids(receipt, |change| {
+        matches!(change, SubstateChangeAction::Create { .. })
+    })
 }
 
 #[cfg(test)]

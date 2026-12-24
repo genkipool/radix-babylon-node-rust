@@ -43,7 +43,7 @@ pub const PAGE_SIZE: usize = 100;
 
 mod page;
 
-pub(crate) use page::{by_resource, encode, encode_cursor, resource_vaults, start_of};
+pub(crate) use page::{encode, encode_cursor, resource_vaults, resources_page};
 pub use page::{page_from_rows, vaults_page_from_rows};
 
 /// What the request asks for, already parsed and checked by the HTTP layer.

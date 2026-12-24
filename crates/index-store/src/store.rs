@@ -286,19 +286,29 @@ impl Store {
         Ok(out)
     }
 
-    /// The row with the greatest key at or before `key`, if any.
-    ///
-    /// # Errors
-    /// RocksDB's.
-    pub fn last_at_or_before(&self, table: Table, key: &[u8]) -> Result<Option<Row>, StoreError> {
+    /// The first row met from `key`, itself included, going `direction`.
+    fn nearest(
+        &self,
+        table: Table,
+        key: &[u8],
+        direction: rocksdb::Direction,
+    ) -> Result<Option<Row>, StoreError> {
         let mut iter = self.db.iterator_cf(
             self.family(table.cf_name()),
-            rocksdb::IteratorMode::From(key, rocksdb::Direction::Reverse),
+            rocksdb::IteratorMode::From(key, direction),
         );
         Ok(iter
             .next()
             .transpose()?
             .map(|(k, v)| (k.to_vec(), v.to_vec())))
+    }
+
+    /// The row with the greatest key at or before `key`, if any.
+    ///
+    /// # Errors
+    /// RocksDB's.
+    pub fn last_at_or_before(&self, table: Table, key: &[u8]) -> Result<Option<Row>, StoreError> {
+        self.nearest(table, key, rocksdb::Direction::Reverse)
     }
 
     /// A reader of `table` that answers many [`Seeker::last_at_or_before`] with one iterator,
@@ -314,14 +324,7 @@ impl Store {
     /// # Errors
     /// RocksDB's.
     pub fn first_at_or_after(&self, table: Table, key: &[u8]) -> Result<Option<Row>, StoreError> {
-        let mut iter = self.db.iterator_cf(
-            self.family(table.cf_name()),
-            rocksdb::IteratorMode::From(key, rocksdb::Direction::Forward),
-        );
-        Ok(iter
-            .next()
-            .transpose()?
-            .map(|(k, v)| (k.to_vec(), v.to_vec())))
+        self.nearest(table, key, rocksdb::Direction::Forward)
     }
 
     /// A table's size: (estimated keys, bytes on disk in SST files, bytes still in memtables).

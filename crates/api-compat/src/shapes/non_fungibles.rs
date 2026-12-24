@@ -28,9 +28,7 @@ request!(
         field("opt_ins", Ty::Obj(&NON_FUNGIBLES_OPT_INS)),
     ],
     |r, cx, f| {
-        f.address(r, ADDRESS, cx);
-        f.level(r);
-        f.ledger_state(r, cx);
+        resources_start(r, cx, f);
         f.cursor(r);
         f.explicit_metadata(r);
         f.paginable(r);
@@ -50,10 +48,7 @@ request!(
         field("opt_ins", Ty::Obj(&NF_VAULTS_OPT_INS)),
     ],
     |r, cx, f| {
-        f.address(r, ADDRESS, cx);
-        f.address(r, RESOURCE, cx);
-        f.ledger_state(r, cx);
-        paging(r, f);
+        resource_vaults(r, cx, f);
     }
 );
 
