@@ -3,7 +3,6 @@
 # only one crate defines fails.
 count	a vault's count of ids from its amount (api-compat); a length as u64 (cli)
 encode	an address in bech32 (api-compat); an answer line of the admin socket (admin-core)
-entity_rows	an entity's vaults read from the index (api-compat); the rows a seed writes for an entity (state-seed)
 id_type	a resource's id type read from the index (api-compat); decoded from a substate (ingest)
 minted_ids	the route that pages them (api-compat); those a receipt mints (ingest)
 read	a request body checked as the Gateway does (api-compat); a test data file (testdata)

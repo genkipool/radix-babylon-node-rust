@@ -44,6 +44,16 @@ fn read(rows: &impl Rows) -> Read {
 }
 
 #[test]
+fn a_cursor_that_is_not_a_version_is_refused() {
+    use crate::store::{CURSOR_KEY, META};
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path(), false).unwrap();
+    let bad = store.db().put_cf(store.family(META), CURSOR_KEY, [0; 7]);
+    bad.unwrap();
+    assert!(matches!(store.cursor(), Err(crate::StoreError::BadCursor)));
+}
+
+#[test]
 fn a_view_keeps_showing_the_rows_and_the_cursor_it_was_taken_at() {
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(dir.path(), false).unwrap();

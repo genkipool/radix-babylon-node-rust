@@ -18,7 +18,8 @@ use std::path::Path;
 use radix_common::address::AddressBech32Encoder;
 use radix_common::network::NetworkDefinition;
 use radix_common::types::{EntityType, NodeId};
-use radixd_api_compat::{FungiblesRequest, LedgerState, fungibles_page};
+use radixd_api_compat::fungibles::{VaultRow, page_from_rows, vault_rows};
+use radixd_api_compat::{FungiblesRequest, LedgerState};
 use radixd_index_store::{Rows, Store, Table};
 use serde_json::{Value, json};
 
@@ -55,10 +56,15 @@ fn sorted(items: &Value) -> Vec<String> {
     out
 }
 
+/// The entity's fungible vaults.
+fn rows_of(store: &Store, owner: &NodeId) -> Vec<VaultRow> {
+    vault_rows(&store.view(), owner, EntityType::InternalFungibleVault).expect("rows")
+}
+
 /// Whether two of the entity's vaults were created in one transaction whose receipt is pruned
 /// (their places unknown): the one order the index cannot know.
 fn has_unknown_tie(store: &Store, owner: &NodeId) -> bool {
-    let rows = radixd_api_compat::fungibles::entity_rows(&store.view(), owner).expect("rows");
+    let rows = rows_of(store, owner);
     let mut versions: Vec<u64> = rows
         .iter()
         .filter(|r| r.created.1 == radixd_index_store::CREATION_ORDER_UNKNOWN)
@@ -147,8 +153,8 @@ fn main() {
                 skipped += 1;
                 continue;
             }
-            let ours = fungibles_page(
-                &store.view(),
+            let ours = page_from_rows(
+                rows_of(&store, owner),
                 &enc,
                 LedgerState {
                     network: String::new(),

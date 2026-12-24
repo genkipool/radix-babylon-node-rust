@@ -40,6 +40,19 @@ fn a_missing_file_is_not_created() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// A folder opens for reading too: it is refused, and nothing is written beside it.
+#[test]
+fn what_is_not_a_file_is_not_replaced() {
+    let dir = scratch("folder");
+    let path = dir.join("node.config");
+    std::fs::create_dir(&path).unwrap();
+    let refused = replace_atomically(&path, "x").unwrap_err();
+    assert_eq!(refused.kind(), ErrorKind::InvalidInput);
+    assert!(path.is_dir());
+    assert!(!dir.join("node.config.bak").exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn only_root_gives_a_file_another_owner() {
     let dir = scratch("owner");

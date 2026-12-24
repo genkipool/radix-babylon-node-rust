@@ -186,3 +186,45 @@ fn ids_when_asked_none_where_unknown_and_a_bad_row_refused() {
         Err(VaultDetailsError::Unread(FungiblesError::BadRow(_)))
     ));
 }
+
+/// At an earlier version a vault's ids are answered only when the index can tell they are the
+/// same: not once the vault is deleted, nor when its owner is unknown, nor from a bad row.
+#[test]
+fn earlier_ids_are_refused_when_the_index_cannot_tell_them_unchanged() {
+    let (_, enc) = mainnet();
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path(), false).unwrap();
+    let resource = node(EntityType::GlobalNonFungibleResourceManager, 1);
+    let [deleted, orphan, bad] = [2, 3, 4].map(|n| node(EntityType::InternalNonFungibleVault, n));
+    let one = attos(Decimal::ONE);
+    let mut b = Batch::new(1, 60);
+    for vault in [deleted, orphan, bad] {
+        let vault = vault.as_bytes();
+        b.put(
+            Table::VaultResource,
+            vault.to_vec(),
+            resource.as_bytes().to_vec(),
+        );
+        b.put(Table::VaultHistory, versioned_key(vault, 20), one.to_vec());
+    }
+    for vault in [orphan, bad] {
+        let row = vault_balance_value(one, 20);
+        b.put(Table::VaultBalance, vault.as_bytes().to_vec(), row);
+    }
+    b.put(Table::Parent, bad.as_bytes().to_vec(), vec![1]);
+    store.commit(&b).unwrap();
+    let at =
+        |vault: &NodeId, version| vault_details(&store.view(), &enc, vault, version, Some(50_000));
+    for vault in [deleted, orphan] {
+        let earlier = at(&vault, 50);
+        assert!(
+            matches!(earlier, Err(VaultDetailsError::IdsChanged)),
+            "{earlier:?}"
+        );
+    }
+    let earlier = at(&bad, 50);
+    assert!(
+        matches!(earlier, Err(VaultDetailsError::Unread(FungiblesError::BadRow(ref r))) if r.starts_with("vault ")),
+        "{earlier:?}"
+    );
+}

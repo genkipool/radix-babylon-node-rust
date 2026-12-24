@@ -41,7 +41,7 @@ mod support_tests;
 pub(crate) mod validation;
 pub(crate) mod vault_details;
 
-pub use fungibles::{FungiblesError, FungiblesRequest, fungibles_page, page_from_rows};
+pub use fungibles::{FungiblesError, FungiblesRequest, page_from_rows};
 pub use ledger::{LedgerStateError, iso_millis, ledger_state, ledger_state_at};
 pub use model::LedgerState;
 pub use nf_data::DataError;

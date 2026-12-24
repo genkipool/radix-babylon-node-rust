@@ -11,8 +11,8 @@ use base64::Engine as _;
 
 mod common;
 
-/// Serves versions 1..=top as N10a pages; `fail` answers 500 to everything.
-fn fake_node(top: u64, fail: bool) -> String {
+/// Serves versions 1..=top as N10a pages; or answers `refusal` to everything.
+fn fake_node(top: u64, refusal: Option<&'static str>) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
     std::thread::spawn(move || {
@@ -35,8 +35,8 @@ fn fake_node(top: u64, fail: bool) -> String {
             let mut body = vec![0u8; length];
             reader.read_exact(&mut body).unwrap();
             let request: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
-            let (status, text) = if fail {
-                ("500 Internal Server Error", String::from("{}"))
+            let (status, text) = if let Some(status) = refusal {
+                (status, String::from("{}"))
             } else {
                 let from = request["from_state_version"].as_u64().unwrap();
                 let limit = request["limit"].as_u64().unwrap();
@@ -88,7 +88,7 @@ fn export(url: &str, out: &std::path::Path, extra: &[&str]) -> std::process::Out
 
 #[test]
 fn exports_complete_segments_resumes_and_stops_at_the_tip() {
-    let url = fake_node(2_000_500, false);
+    let url = fake_node(2_000_500, None);
     let dir = tempfile::tempdir().unwrap();
     let out = export(&url, dir.path(), &["--max-segments=1"]);
     assert_eq!(
@@ -124,19 +124,24 @@ fn a_manifest_of_another_network_and_a_failing_node_are_refused() {
         r#"{"schema":1,"network":"mainnet","segment_versions":1000000,"segments":[]}"#,
     )
     .unwrap();
-    let out = export(&fake_node(10, false), dir.path(), &[]);
+    let out = export(&fake_node(10, None), dir.path(), &[]);
     assert_eq!(out.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&out.stderr).contains("not a manifest of this network"));
 
     let empty = tempfile::tempdir().unwrap();
-    let out = export(&fake_node(10, true), empty.path(), &["--retries=1"]);
-    assert_eq!(out.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&out.stderr).contains("run it again to resume"));
+    for (status, told) in [("500 Internal Server Error", "500"), ("410 Gone", "Pruned")] {
+        let node = fake_node(10, Some(status));
+        let out = export(&node, empty.path(), &["--retries=1"]);
+        assert_eq!(out.status.code(), Some(2));
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(stderr.contains("run it again to resume"), "{stderr}");
+        assert!(stderr.contains(told), "{stderr}");
+    }
 
     // A folder that cannot be made, and a manifest that cannot be written after a segment.
     let file = empty.path().join("a-file");
     std::fs::write(&file, "").unwrap();
-    let out = export(&fake_node(10, false), &file.join("out"), &[]);
+    let out = export(&fake_node(10, None), &file.join("out"), &[]);
     assert_eq!(out.status.code(), Some(2));
     let cannot = |out: &std::process::Output| {
         String::from_utf8_lossy(&out.stderr).contains("Could not write in")
@@ -144,7 +149,7 @@ fn a_manifest_of_another_network_and_a_failing_node_are_refused() {
     assert!(cannot(&out), "{}", String::from_utf8_lossy(&out.stderr));
     let blocked = tempfile::tempdir().unwrap();
     std::fs::create_dir(blocked.path().join("manifest.json.tmp")).unwrap();
-    let out = export(&fake_node(1_000_500, false), blocked.path(), &[]);
+    let out = export(&fake_node(1_000_500, None), blocked.path(), &[]);
     assert_eq!(out.status.code(), Some(2));
     assert!(cannot(&out), "{}", String::from_utf8_lossy(&out.stderr));
     assert!(String::from_utf8_lossy(&out.stderr).contains("Segment 0"));
@@ -156,7 +161,7 @@ fn a_manifest_of_another_network_and_a_failing_node_are_refused() {
 
 #[test]
 fn verify_checks_files_and_compares_with_the_node() {
-    let url = fake_node(1_000_000, false);
+    let url = fake_node(1_000_000, None);
     let dir = tempfile::tempdir().unwrap();
     assert_eq!(export(&url, dir.path(), &[]).status.code(), Some(0));
     let verify = |extra: &[&str]| {

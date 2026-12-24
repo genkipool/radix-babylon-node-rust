@@ -86,28 +86,6 @@ pub struct VaultRow {
     pub last_updated: u64,
 }
 
-/// The answer, read from the index.
-///
-/// # Errors
-/// [`FungiblesError`].
-pub fn fungibles_page(
-    store: &View<'_>,
-    enc: &AddressBech32Encoder,
-    ledger_state: LedgerState,
-    request: &FungiblesRequest<'_>,
-) -> Result<FungiblesPage, FungiblesError> {
-    let rows = entity_rows(store, &request.owner)?;
-    page_from_rows(rows, enc, ledger_state, request)
-}
-
-/// The entity's vaults, from `entity_vault` and `vault_balance`.
-///
-/// # Errors
-/// [`FungiblesError::Store`] or [`FungiblesError::BadRow`].
-pub fn entity_rows(store: &View<'_>, owner: &NodeId) -> Result<Vec<VaultRow>, FungiblesError> {
-    vault_rows(store, owner, EntityType::InternalFungibleVault)
-}
-
 /// A vault as its owner's row names it: its resource, the vault, and when it was created
 /// (version, place in that transaction).
 type OwnedVault = (NodeId, NodeId, (u64, u32));
