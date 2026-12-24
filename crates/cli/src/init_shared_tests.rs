@@ -123,7 +123,7 @@ fn a_validator_is_added_beside_the_full_node_sharing_its_ledger() {
     );
     let config = h.get("/srv/radixdlt/validator-node.config");
     assert!(config.contains("db.location=/data/ledger\n"));
-    assert!(config.contains("node.key.path=/srv/radixdlt/validator-keystore.ks\n"));
+    assert!(config.contains("node.key.path=/srv/radixdlt/work/validator-keystore.ks\n"));
     assert!(config.contains("db.account_change_index.enable=false\n"));
     let toml = h.get("/etc/radixd/validator.toml");
     assert!(toml.contains("node_type = \"validator\""));
@@ -134,15 +134,54 @@ fn a_validator_is_added_beside_the_full_node_sharing_its_ledger() {
     assert!(unit.contains("User=radixdlt\n"));
     // The first node runs as the same user: a stop of this one must not clear its IPC.
     assert!(!unit.contains("RemoveIPC"));
-    assert!(unit.contains("ReadWritePaths=-/srv/radixdlt -/data/ledger\n"));
+    assert!(unit.contains("ReadWritePaths=-/srv/radixdlt/work -/data/ledger\n"));
     assert!(unit.contains(
         "LoadCredentialEncrypted=keystore-password:/srv/radixdlt/validator-keystore-password.cred"
     ));
     let ran = h.ran.borrow();
     // The first node's folder and ledger are left as they are, and nothing is started.
-    assert!(!ran.iter().any(|r| r.starts_with("install -d -m 0750")));
+    let made: Vec<_> = ran.iter().filter(|r| r.contains("0750")).collect();
+    assert_eq!(
+        made,
+        ["install -d -m 0750 -o radixdlt -g radixdlt /srv/radixdlt/work"]
+    );
     assert!(!ran.iter().any(|r| r.starts_with("systemctl")));
     assert!(ran.contains(&"chown root:radixdlt /etc/radixd/validator.toml".to_owned()));
+}
+
+#[test]
+fn in_a_folder_of_the_node_s_user_root_makes_nothing() {
+    let h = full_first();
+    h.commands
+        .borrow_mut()
+        .insert("stat -c %U /srv/radixdlt".into(), "radixdlt\n".into());
+    let es = Catalog::new(Lang::Es).unwrap();
+    let args = ["--network=mainnet", "--type=validator", "--dist=/opt/node"];
+    assert_eq!(init("b", &args, &es, &h).code, exit::OK);
+    let ran = h.ran.borrow();
+    let made: Vec<_> = ran.iter().filter(|r| r.contains("0750")).collect();
+    assert_eq!(
+        made,
+        ["runuser -u radixdlt -- mkdir -p -m 0750 /srv/radixdlt/work"]
+    );
+}
+
+#[test]
+fn the_folder_of_a_node_is_the_one_that_holds_its_files() {
+    for (working_dir, node_file, folder_is) in [
+        ("/srv/radixd/work", "/srv/radixd/node.config", "/srv/radixd"),
+        (
+            "/srv/radixd/work/",
+            "/srv/radixd/node.config",
+            "/srv/radixd",
+        ),
+        // Not made by `init`: its working directory is where its files go.
+        ("/data/me/work", "/etc/node/node.config", "/data/me/work"),
+        ("/data/network", "/data/net/node.config", "/data/network"),
+        ("/srv/radixd", "/srv/radixd/node.config", "/srv/radixd"),
+    ] {
+        assert_eq!(folder(working_dir, node_file), folder_is);
+    }
 }
 
 #[test]

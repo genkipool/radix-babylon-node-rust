@@ -174,6 +174,7 @@ doctor-api-exposed = The { $api } API listens on { $address }, outside this mach
 doctor-env-private = Only root and the node can read { $path }.
 doctor-env-readable = Anyone on this machine can read { $path } (permissions { $mode }), and it may hold secrets. Fix it with: chmod o-rwx { $path }
 doctor-env-group = The group { $group }, which is not the node's, can read { $path }, and it may hold secrets. Fix it with: chgrp { $right } { $path }
+doctor-folder-owner = { $path } belongs to { $owner }, and root edits files in it: whoever controls the node could replace them. Fix it with: chown root:{ $owner } { $path } && chmod 1770 { $path }
 doctor-password-in-env = { $path } holds the keystore password in plain text. Move it to a systemd credential ([java] keystore_password_credential) and remove that line.
 doctor-disk-ok = { $gb } GB free where the ledger lives ({ $path }).
 doctor-disk-low = Only { $gb } GB free where the ledger lives ({ $path }). Free space, or prune.

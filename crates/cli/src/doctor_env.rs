@@ -1,5 +1,5 @@
-//! `doctor` on the node's environment file: who can read it, and whether it holds the keystore
-//! password.
+//! `doctor` on the node's environment file (who can read it, and whether it holds the keystore
+//! password) and on the folders of the files root edits.
 
 use crate::doctor_cmd::{Finding, Level, finding};
 use crate::files::Host;
@@ -79,6 +79,27 @@ pub(crate) fn environment_findings(
         ));
     }
     out
+}
+
+/// The check on the folders of `files`, which root edits: whoever owns a folder can put another
+/// file in the place of any inside, whatever its own permissions. `init` gives them to root; an
+/// older radix-cli gave them to the node's user.
+pub(crate) fn folder_findings(files: &[Option<&str>], host: &dyn Host) -> Vec<Finding> {
+    let mut folders: Vec<&str> = files
+        .iter()
+        .filter_map(|f| f.and_then(|f| f.rsplit_once('/')).map(|(d, _)| d))
+        .filter(|d| !d.is_empty())
+        .collect();
+    folders.dedup();
+    folders
+        .iter()
+        .filter_map(|d| {
+            let owner = host.command("stat", &["-c", "%U", d])?;
+            let owner = Some(owner.trim()).filter(|o| !o.is_empty() && *o != "root")?;
+            let args = [("path", *d), ("owner", owner)];
+            Some(finding(Level::Warning, "doctor-folder-owner", &args))
+        })
+        .collect()
 }
 
 #[cfg(test)]

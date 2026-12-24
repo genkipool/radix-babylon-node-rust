@@ -9,7 +9,7 @@ use radixd_config::{Network, NodeType};
 use crate::DEFAULT_CONFIG;
 use crate::files::Host;
 use crate::init_cmd::Stop;
-use crate::init_files::{InitNetwork, InitType, SharedLedger};
+use crate::init_files::{InitNetwork, InitType, SharedLedger, WORK_DIR};
 
 /// The unit of the node already installed.
 pub(crate) const FIRST_UNIT: &str = "radixd.service";
@@ -27,7 +27,7 @@ pub(crate) struct FirstNode {
     pub(crate) ledger: SharedLedger,
     /// The user the first node runs as, who owns the ledger.
     pub(crate) user: String,
-    /// The first node's working directory: the second node's files go beside its own.
+    /// The first node's folder: the second node's files go beside its own.
     pub(crate) dir: String,
 }
 
@@ -70,7 +70,7 @@ pub(crate) fn first_node(
     let dir = config
         .java
         .working_dir()
-        .map(str::to_owned)
+        .map(|d| folder(d, &node_file).to_owned())
         .ok_or_else(taken)?;
     let node_text = host
         .read(&node_file)
@@ -82,6 +82,17 @@ pub(crate) fn first_node(
         .and_then(|unit| setting(&unit, "User").map(str::to_owned))
         .ok_or(("init-no-unit-user", "path", FIRST_UNIT_PATH.to_owned()))?;
     Ok(Some(FirstNode { ledger, user, dir }))
+}
+
+/// The folder of a node that works in `working_dir`: the one above it when `init` made it
+/// ([`WORK_DIR`] beside the node's `.config`), and itself in any other installation.
+fn folder<'a>(working_dir: &'a str, node_file: &str) -> &'a str {
+    let working_dir = working_dir.trim_end_matches('/');
+    working_dir
+        .strip_suffix(WORK_DIR)
+        .and_then(|d| d.strip_suffix('/'))
+        .filter(|d| node_file.rsplit_once('/').is_some_and(|(of, _)| of == *d))
+        .unwrap_or(working_dir)
 }
 
 /// `key=value` in a `.config` or unit file.

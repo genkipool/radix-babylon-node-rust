@@ -7,7 +7,7 @@ use std::ffi::OsString;
 use radixd_admin_core::{Request, encode, parse_status};
 use radixd_i18n::{Arg, Catalog};
 
-use crate::doctor_env::{Readers, environment_findings};
+use crate::doctor_env::{Readers, environment_findings, folder_findings};
 use crate::doctor_system::{
     clock_finding, memory_findings, open_files_finding, p2p_finding, peers_finding,
 };
@@ -224,6 +224,10 @@ pub(crate) fn doctor(
             }),
         }
     }
+    findings.extend(folder_findings(
+        &[java.config_file(), java.environment_file()],
+        host,
+    ));
     findings.extend(memory_findings(host.read("/proc/meminfo").ok().as_deref()));
     findings.push(clock_finding(
         host.command("timedatectl", &["show", "-p", "NTPSynchronized", "--value"])

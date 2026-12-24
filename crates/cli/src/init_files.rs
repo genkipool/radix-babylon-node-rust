@@ -82,12 +82,16 @@ impl InitType {
     }
 }
 
+/// The node's own folder, inside the one `init` makes.
+pub(crate) const WORK_DIR: &str = "work";
+
 /// What `init` was asked for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct InitSpec {
     pub(crate) network: InitNetwork,
     pub(crate) node_type: InitType,
-    /// Where everything of the node lives: its files, ledger and logs.
+    /// Where everything of the node lives: root's folder, with the files root edits, and inside it
+    /// the two the node writes in, `ledger` and [`WORK_DIR`].
     pub(crate) dir: String,
     /// The Java node distribution (holds `bin/core`).
     pub(crate) dist: String,
@@ -120,6 +124,23 @@ impl InitSpec {
         match self.shared {
             None => self.path(name),
             Some(_) => self.path(&format!("{}-{name}", self.node_type.label())),
+        }
+    }
+
+    /// The folder the node itself writes in: its key, its heap dumps, its Java logs. Everything
+    /// else in [`InitSpec::dir`] but the ledger belongs to root, who edits it.
+    pub(crate) fn work(&self) -> String {
+        self.path(WORK_DIR)
+    }
+
+    /// Its key, which the node makes on its first start.
+    pub(crate) fn key(&self) -> String {
+        match self.shared {
+            None => self.path(&format!("{WORK_DIR}/keystore.ks")),
+            Some(_) => self.path(&format!(
+                "{WORK_DIR}/{}-keystore.ks",
+                self.node_type.label()
+            )),
         }
     }
 
@@ -185,7 +206,7 @@ pub(crate) fn node_config(spec: &InitSpec) -> String {
          api.system.port=3334\n\
          api.prometheus.bind_address=127.0.0.1\n\
          api.prometheus.port=3335\n",
-        key = spec.file("keystore.ks"),
+        key = spec.key(),
         ledger = spec
             .shared
             .as_ref()
@@ -240,7 +261,7 @@ pub(crate) fn radixd_toml(spec: &InitSpec, credential: Option<&str>) -> String {
         dist = spec.dist,
         config = spec.file("node.config"),
         env = spec.file("environment"),
-        dir = spec.dir.trim_end_matches('/'),
+        dir = spec.work(),
     )
 }
 
