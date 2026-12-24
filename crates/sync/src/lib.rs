@@ -60,47 +60,6 @@ pub struct Progress {
     pub working: Duration,
 }
 
-/// Posts `body`, trying again with backoff; a stop asked meanwhile ends the waits at once.
-fn post(
-    agent: &ureq::Agent,
-    url: &str,
-    body: &str,
-    source: &Source,
-    keep_going: &(dyn Fn() -> bool + Sync),
-) -> Result<Vec<u8>, SyncError> {
-    let mut wait = Duration::from_secs(1);
-    let mut last = String::new();
-    for _ in 0..source.attempts.max(1) {
-        if !keep_going() {
-            break;
-        }
-        match agent
-            .post(url)
-            .header("Content-Type", "application/json")
-            .send(body)
-        {
-            Ok(mut response) => {
-                return response
-                    .body_mut()
-                    .with_config()
-                    .limit(u64::try_from(source.max_page_bytes).unwrap_or(u64::MAX))
-                    .read_to_vec()
-                    .map_err(|e| SyncError::Http(e.to_string()));
-            }
-            Err(e) => last = e.to_string(),
-        }
-        let until = Instant::now() + wait;
-        while keep_going() && Instant::now() < until {
-            std::thread::sleep(STOP_CHECK.min(until.saturating_duration_since(Instant::now())));
-        }
-        wait = (wait * 2).min(Duration::from_secs(30));
-    }
-    Err(SyncError::Http(last))
-}
-
-/// How often a wait between attempts looks whether to stop.
-const STOP_CHECK: Duration = Duration::from_millis(100);
-
 /// What the download thread hands the indexing thread.
 enum Fetched {
     Page(Vec<Transaction>),
@@ -143,10 +102,14 @@ fn download(
         .timeout_global(Some(Duration::from_secs(300)))
         .build()
         .into();
-    let url = format!(
-        "{}/core/stream/ledger-transactions",
-        source.core_api.trim_end_matches('/')
-    );
+    let url = radixd_stream_client::stream_url(&source.core_api);
+    let post = radixd_stream_client::Post {
+        agent: &agent,
+        url: &url,
+        attempts: source.attempts,
+        max_bytes: source.max_page_bytes,
+        keep_going,
+    };
     let mut cursor = match Cursor::new(&source.network, from, source.limit, source.max_page_bytes) {
         Ok(c) => c,
         Err(e) => {
@@ -177,7 +140,7 @@ fn download(
         let page = cursor
             .request()
             .map_err(SyncError::Request)
-            .and_then(|body| post(&agent, &url, &body, source, keep_going))
+            .and_then(|body| post.send(&body).map_err(SyncError::Http))
             .and_then(|bytes| cursor.accept(&bytes).map_err(SyncError::Page));
         let stop = page.is_err();
         // A stop asked during the attempts is not the node's failure: end quietly.

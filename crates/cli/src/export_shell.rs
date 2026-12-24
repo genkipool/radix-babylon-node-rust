@@ -6,14 +6,10 @@ use std::time::Duration;
 use radix_babylon_node_rust::export_args::ExportRun;
 use radix_babylon_node_rust::{Outcome, exit};
 use radixd_history_export::{
-    LedgerPages, Manifest, Page, PageError, STREAM_PATH, SegmentOutcome, export_segment,
-    parse_page, request,
+    LedgerPages, Manifest, Page, PageError, SegmentOutcome, export_segment, parse_page, request,
 };
 use radixd_i18n::{Arg, Catalog};
-
-const PAGE_LIMIT: u32 = 1000;
-/// Genesis transactions are large: a page may carry hundreds of megabytes of base64.
-const MAX_PAGE_BYTES: usize = 2 * 1024 * 1024 * 1024;
+use radixd_ledger_source::{MAX_LIMIT, MAX_PAGE_BYTES};
 
 struct HttpPages {
     retries: u32,
@@ -25,33 +21,15 @@ struct HttpPages {
 impl LedgerPages for HttpPages {
     fn page(&self, from: u64, limit: u32) -> Result<Page, PageError> {
         let body = request(&self.network, from, limit).map_err(PageError::BadRequest)?;
-        let mut wait = Duration::from_secs(1);
-        let mut last = String::new();
-        for _ in 0..self.retries.max(1) {
-            match self
-                .agent
-                .post(&self.url)
-                .header("Content-Type", "application/json")
-                .send(&body)
-            {
-                Ok(mut response) => {
-                    let text = response
-                        .body_mut()
-                        .with_config()
-                        .limit(MAX_PAGE_BYTES as u64)
-                        .read_to_vec();
-                    return text
-                        .map_err(|e| PageError::Http(e.to_string()))
-                        .and_then(|b| {
-                            parse_page(&b, from, limit, MAX_PAGE_BYTES).map_err(PageError::Refused)
-                        });
-                }
-                Err(e) => last = e.to_string(),
-            }
-            std::thread::sleep(wait);
-            wait = (wait * 2).min(Duration::from_secs(30));
-        }
-        Err(PageError::Http(last))
+        let post = radixd_stream_client::Post {
+            agent: &self.agent,
+            url: &self.url,
+            attempts: self.retries,
+            max_bytes: MAX_PAGE_BYTES,
+            keep_going: &|| true,
+        };
+        let bytes = post.send(&body).map_err(PageError::Http)?;
+        parse_page(&bytes, from, limit, MAX_PAGE_BYTES).map_err(PageError::Refused)
     }
 }
 
@@ -62,7 +40,7 @@ pub(crate) fn http_pages(core_api: &str, network: &str, retries: u32) -> impl Le
             .timeout_global(Some(Duration::from_secs(120)))
             .build()
             .into(),
-        url: format!("{}{STREAM_PATH}", core_api.trim_end_matches('/')),
+        url: radixd_stream_client::stream_url(core_api),
         network: network.to_owned(),
     }
 }
@@ -85,7 +63,7 @@ pub(crate) fn run(args: &ExportRun, catalog: &Catalog) -> Outcome {
     while written < args.max_segments {
         let index = manifest.next_index();
         let started = std::time::Instant::now();
-        match export_segment(&pages, dir, &args.network, index, PAGE_LIMIT) {
+        match export_segment(&pages, dir, &args.network, index, MAX_LIMIT) {
             Ok(SegmentOutcome::Written(entry)) => {
                 let line = catalog.text(
                     "export-segment",

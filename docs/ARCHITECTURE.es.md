@@ -50,7 +50,7 @@ flowchart LR
 | Pieza | Código | Qué hace |
 |---|---|---|
 | supervisor | `crates/supervisor` | Decide cuándo arrancar, reiniciar y parar el nodo Java. Lee la salud del nodo en la System API. Al parar, espera hasta 60 s antes de matar el nodo. |
-| sync | `crates/sync`, `crates/ledger-source` | Lee el ledger del nodo como páginas del stream N10a. La descarga, las comprobaciones y la indexación se solapan. |
+| sync | `crates/sync`, `crates/ledger-source`, `crates/stream-client` | Lee el ledger del nodo como páginas del stream N10a. La descarga, las comprobaciones y la indexación se solapan. |
 | comprobación y decodificación | `crates/ledger-types`, `crates/ingest` | Decodifica cada recibo (SBOR) y comprueba cada página con las pruebas firmadas por los validadores antes de indexar nada. |
 | indexador | `crates/indexer`, `crates/index-store` | Convierte los recibos verificados en un lote de filas del índice. El lote y el cursor se escriben en una sola escritura atómica de RocksDB, así que una caída nunca deja medio lote. |
 | siembra | `crates/state-seed` | Llena un índice vacío desde la base del propio nodo en su versión actual ([tiempo y pico medidos en F2](phases/F2.es.md#4-mediciones-antes-y-después)), en vez de reproducir el ledger desde la génesis. Corre una vez, en un proceso hijo, y abre la base del nodo en solo lectura. Por qué: [ADR 0005](adr/0005-seed-from-node-db.es.md). |

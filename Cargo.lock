@@ -1313,8 +1313,10 @@ dependencies = [
  "radixd-i18n",
  "radixd-index-store",
  "radixd-indexer",
+ "radixd-ledger-source",
  "radixd-mcp",
  "radixd-state-seed",
+ "radixd-stream-client",
  "radixd-supervisor",
  "radixd-sync",
  "radixd-testdata",
@@ -1642,6 +1644,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "radixd-stream-client"
+version = "0.0.1"
+dependencies = [
+ "radixd-ledger-source",
+ "ureq",
+]
+
+[[package]]
 name = "radixd-supervisor"
 version = "0.0.1"
 dependencies = [
@@ -1659,6 +1669,7 @@ dependencies = [
  "radixd-index-store",
  "radixd-indexer",
  "radixd-ledger-source",
+ "radixd-stream-client",
  "radixd-testdata",
  "serde_json",
  "tempfile",

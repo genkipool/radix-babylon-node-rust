@@ -13,11 +13,13 @@ radixd-api-compat = { workspace = true, optional = true }
 radixd-config = { version = "0.0.1", path = "../config" }
 radixd-history-export = { version = "0.0.1", path = "../history-export" }
 radixd-i18n = { version = "0.0.1", path = "../i18n" }
+radixd-ledger-source.workspace = true
 radixd-index-store = { workspace = true, optional = true }
 radixd-indexer = { workspace = true, optional = true }
 radixd-mcp = { version = "0.0.1", path = "../mcp" }
 radixd-supervisor.workspace = true
 radixd-state-seed = { workspace = true, optional = true }
+radixd-stream-client.workspace = true
 radixd-sync = { version = "0.0.1", path = "../sync", optional = true }
 radix-common = { workspace = true, optional = true }
 axum = { workspace = true, features = ["http1", "json", "tokio"], optional = true }

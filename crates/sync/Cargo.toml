@@ -12,6 +12,7 @@ publish.workspace = true
 radixd-indexer.workspace = true
 radixd-index-store.workspace = true
 radixd-ledger-source.workspace = true
+radixd-stream-client.workspace = true
 serde_json.workspace = true
 ureq.workspace = true
 

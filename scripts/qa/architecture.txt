@@ -14,7 +14,7 @@
 #   app       the single binary (radixd / radix-cli)
 layer base      radixd-i18n radixd-config radixd-testdata
 layer stream    radixd-ledger-source
-layer parts     radixd-ledger-types radixd-index-store radixd-supervisor radixd-history-export
+layer parts     radixd-ledger-types radixd-index-store radixd-supervisor radixd-history-export radixd-stream-client
 layer derive    radixd-ingest
 layer index     radixd-indexer
 layer services  radixd-state-seed radixd-sync radixd-api-compat radixd-admin-core radixd-mcp

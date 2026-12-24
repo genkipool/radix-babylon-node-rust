@@ -27,6 +27,7 @@ radixd-indexer = { version = "0.0.1", path = "crates/indexer" }
 radixd-ingest = { version = "0.0.1", path = "crates/ingest" }
 radixd-ledger-source = { version = "0.0.1", path = "crates/ledger-source" }
 radixd-ledger-types = { version = "0.0.1", path = "crates/ledger-types" }
+radixd-stream-client = { version = "0.0.1", path = "crates/stream-client" }
 radixd-state-seed = { version = "0.0.1", path = "crates/state-seed" }
 radixd-supervisor = { version = "0.0.1", path = "crates/supervisor" }
 radixd-testdata = { version = "0.0.1", path = "crates/testdata" }

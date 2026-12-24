@@ -44,10 +44,6 @@ const RETRY: Duration = Duration::from_secs(5);
 /// How long a stop waits for the follower to finish its page; past it the process exits anyway,
 /// which is safe because every batch is committed atomically with its cursor.
 const STOP_WAIT: Duration = Duration::from_secs(2);
-/// Transactions per page (the node answers at most 1000) and the largest body accepted (genesis
-/// pages are hundreds of megabytes).
-const PAGE_LIMIT: u32 = 1000;
-const MAX_PAGE_BYTES: usize = 2 << 30;
 /// How many versions back from the node's top a seed looks for the last epoch change (what
 /// `seed_lab` used on mainnet).
 const SEED_EPOCH_SEARCH: u64 = 100_000;
@@ -162,8 +158,8 @@ pub(crate) fn start(settings: &Settings) -> Result<IndexService, StartError> {
     let source = radixd_sync::Source {
         core_api: settings.core_api.clone(),
         network: network.to_owned(),
-        limit: PAGE_LIMIT,
-        max_page_bytes: MAX_PAGE_BYTES,
+        limit: radixd_ledger_source::MAX_LIMIT,
+        max_page_bytes: radixd_ledger_source::MAX_PAGE_BYTES,
         ahead: 4,
         attempts: 5,
         system_api: Some(settings.system_api.clone()),

@@ -15,6 +15,8 @@ use serde::Deserialize;
 pub const STREAM_PATH: &str = "/core/stream/ledger-transactions";
 /// The most transactions the node returns in one page.
 pub const MAX_LIMIT: u32 = 1000;
+/// The largest page body accepted: genesis pages carry hundreds of megabytes of base64.
+pub const MAX_PAGE_BYTES: usize = 2 << 30;
 
 /// One committed transaction, as consensus hashed it.
 #[derive(Debug, Clone, PartialEq, Eq)]

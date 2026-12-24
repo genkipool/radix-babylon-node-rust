@@ -35,6 +35,9 @@ cerrada. El corpus de pruebas (`testdata`) solo puede ser una dependencia de pru
 - `stream` (F3) contiene solo `ledger-source`, bajo `parts`: la exportación del historial, que es
   una pieza de `parts`, lee el ledger a través de él, con las mismas comprobaciones de página que
   el seguidor en vez de una copia.
+- `stream-client` (F3, una pieza de `parts`) es el único cliente HTTP del *stream*: `ledger-source`
+  no hace E/S y `sync` solo se compila con el índice, así que la exportación y el seguidor
+  comparten ahí el bucle del POST.
 
 ## Cómo se comprueba
 

@@ -34,6 +34,8 @@ test dependency.
 - Moving code between layers is a visible change to `architecture.txt`, reviewed like code.
 - `stream` (F3) holds `ledger-source` alone, below `parts`: the history export, a part, reads the
   ledger through it, with the same page checks as the follow reader instead of a copy of them.
+- `stream-client` (F3, a part) is the stream's one HTTP client: `ledger-source` does no I/O and
+  `sync` is only built with the index, so the export and the follower share the POST loop there.
 
 ## How it is checked
 
