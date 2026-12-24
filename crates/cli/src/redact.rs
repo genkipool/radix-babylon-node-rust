@@ -56,9 +56,15 @@ fn ipv4_kept(a: [u8; 4]) -> bool {
     )
 }
 
+/// An IPv6 address without its brackets and its zone (`fe80::1%eth0`).
+fn without_zone(s: &str) -> &str {
+    let s = s.trim_matches(['[', ']']);
+    s.split_once('%').map_or(s, |(address, _)| address)
+}
+
 /// Whether `s` reads as an IPv6 address (not a time such as `12:34:56`).
 fn ipv6(s: &str) -> bool {
-    let s = s.trim_matches(['[', ']']);
+    let s = without_zone(s);
     let colons = s.matches(':').count();
     let hex = s
         .chars()
@@ -67,7 +73,7 @@ fn ipv6(s: &str) -> bool {
 }
 
 fn ipv6_kept(s: &str) -> bool {
-    let s = s.trim_matches(['[', ']']).to_ascii_lowercase();
+    let s = without_zone(s).to_ascii_lowercase();
     s == "::" || s == "::1" || s.starts_with("2001:db8:")
 }
 
@@ -109,6 +115,14 @@ fn replace_token(token: &str) -> Option<String> {
     }
     if ipv6(core) {
         return (!ipv6_kept(core)).then(|| format!("<ip>{tail}"));
+    }
+    // `tcp:192.0.2.1:30000`: a word, then what may name something.
+    if let Some((word, rest)) = core.split_once(':')
+        && !word.is_empty()
+        && word.bytes().all(|b| b.is_ascii_alphabetic())
+        && let Some(redacted) = replace_token(rest)
+    {
+        return Some(format!("{word}:{redacted}{tail}"));
     }
     if ADDRESS_PREFIXES.iter().any(|p| lower.starts_with(p)) && core.len() >= 20 {
         return Some(format!("<address>{tail}"));

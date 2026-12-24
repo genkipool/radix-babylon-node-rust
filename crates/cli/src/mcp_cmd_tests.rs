@@ -154,3 +154,54 @@ fn peers_and_sync_find_the_system_api_whatever_the_health_url_ends_with() {
         assert_eq!(tools.sync().unwrap()["versions_behind"], 2, "{health}");
     }
 }
+
+#[test]
+fn a_bad_line_is_answered_and_the_next_one_still_read() {
+    let good = r#"{"jsonrpc":"2.0","id":7,"method":"ping"}"#;
+    let max = radixd_mcp::MAX_LINE_BYTES;
+    // Cut inside a character, cut in the middle of plain text, and not UTF-8 at all.
+    let accents = "\u{f1}".repeat(max);
+    let letters = "y".repeat(3 * max);
+    let mut input = Vec::new();
+    for line in [
+        accents.as_bytes(),
+        letters.as_bytes(),
+        b"\xff{}",
+        good.as_bytes(),
+    ] {
+        input.extend_from_slice(line);
+        input.push(b'\n');
+    }
+    let host = FakeHost::of(VALIDATOR);
+    let c = catalog(Lang::En);
+    let tools = HostTools {
+        host: &host,
+        path: "f".into(),
+        vars: vec![],
+        catalog: &c,
+    };
+    let mut input = input.as_slice();
+    let answers: Vec<String> = std::iter::from_fn(|| super::next_line(&mut input))
+        .map(|l| radixd_mcp::handle(&l, &tools).unwrap())
+        .collect();
+    assert_eq!(answers.len(), 4, "{answers:?}");
+    assert!(answers[0].contains("line too long") && answers[1].contains("line too long"));
+    assert!(answers[2].contains("-32700"), "{}", answers[2]);
+    assert!(answers[3].contains("\"id\":7") && answers[3].contains("result"));
+}
+
+#[test]
+fn a_line_as_long_as_allowed_is_read_whole_with_or_without_its_end() {
+    let max = radixd_mcp::MAX_LINE_BYTES;
+    let line = "y".repeat(max);
+    for end in ["", "\n"] {
+        let text = format!("{line}{end}");
+        let mut input = text.as_bytes();
+        assert_eq!(super::next_line(&mut input).as_deref(), Some(line.as_str()));
+        assert_eq!(super::next_line(&mut input), None);
+    }
+    let over = format!("{line}y\nnext");
+    let mut input = over.as_bytes();
+    assert_eq!(super::next_line(&mut input).map(|l| l.len()), Some(max + 1));
+    assert_eq!(super::next_line(&mut input).as_deref(), Some("next"));
+}

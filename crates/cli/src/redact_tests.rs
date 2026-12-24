@@ -54,3 +54,18 @@ fn identities_keys_and_people_go() {
         "a@b node_ x... ab...cd"
     );
 }
+
+#[test]
+fn an_address_with_a_zone_or_after_a_word_goes_too() {
+    let lan = lan_ip();
+    let v6 = format!("{}::7", "2a01");
+    let text = format!(
+        "from fe80::a1b2%eth0 at [fe80::a1b2%eth0]:30000 to tcp:{lan}:30000, udp:[{v6}]:53 \
+         local tcp:127.0.0.1:3334 ::1%lo time: 12:34:56 state:up"
+    );
+    assert_eq!(
+        redact(&text, "box"),
+        "from <ip> at <ip>:30000 to tcp:<ip>:30000, udp:<ip>:53 \
+         local tcp:127.0.0.1:3334 ::1%lo time: 12:34:56 state:up"
+    );
+}

@@ -125,7 +125,7 @@ fn refuse(text: String) -> Outcome {
 
 /// `radix-cli mcp [config]`: the MCP server on stdin/stdout, one JSON line each way.
 fn mcp(path: Option<&OsString>, catalog: &Catalog) -> Outcome {
-    use std::io::{BufRead as _, Read as _, Write as _};
+    use std::io::Write as _;
     let tools = radix_babylon_node_rust::HostTools {
         host: &RealHost,
         path: path.map_or_else(
@@ -135,16 +135,9 @@ fn mcp(path: Option<&OsString>, catalog: &Catalog) -> Outcome {
         vars: std::env::vars_os().collect(),
         catalog,
     };
-    let limit = u64::try_from(radixd_mcp::MAX_LINE_BYTES + 2).unwrap_or(u64::MAX);
     let mut input = std::io::stdin().lock();
     let mut out = std::io::stdout().lock();
-    loop {
-        let mut line = String::new();
-        // A line longer than the limit arrives cut and is answered as an invalid request.
-        match (&mut input).take(limit).read_line(&mut line) {
-            Ok(0) | Err(_) => break,
-            Ok(_) => {}
-        }
+    while let Some(line) = radix_babylon_node_rust::next_line(&mut input) {
         if let Some(answer) = radixd_mcp::handle(line.trim_end(), &tools)
             && writeln!(out, "{answer}")
                 .and_then(|()| out.flush())
