@@ -26,8 +26,16 @@ impl Listen {
 
     /// Whether only this machine can reach it.
     pub(crate) fn is_local(&self) -> bool {
-        self.host == "localhost" || self.host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
+        is_local_host(&self.host)
     }
+}
+
+/// Whether a bind address only listens on this machine: `localhost` or a loopback IP in any
+/// spelling (`127.x.y.z`, `::1`, `0:0:0:0:0:0:0:1`, with or without brackets). The one rule for
+/// `doctor` and `api`, so they never disagree about the same `.config`.
+pub(crate) fn is_local_host(host: &str) -> bool {
+    let host = host.trim_matches(['[', ']']);
+    host == "localhost" || host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
 }
 
 /// `IP:port`, `[IPv6]:port` or a bare IP (the port then stays `port`). Names are refused: the

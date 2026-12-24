@@ -57,6 +57,7 @@ fn listen_addresses_are_ips_with_a_port() {
     assert_eq!(l("::", 5).address(), "[::]:5");
     assert_eq!(l("127.0.0.1", 5).address(), "127.0.0.1:5");
     assert!(l("localhost", 1).is_local() && l("::1", 1).is_local() && l("127.0.0.9", 1).is_local());
+    assert!(l("[::1]", 1).is_local());
     assert!(!l("0.0.0.0", 1).is_local() && !l("::", 1).is_local() && !l("192.0.2.1", 1).is_local());
 }
 

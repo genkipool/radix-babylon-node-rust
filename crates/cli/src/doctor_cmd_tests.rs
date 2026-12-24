@@ -249,11 +249,25 @@ fn a_node_that_does_not_answer_or_a_missing_config_is_critical() {
 
 #[test]
 fn loopback_is_recognised_in_its_spellings() {
-    for a in ["127.0.0.1", "127.1.2.3", "::1", "[::1]", "localhost"] {
-        assert!(is_loopback(a), "{a}");
+    for a in [
+        "127.0.0.1",
+        "127.1.2.3",
+        "::1",
+        "[::1]",
+        "localhost",
+        "0:0:0:0:0:0:0:1",
+    ] {
+        assert!(is_local_host(a), "{a}");
     }
-    for a in ["0.0.0.0", "::", "192.0.2.1", "fd00::1"] {
-        assert!(!is_loopback(a), "{a}");
+    for a in [
+        "0.0.0.0",
+        "::",
+        "192.0.2.1",
+        "fd00::1",
+        "127.example",
+        "localhost.example",
+    ] {
+        assert!(!is_local_host(a), "{a}");
     }
     assert_eq!(disk_finding("/d", None).id, "doctor-disk-unknown");
     assert_eq!(disk_finding("/d", Some(1)).level, Level::Critical);

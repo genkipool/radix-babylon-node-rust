@@ -7,6 +7,7 @@ use std::ffi::OsString;
 use radixd_admin_core::{Request, encode, parse_status};
 use radixd_i18n::{Arg, Catalog};
 
+use crate::api_listen::is_local_host;
 use crate::doctor_system::{
     clock_finding, memory_findings, open_files_finding, p2p_finding, peers_finding,
 };
@@ -97,18 +98,12 @@ pub(crate) fn finding(level: Level, id: &'static str, args: &[(&'static str, &st
     }
 }
 
-/// Whether an address only listens on this machine.
-fn is_loopback(address: &str) -> bool {
-    let a = address.trim_matches(['[', ']']);
-    a == "localhost" || a == "::1" || a.starts_with("127.")
-}
-
 /// The checks on the node's own `.config`: where its APIs listen.
 pub(crate) fn api_findings(node: &NodeConfig) -> Vec<Finding> {
     let exposed: Vec<Finding> = node
         .api_binds
         .iter()
-        .filter(|(_, address)| !is_loopback(address))
+        .filter(|(_, address)| !is_local_host(address))
         .map(|(api, address)| {
             finding(
                 Level::Warning,
