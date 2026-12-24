@@ -15,22 +15,20 @@ use std::sync::Arc;
 
 use axum::body::Bytes;
 use axum::extract::State;
-use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use radix_common::address::{AddressBech32Decoder, AddressBech32Encoder};
 use radix_common::types::{EntityType, NodeId};
 use radixd_index_store::Table;
 use serde_json::Value;
 
-use super::kv::state_for;
+use super::at_state::{Pinned, pinned};
 use crate::details::{ancestors, explicit_metadata, explicit_metadata_with, pre_allocated_details};
 use crate::details_state::{DetailsOptIns, entity_details};
 use crate::fungibles::{FungiblesRequest, PAGE_SIZE, page_from_rows};
 use crate::http::ApiState;
-use crate::http::errors::internal;
-use crate::http::parse::{parse_at_version, parse_body, parse_level, resolve_at};
-use crate::http::reads::{Answer, blocking, rows_at};
-use crate::ledger::ledger_state;
+use crate::http::errors::{internal, unread};
+use crate::http::parse::{parse_at_version, parse_body, parse_level};
+use crate::http::reads::{Answer, blocking, ok_page, rows_at};
 use crate::metadata::{Lookup, lookup, metadata_page, pre_allocated_page};
 use crate::model::{
     AncestorIdentities, EntityMetadataCollection, LedgerState, ResourcesCollection,
@@ -66,7 +64,7 @@ fn entities(
             Ok(Lookup::Exists) => held.push((*node, address, false)),
             Ok(Lookup::PreAllocated) => pre_allocated.push((*node, address, true)),
             Ok(Lookup::NotFound) => {}
-            Err(_) => return Err(internal("the index does not read")),
+            Err(e) => return Err(unread(e)),
         }
     }
     held.sort_by(|a, b| a.1.cmp(&b.1));
@@ -95,8 +93,8 @@ pub(super) fn with_resource_metadata(
                 .and_then(|a| dec.validate_and_decode(a).ok())
                 .and_then(|(_, bytes)| bytes.try_into().ok().map(NodeId))
                 .ok_or_else(|| internal("a resource address does not decode"))?;
-            let found = explicit_metadata_with(&mut seeker, enc, &resource, keys, at)
-                .map_err(|_| internal("the index does not read"))?;
+            let found =
+                explicit_metadata_with(&mut seeker, enc, &resource, keys, at).map_err(unread)?;
             if let Value::Object(fields) = &mut item {
                 let found = serde_json::to_value(found)
                     .map_err(|_| internal("an answer does not write"))?;
@@ -136,8 +134,7 @@ fn resources(
         per_vault: asked.per_vault,
         cursor: None,
     };
-    let page = page_from_rows(rows, enc, state.clone(), &request)
-        .map_err(|_| internal("the index does not read"))?;
+    let page = page_from_rows(rows, enc, state.clone(), &request).map_err(unread)?;
     let fungibles = ResourcesCollection {
         total_count: page.total_count,
         next_cursor: page.next_cursor,
@@ -165,8 +162,8 @@ fn resources(
         include_ids: asked.include_ids,
         cursor: None,
     };
-    let page = non_fungibles_page(&api.store, rows, enc, state.clone(), &request)
-        .map_err(|_| internal("the index does not read"))?;
+    let page =
+        non_fungibles_page(&api.store, rows, enc, state.clone(), &request).map_err(unread)?;
     let non_fungibles = ResourcesCollection {
         total_count: page.total_count,
         next_cursor: page.next_cursor,
@@ -203,8 +200,7 @@ fn item(
         pre_allocated_page(node, enc)
             .ok_or_else(|| internal("the pre-allocated entity's metadata does not encode"))?
     } else {
-        metadata_page(&api.store, enc, node, at, (None, PAGE_SIZE))
-            .map_err(|_| internal("the index does not read"))?
+        metadata_page(&api.store, enc, node, at, (None, PAGE_SIZE)).map_err(unread)?
     };
     let explicit = match &asked.explicit {
         None => None,
@@ -213,10 +209,7 @@ fn item(
             next_cursor: None,
             items: Vec::new(),
         }),
-        Some(keys) => Some(
-            explicit_metadata(&api.store, enc, node, keys, at)
-                .map_err(|_| internal("the index does not read"))?,
-        ),
+        Some(keys) => Some(explicit_metadata(&api.store, enc, node, keys, at).map_err(unread)?),
     };
     let (fungibles, non_fungibles) =
         if node.entity_type() == Some(EntityType::InternalKeyValueStore) {
@@ -228,7 +221,7 @@ fn item(
             (Some(f), Some(n))
         };
     let ancestor_identities = if asked.ancestors && !pre_allocated {
-        match ancestors(&api.store, node).map_err(|_| internal("the index does not read"))? {
+        match ancestors(&api.store, node).map_err(unread)? {
             Some((parent, owner, global)) => {
                 let encode = |n: NodeId| {
                     enc.encode(n.as_bytes())
@@ -251,11 +244,9 @@ fn item(
                 .ok_or_else(|| internal("the pre-allocated entity's details do not encode"))?,
         )
     } else if node.is_global() {
-        entity_details(&api.store, enc, node, at, asked.details)
-            .map_err(|_| internal("the index does not read"))?
+        entity_details(&api.store, enc, node, at, asked.details).map_err(unread)?
     } else {
-        vault_details(&api.store, enc, node, at, asked.include_ids)
-            .map_err(|_| internal("the index does not read"))?
+        vault_details(&api.store, enc, node, at, asked.include_ids).map_err(unread)?
     };
     Ok(StateEntityDetailsItem {
         address,
@@ -291,13 +282,8 @@ pub(super) async fn details(State(api): State<Arc<ApiState>>, body: Bytes) -> An
         },
     };
     blocking(move || -> Answer {
-        let at_version = resolve_at(&api, at_version)?;
-        let state = state_for(&api, at_version)?;
-        let current = match ledger_state(&api.store, &api.network.logical_name) {
-            Ok(Some(current)) => current,
-            _ => return Err(internal("the ledger state does not read")),
-        };
-        let enc = AddressBech32Encoder::new(&api.network);
+        let Pinned { state, current } = pinned(&api, at_version, &[])?;
+        let enc = api.encoder();
         let dec = AddressBech32Decoder::new(&api.network);
         let found = entities(&api, &enc, &nodes, state.state_version)?;
         let mut items = Vec::with_capacity(found.len());
@@ -313,11 +299,11 @@ pub(super) async fn details(State(api): State<Arc<ApiState>>, body: Bytes) -> An
                 Err(refusal) => return Err(refusal),
             }
         }
-        let answer = StateEntityDetailsResponse {
+        let page = StateEntityDetailsResponse {
             ledger_state: state,
             items,
         };
-        Ok((StatusCode::OK, axum::Json(answer)).into_response())
+        ok_page(page)
     })
     .await
 }

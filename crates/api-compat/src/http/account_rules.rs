@@ -8,19 +8,17 @@ use std::sync::Arc;
 
 use axum::body::Bytes;
 use axum::extract::State;
-use axum::http::StatusCode;
-use axum::response::IntoResponse;
 use radix_common::address::AddressBech32Encoder;
 use radixd_ingest::is_account;
 use serde::Serialize;
 
-use super::kv::state_for_entities;
+use super::at_state::pinned;
 use crate::account_rules::{Rule, Rules, depositor_item, preference_item, rules_page};
 use crate::http::ApiState;
 use crate::http::entity_routes::parse_limit;
-use crate::http::errors::{entity_not_found, internal, invalid_entity};
-use crate::http::parse::{AddressField, parse_address, parse_body, parse_paging, resolve_at};
-use crate::http::reads::{Answer, bad_cursor, blocking};
+use crate::http::errors::{entity_not_found, invalid_entity, unread};
+use crate::http::parse::{AddressField, parse_address, parse_body, parse_paging};
+use crate::http::reads::{Answer, bad_cursor, blocking, ok_page};
 use crate::metadata::{Lookup, lookup};
 use crate::nf_data::DataError;
 use crate::paging::read_offset;
@@ -55,19 +53,18 @@ async fn rules_route<T: Serialize + Send + 'static>(
         return Err(bad_cursor());
     };
     blocking(move || -> Answer {
-        let at_version = resolve_at(&api, at_version)?;
-        let state = state_for_entities(&api, at_version, &[(&account, &address)])?;
+        let state = pinned(&api, at_version, &[(&account, &address)])?.state;
         let held = match lookup(&api.store, &account, state.state_version) {
             Ok(Lookup::Exists) => Some(&account),
             Ok(Lookup::PreAllocated) => None,
             Ok(Lookup::NotFound) => return Err(entity_not_found(&address)),
-            Err(_) => return Err(internal("the index does not read")),
+            Err(e) => return Err(unread(e)),
         };
         // Found, but not an account (a pre-allocated identity among them).
         if !is_account(&account) {
             return Err(invalid_entity(&address));
         }
-        let enc = AddressBech32Encoder::new(&api.network);
+        let enc = api.encoder();
         let page = rules_page(
             &api.store,
             (rules, held),
@@ -76,8 +73,8 @@ async fn rules_route<T: Serialize + Send + 'static>(
             (offset, limit),
             |rule| item(&enc, rule),
         )
-        .map_err(|_| internal("the index does not read"))?;
-        Ok((StatusCode::OK, axum::Json(page)).into_response())
+        .map_err(unread)?;
+        ok_page(page)
     })
     .await
 }

@@ -10,22 +10,22 @@ use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use radix_common::address::AddressBech32Encoder;
 use radix_common::types::{EntityType, NodeId};
 use radixd_index_store::Store;
 use radixd_ingest::is_account;
 use serde::Serialize;
 use serde_json::Value;
 
-use super::kv::state_for_entities;
+use super::at_state::{not_readable, pinned};
+use crate::http::ApiState;
 use crate::http::entity_routes::parse_limit;
-use crate::http::errors::{entity_not_found, internal, invalid, invalid_entity, one, trace_id};
+use crate::http::errors::{
+    entity_not_found, internal, invalid, invalid_entity, one, trace_id, unread,
+};
 use crate::http::parse::{
     AddressField, decode_address, parse_address, parse_at_version, parse_body, parse_paging,
-    resolve_at,
 };
-use crate::http::reads::{Answer, bad_cursor, blocking};
-use crate::http::{ApiState, not_readable};
+use crate::http::reads::{Answer, bad_cursor, blocking, ok_page};
 use crate::lockers::{
     TouchedAtItem, TouchedAtPage, VaultItem, VaultsPage, balance_at, bound_cursor,
     definition_order, definitions, entry_defined, entry_defined_at, last_touch, pair, read_bound,
@@ -47,12 +47,11 @@ pub(super) async fn vaults(State(api): State<Arc<ApiState>>, body: Bytes) -> Ans
         return Err(bad_cursor());
     };
     blocking(move || -> Answer {
-        let at_version = resolve_at(&api, at_version)?;
         let entities = [
             (&locker, locker_address.as_str()),
             (&account, account_address.as_str()),
         ];
-        let state = state_for_entities(&api, at_version, &entities)?;
+        let state = pinned(&api, at_version, &entities)?.state;
         let v = state.state_version;
         // GetEntity<GlobalAccountLockerEntity>, then GetEntity<GlobalAccountEntity>.
         typed_entity(&api.store, (&locker, &locker_address), v, |n| {
@@ -63,21 +62,21 @@ pub(super) async fn vaults(State(api): State<Arc<ApiState>>, body: Bytes) -> Ans
         match entry_defined(&api.store, &key, v) {
             Ok(true) => {}
             Ok(false) => return Err(locker_not_found(&locker_address, &account_address)),
-            Err(_) => return Err(internal("the index does not read")),
+            Err(e) => return Err(unread(e)),
         }
         let Ok(found) = definitions(&api.store, &key, v, bound, limit.saturating_add(1)) else {
             return Err(internal("the index does not read"));
         };
-        let enc = AddressBech32Encoder::new(&api.network);
+        let enc = api.encoder();
         let encode = |n: &NodeId| enc.encode(n.as_bytes()).ok();
         let mut items = Vec::new();
         for d in found.iter().take(limit) {
             let then = match balance_at(&api.store, &d.vault, v) {
                 Ok(Some(then)) => then,
                 Ok(None) => {
-                    return Err(invalid(one("AtLedgerState", not_readable(v, &state))));
+                    return Err(not_readable(v, &state));
                 }
-                Err(_) => return Err(internal("the index does not read")),
+                Err(e) => return Err(unread(e)),
             };
             let (Some(resource_address), Some(vault_address)) =
                 (encode(&d.resource), encode(&d.vault))
@@ -119,7 +118,7 @@ pub(super) async fn vaults(State(api): State<Arc<ApiState>>, body: Bytes) -> Ans
             locker_address,
             account_address,
         };
-        Ok((StatusCode::OK, axum::Json(page)).into_response())
+        ok_page(page)
     })
     .await
 }
@@ -153,13 +152,12 @@ pub(super) async fn touched_at(State(api): State<Arc<ApiState>>, body: Bytes) ->
         asked.push(one_pair);
     }
     blocking(move || -> Answer {
-        let at_version = resolve_at(&api, at_version)?;
         let entities: Vec<(&NodeId, &str)> = asked
             .iter()
             .flatten()
             .map(|(node, address)| (node, address.as_str()))
             .collect();
-        let state = state_for_entities(&api, at_version, &entities)?;
+        let state = pinned(&api, at_version, &entities)?.state;
         let v = state.state_version;
         // GetEntities: an address the index holds no entity for (nor pre-allocated) is
         // refused, the first in the request's order; no entity type is checked.
@@ -167,10 +165,10 @@ pub(super) async fn touched_at(State(api): State<Arc<ApiState>>, body: Bytes) ->
             match lookup(&api.store, node, v) {
                 Ok(Lookup::Exists | Lookup::PreAllocated) => {}
                 Ok(Lookup::NotFound) => return Err(entity_not_found(address)),
-                Err(_) => return Err(internal("the index does not read")),
+                Err(e) => return Err(unread(e)),
             }
         }
-        let enc = AddressBech32Encoder::new(&api.network);
+        let enc = api.encoder();
         let mut items = Vec::new();
         for one_pair in &asked {
             let [(locker, _), (account, _)] = one_pair.as_slice() else {
@@ -180,12 +178,11 @@ pub(super) async fn touched_at(State(api): State<Arc<ApiState>>, body: Bytes) ->
             let defined = match entry_defined_at(&api.store, &key) {
                 Ok(Some(defined)) if defined <= v => defined,
                 Ok(_) => continue,
-                Err(_) => return Err(internal("the index does not read")),
+                Err(e) => return Err(unread(e)),
             };
-            let Some(last_touched_at_state_version) = (match last_touch(&api.store, &key, v) {
-                Ok(touched) => touched,
-                Err(_) => return Err(internal("the index does not read")),
-            }) else {
+            let Some(last_touched_at_state_version) =
+                last_touch(&api.store, &key, v).map_err(unread)?
+            else {
                 continue;
             };
             let (Ok(locker_address), Ok(account_address)) = (
@@ -210,7 +207,7 @@ pub(super) async fn touched_at(State(api): State<Arc<ApiState>>, body: Bytes) ->
             ledger_state: state,
             items,
         };
-        Ok((StatusCode::OK, axum::Json(page)).into_response())
+        ok_page(page)
     })
     .await
 }
@@ -227,7 +224,7 @@ fn typed_entity(
         Ok(Lookup::Exists | Lookup::PreAllocated) if is_kind(node) => Ok(()),
         Ok(Lookup::Exists | Lookup::PreAllocated) => Err(invalid_entity(address)),
         Ok(Lookup::NotFound) => Err(entity_not_found(address)),
-        Err(_) => Err(internal("the index does not read")),
+        Err(e) => Err(unread(e)),
     }
 }
 

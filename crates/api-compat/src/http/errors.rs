@@ -66,6 +66,11 @@ pub(super) fn internal(what: &str) -> Response {
     (StatusCode::INTERNAL_SERVER_ERROR, axum::Json(body)).into_response()
 }
 
+/// A read of the index that failed, whatever it failed on.
+pub(super) fn unread<E>(_: E) -> Response {
+    internal("the index does not read")
+}
+
 pub(super) fn not_synced() -> Response {
     let body = ErrorBody {
         message: "The index has no ledger state yet".into(),

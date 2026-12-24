@@ -207,3 +207,17 @@ fn an_internal_vault_answers_its_details_and_ancestors() {
         }
     });
 }
+
+/// A vault under a component under an account: its owner is the component, the nearest ancestor
+/// that is not a key-value store, not the account above it.
+#[test]
+fn the_owner_is_the_nearest_ancestor() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = locations_index(dir.path());
+    let vault = node(EntityType::InternalNonFungibleVault, 6);
+    let component = node(EntityType::InternalGenericComponent, 7);
+    let account = node(EntityType::GlobalAccount, 1);
+    let found = crate::details::ancestors(&store, &vault).unwrap();
+    assert_eq!(found, Some((component, component, account)));
+    assert_eq!(crate::details::ancestors(&store, &account).unwrap(), None);
+}

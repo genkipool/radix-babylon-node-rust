@@ -15,15 +15,17 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
+use radix_common::address::AddressBech32Encoder;
 use radix_common::network::NetworkDefinition;
 use radixd_index_store::Store;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::ledger::{human_duration, ledger_state, tip_round_ms};
+use crate::ledger::{human_duration, tip_round_ms};
 use crate::model::LedgerState;
 
 mod account_rules;
+mod at_state;
 mod details;
 mod kv;
 mod lockers;
@@ -36,12 +38,13 @@ mod nf_routes;
 mod parse;
 mod reads;
 
+use crate::http::at_state::current_state;
 use crate::http::entity_routes::{
     fungible_vaults, fungibles, non_fungible_ids, non_fungible_vaults, non_fungibles,
 };
 use crate::http::errors::{internal, not_synced, trace_id};
 use crate::http::nf_routes::{minted_ids, non_fungible_data, non_fungible_location};
-use crate::http::reads::{Answer, blocking};
+use crate::http::reads::{Answer, blocking, ok_page};
 use crate::status::{gateway_status, network_configuration};
 
 /// What the routes read.
@@ -59,6 +62,13 @@ pub struct ApiState {
     /// a quiet network (rounds that time out without a commit), not an index behind, and the
     /// answer is given; without it the clock alone decides, as in the Gateway.
     pub node_tip: Option<Arc<NodeTip>>,
+}
+
+impl ApiState {
+    /// Writes addresses as the network's.
+    fn encoder(&self) -> AddressBech32Encoder {
+        AddressBech32Encoder::new(&self.network)
+    }
 }
 
 /// What the follower last saw of the node, shared with the API (see [`ApiState::node_tip`]).
@@ -204,23 +214,12 @@ fn parse_ids(value: &Value) -> Vec<String> {
 async fn construction(State(api): State<Arc<ApiState>>) -> Answer {
     blocking(move || -> Answer {
         check_lag(&api, "Construction")?;
-        match ledger_state(&api.store, &api.network.logical_name) {
-            Ok(Some(state)) => {
-                #[derive(Serialize)]
-                struct Body {
-                    ledger_state: LedgerState,
-                }
-                Ok((
-                    StatusCode::OK,
-                    axum::Json(Body {
-                        ledger_state: state,
-                    }),
-                )
-                    .into_response())
-            }
-            Ok(None) => Err(not_synced()),
-            Err(_) => Err(internal("the ledger state does not read")),
+        #[derive(Serialize)]
+        struct Body {
+            ledger_state: LedgerState,
         }
+        let ledger_state = current_state(&api)?;
+        ok_page(Body { ledger_state })
     })
     .await
 }
@@ -298,33 +297,17 @@ struct ErrorBody {
 }
 
 async fn status(State(api): State<Arc<ApiState>>) -> Answer {
-    blocking(
-        move || match ledger_state(&api.store, &api.network.logical_name) {
-            Ok(Some(state)) => (StatusCode::OK, axum::Json(gateway_status(state))).into_response(),
-            Ok(None) => not_synced(),
-            Err(_) => internal("the ledger state does not read"),
-        },
-    )
+    blocking(move || -> Answer {
+        let state = current_state(&api)?;
+        ok_page(gateway_status(state))
+    })
     .await
 }
 
 async fn configuration(State(api): State<Arc<ApiState>>) -> Answer {
     let config = network_configuration(&api.network)
         .map_err(|_| internal("a well-known address does not encode"))?;
-    Ok((StatusCode::OK, axum::Json(config)).into_response())
-}
-
-fn not_readable(at: u64, current: &LedgerState) -> String {
-    if at > current.state_version {
-        format!(
-            "state version {at} is not reached yet (the index is at {})",
-            current.state_version
-        )
-    } else {
-        format!(
-            "state version {at} cannot be read here: the entity changed since, or the version is before the index's history (historical reads of changed entities are not available yet)"
-        )
-    }
+    ok_page(config)
 }
 
 #[cfg(test)]

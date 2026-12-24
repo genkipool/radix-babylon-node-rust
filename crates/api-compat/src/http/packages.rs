@@ -7,20 +7,17 @@ use std::sync::Arc;
 
 use axum::body::Bytes;
 use axum::extract::State;
-use axum::http::StatusCode;
-use axum::response::IntoResponse;
-use radix_common::address::AddressBech32Encoder;
 use radix_common::types::{EntityType, NodeId};
 use serde_json::Value;
 
-use super::kv::state_for_entities;
+use super::at_state::pinned;
 use crate::blueprints::blueprints_page;
 use crate::codes::codes_page;
 use crate::http::ApiState;
 use crate::http::entity_routes::parse_limit;
-use crate::http::errors::{entity_not_found, internal, invalid_entity, null_result};
-use crate::http::parse::{AddressField, parse_address, parse_body, parse_paging, resolve_at};
-use crate::http::reads::{Answer, bad_cursor, blocking};
+use crate::http::errors::{entity_not_found, invalid_entity, null_result, unread};
+use crate::http::parse::{AddressField, parse_address, parse_body, parse_paging};
+use crate::http::reads::{Answer, bad_cursor, blocking, ok_page};
 use crate::metadata::{Lookup, lookup};
 use crate::model::LedgerState;
 use crate::nf_data::DataError;
@@ -66,20 +63,19 @@ where
         return Err(bad_cursor());
     };
     blocking(move || -> Answer {
-        let at_version = resolve_at(&api, at_version)?;
-        let state = state_for_entities(&api, at_version, &[(&package, &address)])?;
+        let state = pinned(&api, at_version, &[(&package, &address)])?.state;
         match lookup(&api.store, &package, state.state_version) {
             Ok(Lookup::Exists | Lookup::PreAllocated) => {}
             Ok(Lookup::NotFound) => return Err(entity_not_found(&address)),
-            Err(_) => return Err(internal("the index does not read")),
+            Err(e) => return Err(unread(e)),
         }
         if package.entity_type() != Some(EntityType::GlobalPackage) {
             return Err(invalid_entity(&address));
         }
         match read(&api, (&package, address), state, (offset, limit)) {
-            Ok(Some(page)) => Ok((StatusCode::OK, axum::Json(page)).into_response()),
+            Ok(Some(page)) => ok_page(page),
             Ok(None) => Ok(null_result()),
-            Err(_) => Err(internal("the index does not read")),
+            Err(e) => Err(unread(e)),
         }
     })
     .await
@@ -91,7 +87,7 @@ pub(super) async fn blueprints(State(api): State<Arc<ApiState>>, body: Bytes) ->
         api,
         body,
         |api, package, state, page| {
-            let enc = AddressBech32Encoder::new(&api.network);
+            let enc = api.encoder();
             blueprints_page(&api.store, &enc, package, state, page)
         },
     )

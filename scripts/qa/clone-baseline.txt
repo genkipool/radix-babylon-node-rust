@@ -2,8 +2,6 @@
 # group<TAB>file A<TAB>file B<TAB>clones allowed<TAB>reason. Only ever shrinks: remove a line once
 # the copy is gone (the gate says so); a new line needs a reason a reviewer accepts.
 src	crates/api-compat/src/fungibles/page.rs	crates/api-compat/src/non_fungibles.rs	1	before the gate: the F1/F2 refactoring rounds remove it
-src	crates/api-compat/src/http/lockers.rs	crates/api-compat/src/http/packages.rs	1	before the gate: the F1/F2 refactoring rounds remove it
-src	crates/api-compat/src/http/nf_routes.rs	crates/api-compat/src/http/nf_routes.rs	17	before the gate: the F1/F2 refactoring rounds remove it
 src	crates/api-compat/src/shapes.rs	crates/api-compat/src/shapes/non_fungibles.rs	1	before the gate: the F1/F2 refactoring rounds remove it
 src	crates/config/src/model/defaults.rs	crates/config/src/model/defaults.rs	1	before the gate: the F1/F2 refactoring rounds remove it
 src	crates/index-store/src/store.rs	crates/index-store/src/store.rs	1	before the gate: the F1/F2 refactoring rounds remove it

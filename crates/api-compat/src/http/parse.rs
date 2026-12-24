@@ -3,11 +3,13 @@
 use axum::response::Response;
 use radix_common::address::{AddressBech32Decoder, AddressBech32Encoder};
 use radix_common::network::NetworkDefinition;
-use radix_common::types::NodeId;
+use radix_common::types::{EntityType, NodeId};
 use serde_json::Value;
 
 use crate::at_ledger::{self, At, Unresolved};
-use crate::http::errors::{entity_not_found, internal, invalid, not_synced, one, other_error};
+use crate::http::errors::{
+    entity_not_found, internal, invalid, invalid_entity, not_synced, one, other_error, unread,
+};
 use crate::http::{ApiState, ValidationError, system_now_ms};
 use crate::shapes;
 
@@ -53,6 +55,20 @@ pub(super) fn parse_address(
     decode_address(address, network)
         .map(|node| (node, address.to_owned()))
         .ok_or_else(|| entity_not_found(address))
+}
+
+/// [`parse_address`], refused unless it names an entity of type `kind`.
+pub(super) fn parse_typed(
+    value: &Value,
+    field: AddressField,
+    kind: EntityType,
+    api: &ApiState,
+) -> Result<(NodeId, String), Response> {
+    let (node, address) = parse_address(value, field, &api.network)?;
+    if node.entity_type() != Some(kind) {
+        return Err(invalid_entity(&address));
+    }
+    Ok((node, address))
 }
 
 /// The entity an address names. The Gateway finds an entity by its address's exact text, so
@@ -111,7 +127,7 @@ pub(super) fn resolve_at(api: &ApiState, at: Option<At>) -> Result<Option<u64>, 
     let tip = match api.store.cursor() {
         Ok(Some(tip)) => tip,
         Ok(None) => return Err(not_synced()),
-        Err(_) => return Err(internal("the index does not read")),
+        Err(e) => return Err(unread(e)),
     };
     match at_ledger::resolve(&api.store, at, tip) {
         Ok(version) => Ok(Some(version)),
