@@ -119,6 +119,29 @@ fn check_dist(dist: &str, host: &dyn Host) -> Result<(), Refusal> {
     Ok(())
 }
 
+/// The node's folders. The one that holds them, and the files root edits, is root's: whoever
+/// owns a folder can put another file, or a link, in the place of any file inside, and root
+/// would then read or write it.
+fn folders(spec: &InitSpec, user: &str, host: &dyn Host) -> Result<(), Refusal> {
+    let work = spec.work();
+    let make = |owner: &str, dirs: &[&str]| {
+        let mode = ["-d", "-m", "0750", "-o", owner, "-g", user];
+        run_step(host, "install", &[&mode[..], dirs].concat())
+    };
+    if spec.shared.is_none() {
+        make("root", &[&spec.dir])?;
+        return make(user, &[&spec.path("ledger"), &work]);
+    }
+    // A node sharing a ledger leaves the first node's folder and ledger as they are. In a folder
+    // of the node's user the new one is made as that user, never by root.
+    let owner = host.command("stat", &["-c", "%U", &spec.dir]);
+    if owner.is_some_and(|o| o.trim() == user) {
+        let as_user = ["-u", user, "--", "mkdir", "-p", "-m", "0750", &work];
+        return run_step(host, "runuser", &as_user);
+    }
+    make(user, &[&work])
+}
+
 /// The files written, and whether the keystore password is sealed to the TPM2.
 fn steps(
     spec: &InitSpec,
@@ -155,16 +178,7 @@ fn steps(
             ],
         )?;
     }
-    // A node sharing a ledger leaves the first node's directory and ledger as they are.
-    if spec.shared.is_none() {
-        let ledger = spec.path("ledger");
-        let mode = ["-d", "-m", "0750", "-o", user, "-g", user];
-        run_step(
-            host,
-            "install",
-            &[&mode[..], &[&spec.dir, &ledger]].concat(),
-        )?;
-    }
+    folders(spec, user, host)?;
     if let Some(release) = fetched {
         fetch(release, &spec.dir, host)?;
         check_dist(&spec.dist, host)?;
@@ -191,8 +205,11 @@ fn steps(
         None => keystore_credential(spec, tpm2, host).map(|(c, s)| (Some(c), s))?,
     };
     write(host, &toml, &radixd_toml(spec, cred.as_deref()), user)?;
-    let mut writable = vec![spec.dir.clone()];
-    writable.extend(spec.shared.as_ref().map(|s| s.location.clone()));
+    let ledger = spec
+        .shared
+        .as_ref()
+        .map_or_else(|| spec.path("ledger"), |s| s.location.clone());
+    let writable = [spec.work(), ledger];
     let text = unit(&UnitSpec {
         binary: RADIXD_BINARY,
         config: &toml,

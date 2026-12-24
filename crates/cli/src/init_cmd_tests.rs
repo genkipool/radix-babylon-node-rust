@@ -36,9 +36,10 @@ fn a_new_stokenet_node_gets_its_user_files_credential_and_unit_in_order() {
     assert!(out.stdout.contains("radix-cli systemd start"));
     let ran = h.ran.borrow();
     assert_eq!(ran[0], "id -u radixd");
+    assert_eq!(ran[1], "install -d -m 0750 -o root -g radixd /srv/radixd");
     assert_eq!(
-        ran[1],
-        "install -d -m 0750 -o radixd -g radixd /srv/radixd /srv/radixd/ledger"
+        ran[2],
+        "install -d -m 0750 -o radixd -g radixd /srv/radixd/ledger /srv/radixd/work"
     );
     assert!(ran.contains(&"chown root:radixd /etc/radixd/radixd.toml".to_owned()));
     assert!(ran.contains(&"chmod 0640 /srv/radixd/environment".to_owned()));
@@ -61,6 +62,8 @@ fn a_new_stokenet_node_gets_its_user_files_credential_and_unit_in_order() {
     assert!(ran.contains(&"chmod 0600 /srv/radixd/keystore-password.cred".to_owned()));
     let unit = h.get(UNIT_PATH);
     assert!(unit.contains("\nRestartPreventExitStatus=2 243\n"));
+    // The node writes only in its own two folders, never beside the files root edits.
+    assert!(unit.contains("\nReadWritePaths=-/srv/radixd/work -/srv/radixd/ledger\n"));
     // The user already existed: it may run other things, whose IPC a stop must not clear.
     assert!(!unit.contains("RemoveIPC"));
     assert!(unit.contains("ExecStart=/usr/local/bin/radixd run /etc/radixd/radixd.toml"));
@@ -82,7 +85,8 @@ fn a_missing_user_is_made_and_a_validator_is_told_how_to_register() {
     h.commands_succeed = false;
     for ok in [
         "useradd --system --user-group --no-create-home --home-dir /var/node --shell /usr/sbin/nologin val",
-        "install -d -m 0750 -o val -g val /var/node /var/node/ledger",
+        "install -d -m 0750 -o root -g val /var/node",
+        "install -d -m 0750 -o val -g val /var/node/ledger /var/node/work",
         "runuser -u val -- test -x /opt/node/bin/core -a -r /opt/node/libcorerust.so",
         "install -d -m 0755 /etc/radixd",
         "chown root:val /var/node/node.config",
@@ -198,7 +202,8 @@ fn a_failed_step_is_named_and_stops_the_rest() {
     h.commands_succeed = false;
     for ok in [
         "id -u radixd",
-        "install -d -m 0750 -o radixd -g radixd /srv/radixd /srv/radixd/ledger",
+        "install -d -m 0750 -o root -g radixd /srv/radixd",
+        "install -d -m 0750 -o radixd -g radixd /srv/radixd/ledger /srv/radixd/work",
         "runuser -u radixd -- test -x /opt/node/bin/core -a -r /opt/node/libcorerust.so",
         "install -d -m 0755 /etc/radixd",
     ] {

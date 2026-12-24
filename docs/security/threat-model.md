@@ -24,6 +24,7 @@ MCP server.
 | snapshot archive | whoever published it | sha256 checked before use; listed before unpacking and refused if any entry is outside `state_manager/` (absolute paths, `..`); unpacked with `--no-same-owner`; never carries peers, the safety store, keys or settings; the previous database is kept and restored if the node does not come back healthy | fuzz, unit, VM test |
 | keystore password | the operator at each start | never stored or logged; passed to the node by environment or, with the fork, by file path: [details](#keystore-password) | unit, integration |
 | the service itself (`radix-cli systemd unit`, `init`) | a compromised node or radixd process | unprivileged user, no capabilities, read-only system: [details](#systemd-unit) | unit (`systemd_cmd_tests.rs`, `RemoveIPC` in `init_cmd_tests.rs` and `init_shared_tests.rs`), run on a lab node |
+| files root edits and downloads root unpacks (`api set`, `config set`, `update`, `snapshot fetch`) | a compromised node, whose user may write beside them | in a folder of root's, no link followed: [details](#files-root-edits) | unit (`whole_file_tests.rs`, `init_cmd_tests.rs`, `doctor_env_tests.rs`) |
 | node `.config` and environment file | the operator | read for paths and ports only; `import` reads the unit babylon-nodecli wrote without executing it | unit |
 | Core API stream route (N10a, fork) | clients of the Core API (loopback by default) | page size 1–1,000 and a byte cap; pruned history answers 410 with the first stored version | handler tests in the fork (`stream_ledger_transactions_tests.rs`: page size 1–1,000, byte cap, 410 below the prune floor); pages compared with the official stream on mainnet |
 | ledger database (fork) | the node | write-ahead log kept where the official build replays it, so either build can open the other's database without losing writes; radixd also moves logs an earlier fork build left in `state_manager/wal` back before each start and snapshot | RocksDB interoperability tests (fork), integration (`tests/wal_layout.rs`) |
@@ -84,6 +85,17 @@ CLI until wallet approval exists (planned for F5).
 - The `systemd-analyze security` exposure score ([measured in F1 §4](../phases/F1.md#4-measurements-before-and-after))
   is the same with or without `RemoveIPC`.
   `MemoryDenyWriteExecute` and `ProcSubset=pid` are left out because the JVM needs them.
+
+### Files root edits
+
+- `init` gives the folder that holds `node.config`, the environment file, the releases and the
+  downloaded snapshots to root. The node writes only in `ledger` and `work` inside it, so it
+  cannot put another file in the place of one that root reads or runs.
+- A file is replaced through a new temporary file: whatever has its name is removed first and
+  never opened (`O_EXCL`), and owner and permissions are set on the open file. A file that is a
+  link is refused. Nothing planted in the folder leads root's write to another file.
+- An `init` older than this rule gave the folder to the node's user. `doctor` warns about it and
+  gives the command that corrects it: the folder becomes root's, with the sticky bit.
 
 ## F2 added surface
 

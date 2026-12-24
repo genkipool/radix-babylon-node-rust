@@ -73,6 +73,23 @@ fn a_password_in_the_file_is_a_warning() {
     );
 }
 
+#[test]
+fn a_folder_of_the_node_s_user_that_holds_root_s_files_is_a_warning() {
+    let h = FakeHost::new();
+    let mut c = h.commands.borrow_mut();
+    c.insert("stat -c %U /srv/radixd".into(), "radixd\n".into());
+    c.insert("stat -c %U /etc/node".into(), "root\n".into());
+    drop(c);
+    let of = |config, env| folder_findings(&[config, env], &h);
+    let config = Some("/srv/radixd/node.config");
+    let args = [("path", "/srv/radixd"), ("owner", "radixd")];
+    let warned = [finding(Level::Warning, "doctor-folder-owner", &args)];
+    assert_eq!(of(config, Some(ENV)), warned);
+    assert_eq!(of(Some("/etc/node/node.config"), Some(ENV)), warned);
+    assert_eq!(of(Some("/etc/node/node.config"), None), []);
+    assert_eq!(of(Some("node.config"), Some("/environment")), []);
+}
+
 /// The quick start: `init`, then `doctor`, on the files `init` wrote with the permissions and
 /// owner it gave them.
 #[test]

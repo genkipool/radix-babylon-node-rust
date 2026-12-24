@@ -190,6 +190,7 @@ doctor-api-exposed = La API { $api } escucha en { $address }, fuera de esta máq
 doctor-env-private = Solo root y el nodo pueden leer { $path }.
 doctor-env-readable = Cualquiera en esta máquina puede leer { $path } (permisos { $mode }), y puede contener secretos. Arréglalo con: chmod o-rwx { $path }
 doctor-env-group = El grupo { $group }, que no es el del nodo, puede leer { $path }, y puede contener secretos. Arréglalo con: chgrp { $right } { $path }
+doctor-folder-owner = { $path } es de { $owner }, y root edita ficheros dentro: quien controle el nodo podría sustituirlos. Arréglalo con: chown root:{ $owner } { $path } && chmod 1770 { $path }
 doctor-password-in-env = { $path } guarda la contraseña del keystore en texto claro. Pásala a una credencial de systemd ([java] keystore_password_credential) y quita esa línea.
 doctor-disk-ok = { $gb } GB libres donde está el ledger ({ $path }).
 doctor-disk-low = Solo quedan { $gb } GB libres donde está el ledger ({ $path }). Libera espacio o poda.

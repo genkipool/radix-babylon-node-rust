@@ -58,12 +58,11 @@ mod update_check;
 mod update_cmd;
 mod update_files;
 pub mod wal_layout;
+mod whole_file;
 
 pub use config_cmd::load_config;
 use config_cmd::{config_check, config_get, config_set};
-pub use host::{
-    AskError, CreateError, Host, ReadError, WriteError, list_dir, replace_atomically, write_whole,
-};
+pub use host::{AskError, CreateError, Host, ReadError, WriteError, list_dir};
 pub use install::DEFAULT_CONFIG;
 pub use launch::{
     KEYSTORE_PASSWORD_FILE_VAR, KEYSTORE_PASSWORD_VAR, Launch, LaunchError, PasswordSource,
@@ -76,6 +75,7 @@ pub use metrics_http::{
 pub use node_config::{NodeConfig, read_properties};
 pub use outcome::Outcome;
 pub use reload::{Reload, plan_reload};
+pub use whole_file::{replace_atomically, write_whole};
 
 /// Exit statuses fixed for scripts.
 pub mod exit {

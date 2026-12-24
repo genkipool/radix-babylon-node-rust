@@ -50,7 +50,7 @@ fn a_full_stokenet_node_keeps_apis_on_loopback_and_its_indexes() {
     assert_eq!(value(&text, "db.location"), Some("/srv/radixd/ledger"));
     assert_eq!(
         value(&text, "node.key.path"),
-        Some("/srv/radixd/keystore.ks")
+        Some("/srv/radixd/work/keystore.ks")
     );
     assert_eq!(value(&text, "node.key.create_if_missing"), Some("true"));
     assert_eq!(value(&text, "db.account_change_index.enable"), Some("true"));
@@ -93,7 +93,7 @@ fn a_node_sharing_a_ledger_has_its_own_files_and_the_first_ones_flags() {
     assert_eq!(value(&text, "db.location"), Some("/data/ledger"));
     assert_eq!(
         value(&text, "node.key.path"),
-        Some("/srv/radixd/validator-keystore.ks")
+        Some("/srv/radixd/work/validator-keystore.ks")
     );
     assert_eq!(
         value(&text, "db.local_transaction_execution_index.enable"),
@@ -165,7 +165,7 @@ fn radixd_toml_is_valid_and_points_at_the_files() {
         config.java.config_file.as_deref(),
         Some("/srv/radixd/node.config")
     );
-    assert_eq!(config.java.working_dir.as_deref(), Some("/srv/radixd"));
+    assert_eq!(config.java.working_dir.as_deref(), Some("/srv/radixd/work"));
     assert_eq!(
         config.java.keystore_password_credential.as_deref(),
         Some("/srv/radixd/keystore-password.cred")
