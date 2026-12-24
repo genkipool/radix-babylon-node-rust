@@ -10,7 +10,9 @@ use radix_common::data::scrypto::scrypto_encode;
 use radix_common::types::NodeId;
 use radixd_index_store::{Store, StoreError, Table, decode_nf_location};
 
+use crate::details;
 use crate::model::NonFungibleLocationItem;
+use crate::nf_data::DataError;
 
 /// Why a location does not read.
 #[derive(Debug)]
@@ -36,30 +38,15 @@ pub(crate) fn id_key(text: &str) -> Option<Vec<u8>> {
         .flatten()
 }
 
-/// A node's parent, from the `parent` table.
-fn parent(store: &Store, node: &NodeId) -> Result<Option<NodeId>, LocationError> {
-    let Some(row) = store.lookup(Table::Parent, node.as_bytes())? else {
-        return Ok(None);
-    };
-    let bytes: [u8; NodeId::LENGTH] = row
-        .get(..NodeId::LENGTH)
-        .and_then(|b| b.try_into().ok())
-        .ok_or(LocationError::Malformed)?;
-    Ok(Some(NodeId(bytes)))
-}
-
 /// A vault's parent and global ancestor.
 fn ancestors(store: &Store, vault: &NodeId) -> Result<(NodeId, NodeId), LocationError> {
-    let first = parent(store, vault)?.ok_or(LocationError::Malformed)?;
-    let mut node = first;
-    // Ownership is a tree a few levels deep; the bound only guards against a malformed loop.
-    for _ in 0..64 {
-        if node.is_global() {
-            return Ok((first, node));
+    match details::ancestors(store, vault) {
+        Ok(Some((parent, _, root))) => Ok((parent, root)),
+        Err(DataError::Store(_)) => Err(LocationError::Store),
+        Ok(None) | Err(DataError::Malformed | DataError::Unknowable) => {
+            Err(LocationError::Malformed)
         }
-        node = parent(store, &node)?.ok_or(LocationError::Malformed)?;
     }
-    Err(LocationError::Malformed)
 }
 
 /// The global entity holding `vault`, if the index knows its parent.
@@ -67,7 +54,7 @@ fn ancestors(store: &Store, vault: &NodeId) -> Result<(NodeId, NodeId), Location
 /// # Errors
 /// [`LocationError`].
 pub(crate) fn holder(store: &Store, vault: &NodeId) -> Result<Option<NodeId>, LocationError> {
-    if parent(store, vault)?.is_none() {
+    if store.lookup(Table::Parent, vault.as_bytes())?.is_none() {
         return Ok(None);
     }
     Ok(Some(ancestors(store, vault)?.1))

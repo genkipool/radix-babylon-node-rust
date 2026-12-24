@@ -25,15 +25,14 @@ use radix_engine_interface::blueprints::resource::{
     AccessRule, BasicRequirement, CompositeRequirement, ResourceOrNonFungible,
 };
 use radixd_index_store::{Seeker, Store, Table};
+use radixd_indexer::stored_parent;
+use radixd_ingest::{Climb, climb};
 use serde_json::{Value, json};
 
 use crate::kv::entry_with;
 use crate::metadata_value::metadata_item_value;
 use crate::model::{EntityMetadataCollection, EntityMetadataItem};
 use crate::nf_data::DataError;
-
-/// The longest chain of owners followed; deeper means a cycle or corrupt data.
-const MAX_DEPTH: usize = 64;
 
 /// The asked metadata keys (each a name's SBOR, as the index keys them) holding a value at
 /// `at`, each once, in the order asked.
@@ -96,29 +95,22 @@ pub fn ancestors(
     store: &Store,
     entity: &NodeId,
 ) -> Result<Option<(NodeId, NodeId, NodeId)>, DataError> {
-    if entity.is_global() {
-        return Ok(None);
-    }
     let (mut parent, mut owner) = (None, None);
-    let mut node = *entity;
-    for _ in 0..MAX_DEPTH {
-        let Some(row) = store.lookup(Table::Parent, node.as_bytes())? else {
-            return Ok(None);
-        };
-        let up: [u8; 30] = row
-            .get(..30)
-            .and_then(|b| b.try_into().ok())
-            .ok_or(DataError::Malformed)?;
-        node = NodeId(up);
-        parent.get_or_insert(node);
-        if owner.is_none() && node.entity_type() != Some(EntityType::InternalKeyValueStore) {
-            owner = Some(node);
+    let end = climb(entity, |node| {
+        let up = stored_parent(store, node)?;
+        if let Some(up) = up {
+            parent.get_or_insert(up.node);
+            if owner.is_none() && up.node.entity_type() != Some(EntityType::InternalKeyValueStore) {
+                owner = Some(up.node);
+            }
         }
-        if node.is_global() {
-            return Ok(parent.zip(owner).map(|(p, o)| (p, o, node)));
-        }
+        Ok::<_, DataError>(up)
+    })?;
+    match end {
+        Climb::Root(root) => Ok(parent.zip(owner).map(|(p, o)| (p, o, root))),
+        Climb::Unknown => Ok(None),
+        Climb::TooDeep => Err(DataError::Malformed),
     }
-    Err(DataError::Malformed)
 }
 
 fn address(enc: &AddressBech32Encoder, node: &NodeId) -> Option<String> {

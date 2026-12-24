@@ -7,6 +7,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::convert::Infallible;
 use std::sync::Arc;
 
 use radix_common::prelude::*;
@@ -24,6 +25,39 @@ const MAX_DEPTH: usize = 64;
 pub struct Parent {
     pub node: NodeId,
     pub partition: PartitionNumber,
+}
+
+/// Where following a node's owners upwards ends (see [`climb`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Climb {
+    /// The first global node up the chain (the node itself if global).
+    Root(NodeId),
+    /// A node on the way has no known owner.
+    Unknown,
+    /// More owners than any real chain has: a cycle or corrupt data.
+    TooDeep,
+}
+
+/// Follows a node's owners upwards to the first global one; `parent_of` gives each node's
+/// direct owner.
+///
+/// # Errors
+/// `parent_of`'s.
+pub fn climb<E>(
+    node: &NodeId,
+    mut parent_of: impl FnMut(&NodeId) -> Result<Option<Parent>, E>,
+) -> Result<Climb, E> {
+    let mut current = *node;
+    for _ in 0..MAX_DEPTH {
+        if current.is_global() {
+            return Ok(Climb::Root(current));
+        }
+        let Some(parent) = parent_of(&current)? else {
+            return Ok(Climb::Unknown);
+        };
+        current = parent.node;
+    }
+    Ok(Climb::TooDeep)
 }
 
 /// Why a receipt cannot be followed.
@@ -279,14 +313,10 @@ impl Ancestry {
     /// The first global node up the chain of owners (the node itself if global).
     #[must_use]
     pub fn global_root(&self, node: &NodeId) -> Option<NodeId> {
-        let mut current = *node;
-        for _ in 0..MAX_DEPTH {
-            if current.is_global() {
-                return Some(current);
-            }
-            current = self.parent(&current)?.node;
+        match climb(node, |n| Ok::<_, Infallible>(self.parent(n))) {
+            Ok(Climb::Root(root)) => Some(root),
+            Ok(Climb::Unknown | Climb::TooDeep) => None,
         }
-        None
     }
 
     /// The resource a vault holds, if known.

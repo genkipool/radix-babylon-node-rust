@@ -14,6 +14,7 @@ use radixd_index_store::{
     PLACE_UNKNOWN, Store, StoreError, Table, blueprint_type_key, decode_first_seen, decode_nf_data,
 };
 
+use radixd_indexer::RowError;
 use radixd_ingest::storage_order_place;
 
 use crate::location::id_key;
@@ -34,6 +35,15 @@ pub enum DataError {
 impl From<StoreError> for DataError {
     fn from(e: StoreError) -> Self {
         Self::Store(e)
+    }
+}
+
+impl From<RowError> for DataError {
+    fn from(e: RowError) -> Self {
+        match e {
+            RowError::Store(e) => Self::Store(e),
+            RowError::Malformed => Self::Malformed,
+        }
     }
 }
 

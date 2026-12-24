@@ -241,6 +241,19 @@ pub fn substate_key(node: &[u8], partition: u8, key: &[u8], version: u64) -> Vec
     [node, &[partition], key, &version.to_be_bytes()].concat()
 }
 
+/// A `Parent` value: the node's direct owner ‖ the partition it is owned from.
+#[must_use]
+pub fn parent_value(owner: &[u8], partition: u8) -> Vec<u8> {
+    [owner, &[partition]].concat()
+}
+
+/// A `Parent` value back into (owner, partition); `None` when malformed.
+#[must_use]
+pub fn decode_parent(value: &[u8]) -> Option<([u8; 30], u8)> {
+    let (partition, owner) = value.split_last()?;
+    Some((owner.try_into().ok()?, *partition))
+}
+
 /// A `LockerEntry` value: the version of the account's first claim ‖ the key-value store
 /// holding the entry's vaults.
 #[must_use]

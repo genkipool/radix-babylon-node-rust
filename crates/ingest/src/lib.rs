@@ -24,7 +24,9 @@ pub use account_rules::{
     AUTHORIZED_DEPOSITORS_PARTITION, RESOURCE_PREFERENCES_PARTITION, account_rule_writes,
     is_account,
 };
-pub use ancestry::{Ancestry, AncestryError, AncestryLookup, Learned, Parent, vault_resource};
+pub use ancestry::{
+    Ancestry, AncestryError, AncestryLookup, Climb, Learned, Parent, climb, vault_resource,
+};
 pub use balances::{
     BalanceError, VaultChange, fungible_vault_amount, fungible_vault_changes,
     fungible_vault_deltas, non_fungible_vault_changes, non_fungible_vaults_touched,

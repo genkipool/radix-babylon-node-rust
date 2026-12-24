@@ -3,8 +3,10 @@
 #![warn(missing_docs)]
 
 mod account_rules;
+mod links;
 mod lockers;
 mod maps;
+pub use links::{RowError, StoreLookup, stored_parent};
 pub use lockers::{Pair as LockerPair, locker_pair};
 pub use maps::{
     AUTHORIZED_DEPOSITORS_MAP, KV_MAP, METADATA_MAP, MapTables, RESOURCE_PREFERENCES_MAP,
@@ -25,7 +27,7 @@ use radixd_index_store::{
     Batch, CREATION_ORDER_UNKNOWN, SUPPLY_FROM_GENESIS, Store, Table, blueprint_type_key,
     decode_nf_entry, decode_u64_value, entity_vault_value, first_seen_order_key, first_seen_value,
     map_entry_key, nf_data_value, nf_entry_value, nf_location_value, nf_order_key, nf_order_value,
-    vault_balance_value, versioned_key,
+    parent_value, vault_balance_value, versioned_key,
 };
 use radixd_ingest::{
     Ancestry, AncestryError, ChangeError, FeeError, blueprint_type_writes, burned_ids,
@@ -206,38 +208,6 @@ pub fn stretch_batch(
     Ok(batch)
 }
 
-fn node_id(bytes: &[u8]) -> Option<NodeId> {
-    bytes.try_into().ok().map(NodeId)
-}
-
-fn parent_row(value: &[u8]) -> Option<radixd_ingest::Parent> {
-    let (partition, parent) = value.split_last()?;
-    Some(radixd_ingest::Parent {
-        node: node_id(parent)?,
-        partition: PartitionNumber(*partition),
-    })
-}
-
-/// The ancestry links read back from the indexer's own `parent` and `vault_resource` tables.
-#[derive(Debug)]
-pub struct StoreLookup(pub std::sync::Arc<radixd_index_store::Store>);
-
-impl radixd_ingest::AncestryLookup for StoreLookup {
-    fn stored_parent(&self, node: &NodeId) -> Option<radixd_ingest::Parent> {
-        // A read error looks like an unknown link: indexing then stops with UnknownOwner.
-        parent_row(&self.0.lookup(Table::Parent, node.as_bytes()).ok()??)
-    }
-
-    fn stored_resource(&self, vault: &NodeId) -> Option<NodeId> {
-        node_id(
-            &self
-                .0
-                .lookup(Table::VaultResource, vault.as_bytes())
-                .ok()??,
-        )
-    }
-}
-
 /// An ancestry that reads older links from `store`, holding at most `cap` of each kind in memory
 /// besides those learned since the last commit.
 #[must_use]
@@ -288,13 +258,13 @@ pub fn restore_ancestry(
     let bad = || radixd_index_store::StoreError::Rocks("malformed ancestry row".into());
     let mut ancestry = Ancestry::default();
     for (key, value) in store.scan_prefix(Table::Parent, b"")? {
-        let (Some(child), Some(parent)) = (node_id(&key), parent_row(&value)) else {
+        let (Some(child), Some(parent)) = (links::node_id(&key), links::parent_row(&value)) else {
             return Err(bad());
         };
         ancestry.restore_parent(child, parent);
     }
     for (key, value) in store.scan_prefix(Table::VaultResource, b"")? {
-        let (Some(vault), Some(resource)) = (node_id(&key), node_id(&value)) else {
+        let (Some(vault), Some(resource)) = (links::node_id(&key), links::node_id(&value)) else {
             return Err(bad());
         };
         ancestry.restore_resource(vault, resource);

@@ -7,7 +7,8 @@ use radix_common::prelude::NodeId;
 use radixd_index_store::{
     Store, Table, decode_nf_location, decode_vault_balance, nf_location_value, vault_balance_value,
 };
-use radixd_ingest::{burned_ids, is_account, vault_id_changes};
+use radixd_indexer::{RowError, stored_parent};
+use radixd_ingest::{Climb, burned_ids, climb, is_account, vault_id_changes};
 
 use crate::chunked::{Chunked, pieces};
 use crate::history::scan_for_changes;
@@ -17,22 +18,13 @@ use crate::{SeedFailure, SeedReport, decoded_receipt};
 
 use crate::pending::{Budget, Pending, PendingTag, Spill};
 
-/// The global root of a node, walking the seeded `parent` rows.
+/// The global root of a node by the seeded `parent` rows; `None` when they do not tell it.
 fn global_root(store: &Store, node: &NodeId) -> Result<Option<NodeId>, SeedFailure> {
-    let mut current = *node;
-    for _ in 0..64 {
-        if current.is_global() {
-            return Ok(Some(current));
-        }
-        let Some(row) = store.lookup(Table::Parent, current.as_bytes())? else {
-            return Ok(None);
-        };
-        let Some(parent) = row.get(..NodeId::LENGTH).and_then(|b| b.try_into().ok()) else {
-            return Ok(None);
-        };
-        current = NodeId(parent);
+    match climb(node, |n| stored_parent(store, n)) {
+        Ok(Climb::Root(root)) => Ok(Some(root)),
+        Ok(Climb::Unknown | Climb::TooDeep) | Err(RowError::Malformed) => Ok(None),
+        Err(RowError::Store(e)) => Err(e.into()),
     }
-    Ok(None)
 }
 
 /// The last version before `before` whose receipt changes `vault`'s balance, found through its

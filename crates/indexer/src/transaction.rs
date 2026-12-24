@@ -15,7 +15,7 @@ pub(super) fn index_one(
         .learn_from(receipt)
         .map_err(|e| IndexError::Ancestry(version, e))?;
     for (child, parent) in learned.parents {
-        let value = [parent.node.as_bytes(), &[parent.partition.0]].concat();
+        let value = parent_value(parent.node.as_bytes(), parent.partition.0);
         batch.put(Table::Parent, child.as_bytes().to_vec(), value);
     }
     for (vault, resource) in learned.resources {

@@ -28,7 +28,7 @@ pub fn ancestry_rows(
     let mut rows = vec![(
         Table::Parent,
         node.as_bytes().to_vec(),
-        [parent.0.as_bytes(), &[parent.1.0]].concat(),
+        radixd_index_store::parent_value(parent.0.as_bytes(), parent.1.0),
     )];
     if matches!(
         node.entity_type(),

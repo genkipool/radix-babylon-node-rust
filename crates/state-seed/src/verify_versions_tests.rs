@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used, reason = "test")]
 
 use radix_common::prelude::*;
-use radixd_index_store::{Store, Table};
+use radixd_index_store::{Store, Table, parent_value};
 
 use super::global_root;
 
@@ -26,8 +26,8 @@ fn a_vault_s_root_is_found_through_its_parents() {
     let inner = node(EntityType::InternalKeyValueStore, 3);
     assert_eq!(root_of(&account, &[]), Some(account));
     let parents = [
-        (vault, account.as_bytes().to_vec()),
-        (inner, [vault.as_bytes(), &[9, 9][..]].concat()),
+        (vault, parent_value(account.as_bytes(), 64)),
+        (inner, parent_value(vault.as_bytes(), 9)),
     ];
     assert_eq!(root_of(&inner, &parents), Some(account));
 }
@@ -37,10 +37,10 @@ fn no_root_without_a_parent_row_with_a_short_one_or_in_a_loop() {
     let vault = node(EntityType::InternalFungibleVault, 2);
     let other = node(EntityType::InternalFungibleVault, 4);
     assert_eq!(root_of(&vault, &[]), None);
-    assert_eq!(root_of(&vault, &[(vault, vec![1; 29])]), None);
+    assert_eq!(root_of(&vault, &[(vault, vec![1; 30])]), None);
     let looping = [
-        (vault, other.as_bytes().to_vec()),
-        (other, vault.as_bytes().to_vec()),
+        (vault, parent_value(other.as_bytes(), 64)),
+        (other, parent_value(vault.as_bytes(), 64)),
     ];
     assert_eq!(root_of(&vault, &looping), None);
 }

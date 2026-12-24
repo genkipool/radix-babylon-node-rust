@@ -35,6 +35,10 @@ fn every_layout_matches_its_hand_written_bytes_and_decodes_back() {
             Some((node, version, place, &key[..]))
         );
 
+        let parent = parent_value(&node, other[0]);
+        assert_eq!(parent, [&node[..], &[other[0]]].concat());
+        assert_eq!(decode_parent(&parent), Some((node, other[0])));
+
         let defined = locker_entry_value(version, &other);
         assert_eq!(defined, [&version.to_be_bytes()[..], &other].concat());
         assert_eq!(decode_locker_entry(&defined), Some((version, other)));
@@ -65,6 +69,9 @@ fn malformed_rows_decode_to_none() {
     );
     assert_eq!(decode_u64_value(&[0; 7]), None);
     assert_eq!(decode_u64_value(&[0; 9]), None);
+    assert_eq!(decode_parent(&[]), None);
+    assert_eq!(decode_parent(&[0; 30]), None);
+    assert_eq!(decode_parent(&[0; 32]), None);
     assert_eq!(decode_locker_entry(&[0; 37]), None);
     assert_eq!(decode_locker_entry(&[0; 39]), None);
     assert_eq!(decode_locker_vault_key(&[0; 71]), None);
