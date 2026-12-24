@@ -13,7 +13,7 @@ use radixd_index_store::{
 };
 use serde_json::Value;
 
-use super::vault_details;
+use super::{VaultDetailsError, vault_details};
 use crate::fungibles::FungiblesError;
 
 fn mainnet() -> (AddressBech32Decoder, AddressBech32Encoder) {
@@ -183,6 +183,6 @@ fn ids_when_asked_none_where_unknown_and_a_bad_row_refused() {
     store.seed(bad.puts()).unwrap();
     assert!(matches!(
         vault_details(&store.view(), &enc, &unknown, 60, true),
-        Err(FungiblesError::BadRow(_))
+        Err(VaultDetailsError::Unread(FungiblesError::BadRow(_)))
     ));
 }

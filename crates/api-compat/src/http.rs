@@ -3,10 +3,9 @@
 //! (`InvalidRequestError` with `validation_errors`, HTTP 400).
 //!
 //! `at_ledger_state` (which the Gateway's paging pins to the first page's version) is served
-//! when the entity is as it was then: no vault of it created or written since, and no
-//! transaction since changing its balances. The answer is then the current one with that
-//! version's ledger state. Otherwise it is refused: historical reads of changed entities are
-//! not built yet.
+//! from the index's history, back to the first version it keeps. What the index keeps only as it
+//! is now (which ids a vault holds, where an id is) is served while it is as it was then, and
+//! refused once it changed.
 
 use radixd_index_store::Store;
 use std::sync::Arc;

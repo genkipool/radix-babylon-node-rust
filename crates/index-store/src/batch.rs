@@ -21,7 +21,7 @@ pub use codec::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Table {
     /// entity (30 bytes) ‖ state version (8, big-endian) → nothing: the transactions that
-    /// changed an entity's balances, in ledger order.
+    /// changed an entity's balances, or the ids in any of its vaults, in ledger order.
     EntityTx,
     /// state version (8, big-endian) → fee paid ‖ tip paid (attos, 24 bytes little-endian each).
     TxFee,

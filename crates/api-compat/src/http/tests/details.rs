@@ -224,3 +224,114 @@ fn the_owner_is_the_nearest_ancestor() {
         None
     );
 }
+
+/// The vault of [`an_internal_vault_answers_its_details_and_ancestors`] at an earlier version:
+/// its ids then are answered only when they are still its ids, and else refused as the ids page
+/// refuses them; its count of then is answered either way.
+#[test]
+fn an_internal_vault_s_ids_at_an_earlier_version_are_of_then_or_refused() {
+    // Nothing since but another account's transaction: the ids are those of then.
+    ids_at_51(false, false, &json!(["#6#", "#1#"]), true);
+    // #6 leaves and #7 arrives in one transaction: two ids before and after, so the count is
+    // not written, and only the owner's transaction tells.
+    ids_at_51(true, false, &json!(["#7#", "#1#"]), false);
+    // The count is written: that alone is enough.
+    ids_at_51(false, true, &json!(["#6#", "#1#"]), false);
+}
+
+/// The vault's `now` ids at 52, when its owner has a transaction (`swap`: with the ids changed)
+/// or its count is written (`count`), and whether they are answered at 51.
+fn ids_at_51(swap: bool, count: bool, now: &Value, answered: bool) {
+    use radix_common::data::scrypto::scrypto_encode;
+    use radix_common::prelude::NonFungibleLocalId;
+    let dir = tempfile::tempdir().unwrap();
+    let (store, account) = index(dir.path());
+    let holder = node(EntityType::GlobalAccount, 1);
+    let nft = node(EntityType::GlobalNonFungibleResourceManager, 5);
+    let nf_vault = node(EntityType::InternalNonFungibleVault, 6);
+    let attos = |n: u64| radix_common::math::Decimal::from(n).attos().to_le_bytes();
+    let mut rows = Batch::new(51, 51);
+    let mut put = |table, key: Vec<u8>, value: Vec<u8>| rows.put(table, key, value);
+    let vault = nf_vault.as_bytes();
+    put(
+        Table::Parent,
+        vault.to_vec(),
+        [holder.as_bytes(), &[64u8][..]].concat(),
+    );
+    put(
+        Table::VaultResource,
+        vault.to_vec(),
+        nft.as_bytes().to_vec(),
+    );
+    put(
+        Table::VaultHistory,
+        versioned_key(vault, 30),
+        attos(2).to_vec(),
+    );
+    store.commit(&rows).unwrap();
+    let mut later = Batch::new(52, 52);
+    let moved = if swap {
+        holder
+    } else {
+        node(EntityType::GlobalAccount, 9)
+    };
+    later.put(
+        Table::EntityTx,
+        versioned_key(moved.as_bytes(), 52),
+        Vec::new(),
+    );
+    if swap {
+        for (first, n, held) in [(30, 6u64, false), (52, 7, true)] {
+            let id = scrypto_encode(&NonFungibleLocalId::integer(n)).unwrap();
+            later.put(
+                Table::NfOrder,
+                nf_order_key(vault, first, 0),
+                nf_order_value(held, &id),
+            );
+        }
+    }
+    if count {
+        later.put(
+            Table::VaultBalance,
+            vault.to_vec(),
+            vault_balance_value(attos(2), 52),
+        );
+    }
+    store.commit(&later).unwrap();
+    let enc = radix_common::address::AddressBech32Encoder::new(&NetworkDefinition::stokenet());
+    let vault = enc.encode(vault).unwrap();
+    let nft = enc.encode(nft.as_bytes()).unwrap();
+    let now = now.clone();
+    with_server(store, move |base| {
+        let details = |at: u64, ids: bool| {
+            post_to(
+                base,
+                "/state/entity/details",
+                &json!({"addresses": [vault], "at_ledger_state": {"state_version": at},
+                        "opt_ins": {"non_fungible_include_nfids": ids}}),
+            )
+        };
+        let (status, body) = details(52, true);
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body["items"][0]["details"]["balance"]["items"], now);
+        let (status, body) = details(51, true);
+        let page = json!({"address": account, "resource_address": nft, "vault_address": vault,
+                          "at_ledger_state": {"state_version": 51}});
+        let (page_status, page) = post_to(base, "/state/entity/page/non-fungible-vault/ids", &page);
+        assert_eq!(status, page_status, "{body}");
+        if answered {
+            assert_eq!(status, 200, "{body}");
+            assert_eq!(body["items"][0]["details"]["balance"]["items"], now);
+            assert_eq!(page["items"], now);
+        } else {
+            assert_eq!(status, 400, "{body}");
+            assert_eq!(refusal(&body).0, "AtLedgerState");
+            assert_eq!(refusal(&body), refusal(&page));
+        }
+        let (status, body) = details(51, false);
+        assert_eq!(status, 200, "{body}");
+        let balance = &body["items"][0]["details"]["balance"];
+        assert_eq!(balance["total_count"], 2);
+        assert_eq!(balance["last_updated_at_state_version"], 30);
+    });
+}

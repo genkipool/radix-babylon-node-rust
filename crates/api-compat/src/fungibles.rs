@@ -20,8 +20,6 @@
 //!   vault update. For an account (one vault per resource) both are exact; for a component
 //!   with several vaults of a resource, a transaction that moves value between them without
 //!   changing the sum counts as an update here and not in the Gateway.
-//! - the cursor reads the current state: a page asked for after the index moved on is read
-//!   at the new state (the Gateway pins the version of the first page).
 
 use std::collections::BTreeMap;
 
@@ -220,6 +218,18 @@ pub fn unchanged_since(
     {
         return Ok(false);
     }
+    no_transaction_since(store, owner, version)
+}
+
+/// Whether no transaction after `version` changed the entity's balances or its vaults' ids.
+///
+/// # Errors
+/// [`FungiblesError::Store`].
+pub(crate) fn no_transaction_since(
+    store: &View<'_>,
+    owner: &NodeId,
+    version: u64,
+) -> Result<bool, FungiblesError> {
     let after = versioned_key(owner.as_bytes(), version.saturating_add(1));
     Ok(match store.first_at_or_after(Table::EntityTx, &after)? {
         Some((key, _)) => !key.starts_with(owner.as_bytes()),

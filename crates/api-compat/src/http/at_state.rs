@@ -70,7 +70,7 @@ pub(super) fn refused(api: &Reading<'_>, asked: AskedEntities<'_>, at: u64) -> R
 /// That `at`, a version the index has passed (see [`resolve_at`]), cannot be read.
 pub(super) fn not_readable(at: u64) -> Response {
     let why = format!(
-        "state version {at} cannot be read here: the entity changed since, or the version is before the index's history (historical reads of changed entities are not available yet)"
+        "state version {at} cannot be read here: the version is before the index's history, or what is asked (the ids a vault holds, where an id is) is kept only as it is now and changed since"
     );
     invalid(one("AtLedgerState", why))
 }

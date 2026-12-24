@@ -2,30 +2,71 @@
 //! writes them: `FungibleVault` (its resource and amount) or `NonFungibleVault` (its resource,
 //! its count of ids and, with `non_fungible_include_nfids`, its first ids, newest first).
 //!
-//! Known difference, as in the non-fungibles page: the ids are those the vault holds now, not
-//! at an older `at_ledger_state`.
+//! The index keeps a vault's counts of ids over time, but only the ids it holds now: at an
+//! earlier version they are answered while they are still those of then, and else refused, as
+//! the ids page refuses them.
 
 use radix_common::address::AddressBech32Encoder;
 use radix_common::types::{EntityType, NodeId};
-use radixd_index_store::{Rows, Table, View};
+use radixd_index_store::{Rows, Table, View, decode_vault_balance};
 use serde_json::{Value, json};
 
-use crate::fungibles::{FungiblesError, PAGE_SIZE, encode};
+use crate::fungibles::{FungiblesError, PAGE_SIZE, encode, no_transaction_since};
+use crate::location::holder;
 use crate::lockers::balance_at;
 use crate::non_fungibles::held_ids;
+
+/// Why a vault's `details` cannot be given.
+#[derive(Debug)]
+pub(crate) enum VaultDetailsError {
+    /// The store's, a malformed row, or an address that does not encode.
+    Unread(FungiblesError),
+    /// The ids are asked at a version since which they may have changed.
+    IdsChanged,
+}
+
+impl<E: Into<FungiblesError>> From<E> for VaultDetailsError {
+    fn from(e: E) -> Self {
+        Self::Unread(e.into())
+    }
+}
+
+/// Whether a non-fungible vault holds the ids it held at `at`: neither its count of ids was
+/// written since, nor its owner's vaults' ids changed (a vault may swap one id for another in
+/// one transaction: the count, which stays the same, is then not written).
+fn ids_unchanged_since(
+    store: &View<'_>,
+    vault: &NodeId,
+    (at, count_written): (u64, u64),
+) -> Result<bool, FungiblesError> {
+    if store.cursor()?.is_none_or(|top| at >= top) {
+        return Ok(true);
+    }
+    let bad = || FungiblesError::BadRow(format!("vault {}", hex::encode(vault.as_bytes())));
+    let last_written = match store.lookup(Table::VaultBalance, vault.as_bytes())? {
+        Some(row) => decode_vault_balance(&row).ok_or_else(bad)?.1,
+        // Deleted since.
+        None => return Ok(false),
+    };
+    // A vault whose owner the index does not know cannot be told unchanged.
+    let Some(owner) = holder(store, vault).map_err(|_| bad())? else {
+        return Ok(false);
+    };
+    Ok(last_written == count_written && no_transaction_since(store, &owner, at)?)
+}
 
 /// The vault's `details` at `at`; `None` for an entity that is no vault, or a vault whose
 /// resource or balance the index does not hold then.
 ///
 /// # Errors
-/// [`FungiblesError`]: the store's, a malformed row, or an address that does not encode.
+/// [`VaultDetailsError`].
 pub(crate) fn vault_details(
     store: &View<'_>,
     enc: &AddressBech32Encoder,
     vault: &NodeId,
     at: u64,
     include_ids: bool,
-) -> Result<Option<Value>, FungiblesError> {
+) -> Result<Option<Value>, VaultDetailsError> {
     let fungible = match vault.entity_type() {
         Some(EntityType::InternalFungibleVault) => true,
         Some(EntityType::InternalNonFungibleVault) => false,
@@ -62,6 +103,9 @@ pub(crate) fn vault_details(
         .map_err(|_| FungiblesError::BadRow(format!("count of ids {amount}")))?;
     let mut balance = json!({ "total_count": total_count });
     if include_ids {
+        if !ids_unchanged_since(store, vault, (at, written))? {
+            return Err(VaultDetailsError::IdsChanged);
+        }
         let (ids, next_cursor) = held_ids(store, vault, None, PAGE_SIZE)?;
         if let Some(cursor) = next_cursor {
             balance["next_cursor"] = json!(cursor);

@@ -21,7 +21,7 @@ use radix_common::types::{EntityType, NodeId};
 use radixd_index_store::{Rows, Table};
 use serde_json::Value;
 
-use super::at_state::{Pinned, pinned};
+use super::at_state::{Pinned, not_readable, pinned};
 use crate::details::{ancestors, explicit_metadata, explicit_metadata_with, pre_allocated_details};
 use crate::details_state::{DetailsOptIns, entity_details};
 use crate::fungibles::{FungiblesRequest, PAGE_SIZE, page_from_rows};
@@ -36,7 +36,7 @@ use crate::model::{
 };
 use crate::non_fungibles::{NonFungiblesRequest, non_fungibles_page};
 use crate::shapes;
-use crate::vault_details::vault_details;
+use crate::vault_details::{VaultDetailsError, vault_details};
 
 mod request;
 use request::{Asked, parse_addresses};
@@ -246,7 +246,10 @@ fn item(
     } else if node.is_global() {
         entity_details(&api.store, enc, node, at, asked.details).map_err(unread)?
     } else {
-        vault_details(&api.store, enc, node, at, asked.include_ids).map_err(unread)?
+        vault_details(&api.store, enc, node, at, asked.include_ids).map_err(|e| match e {
+            VaultDetailsError::IdsChanged => not_readable(at),
+            VaultDetailsError::Unread(e) => unread(e),
+        })?
     };
     Ok(StateEntityDetailsItem {
         address,

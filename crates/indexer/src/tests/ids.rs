@@ -133,3 +133,39 @@ fn an_id_s_location_is_the_vault_it_last_entered_or_its_burn() {
     assert_eq!(location(1), (21, Some(v2.0)));
     assert_eq!(location(2), (22, None));
 }
+
+/// Two vaults of one owner swap an id each in one transaction: the owner holds what it held and
+/// neither count of ids changes, so only the owner's transaction tells that their ids did.
+#[test]
+fn ids_swapped_between_an_owner_s_vaults_are_a_transaction_of_the_owner() {
+    #![allow(clippy::unwrap_used, reason = "test")]
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path(), false).unwrap();
+    let owner = node(EntityType::GlobalGenericComponent, 1);
+    let resource = node(EntityType::GlobalNonFungibleResourceManager, 2);
+    let vaults = [3, 4].map(|n| node(EntityType::InternalNonFungibleVault, n));
+    let mut a = Ancestry::default();
+    for vault in vaults {
+        let parent = radixd_ingest::Parent {
+            node: owner,
+            partition: PartitionNumber(64),
+        };
+        a.seed_vault(vault, parent, resource);
+    }
+    let mut swap = ids(vaults[0], &[(1, false), (2, true)]);
+    let other = ids(vaults[1], &[(1, true), (2, false)]);
+    swap.state_changes
+        .substate_level_changes
+        .by_node_id
+        .extend(other.state_changes.substate_level_changes.by_node_id);
+    assert_eq!(
+        radixd_ingest::non_fungible_changes(&swap, &a),
+        Ok(Vec::new())
+    );
+    let batch = stretch_batch(&[(10, swap)], &mut a, &store).unwrap();
+    store.commit(&batch).unwrap();
+    assert_eq!(
+        store.scan_prefix(Table::EntityTx, b"").unwrap(),
+        [(entity_tx_key(&owner, 10), Vec::new())]
+    );
+}
