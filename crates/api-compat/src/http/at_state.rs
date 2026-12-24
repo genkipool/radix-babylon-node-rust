@@ -46,7 +46,6 @@ pub(super) fn pinned(
             check_lag(api, "Read")?;
             current.clone()
         }
-        Some(at) if at == current.state_version => current.clone(),
         Some(at) => ledger_state_at(&api.store, &api.network.logical_name, at)
             .map_err(|_| internal("the ledger state does not read"))?
             .ok_or_else(|| refused(api, asked, at))?,

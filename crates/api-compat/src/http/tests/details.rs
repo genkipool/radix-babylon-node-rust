@@ -181,6 +181,14 @@ fn an_internal_vault_answers_its_details_and_ancestors() {
         enc.encode(nft.as_bytes()).unwrap(),
     );
     with_server(store, move |base| {
+        // Its ancestors only when asked.
+        let (_, body) = post_to(
+            base,
+            "/state/entity/details",
+            &json!({"addresses": [vault]}),
+        );
+        assert_eq!(body["items"][0]["address"], vault.as_str());
+        assert_eq!(body["items"][0].get("ancestor_identities"), None);
         for ids in [true, false] {
             let (status, body) = post_to(
                 base,

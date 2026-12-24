@@ -124,6 +124,46 @@ fn package_and_substate_layouts_match_their_hand_written_bytes_and_decode_back()
 }
 
 #[test]
+fn vault_and_id_layouts_match_their_hand_written_bytes_and_decode_back() {
+    let mut rng = Rng(0x2545_f491_4f6c_dd1d);
+    for _ in 0..2_000 {
+        let vault = rng.bytes::<30>();
+        let key = rng.vec(40);
+        let (version, place) = (rng.next_u64(), u32::try_from(rng.next_u64() >> 32).unwrap());
+        let sighting = [&version.to_be_bytes()[..], &place.to_be_bytes()].concat();
+
+        let owned = entity_vault_value(version, place);
+        assert_eq!(owned, sighting);
+        assert_eq!(decode_entity_vault(&owned), Some((version, place)));
+
+        let here = nf_location_value(version, Some(&vault));
+        assert_eq!(here, [&version.to_be_bytes()[..], &vault].concat());
+        assert_eq!(decode_nf_location(&here), Some((version, Some(vault))));
+        let burned = nf_location_value(version, None);
+        assert_eq!(burned, version.to_be_bytes());
+        assert_eq!(decode_nf_location(&burned), Some((version, None)));
+
+        for held in [false, true] {
+            let flag = [u8::from(held)];
+            let entry = nf_entry_value(version, place, held);
+            assert_eq!(entry, [&sighting[..], &flag].concat());
+            assert_eq!(decode_nf_entry(&entry), Some((version, place, held)));
+            let order = nf_order_value(held, &key);
+            assert_eq!(order, [&flag[..], &key].concat());
+            assert_eq!(decode_nf_order_value(&order), Some((held, &key[..])));
+        }
+        assert_eq!(
+            nf_order_key(&vault, version, place),
+            [&vault[..], &sighting].concat()
+        );
+    }
+    // A vault cut short, a sighting with no flag and one with a byte too many.
+    assert_eq!(decode_nf_location(&[0; 8 + 29]), None);
+    assert_eq!(decode_nf_entry(&[0; 12]), None);
+    assert_eq!(decode_nf_entry(&[0; 14]), None);
+}
+
+#[test]
 fn malformed_rows_decode_to_none() {
     let key = versioned_key(b"node", 7);
     assert_eq!(decode_versioned_key(&key, b"nope"), None);
