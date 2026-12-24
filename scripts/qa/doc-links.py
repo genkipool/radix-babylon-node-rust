@@ -26,7 +26,6 @@ SAME_FIGURE = {
     "2GiB": "unrelated: the Java heap (F1) and the export page body cap (threat model), both constants",
     "31GiB": "the test machine's RAM, described on each page that measured on it",
     "4.5GB": "a memory limit of the endurance run still to do, not a measurement",
-    "8GB": "a memory limit of the endurance run still to do, not a measurement",
     "60s": "java.stop_grace_seconds, a default quoted where it matters",
     "67%": "unrelated: base64 against hex page size, and an API memory drop",
 }

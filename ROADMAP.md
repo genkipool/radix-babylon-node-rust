@@ -56,7 +56,8 @@ Every phase closes only when the full QA (`scripts/qa/all.sh`) is green.
 - The Java node's memory falls by about two thirds with a lighter profile; start-up after the
   first start is much faster. Figures and method: [F1 §4](docs/phases/F1.md#4-measurements-before-and-after).
 
-Still open in F1: the 7-day endurance runs with an 8 GB and a 4.5 GB memory limit.
+Still open in F1: confirming that the 4.5 GB memory limit was in force during the 7-day run,
+which ended on 2026-12-22 with no restart and no leak found.
 
 ### F2 (tag `f2-closed`)
 - Ledger stream reader with verification of hashes and signatures; fees, tips, fungible and

@@ -58,7 +58,8 @@ Una fase solo se cierra con la QA completa (`scripts/qa/all.sh`) en verde .
   primero, es mucho más rápido. Cifras y método:
   [F1 §4](docs/phases/F1.es.md#4-mediciones-antes-y-después).
 
-Pendiente de F1: las pruebas de resistencia de 7 días con límites de 8 GB y 4,5 GB.
+Pendiente de F1: confirmar que el límite de memoria de 4,5 GB estaba en vigor durante la prueba
+de 7 días, que acabó el 2026-12-22 sin reinicios y sin que se encontrara una fuga.
 
 ### F2 (etiqueta `f2-closed`)
 - Lector del *stream* del ledger con verificación de hashes y firmas; comisiones, propinas y saldos
