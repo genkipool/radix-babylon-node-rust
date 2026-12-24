@@ -146,3 +146,20 @@ fn missing_parts_are_named_and_a_failed_write_is_refused() {
     );
     assert_eq!(out.code, exit::CRITICAL);
 }
+
+#[test]
+fn the_report_of_the_second_node_has_its_own_log() {
+    let h = FakeHost::new();
+    let path = "/etc/radixd/validator.toml";
+    let text = h.get("full.toml");
+    h.files.borrow_mut().insert(path.into(), Ok(text));
+    let en = catalog(Lang::En);
+    for (path, unit) in [(path, "radixd-validator"), ("full.toml", "radixd")] {
+        h.ran.borrow_mut().clear();
+        let out = report("/tmp/r.txt", Some(path), &[], &en, &h);
+        assert_eq!(out.code, exit::OK, "{out:?}");
+        let asked = format!("journalctl -u {unit} -n 200 --no-pager -o short-iso");
+        assert!(h.ran.borrow().contains(&asked), "{:?}", h.ran.borrow());
+        h.files.borrow_mut().remove("/tmp/r.txt");
+    }
+}

@@ -59,7 +59,7 @@ pub use launch::{
     LaunchError, PasswordSource, add_keystore_password, add_keystore_password_file,
     hand_over_password, launch_refusal, plan_launch, prompted_password_file,
 };
-pub use mcp_cmd::HostTools;
+pub use mcp_cmd::{HostTools, next_line};
 pub use metrics_http::{
     MAX_REQUEST_HEAD, MetricsRoute, http_response, metrics_body, metrics_route, node_metrics_url,
 };

@@ -1,6 +1,7 @@
 //! The MCP tools' answers, read the same way the CLI reads them (one core for both).
 
 use std::ffi::OsString;
+use std::io::{BufRead, Read as _};
 
 use radixd_admin_core::{Request, encode, parse_status};
 use radixd_i18n::Catalog;
@@ -165,6 +166,28 @@ impl radixd_mcp::Tools for HostTools<'_> {
 /// A file root owns in a folder only root may change: the service cannot replace it.
 const fn root_only(file_uid: u32, folder_uid: u32, folder_mode: u32) -> bool {
     file_uid == 0 && folder_uid == 0 && folder_mode & 0o022 == 0
+}
+
+/// The next request line, or `None` at the end of the input. A line longer than the server
+/// takes comes back cut, still too long, so it is refused as such, and the rest of it is
+/// dropped: read on, it would be answered as other requests. A line that is not UTF-8 comes
+/// back as text that is not JSON: one bad line is answered and does not end the session.
+pub fn next_line(input: &mut impl BufRead) -> Option<String> {
+    let limit = radixd_mcp::MAX_LINE_BYTES + 1;
+    let mut line = Vec::new();
+    let read = input
+        .by_ref()
+        .take(u64::try_from(limit).unwrap_or(u64::MAX))
+        .read_until(b'\n', &mut line);
+    if read.ok()? == 0 {
+        return None;
+    }
+    if line.len() == limit && !line.ends_with(b"\n") {
+        input.skip_until(b'\n').ok()?;
+        return Some("x".repeat(limit));
+    }
+    let text = String::from_utf8(line).unwrap_or_else(|_| char::REPLACEMENT_CHARACTER.into());
+    Some(text.trim_end().to_owned())
 }
 
 #[cfg(test)]

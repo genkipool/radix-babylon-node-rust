@@ -14,6 +14,7 @@ use crate::files::Host;
 use crate::mcp_cmd::HostTools;
 use crate::node_config::read_properties;
 use crate::redact::redact;
+use crate::update_cmd::Service;
 use crate::{DEFAULT_CONFIG, Outcome, exit, line, load_config};
 
 /// Log lines kept from the end of the service's journal.
@@ -70,11 +71,13 @@ pub(crate) fn report_text(
     let doctor = crate::doctor_cmd::doctor(true, Some(path), vars.to_vec(), catalog, host);
     section(&mut out, "doctor", Ok(doctor.stdout));
     section(&mut out, "storage", json(tools.storage()));
+    // A configuration no unit runs has no log of its own: the first node's is still useful.
+    let unit = Service::of(path).unwrap_or(Service::First).unit();
     let logs = host.command(
         "journalctl",
         &[
             "-u",
-            "radixd",
+            &unit,
             "-n",
             LOG_LINES,
             "--no-pager",
