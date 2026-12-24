@@ -4,66 +4,27 @@
     reason = "test helpers outside #[test] functions: a failure is the test failing"
 )]
 
-use std::io::{BufRead as _, BufReader, Read as _, Write as _};
-use std::net::TcpListener;
-use std::sync::Arc;
+mod common;
 
-use radixd_index_store::Store;
-use radixd_indexer::Pipeline;
+use std::net::TcpListener;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use common::{Node, empty_index, genesis, source};
 use radixd_sync::{NodeTop, Source, SyncError, follow_stream, follow_tip};
 
-/// Answers every request with `status` and `body`, on a fresh local port.
-fn node(status: &'static str, body: &'static str) -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let mut stream = stream.unwrap();
-            let mut reader = BufReader::new(stream.try_clone().unwrap());
-            let mut length = 0;
-            loop {
-                let mut line = String::new();
-                reader.read_line(&mut line).unwrap();
-                if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-                    length = v.trim().parse().unwrap();
-                }
-                if line == "\r\n" {
-                    break;
-                }
-            }
-            let mut request = vec![0; length];
-            reader.read_exact(&mut request).unwrap();
-            let answer = format!(
-                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            );
-            stream.write_all(answer.as_bytes()).unwrap();
-        }
-    });
-    url
-}
+/// The answer of a node with nothing on its ledger yet.
+const EMPTY: &str = r#"{"from_state_version":1,"max_ledger_state_version":0,"transactions":[]}"#;
+const PRUNED: &str = r#"{"code":410,"message":"pruned"}"#;
 
-fn sync_against(url: String) -> (Result<radixd_sync::Progress, SyncError>, Option<u64>) {
-    sync_with(url, |_| {})
-}
-
-/// [`sync_against`] with the source changed by `adjust`.
+/// What [`follow_stream`] answers against `core_api`, with the source changed by `adjust`, and
+/// the index's cursor after it.
 fn sync_with(
-    url: String,
+    core_api: &str,
     adjust: impl FnOnce(&mut Source),
 ) -> (Result<radixd_sync::Progress, SyncError>, Option<u64>) {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Arc::new(Store::open(dir.path(), false).unwrap());
-    let mut pipeline = Pipeline::resume(store.clone(), 16).unwrap();
-    let mut source = Source {
-        core_api: url,
-        network: "mainnet".into(),
-        limit: 1000,
-        max_page_bytes: 1 << 20,
-        ahead: 2,
-        system_api: None,
-        attempts: 1,
-    };
+    let (_dir, store, mut pipeline) = empty_index();
+    let mut source = source(core_api);
     adjust(&mut source);
     let result = follow_stream(&mut pipeline, &source, 100, |_| {});
     (result, store.cursor().unwrap())
@@ -71,18 +32,20 @@ fn sync_with(
 
 #[test]
 fn a_pruned_node_stops_the_sync() {
-    let (result, cursor) = sync_against(node("410 Gone", r#"{"code":410,"message":"pruned"}"#));
+    let node = Node::always("410 Gone", PRUNED);
+    let (result, cursor) = sync_with(&node.url, |_| {});
     assert!(
         matches!(result, Err(SyncError::Http(ref e)) if e.contains("410")),
         "{result:?}"
     );
     assert_eq!(cursor, None);
+    assert_eq!(node.asked(), 1, "nothing is asked after a refusal");
 }
 
 #[test]
 fn a_page_over_the_byte_limit_stops_the_sync() {
-    let url = node("200 OK", r#"{"transactions":[]}"#);
-    let (result, cursor) = sync_with(url, |s| s.max_page_bytes = 4);
+    let node = Node::always("200 OK", r#"{"transactions":[]}"#);
+    let (result, cursor) = sync_with(&node.url, |s| s.max_page_bytes = 4);
     assert!(matches!(result, Err(SyncError::Http(_))), "{result:?}");
     assert_eq!(cursor, None);
 }
@@ -90,14 +53,15 @@ fn a_page_over_the_byte_limit_stops_the_sync() {
 #[test]
 fn a_request_the_node_would_refuse_is_not_sent() {
     // Nothing listens there: the refusal comes before any request.
-    let (result, cursor) = sync_with("http://127.0.0.1:9".into(), |s| s.limit = 0);
+    let (result, cursor) = sync_with("http://127.0.0.1:9", |s| s.limit = 0);
     assert!(matches!(result, Err(SyncError::Request(_))), "{result:?}");
     assert_eq!(cursor, None);
 }
 
 #[test]
 fn a_page_that_is_not_the_stream_stops_the_sync() {
-    let (result, cursor) = sync_against(node("200 OK", r#"{"transactions":"nope"}"#));
+    let node = Node::always("200 OK", r#"{"transactions":"nope"}"#);
+    let (result, cursor) = sync_with(&node.url, |_| {});
     assert!(matches!(result, Err(SyncError::Page(_))), "{result:?}");
     assert_eq!(cursor, None);
 }
@@ -107,33 +71,23 @@ fn following_the_tip_polls_the_same_top_and_reports_it_once_committed() {
     // Nothing on the ledger yet: every page is empty at top 0; the System API says the
     // network is at 7. The follower must keep asking until told to stop, report the node's top
     // and target each time it finds nothing new, and write nothing.
-    let core = node(
-        "200 OK",
-        r#"{"from_state_version":1,"max_ledger_state_version":0,"transactions":[]}"#,
-    );
-    let system = node(
+    let core = Node::always("200 OK", EMPTY);
+    let system = Node::always(
         "200 OK",
         r#"{"sync_status":{"current_state_version":0,"target_state_version":7}}"#,
     );
-    let dir = tempfile::tempdir().unwrap();
-    let store = Arc::new(Store::open(dir.path(), false).unwrap());
-    let mut pipeline = Pipeline::resume(store.clone(), 16).unwrap();
+    let (_dir, store, mut pipeline) = empty_index();
     let source = Source {
-        core_api: core,
-        network: "mainnet".into(),
-        limit: 1000,
-        max_page_bytes: 1 << 20,
-        ahead: 2,
-        system_api: Some(system),
-        attempts: 1,
+        system_api: Some(system.url.clone()),
+        ..source(&core.url)
     };
-    let seen = std::sync::Mutex::new(Vec::new());
+    let seen = Mutex::new(Vec::new());
     let keep_going = || seen.lock().unwrap().len() < 3;
     let on_top = |top: NodeTop| seen.lock().unwrap().push(top);
     let progress = follow_tip(
         &mut pipeline,
         &source,
-        std::time::Duration::from_millis(10),
+        Duration::from_millis(10),
         &keep_going,
         &on_top,
         |_| {},
@@ -155,23 +109,13 @@ fn following_the_tip_polls_the_same_top_and_reports_it_once_committed() {
 
 #[test]
 fn following_the_tip_stops_on_a_refusal() {
-    let core = node("410 Gone", r#"{"code":410,"message":"pruned"}"#);
-    let dir = tempfile::tempdir().unwrap();
-    let store = Arc::new(Store::open(dir.path(), false).unwrap());
-    let mut pipeline = Pipeline::resume(store.clone(), 16).unwrap();
-    let source = Source {
-        core_api: core,
-        network: "mainnet".into(),
-        limit: 1000,
-        max_page_bytes: 1 << 20,
-        ahead: 2,
-        system_api: None,
-        attempts: 1,
-    };
+    let core = Node::always("410 Gone", PRUNED);
+    let (_dir, _store, mut pipeline) = empty_index();
+    let source = source(&core.url);
     let result = follow_tip(
         &mut pipeline,
         &source,
-        std::time::Duration::from_millis(10),
+        Duration::from_millis(10),
         &|| true,
         &|_| panic!("nothing was committed"),
         |_| {},
@@ -189,24 +133,17 @@ fn a_stop_ends_the_waits_between_attempts() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         format!("http://{}", listener.local_addr().unwrap())
     };
-    let dir = tempfile::tempdir().unwrap();
-    let store = Arc::new(Store::open(dir.path(), false).unwrap());
-    let mut pipeline = Pipeline::resume(store, 16).unwrap();
+    let (_dir, _store, mut pipeline) = empty_index();
     let source = Source {
-        core_api: down,
-        network: "mainnet".into(),
-        limit: 1000,
-        max_page_bytes: 1 << 20,
-        ahead: 2,
-        system_api: None,
         attempts: 5,
+        ..source(&down)
     };
-    let began = std::time::Instant::now();
-    let keep_going = || began.elapsed() < std::time::Duration::from_millis(300);
+    let began = Instant::now();
+    let keep_going = || began.elapsed() < Duration::from_millis(300);
     let result = follow_tip(
         &mut pipeline,
         &source,
-        std::time::Duration::from_millis(10),
+        Duration::from_millis(10),
         &keep_going,
         &|_| panic!("nothing was committed"),
         |_| {},
@@ -215,8 +152,45 @@ fn a_stop_ends_the_waits_between_attempts() {
     assert_eq!(result.unwrap().pages, 0);
     // Without the stop the five attempts would take 15 s.
     assert!(
-        began.elapsed() < std::time::Duration::from_secs(1),
+        began.elapsed() < Duration::from_secs(1),
         "{:?}",
         began.elapsed()
+    );
+}
+
+#[test]
+fn a_sync_already_at_its_end_asks_nothing_and_tells_where_it_stands() {
+    let (_dir, store, mut pipeline) = empty_index();
+    let node = Node::with_genesis(genesis());
+    let source = source(&node.url);
+    let first = follow_stream(&mut pipeline, &source, 9, |_| {}).unwrap();
+    assert_eq!((first.pages, first.last_version), (1, 9));
+    assert_eq!((store.cursor().unwrap(), node.asked()), (Some(9), 1));
+    let again = follow_stream(&mut pipeline, &source, 9, |_| {}).unwrap();
+    assert_eq!((again.pages, again.last_version), (0, 9));
+    assert_eq!(node.asked(), 1);
+}
+
+#[test]
+fn the_network_s_top_is_asked_at_most_once_a_second() {
+    let core = Node::always("200 OK", EMPTY);
+    let system = Node::always("200 OK", r#"{"sync_status":{"target_state_version":7}}"#);
+    let (_dir, _store, mut pipeline) = empty_index();
+    let source = Source {
+        system_api: Some(system.url.clone()),
+        ..source(&core.url)
+    };
+    let began = Instant::now();
+    let tops = Mutex::new(0);
+    let keep_going = || *tops.lock().unwrap() < 30 || system.asked() < 2;
+    let poll = Duration::from_millis(5);
+    let on_top = |_| *tops.lock().unwrap() += 1;
+    follow_tip(&mut pipeline, &source, poll, &keep_going, &on_top, |_| {}).unwrap();
+    let seconds = began.elapsed().as_secs() as usize;
+    assert!(seconds >= 1, "asked again within the second");
+    assert!(
+        system.asked() <= seconds + 1,
+        "{} in {seconds} s",
+        system.asked()
     );
 }
