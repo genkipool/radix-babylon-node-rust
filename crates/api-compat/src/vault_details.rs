@@ -56,7 +56,8 @@ fn ids_unchanged_since(
 }
 
 /// The vault's `details` at `at`; `None` for an entity that is no vault, or a vault whose
-/// resource or balance the index does not hold then.
+/// resource or balance the index does not hold then. `ids_share`, when a non-fungible vault's ids
+/// are asked, is the most of its id entries to read.
 ///
 /// # Errors
 /// [`VaultDetailsError`].
@@ -65,7 +66,7 @@ pub(crate) fn vault_details(
     enc: &AddressBech32Encoder,
     vault: &NodeId,
     at: u64,
-    include_ids: bool,
+    ids_share: Option<usize>,
 ) -> Result<Option<Value>, VaultDetailsError> {
     let fungible = match vault.entity_type() {
         Some(EntityType::InternalFungibleVault) => true,
@@ -102,11 +103,11 @@ pub(crate) fn vault_details(
         .parse()
         .map_err(|_| FungiblesError::BadRow(format!("count of ids {amount}")))?;
     let mut balance = json!({ "total_count": total_count });
-    if include_ids {
+    if let Some(share) = ids_share {
         if !ids_unchanged_since(store, vault, (at, written))? {
             return Err(VaultDetailsError::IdsChanged);
         }
-        let (ids, next_cursor) = held_ids(store, vault, None, PAGE_SIZE)?;
+        let (ids, next_cursor) = held_ids(store, vault, None, (PAGE_SIZE, share))?;
         if let Some(cursor) = next_cursor {
             balance["next_cursor"] = json!(cursor);
         }

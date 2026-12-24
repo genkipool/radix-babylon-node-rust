@@ -32,7 +32,7 @@ use radixd_index_store::{
 };
 
 use crate::model::{
-    FungibleItem, FungibleVaultsPage, FungiblesPage, LedgerState, VaultItem, VaultsPage,
+    FungibleItem, FungiblesPage, LedgerState, ResourceVaultsPage, VaultItem, VaultsPage,
 };
 
 /// Resources per page, and vaults per resource: the Gateway's default page size, which this
@@ -41,7 +41,7 @@ pub const PAGE_SIZE: usize = 100;
 
 mod page;
 
-pub(crate) use page::{encode, encode_cursor, resource_vaults, resources_page};
+pub(crate) use page::{encode, encode_cursor, resource_vaults_page, resources_page};
 pub use page::{page_from_rows, vaults_page_from_rows};
 
 /// What the request asks for, already parsed and checked by the HTTP layer.

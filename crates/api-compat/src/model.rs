@@ -2,6 +2,7 @@
 //! (`RadixDlt.NetworkGateway.GatewayApi` generated models). Optional fields the Gateway leaves
 //! out when empty are left out here too.
 
+use radix_common::types::NodeId;
 use serde::Serialize;
 
 mod metadata;
@@ -59,14 +60,15 @@ pub struct VaultsPage {
     pub items: Vec<VaultItem>,
 }
 
-/// `StateEntityFungibleResourceVaultsPageResponse`.
+/// `StateEntityFungibleResourceVaultsPageResponse` and, with its vaults' items,
+/// `StateEntityNonFungibleResourceVaultsPageResponse`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct FungibleVaultsPage {
+pub struct ResourceVaultsPage<T> {
     pub ledger_state: LedgerState,
     pub total_count: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next_cursor: Option<String>,
-    pub items: Vec<VaultItem>,
+    pub items: Vec<T>,
     pub address: String,
     pub resource_address: String,
 }
@@ -107,18 +109,6 @@ pub(crate) enum NonFungibleItem {
     },
 }
 
-/// `StateEntityNonFungibleResourceVaultsPageResponse`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub(crate) struct NonFungibleResourceVaultsPage {
-    pub ledger_state: LedgerState,
-    pub total_count: u64,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub next_cursor: Option<String>,
-    pub items: Vec<NonFungibleVaultItem>,
-    pub address: String,
-    pub resource_address: String,
-}
-
 /// `StateEntityNonFungibleIdsPageResponse`: one vault's ids, newest first.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct NonFungibleIdsPage {
@@ -144,6 +134,9 @@ pub(crate) struct NonFungibleVaultsPage {
 /// count of ids; `items` (the ids, newest first) only with `non_fungible_include_nfids`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct NonFungibleVaultItem {
+    /// The vault `vault_address` names.
+    #[serde(skip)]
+    pub vault: NodeId,
     pub total_count: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next_cursor: Option<String>,

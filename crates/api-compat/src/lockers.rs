@@ -18,7 +18,7 @@ use radix_common::math::{Decimal, I192};
 use radix_common::prelude::NodeId;
 use radixd_index_store::{
     Rows, StoreError, Table, View, decode_locker_entry, decode_locker_vault_key,
-    decode_locker_vault_value, decode_vault_balance,
+    decode_locker_vault_value, decode_vault_balance, locker_vault_key,
 };
 use serde::Serialize;
 use serde_json::Value;
@@ -107,8 +107,18 @@ pub(crate) fn definitions(
     bound: Bound,
     take: usize,
 ) -> Result<Vec<VaultDefinition>, DataError> {
-    let mut out: Vec<VaultDefinition> = store
-        .scan_prefix(Table::LockerVault, pair)?
+    // The greatest (version, place) both allow. A cursor made by hand may name a place no
+    // definition has: below zero, or past any.
+    let top = i64::try_from(version).unwrap_or(i64::MAX);
+    let (last, place) = (top, i64::MAX).min(bound);
+    let from = match (u64::try_from(last), u32::try_from(place)) {
+        (Ok(last), Ok(place)) => locker_vault_key(pair, last, place),
+        (Ok(last), Err(_)) if place > 0 => locker_vault_key(pair, last, u32::MAX),
+        (Ok(last @ 1..), Err(_)) => locker_vault_key(pair, last - 1, u32::MAX),
+        _ => return Ok(Vec::new()),
+    };
+    store
+        .scan_prefix_rev(Table::LockerVault, pair, Some(&from), take)?
         .into_iter()
         .map(|(k, v)| {
             let (_, version, place) = decode_locker_vault_key(&k)?;
@@ -121,15 +131,7 @@ pub(crate) fn definitions(
             })
         })
         .collect::<Option<_>>()
-        .ok_or(DataError::Malformed)?;
-    out.retain(|d| {
-        d.version <= version
-            && (i128::from(d.version), i128::from(d.place))
-                <= (i128::from(bound.0), i128::from(bound.1))
-    });
-    out.sort_by_key(|d| std::cmp::Reverse((d.version, d.place)));
-    out.truncate(take);
-    Ok(out)
+        .ok_or(DataError::Malformed)
 }
 
 /// A vault's balance at `at` and the version it was written at: its current balance when

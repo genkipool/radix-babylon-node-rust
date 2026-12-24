@@ -31,16 +31,25 @@ use crate::http::parse::{parse_at_version, parse_body, parse_level};
 use crate::http::reads::{Answer, Reading, blocking, ok_page, rows_at};
 use crate::metadata::{Lookup, lookup, metadata_page, pre_allocated_page};
 use crate::model::{
-    AncestorIdentities, EntityMetadataCollection, LedgerState, ResourcesCollection,
-    StateEntityDetailsItem, StateEntityDetailsResponse,
+    AncestorIdentities, EntityMetadataCollection, LedgerState, NonFungiblesPage,
+    ResourcesCollection, StateEntityDetailsItem, StateEntityDetailsResponse,
 };
-use crate::non_fungibles::{NonFungiblesRequest, non_fungibles_page};
+use crate::non_fungibles::{
+    NonFungiblesRequest, fill_ids, ids_share, listed_vaults, non_fungibles_page,
+};
 use crate::shapes;
 use crate::vault_details::{VaultDetailsError, vault_details};
 
 mod request;
 use request::{Asked, parse_addresses};
 pub(super) use request::{Keys, opt_in, parse_explicit};
+
+/// An entity of the answer.
+struct Found {
+    node: NodeId,
+    address: String,
+    pre_allocated: bool,
+}
 
 /// The answer's entities: those the ledger holds at `at` in address order, then the
 /// pre-allocated ones not on it in the order asked; each once.
@@ -49,7 +58,7 @@ fn entities(
     enc: &AddressBech32Encoder,
     nodes: &[NodeId],
     at: u64,
-) -> Result<Vec<(NodeId, String, bool)>, Response> {
+) -> Result<Vec<Found>, Response> {
     let mut seen = HashSet::new();
     let mut held = Vec::new();
     let mut pre_allocated = Vec::new();
@@ -60,14 +69,19 @@ fn entities(
         let address = enc
             .encode(node.as_bytes())
             .map_err(|_| internal("an address does not encode"))?;
+        let found = |pre_allocated| Found {
+            node: *node,
+            address,
+            pre_allocated,
+        };
         match lookup(&api.store, node, at) {
-            Ok(Lookup::Exists) => held.push((*node, address, false)),
-            Ok(Lookup::PreAllocated) => pre_allocated.push((*node, address, true)),
+            Ok(Lookup::Exists) => held.push(found(false)),
+            Ok(Lookup::PreAllocated) => pre_allocated.push(found(true)),
             Ok(Lookup::NotFound) => {}
             Err(e) => return Err(unread(e)),
         }
     }
-    held.sort_by(|a, b| a.1.cmp(&b.1));
+    held.sort_by(|a, b| a.address.cmp(&b.address));
     held.extend(pre_allocated);
     Ok(held)
 }
@@ -112,13 +126,61 @@ pub(super) fn to_values<T: serde::Serialize>(items: Vec<T>) -> Result<Vec<Value>
         .collect()
 }
 
-/// The entity's fungible and non-fungible resources at `state`.
+/// Whether the entity's item has the resources it holds: a key-value store's has none, and a
+/// pre-allocated entity's are empty.
+fn has_resources(found: &Found) -> bool {
+    !found.pre_allocated && found.node.entity_type() != Some(EntityType::InternalKeyValueStore)
+}
+
+/// Each entity's non-fungible resources at `state`, `None` for one without (see
+/// [`has_resources`]), and the id entries that may be read of each vault whose ids are asked:
+/// every vault of the answer shares them, so all are listed before any id is read.
+fn non_fungibles(
+    api: &Reading<'_>,
+    enc: &AddressBech32Encoder,
+    found: &[Found],
+    (state, current): (&LedgerState, &LedgerState),
+    asked: &Asked,
+) -> Result<(Vec<Option<NonFungiblesPage>>, Option<usize>), Response> {
+    let ids = asked.per_vault && asked.include_ids;
+    let kind = (EntityType::InternalNonFungibleVault, ids);
+    let mut pages = Vec::with_capacity(found.len());
+    for entity in found {
+        if !has_resources(entity) {
+            pages.push(None);
+            continue;
+        }
+        let rows = rows_at(api, &entity.node, kind, state.state_version, current)?;
+        let request = NonFungiblesRequest {
+            address: &entity.address,
+            per_vault: asked.per_vault,
+            cursor: None,
+        };
+        let page = non_fungibles_page(rows, enc, state.clone(), &request).map_err(unread)?;
+        pages.push(Some(page));
+    }
+    if !asked.include_ids {
+        return Ok((pages, None));
+    }
+    let asked_vaults = found
+        .iter()
+        .filter(|e| e.node.entity_type() == Some(EntityType::InternalNonFungibleVault))
+        .count();
+    let listed = pages.iter_mut().flatten().flat_map(listed_vaults).count();
+    let share = ids_share(asked_vaults + listed);
+    let vaults = pages.iter_mut().flatten().flat_map(listed_vaults);
+    fill_ids(&api.store, vaults, share).map_err(unread)?;
+    Ok((pages, Some(share)))
+}
+
+/// The entity's fungible resources at `state`, and `non_fungibles` with its metadata.
 fn resources(
     api: &Reading<'_>,
     (enc, dec): (&AddressBech32Encoder, &AddressBech32Decoder),
     (node, address): (&NodeId, &str),
     (state, current): (&LedgerState, &LedgerState),
     asked: &Asked,
+    non_fungibles: NonFungiblesPage,
 ) -> Result<(ResourcesCollection, ResourcesCollection), Response> {
     let at = state.state_version;
     let rows = rows_at(
@@ -146,31 +208,13 @@ fn resources(
             at,
         )?,
     };
-    let rows = rows_at(
-        api,
-        node,
-        (
-            EntityType::InternalNonFungibleVault,
-            asked.per_vault && asked.include_ids,
-        ),
-        at,
-        current,
-    )?;
-    let request = NonFungiblesRequest {
-        address,
-        per_vault: asked.per_vault,
-        include_ids: asked.include_ids,
-        cursor: None,
-    };
-    let page =
-        non_fungibles_page(&api.store, rows, enc, state.clone(), &request).map_err(unread)?;
     let non_fungibles = ResourcesCollection {
-        total_count: page.total_count,
-        next_cursor: page.next_cursor,
+        total_count: non_fungibles.total_count,
+        next_cursor: non_fungibles.next_cursor,
         items: with_resource_metadata(
             api,
             (enc, dec),
-            to_values(page.items)?,
+            to_values(non_fungibles.items)?,
             asked.explicit.as_ref(),
             at,
         )?,
@@ -186,16 +230,23 @@ fn empty_collection() -> ResourcesCollection {
     }
 }
 
-/// One entity's item at `state`.
+/// One entity's item at `state`, its non-fungible resources already read (see
+/// [`non_fungibles`]).
 fn item(
     api: &Reading<'_>,
     codec: (&AddressBech32Encoder, &AddressBech32Decoder),
-    (node, address, pre_allocated): (&NodeId, String, bool),
+    found: Found,
     (state, current): (&LedgerState, &LedgerState),
     asked: &Asked,
+    (non_fungibles, ids_share): (Option<NonFungiblesPage>, Option<usize>),
 ) -> Result<StateEntityDetailsItem, Response> {
     let (enc, _) = codec;
     let at = state.state_version;
+    let Found {
+        ref node,
+        address,
+        pre_allocated,
+    } = found;
     let (total_count, items, next_cursor) = if pre_allocated {
         pre_allocated_page(node, enc)
             .ok_or_else(|| internal("the pre-allocated entity's metadata does not encode"))?
@@ -211,15 +262,14 @@ fn item(
         }),
         Some(keys) => Some(explicit_metadata(&api.store, enc, node, keys, at).map_err(unread)?),
     };
-    let (fungibles, non_fungibles) =
-        if node.entity_type() == Some(EntityType::InternalKeyValueStore) {
-            (None, None)
-        } else if pre_allocated {
-            (Some(empty_collection()), Some(empty_collection()))
-        } else {
-            let (f, n) = resources(api, codec, (node, &address), (state, current), asked)?;
-            (Some(f), Some(n))
-        };
+    let (fungibles, non_fungibles) = if let Some(held) = non_fungibles {
+        let (f, n) = resources(api, codec, (node, &address), (state, current), asked, held)?;
+        (Some(f), Some(n))
+    } else if pre_allocated {
+        (Some(empty_collection()), Some(empty_collection()))
+    } else {
+        (None, None)
+    };
     let ancestor_identities = if asked.ancestors && !pre_allocated {
         match ancestors(&api.store, node).map_err(unread)? {
             Some((parent, owner, global)) => {
@@ -246,7 +296,7 @@ fn item(
     } else if node.is_global() {
         entity_details(&api.store, enc, node, at, asked.details).map_err(unread)?
     } else {
-        vault_details(&api.store, enc, node, at, asked.include_ids).map_err(|e| match e {
+        vault_details(&api.store, enc, node, at, ids_share).map_err(|e| match e {
             VaultDetailsError::IdsChanged => not_readable(at),
             VaultDetailsError::Unread(e) => unread(e),
         })?
@@ -289,18 +339,12 @@ pub(super) async fn details(State(api): State<Arc<ApiState>>, body: Bytes) -> An
         let enc = api.encoder();
         let dec = AddressBech32Decoder::new(api.network);
         let found = entities(api, &enc, &nodes, state.state_version)?;
+        let versions = (&state, &current);
+        let (pages, share) = non_fungibles(api, &enc, &found, versions, &asked)?;
         let mut items = Vec::with_capacity(found.len());
-        for (node, address, pre_allocated) in found {
-            match item(
-                api,
-                (&enc, &dec),
-                (&node, address, pre_allocated),
-                (&state, &current),
-                &asked,
-            ) {
-                Ok(item) => items.push(item),
-                Err(refusal) => return Err(refusal),
-            }
+        for (entity, held) in found.into_iter().zip(pages) {
+            let read = (held, share);
+            items.push(item(api, (&enc, &dec), entity, versions, &asked, read)?);
         }
         let page = StateEntityDetailsResponse {
             ledger_state: state,

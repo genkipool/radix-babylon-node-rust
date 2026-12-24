@@ -8,13 +8,14 @@
 //! - a vault's `total_count` is its count of ids, and a `Global` item's `amount` the sum;
 //! - a vault's ids come newest first by when the id first entered that vault (an id that
 //!   left and came back keeps its first place), 100 of them, with a cursor when there are
-//!   more.
+//!   more;
+//! - an answer reads at most [`DEFINITIONS_READ_LIMIT`] id entries, left ones included, shared
+//!   evenly by the vaults it lists the ids of; a vault's page that ends there, full or not,
+//!   has a cursor that goes on.
 //!
 //! Known differences, besides the fungibles page's:
 //! - an index seeded from a node's state counts an id that left a vault and came back from its
-//!   return (see the seed's report);
-//! - the Gateway reads at most 50 000 of a page's id entries, left ones included, before
-//!   stopping; here the walk goes on until a page is full.
+//!   return (see the seed's report).
 
 use radix_common::address::AddressBech32Encoder;
 use radix_common::data::scrypto::scrypto_decode;
@@ -24,11 +25,13 @@ use radix_common::types::NodeId;
 use radixd_index_store::{Rows, Table, View, decode_nf_order_value};
 
 use crate::fungibles::{
-    FungiblesError, PAGE_SIZE, VaultRow, encode, encode_cursor, resource_vaults, resources_page,
+    FungiblesError, PAGE_SIZE, VaultRow, encode, encode_cursor, resource_vaults_page,
+    resources_page,
 };
+use crate::kv::DEFINITIONS_READ_LIMIT;
 use crate::model::{
-    LedgerState, NonFungibleIdsPage, NonFungibleItem, NonFungibleResourceVaultsPage,
-    NonFungibleVaultItem, NonFungibleVaultsPage, NonFungiblesPage,
+    LedgerState, NonFungibleIdsPage, NonFungibleItem, NonFungibleVaultItem, NonFungibleVaultsPage,
+    NonFungiblesPage, ResourceVaultsPage,
 };
 
 /// The request's choices.
@@ -37,18 +40,15 @@ pub(crate) struct NonFungiblesRequest<'a> {
     pub address: &'a str,
     /// `aggregation_level: Vault`.
     pub per_vault: bool,
-    /// `opt_ins.non_fungible_include_nfids` (read only per vault, as the Gateway does).
-    pub include_ids: bool,
     pub cursor: Option<&'a str>,
 }
 
-/// The page from the entity's non-fungible vaults; ids are read from `store`.
+/// The page from the entity's non-fungible vaults, without their ids (see [`fill_ids`]).
 ///
 /// # Errors
 /// [`FungiblesError`]: a bad cursor, an address that does not encode, a count that is not a
-/// whole number of ids, or the store's.
+/// whole number of ids.
 pub(crate) fn non_fungibles_page(
-    store: &View<'_>,
     rows: Vec<VaultRow>,
     enc: &AddressBech32Encoder,
     ledger_state: LedgerState,
@@ -56,7 +56,7 @@ pub(crate) fn non_fungibles_page(
 ) -> Result<NonFungiblesPage, FungiblesError> {
     let (total_count, next_cursor, items) =
         resources_page(rows, request.cursor, |resource, vaults| {
-            item(store, enc, resource, vaults, request)
+            item(enc, resource, vaults, request.per_vault)
         })?;
     Ok(NonFungiblesPage {
         ledger_state,
@@ -68,31 +68,19 @@ pub(crate) fn non_fungibles_page(
 }
 
 /// `POST /state/entity/page/non-fungible-vaults`: the entity's vaults of one resource, newest
-/// first, 100 a page, each with its ids when `include_ids` asks for them.
+/// first, 100 a page, without their ids (see [`fill_ids`]).
 ///
 /// # Errors
 /// As [`non_fungibles_page`].
-pub(crate) fn resource_vaults_page(
-    store: &View<'_>,
+pub(crate) fn non_fungible_vaults_page(
     rows: Vec<VaultRow>,
     enc: &AddressBech32Encoder,
     ledger_state: LedgerState,
-    (owner, resource): (&NodeId, &NodeId),
-    (cursor, include_ids): (Option<&str>, bool),
-) -> Result<NonFungibleResourceVaultsPage, FungiblesError> {
-    let (total_count, page, next_cursor) = resource_vaults(rows, resource, cursor)?;
-    let items = page
-        .iter()
-        .map(|v| vault_item(store, enc, v, include_ids))
-        .collect::<Result<_, _>>()?;
-    Ok(NonFungibleResourceVaultsPage {
-        ledger_state,
-        total_count,
-        next_cursor,
-        items,
-        address: encode(enc, owner)?,
-        resource_address: encode(enc, resource)?,
-    })
+    asked: (&NodeId, &NodeId),
+    cursor: Option<&str>,
+) -> Result<ResourceVaultsPage<NonFungibleVaultItem>, FungiblesError> {
+    let item = |v: &VaultRow| vault_item(enc, v);
+    resource_vaults_page(rows, enc, ledger_state, asked, cursor, item)
 }
 
 /// `POST /state/entity/page/non-fungible-vault/ids`: `limit` of a vault's ids from `cursor`.
@@ -102,7 +90,7 @@ pub(crate) fn resource_vaults_page(
 /// asked). A vault not among them (unknown, or a fungible one) gets an empty page.
 ///
 /// # Errors
-/// As [`non_fungibles_page`].
+/// As [`non_fungibles_page`], or the store's.
 pub(crate) fn ids_page(
     store: &View<'_>,
     rows: &[VaultRow],
@@ -117,7 +105,7 @@ pub(crate) fn ids_page(
     let held = rows.iter().find(|r| r.vault == *vault);
     let (total_count, items, next_cursor) = match held {
         Some(row) => {
-            let (ids, next) = held_ids(store, vault, from, limit)?;
+            let (ids, next) = held_ids(store, vault, from, (limit, ids_share(1)))?;
             (count(row.amount)?, ids, next)
         }
         None => (0, Vec::new(), None),
@@ -140,14 +128,13 @@ fn count(amount: Decimal) -> Result<u64, FungiblesError> {
 }
 
 fn item(
-    store: &View<'_>,
     enc: &AddressBech32Encoder,
     resource: &NodeId,
     vaults: &[VaultRow],
-    request: &NonFungiblesRequest<'_>,
+    per_vault: bool,
 ) -> Result<NonFungibleItem, FungiblesError> {
     let resource_address = encode(enc, resource)?;
-    if !request.per_vault {
+    if !per_vault {
         let mut amount = 0u64;
         for v in vaults {
             amount = amount
@@ -166,7 +153,7 @@ fn item(
     let items = vaults
         .iter()
         .take(PAGE_SIZE)
-        .map(|v| vault_item(store, enc, v, request.include_ids))
+        .map(|v| vault_item(enc, v))
         .collect::<Result<_, _>>()?;
     Ok(NonFungibleItem::Vault {
         resource_address,
@@ -179,31 +166,58 @@ fn item(
 }
 
 fn vault_item(
-    store: &View<'_>,
     enc: &AddressBech32Encoder,
     v: &VaultRow,
-    include_ids: bool,
 ) -> Result<NonFungibleVaultItem, FungiblesError> {
-    let (items, next_cursor) = if include_ids {
-        let (ids, next) = held_ids(store, &v.vault, None, PAGE_SIZE)?;
-        (Some(ids), next)
-    } else {
-        (None, None)
-    };
     Ok(NonFungibleVaultItem {
+        vault: v.vault,
         total_count: count(v.amount)?,
-        next_cursor,
-        items,
+        next_cursor: None,
+        items: None,
         vault_address: encode(enc, &v.vault)?,
         last_updated_at_state_version: v.last_updated,
     })
+}
+
+/// The vaults a page lists one by one: none when it gives one amount per resource.
+pub(crate) fn listed_vaults(
+    page: &mut NonFungiblesPage,
+) -> impl Iterator<Item = &mut NonFungibleVaultItem> {
+    page.items.iter_mut().flat_map(|item| match item {
+        NonFungibleItem::Global { .. } => [].iter_mut(),
+        NonFungibleItem::Vault { vaults, .. } => vaults.items.iter_mut(),
+    })
+}
+
+/// The id entries an answer may read of each of the `vaults` it lists ids of; one at least.
+pub(crate) fn ids_share(vaults: usize) -> usize {
+    (DEFINITIONS_READ_LIMIT / vaults.max(1)).max(1)
+}
+
+/// Gives each vault its first page of ids, reading at most `share` entries of each (see
+/// [`ids_share`]).
+///
+/// # Errors
+/// As [`held_ids`].
+pub(crate) fn fill_ids<'a>(
+    store: &View<'_>,
+    vaults: impl Iterator<Item = &'a mut NonFungibleVaultItem>,
+    share: usize,
+) -> Result<(), FungiblesError> {
+    for item in vaults {
+        let (ids, next) = held_ids(store, &item.vault, None, (PAGE_SIZE, share))?;
+        item.items = Some(ids);
+        item.next_cursor = next;
+    }
+    Ok(())
 }
 
 /// Entries read from the store at a time while looking for held ids.
 const ID_READ: usize = 256;
 
 /// Up to `n` ids the vault holds, newest first from `from` (an `nf_order` key, inclusive),
-/// written as the Gateway writes them, and the cursor of the next one if there is one.
+/// written as the Gateway writes them, and the cursor of the next one if there is one. It stops
+/// at `read_limit` entries, held or not; the cursor is then that of the place below the last.
 ///
 /// # Errors
 /// The store's, or a malformed row.
@@ -211,14 +225,17 @@ pub(crate) fn held_ids(
     store: &View<'_>,
     vault: &NodeId,
     from: Option<Vec<u8>>,
-    n: usize,
+    (n, read_limit): (usize, usize),
 ) -> Result<(Vec<String>, Option<String>), FungiblesError> {
     let prefix = vault.as_bytes();
     let mut ids = Vec::new();
     let mut start = from;
+    let mut left = read_limit;
     loop {
-        let rows = store.scan_prefix_rev(Table::NfOrder, prefix, start.as_deref(), ID_READ)?;
+        let piece = left.min(ID_READ);
+        let rows = store.scan_prefix_rev(Table::NfOrder, prefix, start.as_deref(), piece)?;
         let read = rows.len();
+        left -= read;
         for (key, value) in rows {
             let bad = || FungiblesError::BadRow(hex::encode(&key));
             let (held, id) = decode_nf_order_value(&value).ok_or_else(bad)?;
@@ -234,9 +251,13 @@ pub(crate) fn held_ids(
             start = Some(key);
         }
         // Go on below the last key read (the scan's start is inclusive); a full read read one.
-        let more = read == ID_READ && start.as_mut().is_some_and(|last| step_back(last));
+        let more = read == piece && start.as_mut().is_some_and(|last| step_back(last));
         if !more {
             return Ok((ids, None));
+        }
+        if left == 0 {
+            let place = start.as_deref().and_then(|key| key.get(prefix.len()..));
+            return Ok((ids, place.map(crate::paging::cursor_text)));
         }
     }
 }

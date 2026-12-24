@@ -143,6 +143,22 @@ fn entries_touches_definitions_and_balances() {
         order(definitions(&store.view(), &key, 99, (-1, 0), 10).unwrap()),
         vec![]
     );
+    // Bounds no page gives: a place below zero, past any, and a version above the one asked.
+    for (bound, expected) in [
+        ((20, -1), vec![(10, 0)]),
+        ((0, -1), vec![]),
+        ((10, i64::MAX), vec![(10, 0)]),
+        ((99, 0), vec![(10, 0)]),
+    ] {
+        let found = definitions(
+            &store.view(),
+            &key,
+            if bound.0 == 99 { 15 } else { 99 },
+            bound,
+            10,
+        );
+        assert_eq!(order(found.unwrap()), expected, "{bound:?}");
+    }
     assert_eq!(
         definitions(&store.view(), &key, 99, open, 2).unwrap().len(),
         2

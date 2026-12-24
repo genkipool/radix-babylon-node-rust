@@ -16,8 +16,8 @@ use radix_common::types::{EntityType, NodeId};
 use radixd_index_store::{Batch, Store, Table, nf_order_key, nf_order_value};
 
 use super::{
-    NonFungiblesRequest, held_ids, id_cursor_key, ids_page, non_fungibles_page,
-    resource_vaults_page,
+    NonFungiblesRequest, fill_ids, held_ids, id_cursor_key, ids_page, ids_share, listed_vaults,
+    non_fungible_vaults_page, non_fungibles_page,
 };
 use crate::fungibles::VaultRow;
 use crate::model::{LedgerState, NonFungibleItem};
@@ -111,8 +111,7 @@ fn rebuild_and_compare(network: &NetworkDefinition, record: &serde_json::Value) 
             put_ids(&store, &vault, &ids);
         }
     }
-    let ours = non_fungibles_page(
-        &store.view(),
+    let mut ours = non_fungibles_page(
         rows,
         &AddressBech32Encoder::new(network),
         serde_json::from_value::<LedgerStateIn>(response["ledger_state"].clone())
@@ -121,11 +120,13 @@ fn rebuild_and_compare(network: &NetworkDefinition, record: &serde_json::Value) 
         &NonFungiblesRequest {
             address: request["address"].as_str().unwrap(),
             per_vault: request["aggregation_level"] == "Vault",
-            include_ids: request["opt_ins"]["non_fungible_include_nfids"] == true,
             cursor: None,
         },
     )
     .unwrap();
+    if request["opt_ins"]["non_fungible_include_nfids"] == true {
+        fill_ids(&store.view(), listed_vaults(&mut ours), 50_000).unwrap();
+    }
     assert_eq!(&serde_json::to_value(&ours).unwrap(), response);
     true
 }
@@ -210,18 +211,17 @@ fn rebuild_vaults(network: &NetworkDefinition, record: &serde_json::Value) -> bo
             put_answer_ids(&store, &vault, ids);
         }
     }
-    let ours = resource_vaults_page(
-        &store.view(),
+    let mut ours = non_fungible_vaults_page(
         rows,
         &AddressBech32Encoder::new(network),
         ledger_state_of(response),
         (&node_of(network, &response["address"]), &resource),
-        (
-            None,
-            request["opt_ins"]["non_fungible_include_nfids"] == true,
-        ),
+        None,
     )
     .unwrap();
+    if request["opt_ins"]["non_fungible_include_nfids"] == true {
+        fill_ids(&store.view(), ours.items.iter_mut(), 50_000).unwrap();
+    }
     assert_eq!(&serde_json::to_value(&ours).unwrap(), response);
     true
 }

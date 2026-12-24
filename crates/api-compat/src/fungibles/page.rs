@@ -130,17 +130,30 @@ pub fn vaults_page_from_rows(
     ledger_state: LedgerState,
     (owner, resource): (&NodeId, &NodeId),
     cursor: Option<&str>,
-) -> Result<FungibleVaultsPage, FungiblesError> {
-    let (total_count, page, next_cursor) = resource_vaults(rows, resource, cursor)?;
-    let items = page
-        .iter()
-        .map(|v| vault_item(enc, v))
-        .collect::<Result<_, _>>()?;
-    Ok(FungibleVaultsPage {
+) -> Result<ResourceVaultsPage<VaultItem>, FungiblesError> {
+    let item = |v: &VaultRow| vault_item(enc, v);
+    resource_vaults_page(rows, enc, ledger_state, (owner, resource), cursor, item)
+}
+
+/// A page of the entity's vaults of one resource, each written by `item` (see
+/// [`vaults_page_from_rows`]).
+///
+/// # Errors
+/// [`FungiblesError::Encode`], or `item`'s.
+pub(crate) fn resource_vaults_page<T>(
+    rows: Vec<VaultRow>,
+    enc: &AddressBech32Encoder,
+    ledger_state: LedgerState,
+    (owner, resource): (&NodeId, &NodeId),
+    cursor: Option<&str>,
+    item: impl Fn(&VaultRow) -> Result<T, FungiblesError>,
+) -> Result<ResourceVaultsPage<T>, FungiblesError> {
+    let (total_count, page, next_cursor) = resource_vaults(rows, resource, cursor);
+    Ok(ResourceVaultsPage {
         ledger_state,
         total_count,
         next_cursor,
-        items,
+        items: page.iter().map(item).collect::<Result<_, _>>()?,
         address: encode(enc, owner)?,
         resource_address: encode(enc, resource)?,
     })
@@ -148,11 +161,11 @@ pub fn vaults_page_from_rows(
 
 /// One resource's vaults among `rows`, newest first: their count, the page from `cursor` and
 /// the next page's cursor.
-pub(crate) fn resource_vaults(
+fn resource_vaults(
     rows: Vec<VaultRow>,
     resource: &NodeId,
     cursor: Option<&str>,
-) -> Result<(u64, Vec<VaultRow>, Option<String>), FungiblesError> {
+) -> (u64, Vec<VaultRow>, Option<String>) {
     let mut vaults: Vec<VaultRow> = rows
         .into_iter()
         .filter(|r| r.resource == *resource)
@@ -170,7 +183,7 @@ pub(crate) fn resource_vaults(
         .get(PAGE_SIZE)
         .map(|v| encode_cursor(&(v.created, v.vault)));
     page.truncate(PAGE_SIZE);
-    Ok((total_count, page, next_cursor))
+    (total_count, page, next_cursor)
 }
 
 fn vault_item(enc: &AddressBech32Encoder, v: &VaultRow) -> Result<VaultItem, FungiblesError> {
