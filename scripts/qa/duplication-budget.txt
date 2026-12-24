@@ -1,11 +1,11 @@
-# function names allowed in more than one crate (may only shrink). Each is a different job under the
-# same short name, checked by reading both definitions; a real copy moves into one crate instead.
-count
-encode
-entity_rows
-id_type
-minted_ids
-read
-status
-unit
-walk
+# name<TAB>why: function names allowed in more than one crate. Each is a different job under the same
+# short name, checked by reading both definitions; a real copy moves into one crate instead. A name
+# only one crate defines fails.
+count	a vault's count of ids from its amount (api-compat); a length as u64 (cli)
+encode	an address in bech32 (api-compat); an answer line of the admin socket (admin-core)
+entity_rows	an entity's vaults read from the index (api-compat); the rows a seed writes for an entity (state-seed)
+id_type	a resource's id type read from the index (api-compat); decoded from a substate (ingest)
+minted_ids	the route that pages them (api-compat); those a receipt mints (ingest)
+read	a request body checked as the Gateway does (api-compat); a test data file (testdata)
+status	the Gateway's status route (api-compat); the `status` command (cli)
+unit	a UTF-16 unit as text (api-compat); a systemd unit file (cli)

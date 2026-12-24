@@ -16,7 +16,7 @@ MCP server.
 |---|---|---|---|
 | `radixd.toml` | the operator (or whoever can write the config directory) | parsed by `toml`, unknown keys and values refused, schema version checked; values never reach a shell; nothing executed | fuzz (`config/src/fuzz_tests.rs`) |
 | `RADIXD_<SECTION>__<KEY>` environment | the operator, systemd, containers | only known keys accepted; errors name the variable, never its value | unit |
-| command line | the local user | fixed command set; unknown commands exit 64 (`EX_USAGE`); actions that open APIs to the network or replace data need `--yes` | unit, integration |
+| command line | the local user | fixed command set; unknown commands exit 64 (`EX_USAGE`); `init`, `snapshot fetch`, `systemd unit` and `export` refuse an unknown or repeated flag; actions that open APIs to the network or replace data need `--yes` | unit, integration |
 | admin socket `radix/admin/1` | local processes that can open the socket | owner-only socket, caller identified by the kernel, bounded per client, every action audited first: [details](#admin-socket) | fuzz (`admin-core/src/fuzz_tests.rs`), unit, integration (`tests/actions.rs`) |
 | MCP on stdio | the AI agent the operator started | lines capped at 64 KiB, arguments at 1 KiB; read tools return counts and summaries only (no peer addresses); action tools only *ask* the admin socket (`config_set` is offered only where radixd can write `radixd.toml`), so the service applies the same tiers and audit as for `node restart\|stop\|start` | fuzz (`mcp/src/fuzz_tests.rs`), official MCP inspector |
 | metrics listener (TCP) | local processes (loopback), and web pages through the browser | loopback only, bounded per connection, `Host` checked: [details](#metrics-listener) | unit, slow-client and connection-cap tests (`cli/src/metrics_server.rs`) |
@@ -145,11 +145,13 @@ F3 adds a prototype of the F4 history export, run by hand.
 
 ## Fuzzing
 
-The attacker-controlled parsers are fuzzed by deterministic mutation tests that run in every QA pass
-on the pinned stable toolchain: valid inputs mutated byte by byte (inserted JSON structure, path
-steps, odd numbers, non-ASCII), 20,000 cases per parser by default and more with
-`RADIXD_FUZZ_CASES`, each checking that nothing panics and that whatever is accepted keeps its
-promise. They share one seeded generator (`radixd_testdata::fuzz`), so a failing input comes back
+The attacker-controlled parsers are fuzzed by deterministic mutation tests, in every QA pass and on
+the pinned stable toolchain. Valid inputs are mutated byte by byte: inserted JSON structure, path
+steps, odd numbers, non-ASCII. Each parser gets 20,000 cases by default. Each case checks that
+nothing panics and that whatever is accepted keeps its promise. `RADIXD_FUZZ_CASES` raises the
+number when you run `cargo test` directly; `scripts/qa/all.sh` clears it.
+
+They share one seeded generator (`radixd_testdata::fuzz`), so a failing input comes back
 on the next run. Covered in F1: `radixd.toml` and its overrides, the MCP JSON-RPC handler, the admin request
 line, the snapshot manifest and archive listing, the Core API tip and the release JSON. F2 adds the
 N10a pages (`ledger-source`), the receipts and the substates and events inside them (`ingest`), and
@@ -158,11 +160,16 @@ adds the `export` manifest and segments (`history-export`); its pages go through
 
 Coverage-guided `cargo-fuzz` (libFuzzer) needs a nightly toolchain and is not hermetic, so it is
 not a gate of every QA pass. It runs beside the mutation tests for the parsers of larger, binary
-input, where deterministic mutation reaches less of the input space: `fuzz/` holds three
-libFuzzer targets, run monthly in CI for 10 min each and by hand with `scripts/qa/fuzz.sh`:
-`receipt` (a receipt's or identifiers' SBOR, then every fact `ingest` takes out of it and every
-byte decoder on each substate it writes), `substate` (one substate's bytes straight into those
-decoders) and `page` (a `/stream/ledger-transactions` page). Each corpus is seeded from the real
+input, where deterministic mutation reaches less of the input space. `fuzz/` holds three libFuzzer
+targets, run monthly in CI ([run length](../CI-BUDGET.md#done)) and by hand with
+`scripts/qa/fuzz.sh`:
+
+- `receipt`: a receipt's or identifiers' SBOR, then every fact `ingest` takes out of it and every
+  byte decoder on each substate it writes.
+- `substate`: one substate's bytes straight into those decoders.
+- `page`: a `/stream/ledger-transactions` page.
+
+Each corpus is seeded from the real
 mainnet pages in `testdata/mainnet` (18 pages, 7,329 transactions: 21,987 receipts, identifiers and
 transactions).
 First run (2026-12-17, 60 s each): 270,000 receipts, 4 million substates and 2,900 pages, no

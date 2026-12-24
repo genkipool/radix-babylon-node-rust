@@ -23,11 +23,11 @@ Una fase solo se cierra con la QA completa (`scripts/qa/all.sh`) en verde .
 |---|---|---|
 | F0 | Mediciones de partida de nodos reales, grabaciones de respuestas del Gateway, andamiaje | ✅ |
 | F1 | `radixd` como binario único que instala, configura y supervisa un nodo Java más ligero, con la memoria controlada | ✅ código terminado; 🔄 pruebas de resistencia de 7 días |
-| F2 | Ingesta y el índice: leer y verificar el *stream* del ledger, derivar saldos, vaults y NFT, sembrar el índice desde el estado de un nodo | ✅ (etiqueta `f2-closed`) |
+| F2 | Ingesta y el índice: leer y verificar el *stream* del ledger, derivar saldos, bóvedas y NFT, sembrar el índice desde el estado de un nodo | ✅ (etiqueta `f2-closed`) |
 | F3 | API compatible con el Gateway (las apps funcionan cambiando solo la URL), envío de transacciones, modo público con límites por cliente | 🔄 |
 | F4 | Exportación del historial a Parquet con índices, subida automática al almacenamiento que elija cada operador y una API sobre ella | ⏳ |
 | F5 | iroh: acceso sin certificados ni puertos abiertos, distribución P2P de segmentos del historial, relés propios, aprobación de las acciones peligrosas del nodo en la Radix Wallet del operador | ⏳ |
-| F6 | Clientes (wallets, conector, dApp toolkit, web `radix-community`) que ya no necesitan una URL central | ⏳ |
+| F6 | Clientes (billeteras, conector, dApp toolkit, web `radix-community`) que ya no necesitan una URL central | ⏳ |
 | F7 | Lecturas nativas en el nodo, indexador opcional y retirada del Gateway | ⏳ |
 
 ### Bloque B: el nodo en Rust

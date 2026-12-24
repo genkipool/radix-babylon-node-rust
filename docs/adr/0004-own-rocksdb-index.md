@@ -28,6 +28,8 @@ stretch behind the cursor is skipped.
 ## Consequences
 
 - Nothing to install beside radixd, and a crash never leaves half a batch.
+- Writes go on while requests are read, so a request reads one RocksDB snapshot (`Store::view`);
+  the readers of `api-compat` take only that view, never the store.
 - There is no query language: each new route needs its key layout, so a table is added in the
   phase whose routes use it, with its seed and its comparison against the Gateway.
 - Its costs are capped in code: 256 MiB for the write buffers of all tables together, 512 MiB
@@ -36,6 +38,7 @@ stretch behind the cursor is skipped.
 
 ## How it is checked
 
-`index-store/src/store_tests.rs` (`replaying_a_stretch_changes_nothing` and the batch tests).
+`index-store/src/store_tests.rs` (`replaying_a_stretch_changes_nothing` and the batch tests), and
+`api-compat/src/http/tests/while_following.rs` for requests read while versions are committed.
 The API's answers are compared with answers recorded from the mainnet Gateway
 (`scripts/qa/real-data-tests.sh`).

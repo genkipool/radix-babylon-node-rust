@@ -28,6 +28,8 @@ así que repetir un tramo deja las tablas idénticas, y un tramo por detrás del
 ## Consecuencias
 
 - Nada que instalar junto a radixd, y una caída nunca deja medio lote.
+- Se sigue escribiendo mientras se leen peticiones, así que cada petición lee un *snapshot* de
+  RocksDB (`Store::view`); los lectores de `api-compat` solo aceptan esa vista, nunca el almacén.
 - No hay lenguaje de consultas: cada ruta nueva necesita su orden de claves, así que una tabla
   se añade en la fase cuyas rutas la usan, con su siembra y su comparación con el Gateway.
 - Sus costes tienen tope en el código: 256 MiB para los búferes de escritura de todas las
@@ -37,5 +39,6 @@ así que repetir un tramo deja las tablas idénticas, y un tramo por detrás del
 ## Cómo se comprueba
 
 `index-store/src/store_tests.rs` (`replaying_a_stretch_changes_nothing` y las pruebas de
-lotes). Las respuestas de la API se comparan con respuestas grabadas del Gateway de mainnet
+lotes), y `api-compat/src/http/tests/while_following.rs` para peticiones leídas mientras se
+confirman versiones. Las respuestas de la API se comparan con respuestas grabadas del Gateway de mainnet
 (`scripts/qa/real-data-tests.sh`).

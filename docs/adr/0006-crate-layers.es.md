@@ -6,7 +6,7 @@
 
 ## Contexto
 
-El workspace tiene 16 crates y crecerá en el Bloque B. Sin una regla, cualquier crate puede
+El workspace tiene muchos crates y crecerá en el Bloque B. Sin una regla, cualquier crate puede
 acabar dependiendo de cualquier otro: un cambio llega entonces a sitios que nadie espera,
 aparecen ciclos, y el código que decide (¿es válida esta página?, ¿qué filas cambia este
 recibo?) se mezcla con el que lee discos y sockets, donde solo se puede probar despacio.

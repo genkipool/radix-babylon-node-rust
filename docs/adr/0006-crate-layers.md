@@ -6,7 +6,7 @@
 
 ## Context
 
-The workspace has 16 crates and will grow through Block B. Without a rule, any crate can come to
+The workspace has many crates and will grow through Block B. Without a rule, any crate can come to
 depend on any other: a change then reaches places nobody expects, cycles appear, and code that
 decides (is this page valid? which rows does this receipt change?) ends up mixed with code that
 reads disks and sockets, where it can only be tested slowly.

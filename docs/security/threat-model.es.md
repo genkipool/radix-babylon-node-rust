@@ -16,7 +16,7 @@ operación, un socket de administración y un servidor MCP.
 |---|---|---|---|
 | `radixd.toml` | el operador (o quien pueda escribir en el directorio de configuración) | analizado con `toml`, claves y valores desconocidos rechazados, versión de esquema comprobada; los valores nunca llegan a una shell ni ejecutan nada | fuzz (`config/src/fuzz_tests.rs`) |
 | entorno `RADIXD_<SECCIÓN>__<CLAVE>` | el operador, systemd, contenedores | solo se aceptan claves conocidas; los errores nombran la variable, nunca su valor | unitarias |
-| línea de comandos | el usuario local | conjunto fijo de órdenes; órdenes desconocidas salen con código 64 (`EX_USAGE`); las acciones que abren APIs a la red o sustituyen datos piden `--yes` | unitarias, integración |
+| línea de comandos | el usuario local | conjunto fijo de órdenes; órdenes desconocidas salen con código 64 (`EX_USAGE`); `init`, `snapshot fetch`, `systemd unit` y `export` rechazan una opción desconocida o repetida; las acciones que abren APIs a la red o sustituyen datos piden `--yes` | unitarias, integración |
 | socket de administración `radix/admin/1` | procesos locales que puedan abrir el socket | socket solo del dueño, llamante identificado por el kernel, límites por cliente, toda acción auditada antes: [detalle](#socket-de-administración) | fuzz (`admin-core/src/fuzz_tests.rs`), unitarias, integración (`tests/actions.rs`) |
 | MCP por stdio | el agente de IA lanzado por el operador | líneas limitadas a 64 KiB y argumentos a 1 KiB; las herramientas de lectura devuelven solo conteos y resúmenes (sin direcciones de pares); las herramientas de acción solo *piden* al socket de administración (`config_set` solo se ofrece donde `radixd` puede escribir `radixd.toml`), de modo que el servicio aplica los mismos niveles y auditoría que para `node restart\|stop\|start` | fuzz (`mcp/src/fuzz_tests.rs`), inspector oficial de MCP |
 | escucha de métricas (TCP) | procesos locales (loopback) y páginas web a través del navegador | solo loopback, límites por conexión, `Host` comprobado: [detalle](#escucha-de-métricas) | unitarias, pruebas de cliente lento y de tope de conexiones (`cli/src/metrics_server.rs`) |
@@ -31,7 +31,7 @@ operación, un socket de administración y un servidor MCP.
 
 No expuesto en F1: sin escucha en interfaces públicas por defecto, sin MCP remoto, sin iroh. Las
 acciones peligrosas (acortar historial, claves, binarios, HTTP público) solo se ofrecen a root en
-la CLI local hasta que exista aprobación con wallet (prevista para F5).
+la CLI local hasta que exista aprobación con billetera (prevista para F5).
 
 ### Socket de administración
 
@@ -153,15 +153,17 @@ F3 añade un prototipo de la exportación del historial de F4, que se lanza a ma
 | Entrada | Quién la controla | Tratamiento | Pruebas |
 |---|---|---|---|
 | `export run\|verify` (prototipo): páginas N10a de `--core-api` | quien responda en esa URL | cuerpo limitado a 2 GiB, 120 s por petición; cada página pasa las comprobaciones de `ledger-source` (empieza donde se pidió, sin huecos, bajo el tope anunciado, siguiente página exactamente cuando queda alguna, base64), pero aún no se decodifica ni se comprueba con las pruebas firmadas (F4); una página rechazada detiene la ejecución y no se escribe nada de ella | mutación de páginas y unitarias (`ledger-source`), fuzz de manifiestos y segmentos (`history-export/src/fuzz_tests.rs`), unitarias |
-| `export run\|verify`: `manifest.json` y segmentos en `--out` | quien pueda escribir en ese directorio (el operador) | manifest analizado con `serde_json`, segmentos añadidos solo en orden; `verify` lee un segmento solo cuando su tamaño y su SHA-256 coinciden con el manifest, porque el lector parquet entra en pánico con algunos ficheros dañados (parquet 60.2), así que un directorio hostil queda fuera del alcance hasta F4 | fuzz (manifests mutados; segmentos mutados avisados como cambiados), unitarias |
+| `export run\|verify`: `manifest.json` y segmentos en `--out` | quien pueda escribir en ese directorio (el operador) | manifiesto analizado con `serde_json`, segmentos añadidos solo en orden; `verify` lee un segmento solo cuando su tamaño y su SHA-256 coinciden con el manifiesto, porque el lector parquet entra en pánico con algunos ficheros dañados (parquet 60.2), así que un directorio hostil queda fuera del alcance hasta F4 | fuzz (manifiestos mutados; segmentos mutados avisados como cambiados), unitarias |
 
 ## Fuzzing
 
-Los analizadores controlados por un atacante se someten a pruebas deterministas de mutación que
-corren en cada pasada de QA con la toolchain estable fijada: entradas válidas mutadas byte a byte
-(estructura JSON insertada, pasos de ruta, números extremos, no ASCII), 20 000 casos por analizador
-por defecto y más con `RADIXD_FUZZ_CASES`, comprobando que nada entra en pánico y que todo lo
-aceptado cumple sus invariantes. Comparten un único generador con semilla fija
+Los analizadores controlados por un atacante se someten a pruebas deterministas de mutación en cada
+pasada de QA, con la toolchain estable fijada. Las entradas válidas se mutan byte a byte: estructura
+JSON insertada, pasos de ruta, números extremos, no ASCII. Cada analizador recibe 20 000 casos por
+defecto. Cada caso comprueba que nada entra en pánico y que todo lo aceptado cumple sus invariantes.
+`RADIXD_FUZZ_CASES` sube el número al lanzar `cargo test` directamente; `scripts/qa/all.sh` la borra.
+
+Comparten un único generador con semilla fija
 (`radixd_testdata::fuzz`), así que una entrada que falla vuelve a salir en la siguiente pasada. Cubierto en F1: `radixd.toml` y sus sobrescrituras, el manejador
 JSON-RPC de MCP, la línea de petición del socket de administración, el manifiesto y listado de
 archivos de snapshot, la punta de la Core API y el JSON de *releases*. F2 añade las páginas N10a
@@ -173,11 +175,15 @@ F3 añade el manifiesto y los segmentos de `export` (`history-export`); sus pág
 `cargo-fuzz` guiado por cobertura (libFuzzer) necesita una toolchain nightly y no es hermético, por
 lo que no es puerta de cada pasada de QA. Corre junto a las pruebas de mutación para los
 analizadores de entradas binarias más grandes, donde la mutación determinista cubre menos del
-espacio de entrada: `fuzz/` tiene tres objetivos de libFuzzer, que corren cada mes en CI 10 min cada
-uno y a mano con `scripts/qa/fuzz.sh`: `receipt` (el SBOR de un recibo o de sus identificadores, y
-luego cada dato que `ingest` saca de él y cada decodificador de bytes sobre cada *substate* que
-escribe), `substate` (los bytes de un *substate* directamente a esos decodificadores) y `page` (una
-página de `/stream/ledger-transactions`). Cada corpus empieza con las páginas reales de mainnet de
+espacio de entrada. `fuzz/` tiene tres objetivos de libFuzzer, que corren cada mes en CI
+([duración](../CI-BUDGET.es.md#hecho)) y a mano con `scripts/qa/fuzz.sh`:
+
+- `receipt`: el SBOR de un recibo o de sus identificadores, y luego cada dato que `ingest` saca de
+  él y cada decodificador de bytes sobre cada *substate* que escribe.
+- `substate`: los bytes de un *substate* directamente a esos decodificadores.
+- `page`: una página de `/stream/ledger-transactions`.
+
+Cada corpus empieza con las páginas reales de mainnet de
 `testdata/mainnet` (18 páginas, 7329 transacciones: 21 987 recibos, identificadores y
 transacciones). Primera pasada (2026-12-17, 60 s cada uno): 270 000 recibos, 4 millones de
 *substates* y 2900 páginas, sin hallazgos; un `panic!` puesto a propósito en `fungible_vault_amount`

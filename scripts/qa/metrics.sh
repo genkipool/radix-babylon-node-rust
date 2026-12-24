@@ -17,13 +17,20 @@ sources=$(find crates/*/src -name '*.rs' -not -name 'tests.rs' -not -name '*_tes
 dupes=$(xargs grep -hE '^(pub(\([a-z]+\))? )?(const )?(async )?fn [a-z_0-9]+' <<<"$sources" | grep -vE ';\s*$' \
     | grep -oE 'fn [a-z_0-9]+' \
     | sed -E 's/.*fn //' | grep -vE '^(main|run|new|default|fmt|from|drop|clone|next|as_str|code|tag|source|ok|fail)$' | sort | uniq -d)
+ALLOWED=scripts/qa/duplication-budget.txt
+shared=
 while read -r name; do
     [ -z "$name" ] && continue
     crates=$(xargs grep -HE "^(pub(\\([a-z]+\\))? )?(const )?(async )?fn $name\b" <<<"$sources" | grep -vE ';\s*$' | cut -d: -f1 | cut -d/ -f2 | sort -u | wc -l)
-    if [ "$crates" -gt 1 ] && ! grep -qxF "$name" scripts/qa/duplication-budget.txt 2>/dev/null; then
+    [ "$crates" -gt 1 ] || continue
+    shared+="$name"$'\n'
+    if ! awk -F'\t' -v n="$name" '$1 == n && $2 != "" {found = 1} END {exit !found}' "$ALLOWED"; then
         echo "  $name defined in $crates crates" >&2; fail=1
     fi
 done <<<"$dupes"
+while IFS=$'\t' read -r name _; do
+    grep -qxF "$name" <<<"$shared" || { echo "  $name is in $ALLOWED but only one crate defines it" >&2; fail=1; }
+done < <(grep -vE '^(#|$)' "$ALLOWED")
 echo "== comments in English =="
 # Rust and shell comments, and the comments of every message catalog (a translated catalog
 # still keeps its notes in English for whoever edits it).
