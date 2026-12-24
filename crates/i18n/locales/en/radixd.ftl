@@ -324,11 +324,15 @@ snapshot-other-network = That snapshot is for { $value }, not for this node's ne
 snapshot-needs-sha256 = { $value } has no manifest: give its sha256 with --sha256=HEX, from whoever publishes it. Nothing was changed.
 snapshot-download-failed = Downloading { $value } failed. Nothing was changed.
 snapshot-fetched = { $path } is verified. To put it in place of the database in { $ledger }, repeat with --yes: the node stops while it is unpacked, and its address_book and consensus_safety_store stay as they are.
-snapshot-install-failed = Unpacking the snapshot failed; the previous database was put back. Nothing else was changed.
+snapshot-install-failed = { $reason } The previous database was put back. Nothing else was changed.
 snapshot-installed = The snapshot is in place and the node answers. The previous database stays in { $old }: remove it when you no longer need it.
 snapshot-installed-stopped = The snapshot is in place; the node was stopped and stays stopped (start it with radix-cli systemd start). The previous database stays in { $old }.
 snapshot-rolled-back = The node did not come back healthy on the snapshot, so the previous database is back. The snapshot stays in { $failed }. What the start said: { $reason }
-snapshot-rollback-failed = The node did not come back healthy on the snapshot, and putting the previous database back failed. By hand: stop the node, move { $failed } away and { $old } to state_manager, and start it. What the start said: { $reason }
+snapshot-rollback-failed = { $reason } Putting the previous database back failed, so the node was not started again. By hand: stop the node, move { $state } away if it is there, move { $old } to { $state }, and start the node.
+snapshot-unpack-failed = Unpacking the snapshot failed.
+snapshot-not-stopped = The node could not be stopped, so its database was not touched. Nothing was changed. What the stop said: { $reason }
+snapshot-not-moved = { $state } could not be moved aside (is it a mount point?), so it was left where it is. Nothing was changed.
+snapshot-back-not-started = The snapshot was not kept and the previous database is in { $state }, but the node did not start again on it. What the start said: { $reason }
 keystore-prompt = Keystore password of the radixd node:
 init-ask-password = The keystore password is typed at each start, never kept: radix-cli systemd start asks for it here; after a reboot, answer with sudo systemd-tty-ask-password-agent. The first start makes the key with the password typed then, so type it carefully.
 systemd-no-password = The service { $unit } did not ask for the keystore password within a minute, or the answer was not given. Look at journalctl -u { $unit } -n 50.

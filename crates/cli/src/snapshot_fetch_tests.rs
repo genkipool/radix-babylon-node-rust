@@ -95,33 +95,130 @@ fn a_node_that_was_stopped_stays_stopped() {
     );
 }
 
-#[test]
-fn a_failed_unpack_puts_the_old_database_back() {
+/// What was done to the database and the service from the stop on, with `steps` failing, each on
+/// the given run, and what was said.
+fn swap_with(steps: &[(&str, usize)]) -> (Vec<String>, Outcome) {
     let h = fetching();
-    h.commands
-        .borrow_mut()
-        .insert(bash(UNPACK, &[FILE, "zstd", LEDGER]), FAILS.into());
+    for (step, run) in steps {
+        h.fails_at.borrow_mut().insert(((*step).to_owned(), *run));
+    }
     let out = run(&h, &[&format!("--from={URL}"), "--yes"]);
-    assert_eq!(out.code, exit::CRITICAL);
     let ran = h.ran.borrow();
-    assert!(ran.contains(&format!("rm -rf {STATE}")));
-    assert!(ran.contains(&format!("mv -T {STATE}.before-snapshot-1000 {STATE}")));
-    assert_eq!(
-        ran.last().map(String::as_str),
-        Some("systemctl enable --now radixd")
-    );
+    let from = ran.iter().position(|r| r == STOP).unwrap();
+    let kept = ["systemctl", "mv", "rm", "bash", "chown"];
+    let done = ran[from..]
+        .iter()
+        .filter(|r| kept.iter().any(|k| r.starts_with(k)) && !r.contains("daemon-reload"))
+        .cloned()
+        .collect();
+    (done, out)
+}
+
+const STOP: &str = "systemctl stop radixd";
+const START: &str = "systemctl enable --now radixd";
+
+/// The commands of a swap: aside, unpack, chown, remove, back, and away once it was in place.
+fn steps() -> [String; 6] {
+    [
+        format!("mv -T {STATE} {STATE}.before-snapshot-1000"),
+        bash(UNPACK, &[FILE, "zstd", LEDGER]),
+        format!("chown -R radixd:radixd {STATE}"),
+        format!("rm -rf {STATE}"),
+        format!("mv -T {STATE}.before-snapshot-1000 {STATE}"),
+        format!("mv -T {STATE} {STATE}.failed-snapshot-1000"),
+    ]
 }
 
 #[test]
-fn a_node_that_does_not_come_back_on_the_snapshot_is_reported_with_both_folders() {
+fn a_node_that_cannot_be_stopped_keeps_its_database() {
+    let (done, out) = swap_with(&[(STOP, 1)]);
+    assert_eq!(out.code, exit::CRITICAL);
+    assert_eq!(done, [STOP]);
+    assert!(out.stderr.contains("could not be stopped"), "{out:?}");
+    assert!(out.stderr.contains("Nothing was changed"), "{out:?}");
+    assert!(out.stderr.contains(STOP), "{out:?}");
+}
+
+#[test]
+fn a_database_that_cannot_be_moved_aside_is_left_where_it_is() {
+    let [aside, ..] = steps();
+    let (done, out) = swap_with(&[(&aside, 1)]);
+    assert_eq!(out.code, exit::CRITICAL);
+    assert_eq!(done, [STOP, &aside, START]);
+    assert!(out.stderr.contains("could not be moved aside"), "{out:?}");
+    let (done, out) = swap_with(&[(&aside, 1), (START, 1)]);
+    assert_eq!(done, [STOP, &aside, START]);
+    assert!(out.stderr.contains("did not start again"), "{out:?}");
+    assert!(out.stderr.contains(START), "{out:?}");
+}
+
+#[test]
+fn a_snapshot_that_does_not_unpack_gives_the_old_database_back() {
+    let [aside, unpack, chown, remove, back, _] = steps();
+    let (done, out) = swap_with(&[(&unpack, 1)]);
+    assert_eq!(out.code, exit::CRITICAL);
+    assert_eq!(done, [STOP, &aside, &unpack, &remove, &back, START]);
+    assert!(out.stderr.contains("Unpacking"), "{out:?}");
+    assert!(out.stderr.contains("was put back"), "{out:?}");
+    let (done, out) = swap_with(&[(&chown, 1)]);
+    assert_eq!(done, [STOP, &aside, &unpack, &chown, &remove, &back, START]);
+    assert!(out.stderr.contains("was put back"), "{out:?}");
+}
+
+#[test]
+fn a_way_back_that_fails_never_starts_the_node_nor_says_it_worked() {
+    let [aside, unpack, _, remove, back, away] = steps();
+    let by_hand = |out: &Outcome| {
+        assert_eq!(out.code, exit::CRITICAL);
+        assert!(out.stderr.contains("By hand"), "{out:?}");
+        assert!(out.stderr.contains("before-snapshot-1000"), "{out:?}");
+        assert!(!out.stderr.contains("was put back"), "{out:?}");
+        assert!(!out.stderr.contains("is back"), "{out:?}");
+    };
+    let (done, out) = swap_with(&[(&unpack, 1), (&remove, 1)]);
+    assert_eq!(done, [STOP, &aside, &unpack, &remove]);
+    by_hand(&out);
+    let (done, out) = swap_with(&[(&unpack, 1), (&back, 1)]);
+    assert_eq!(done, [STOP, &aside, &unpack, &remove, &back]);
+    by_hand(&out);
+    for (step, run, last) in [(STOP, 2, STOP), (&away, 1, &away), (&back, 1, &back)] {
+        let (done, out) = swap_with(&[(START, 1), (step, run)]);
+        assert_eq!(done.last().map(String::as_str), Some(last));
+        by_hand(&out);
+        assert!(out.stderr.contains(START), "{out:?}");
+    }
+}
+
+#[test]
+fn a_node_that_does_not_start_on_the_snapshot_goes_back_to_the_old_database() {
+    let [aside, unpack, chown, _, back, away] = steps();
+    let whole = [
+        STOP, &aside, &unpack, &chown, START, STOP, &away, &back, START,
+    ];
+    let (done, out) = swap_with(&[(START, 1)]);
+    assert_eq!(done, whole);
+    assert_eq!(out.code, exit::CRITICAL);
+    assert!(
+        out.stderr.contains("the previous database is back"),
+        "{out:?}"
+    );
+    assert!(out.stderr.contains("failed-snapshot-1000"), "{out:?}");
+    let (done, out) = swap_with(&[(START, 1), (START, 2)]);
+    assert_eq!(done, whole);
+    assert!(out.stderr.contains("did not start again"), "{out:?}");
+}
+
+#[test]
+fn a_node_without_a_database_goes_back_to_none() {
+    let [_, unpack, _, remove, ..] = steps();
     let h = fetching();
-    h.http.borrow_mut().clear();
+    h.modes.borrow_mut().remove(STATE);
+    h.fails_at.borrow_mut().insert((unpack, 1));
     let out = run(&h, &[&format!("--from={URL}"), "--yes"]);
     assert_eq!(out.code, exit::CRITICAL);
-    assert!(out.stderr.contains("failed-snapshot-1000"), "{out:?}");
-    assert!(out.stderr.contains("before-snapshot-1000"), "{out:?}");
     let ran = h.ran.borrow();
-    assert!(ran.contains(&format!("mv -T {STATE} {STATE}.failed-snapshot-1000")));
+    assert!(ran.contains(&remove));
+    assert!(!ran.iter().any(|r| r.starts_with("mv")), "{ran:?}");
 }
 
 #[test]
