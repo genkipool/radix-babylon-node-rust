@@ -81,3 +81,31 @@ fn a_view_keeps_showing_the_rows_and_the_cursor_it_was_taken_at() {
     assert_eq!(read(&store.view()), after);
     assert_eq!(format!("{view:?}"), "View");
 }
+
+/// Each bounded read's edges: it starts at its key, itself included, ends before its end, and
+/// stops at its limit.
+#[test]
+fn bounded_reads_start_at_their_key_and_stop_at_their_end_or_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path(), false).unwrap();
+    let keys = ["a", "b", "c", "d"].map(|k| k.as_bytes().to_vec());
+    let row = |k: &Vec<u8>| (k.clone(), [k, &b"!"[..]].concat());
+    let mut batch = Batch::new(1, 1);
+    for (key, value) in keys.each_ref().map(row) {
+        batch.put(T, key, value);
+    }
+    store.commit(&batch).unwrap();
+
+    let rows = |from: &[u8], limit| store.rows_from(T, from, limit).unwrap();
+    assert_eq!(rows(b"", 9), keys.each_ref().map(row));
+    assert_eq!(rows(b"b", 2), [row(&keys[1]), row(&keys[2])]);
+    assert_eq!(rows(b"b", 0), []);
+    let none: [Vec<u8>; 0] = [];
+    assert_eq!(store.keys_from(T, b"b", 9).unwrap(), keys[1..]);
+    assert_eq!(store.keys_from(T, b"b", 2).unwrap(), keys[1..3]);
+    assert_eq!(store.keys_from(T, b"b", 0).unwrap(), none);
+    assert_eq!(store.keys_before(T, b"c", 9).unwrap(), keys[..2]);
+    assert_eq!(store.keys_before(T, b"c", 1).unwrap(), keys[..1]);
+    assert_eq!(store.keys_between(T, b"b", b"d", 9).unwrap(), keys[1..3]);
+    assert_eq!(store.keys_between(T, b"b", b"b", 9).unwrap(), none);
+}
