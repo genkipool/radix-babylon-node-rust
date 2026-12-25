@@ -52,3 +52,6 @@ fn recorded_transactions_have_the_gateways_classes() {
     );
     assert!(differ.is_empty(), "{}\n{}", differ.len(), differ.join("\n"));
 }
+
+#[path = "manifest_classes/built_tests.rs"]
+mod built;

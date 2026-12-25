@@ -115,14 +115,6 @@ pub(crate) struct Context<'a> {
     top: u64,
 }
 
-impl std::fmt::Debug for Context<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Context")
-            .field("top", &self.top)
-            .finish_non_exhaustive()
-    }
-}
-
 impl<'a> Context<'a> {
     pub(crate) fn new(store: &'a View<'a>, network: &NetworkDefinition, top: u64) -> Self {
         Self {

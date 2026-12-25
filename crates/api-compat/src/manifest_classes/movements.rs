@@ -6,7 +6,7 @@ use super::*;
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Withdrawn {
     pub(super) resource: ManifestResourceAddress,
-    /// `None` when the address is of no resource the manifest tells the kind of.
+    /// See [`is_fungible`].
     pub(super) fungible: Option<bool>,
 }
 
@@ -55,7 +55,7 @@ pub(super) fn movements(
         moved.from.insert(call.address);
         moved.withdrawn.push(Withdrawn {
             resource,
-            fungible: is_fungible(&resource, named),
+            fungible: is_fungible(&resource),
         });
     }
     Some(moved)
@@ -82,20 +82,12 @@ fn account_method(call: &CallMethod) -> Option<AccountBlueprintMethod> {
     }
 }
 
-fn is_fungible(resource: &ManifestResourceAddress, named: &Named) -> Option<bool> {
+/// `None` for a resource whose address the manifest allocates: no class that asks this may
+/// allocate one.
+fn is_fungible(resource: &ManifestResourceAddress) -> Option<bool> {
     match resource {
         ManifestResourceAddress::Static(resource) => Some(resource.is_fungible()),
-        ManifestResourceAddress::Named(address) => {
-            let blueprint = blueprint_of(named, *address)?;
-            if blueprint.package_address != RESOURCE_PACKAGE {
-                return None;
-            }
-            match blueprint.blueprint_name.as_str() {
-                FUNGIBLE_RESOURCE_MANAGER_BLUEPRINT => Some(true),
-                NON_FUNGIBLE_RESOURCE_MANAGER_BLUEPRINT => Some(false),
-                _ => None,
-            }
-        }
+        ManifestResourceAddress::Named(_) => None,
     }
 }
 
