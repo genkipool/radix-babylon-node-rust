@@ -74,6 +74,7 @@ fn with_mainnet_server(store: Store, client: impl FnOnce(&str) + Send + 'static)
             max_lag: None,
             now_ms: || 0,
             node_tip: None,
+            node: None,
         }));
         let server = tokio::spawn(async move { axum::serve(listener, app).await });
         tokio::task::spawn_blocking(move || client(&base))

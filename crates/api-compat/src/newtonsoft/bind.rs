@@ -9,7 +9,7 @@ mod create;
 mod populate;
 mod subtypes;
 
-pub(crate) use subtypes::BASE_MARK;
+pub(crate) use subtypes::{BASE_MARK, Family, Names};
 
 /// A property's .NET type, as far as reading it goes.
 #[derive(Debug, Clone, Copy)]
@@ -20,6 +20,10 @@ pub(crate) enum Ty {
     Int32,
     /// `long?`.
     Int64,
+    /// `int` (not nullable).
+    Int,
+    /// `long` (not nullable).
+    Long,
     /// `bool` (not nullable).
     Bool,
     /// `DateTime?` (the value kept as its text).
@@ -36,6 +40,12 @@ pub(crate) enum Ty {
     /// `ProgrammaticScryptoSborValueKind` (not nullable), read by a `StringEnumConverter` (the
     /// value kept as its name, or its number when it names none).
     Kind,
+    /// Another polymorphic class of the SDK, read by `JsonSubtypes` in the same way.
+    Sub(&'static Family),
+    /// Another enumeration (not nullable), read as `Kind` is.
+    Enum(&'static Names),
+    /// `Object`: whatever the JSON holds, as it is.
+    Json,
 }
 
 /// A model class of the Gateway's SDK.
@@ -66,6 +76,9 @@ impl Ty {
             Self::Str => "System.String".into(),
             Self::Int32 => "System.Nullable`1[System.Int32]".into(),
             Self::Int64 => "System.Nullable`1[System.Int64]".into(),
+            Self::Int => "System.Int32".into(),
+            Self::Long => "System.Int64".into(),
+            Self::Json => "System.Object".into(),
             Self::Bool => "System.Boolean".into(),
             Self::Date => "System.Nullable`1[System.DateTime]".into(),
             Self::Level => format!("System.Nullable`1[{MODEL}ResourceAggregationLevel]"),
@@ -73,24 +86,32 @@ impl Ty {
             Self::Obj(class) => format!("{MODEL}{}", class.name),
             Self::Sbor => format!("{MODEL}ProgrammaticScryptoSborValue"),
             Self::Kind => format!("{MODEL}ProgrammaticScryptoSborValueKind"),
+            Self::Sub(family) => format!("{MODEL}{}", family.base.name),
+            Self::Enum(names) => format!("{MODEL}{}", names.name),
         }
     }
 
     /// `GetExpectedDescription`.
     fn expected(self) -> &'static str {
         match self {
-            Self::Obj(_) | Self::Sbor => "JSON object (e.g. {\"name\":\"value\"})",
+            Self::Obj(_) | Self::Sbor | Self::Sub(_) => "JSON object (e.g. {\"name\":\"value\"})",
             Self::List(_) => "JSON array (e.g. [1,2,3])",
             _ => "JSON primitive value (e.g. string, number, boolean, null)",
         }
     }
 
     fn nullable(self) -> bool {
-        !matches!(self, Self::Bool | Self::Kind)
+        !matches!(
+            self,
+            Self::Bool | Self::Int | Self::Long | Self::Kind | Self::Enum(_)
+        )
     }
 
     fn has_converter(self) -> bool {
-        matches!(self, Self::Level | Self::Sbor | Self::Kind)
+        matches!(
+            self,
+            Self::Level | Self::Sbor | Self::Kind | Self::Sub(_) | Self::Enum(_)
+        )
     }
 }
 
@@ -207,10 +228,10 @@ impl Binder {
         let kind = match ty {
             _ if ty.has_converter() => return self.reader.read(),
             Ty::Str => ReadType::String,
-            Ty::Int32 => ReadType::Int32,
+            Ty::Int32 | Ty::Int => ReadType::Int32,
             Ty::Bool => ReadType::Boolean,
             Ty::Date => ReadType::DateTime,
-            Ty::Int64 => {
+            Ty::Int64 | Ty::Long => {
                 let any = self.reader.read_to_content()?;
                 if self.reader.token == Token::Undefined {
                     return Err(self.reader.reader_error(&format!(
@@ -230,8 +251,11 @@ impl Binder {
     fn read_value(&mut self, ty: Ty) -> R<Value> {
         match ty {
             Ty::Level => self.read_level(),
-            Ty::Sbor => self.read_sbor(),
-            Ty::Kind => self.read_kind(),
+            Ty::Sbor => self.read_subtype(&subtypes::SBOR),
+            Ty::Kind => self.read_enum(&subtypes::SBOR_KIND),
+            Ty::Sub(family) => self.read_subtype(family),
+            Ty::Enum(names) => self.read_enum(names),
+            Ty::Json => self.read_json(),
             _ => self.create_value(ty),
         }
     }

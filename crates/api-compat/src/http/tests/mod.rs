@@ -29,6 +29,7 @@ mod left_ids;
 mod locations;
 mod metadata;
 mod odd_requests;
+mod previews;
 mod reads;
 mod resources;
 mod rules;
@@ -185,6 +186,7 @@ fn serve(
             max_lag,
             now_ms,
             node_tip,
+            node: None,
         }));
         let server = tokio::spawn(async move { axum::serve(listener, app).await });
         tokio::task::spawn_blocking(move || client(&base))

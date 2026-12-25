@@ -22,7 +22,7 @@ mod bind;
 mod dotnet;
 mod reader;
 
-pub(crate) use bind::{BASE_MARK, Class, Field, Ty, bind};
+pub(crate) use bind::{BASE_MARK, Class, Family, Field, Names, Ty, bind};
 
 /// ModelState keys and their errors, in the order the Gateway lists them.
 pub(crate) type ModelErrors = Vec<(String, Vec<String>)>;

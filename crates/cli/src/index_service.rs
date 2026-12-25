@@ -148,6 +148,7 @@ pub(crate) fn start(settings: &Settings) -> Result<IndexService, StartError> {
         ready: Arc::new(OnceLock::new()),
         network: definition,
         tip: Arc::clone(&tip),
+        core_api: settings.core_api.clone(),
     };
     let server = {
         let (ready, stop) = (Arc::clone(&api.ready), Arc::clone(&stop));
@@ -226,6 +227,7 @@ struct Api {
     ready: Arc<OnceLock<axum::Router>>,
     network: NetworkDefinition,
     tip: Arc<NodeTip>,
+    core_api: String,
 }
 
 impl Api {
@@ -237,6 +239,7 @@ impl Api {
             max_lag: Some(MAX_LAG),
             now_ms: system_now_ms,
             node_tip: Some(Arc::clone(&self.tip)),
+            node: Some(Arc::new(CoreClient::new(&self.core_api))),
         });
         let _ = opened.set(store);
         let _ = self.ready.set(router(state));
@@ -351,6 +354,10 @@ mod failure;
 
 #[path = "index_report.rs"]
 mod report;
+
+#[path = "index_node.rs"]
+mod node;
+use node::CoreClient;
 
 #[path = "index_serve.rs"]
 mod serving;

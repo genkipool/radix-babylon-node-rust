@@ -1,6 +1,6 @@
-//! `JsonSubtypes` reading a `ProgrammaticScryptoSborValue` (`key_json`), as the Gateway's SDK
-//! has it: the object is loaded whole (`JObject.Load`, a repeated property keeping its last
-//! value), its `kind` (found in any case) is read as text, and the object is read again, with a
+//! `JsonSubtypes` reading a polymorphic class (`key_json`'s `ProgrammaticScryptoSborValue`, a
+//! public key), as the Gateway's SDK has it: the object is loaded whole (`JObject.Load`, a repeated property keeping its last
+//! value), its discriminator (`kind`, found in any case) is read as text, and the object is read again, with a
 //! `JTokenReader` over it, as the subtype that text names exactly, or as the base type when it
 //! names none. Paths in that second read start at the object; positions are the body's.
 
@@ -12,6 +12,33 @@ use serde_json::Value;
 mod classes;
 
 use classes::{BASE, KINDS, SUBTYPES};
+
+/// A polymorphic class of the SDK and the classes its discriminator picks between.
+#[derive(Debug)]
+pub(crate) struct Family {
+    /// The discriminator's JSON name.
+    pub key: &'static str,
+    /// What is read when the discriminator names no subtype.
+    pub base: &'static Class,
+    pub subtypes: &'static [(&'static str, Class)],
+}
+
+/// An enumeration of the SDK: its type's name, and its values' names and numbers.
+#[derive(Debug)]
+pub(crate) struct Names {
+    pub name: &'static str,
+    pub values: &'static [(&'static str, i64)],
+}
+
+pub(super) static SBOR: Family = Family {
+    key: "kind",
+    base: &BASE,
+    subtypes: &SUBTYPES,
+};
+pub(super) static SBOR_KIND: Names = Names {
+    name: "ProgrammaticScryptoSborValueKind",
+    values: &KINDS,
+};
 
 /// Set (true) in a value read as the base type: one that named no subtype, which the toolkit
 /// then cannot encode.
@@ -35,6 +62,27 @@ enum Node {
 }
 
 impl Node {
+    fn into_json(self) -> Value {
+        match self {
+            Self::Object { properties, .. } => Value::Object(
+                properties
+                    .into_iter()
+                    .map(|(name, _, value)| (name, value.into_json()))
+                    .collect(),
+            ),
+            Self::Array { items, .. } | Self::Constructor { items, .. } => {
+                Value::Array(items.into_iter().map(Self::into_json).collect())
+            }
+            Self::Primitive(token) => match token.value {
+                Val::Null => Value::Null,
+                Val::Long(n) => Value::from(n),
+                Val::Double(d) => Value::from(d),
+                Val::Bool(b) => Value::Bool(b),
+                Val::Str(s) | Val::Big(s) | Val::Date(_, s) => Value::String(s),
+            },
+        }
+    }
+
     fn flatten(self, out: &mut Vec<Replayed>) {
         let token = |token, value, (line, position): (usize, usize)| Replayed {
             token,
@@ -71,16 +119,16 @@ impl Node {
 }
 
 impl Binder {
-    /// `JsonSubtypes.ReadJson` for `ProgrammaticScryptoSborValue`: null, or the object read as
-    /// the subtype its `kind` names (see the module's note).
-    pub(super) fn read_sbor(&mut self) -> R<Value> {
+    /// `JsonSubtypes.ReadJson`: null, or the object read as the subtype its discriminator names
+    /// (see the module's note).
+    pub(super) fn read_subtype(&mut self, family: &'static Family) -> R<Value> {
         match self.reader.token {
             Token::Null => Ok(Value::Null),
             Token::StartObject => {
                 let Node::Object { at, properties } = self.load(true)? else {
                     unreachable!("an object loads as one");
                 };
-                let class = self.subtype(&properties);
+                let class = self.subtype(family, &properties);
                 let mut tokens = Vec::new();
                 Node::Object { at, properties }.flatten(&mut tokens);
                 let mut again = Self {
@@ -90,7 +138,7 @@ impl Binder {
                 let model = again.deserialize(class);
                 self.errors.append(&mut again.errors);
                 let mut model = model.unwrap_or(Value::Null);
-                if let (true, Value::Object(map)) = (std::ptr::eq(class, &BASE), &mut model) {
+                if let (true, Value::Object(map)) = (std::ptr::eq(class, family.base), &mut model) {
                     map.insert(BASE_MARK.into(), Value::Bool(true));
                 }
                 Ok(model)
@@ -99,8 +147,10 @@ impl Binder {
             Token::StartArray => Err(Fail {
                 abort: false,
                 serialization: true,
-                message: "Impossible to read JSON array to fill type: ProgrammaticScryptoSborValue"
-                    .into(),
+                message: format!(
+                    "Impossible to read JSON array to fill type: {}",
+                    family.base.name
+                ),
             }),
             token => Err(Fail {
                 abort: false,
@@ -110,16 +160,20 @@ impl Binder {
         }
     }
 
-    /// The class the object's `kind` names: its value read as text (an object or array there
+    /// The class the object's discriminator names: its value read as text (an object or array there
     /// raises the reader's error, recorded, and names nothing), matched exactly.
-    fn subtype(&mut self, properties: &[(String, (usize, usize), Node)]) -> &'static Class {
+    fn subtype(
+        &mut self,
+        family: &'static Family,
+        properties: &[(String, (usize, usize), Node)],
+    ) -> &'static Class {
         let kind = properties
             .iter()
-            .find(|(name, ..)| name == "kind")
+            .find(|(name, ..)| name == family.key)
             .or_else(|| {
                 properties
                     .iter()
-                    .find(|(name, ..)| name.eq_ignore_ascii_case("kind"))
+                    .find(|(name, ..)| name.eq_ignore_ascii_case(family.key))
             });
         let text = match kind {
             None => None,
@@ -145,8 +199,8 @@ impl Binder {
                 None
             }
         };
-        text.and_then(|text| SUBTYPES.iter().find(|(kind, _)| *kind == text))
-            .map_or(&BASE, |(_, class)| class)
+        text.and_then(|text| family.subtypes.iter().find(|(name, _)| *name == text))
+            .map_or(family.base, |(_, class)| class)
     }
 
     /// `JObject.Load` (`JArray.Load`, a value): the value at the reader, whole, each token with
@@ -231,17 +285,23 @@ impl Binder {
         }
     }
 
-    /// `StringEnumConverter.ReadJson` for `ProgrammaticScryptoSborValueKind` (not nullable).
-    pub(super) fn read_kind(&mut self) -> R<Value> {
+    /// `CreateJToken`: a value of type `Object`, as the JSON has it (text that looks like a date
+    /// stays text).
+    pub(super) fn read_json(&mut self) -> R<Value> {
+        Ok(self.load(false)?.into_json())
+    }
+
+    /// `StringEnumConverter.ReadJson` for an enumeration that is not nullable.
+    pub(super) fn read_enum(&mut self, names: &'static Names) -> R<Value> {
         let fail = |binder: &Self| {
             binder.reader.serialization_error(&format!(
                 "Error converting value {} to type '{}'.",
                 super::net_display(&binder.reader.value),
-                Ty::Kind.type_name()
+                Ty::Enum(names).type_name()
             ))
         };
         let number = match (&self.reader.token, &self.reader.value) {
-            (Token::String, Val::Str(s)) => parse_enum(&KINDS, s).map_err(|()| fail(self))?,
+            (Token::String, Val::Str(s)) => parse_enum(names.values, s).map_err(|()| fail(self))?,
             // `Enum.ToObject` keeps the low 32 bits.
             (Token::Integer, Val::Long(n)) => i64::from(*n as i32),
             (Token::Integer, _) => return Err(fail(self)),
@@ -251,7 +311,8 @@ impl Binder {
                     .serialization_error(&format!("Unexpected token {token} when parsing enum.")));
             }
         };
-        Ok(KINDS
+        Ok(names
+            .values
             .iter()
             .find(|(_, v)| *v == number)
             .map_or_else(|| Value::from(number), |(name, _)| Value::from(*name)))

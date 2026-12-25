@@ -78,6 +78,7 @@ Limits: [F1 §5](docs/phases/F1.md#5-limitations).
   - `state/package/page/{blueprints,codes}`
   - `state/account/page/{resource-preferences,authorized-depositors}`,
     `state/account-locker/page/vaults`, `state/account-lockers/touched-at`
+  - `transaction/preview`, `transaction/preview-v2` (asked of the node; nothing is sent to the network)
   - reads at past ledger versions (`at_ledger_state`).
 - Prototype of the F4 history export, run by hand (`radix-cli export run|verify`): N10a pages to
   Parquet segments with a manifest; not part of `radixd run` yet

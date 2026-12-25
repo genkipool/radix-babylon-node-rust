@@ -113,6 +113,7 @@ fn serve(
         max_lag: Some(MAX_LAG),
         now_ms: system_now_ms,
         node_tip,
+        node: None,
     });
     let mut builder = tokio::runtime::Builder::new_multi_thread();
     builder.worker_threads(2).enable_all();

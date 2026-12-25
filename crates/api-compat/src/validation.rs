@@ -5,6 +5,8 @@
 //! message. The messages are FluentValidation's defaults with the display name it derives from
 //! the property ("'Limit Per Page' must be greater than '0'."), or the validators' own.
 
+mod transactions;
+
 use crate::paging::is_base64;
 use bech32::FromBase32;
 use serde_json::Value;

@@ -11,7 +11,7 @@ use radixd_index_store::Store;
 use std::sync::Arc;
 
 use axum::Router;
-use axum::extract::State;
+use axum::extract::{DefaultBodyLimit, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
@@ -35,6 +35,7 @@ mod entity_routes;
 mod errors;
 mod nf_routes;
 mod parse;
+mod previews;
 mod reads;
 
 use crate::http::at_state::current_state;
@@ -45,6 +46,8 @@ use crate::http::errors::{internal, not_synced, trace_id};
 use crate::http::nf_routes::{minted_ids, non_fungible_data, non_fungible_location};
 use crate::http::reads::{Answer, Reading, blocking, ok_page};
 use crate::status::{gateway_status, network_configuration};
+
+pub use crate::http::previews::CoreApi;
 
 /// What the routes read.
 #[derive(Debug)]
@@ -61,6 +64,8 @@ pub struct ApiState {
     /// a quiet network (rounds that time out without a commit), not an index behind, and the
     /// answer is given; without it the clock alone decides, as in the Gateway.
     pub node_tip: Option<Arc<NodeTip>>,
+    /// The node, for what only it can answer (previews); without it those routes fail.
+    pub node: Option<Arc<dyn CoreApi>>,
 }
 
 /// What the follower last saw of the node, shared with the API (see [`ApiState::node_tip`]).
@@ -260,6 +265,14 @@ pub fn router(state: Arc<ApiState>) -> Router {
         )
         .route("/state/package/page/blueprints", post(packages::blueprints))
         .route("/state/package/page/codes", post(packages::codes))
+        .route(
+            "/transaction/preview",
+            post(previews::preview).layer(DefaultBodyLimit::max(previews::MAX_BODY)),
+        )
+        .route(
+            "/transaction/preview-v2",
+            post(previews::preview_v2).layer(DefaultBodyLimit::max(previews::MAX_BODY)),
+        )
         .route("/status/gateway-status", post(status))
         .route("/status/network-configuration", post(configuration))
         .with_state(state)

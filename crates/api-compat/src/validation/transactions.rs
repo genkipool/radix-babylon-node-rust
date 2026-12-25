@@ -1,0 +1,98 @@
+//! The rules of the transaction previews' requests.
+
+use serde_json::Value;
+
+use super::Failures;
+use crate::newtonsoft::BASE_MARK;
+
+/// Whether `text` is the hex of whole bytes (`HexValidator`).
+fn is_hex(text: &str) -> bool {
+    text.len().is_multiple_of(2) && text.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+impl Failures {
+    /// `NotEmpty` on a text.
+    pub(crate) fn not_empty(&mut self, request: &Value, json: &str, path: &str, words: &str) {
+        let text = request.get(json).and_then(Value::as_str);
+        if text.is_none_or(|s| s.trim().is_empty()) {
+            self.add(path, format!("'{words}' must not be empty."));
+        }
+    }
+
+    /// `NotNull`.
+    pub(crate) fn not_null(&mut self, request: &Value, json: &str, path: &str, words: &str) {
+        if request.get(json).is_none_or(Value::is_null) {
+            self.add(path, format!("'{words}' must not be empty."));
+        }
+    }
+
+    /// `RuleForEach(...).Hex()`: null items pass.
+    pub(crate) fn hex_items(&mut self, request: &Value, json: &str, path: &str, words: &str) {
+        let items = request.get(json).and_then(Value::as_array);
+        for (i, item) in items.into_iter().flatten().enumerate() {
+            if item.as_str().is_some_and(|text| !is_hex(text)) {
+                self.add(
+                    &format!("{path}[{i}]"),
+                    format!("'{words}' must be HEX-encoded value."),
+                );
+            }
+        }
+    }
+
+    /// `InclusiveBetween(0, most)`.
+    pub(crate) fn between(&mut self, value: i64, most: i64, (path, words): (&str, &str)) {
+        if !(0..=most).contains(&value) {
+            self.add(
+                path,
+                format!("'{words}' must be between 0 and {most}. You entered {value}."),
+            );
+        }
+    }
+
+    /// `NotEmpty` (a number is empty when it is 0) and `GreaterThanOrEqualTo(0)`.
+    pub(crate) fn nonce(&mut self, value: i64) {
+        if value == 0 {
+            self.add("Nonce", "'Nonce' must not be empty.");
+        } else if value < 0 {
+            self.add("Nonce", "'Nonce' must be greater than or equal to '0'.");
+        }
+    }
+
+    /// The validator of a public key's subtype. A key whose type is given as a number is read as
+    /// the base type: the Gateway then fails with a 500, radixd says what is wrong.
+    pub(crate) fn public_key(&mut self, path: &str, key: Option<&Value>) {
+        let Some(key) = key.filter(|k| !k.is_null()) else {
+            return;
+        };
+        if key.get(BASE_MARK).is_some() {
+            self.add(
+                &format!("{path}.KeyType"),
+                "'Key Type' must be 'EcdsaSecp256k1' or 'EddsaEd25519'.",
+            );
+            return;
+        }
+        let path = format!("{path}.KeyHex");
+        self.not_empty(key, "key_hex", &path, "Key Hex");
+        let hex = key.get("key_hex").and_then(Value::as_str);
+        if hex.is_some_and(|text| !is_hex(text)) {
+            self.add(&path, "'Key Hex' must be HEX-encoded value.");
+        }
+    }
+
+    /// `CompiledPreviewTransactionValidator`; a type given as a number, as in [`Self::public_key`].
+    pub(crate) fn preview_transaction(&mut self, transaction: Option<&Value>) {
+        let Some(transaction) = transaction.filter(|t| !t.is_null()) else {
+            return;
+        };
+        if transaction.get(BASE_MARK).is_some() {
+            self.add("PreviewTransaction.Type", "'Type' must be 'Compiled'.");
+            return;
+        }
+        self.not_empty(
+            transaction,
+            "preview_transaction_hex",
+            "PreviewTransaction.PreviewTransactionHex",
+            "Preview Transaction Hex",
+        );
+    }
+}

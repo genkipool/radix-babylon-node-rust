@@ -150,11 +150,13 @@ macro_rules! request {
 }
 
 mod non_fungibles;
+mod transactions;
 pub(crate) use non_fungibles::{
     StateEntityNonFungibleIdsPageRequest, StateEntityNonFungibleResourceVaultsPageRequest,
     StateEntityNonFungiblesPageRequest, StateNonFungibleDataRequest, StateNonFungibleIdsRequest,
     StateNonFungibleLocationRequest,
 };
+pub(crate) use transactions::{TransactionPreviewRequest, TransactionPreviewV2Request};
 
 request!(
     /// `/state/entity/page/fungibles`.
