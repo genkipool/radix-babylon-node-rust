@@ -151,6 +151,7 @@ fn sighup_applies_hot_settings_lists_the_rest_and_keeps_a_broken_file_out() {
     let dir = waiting_node("exit 0");
     let child = radixd(dir.path(), 5);
     open_socket(dir.path());
+    super::wait_for_node(dir.path());
     let config = dir.path().join("radixd.toml");
     let good = std::fs::read_to_string(&config).unwrap();
     std::fs::write(&config, "schema_version = ").unwrap();

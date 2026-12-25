@@ -76,7 +76,15 @@ fn lock_holder() {
 /// process, so the holder cannot be this one) until killed.
 pub(crate) fn hold_lock(file: &Path) -> std::process::Child {
     use std::io::BufRead as _;
-    let mut holder = std::process::Command::new(std::env::current_exe().unwrap())
+    // Under an emulator (`TEST_RUNNER`, see scripts/build/radixd.sh) it starts through it too.
+    let runner = std::env::var("TEST_RUNNER").unwrap_or_default();
+    let exe = std::env::current_exe().unwrap();
+    let mut words = runner.split_whitespace().map(std::ffi::OsStr::new);
+    let mut holder = std::process::Command::new(words.next().unwrap_or(exe.as_os_str()));
+    if !runner.is_empty() {
+        holder.args(words).arg(&exe);
+    }
+    let mut holder = holder
         .args(["--exact", "wal_layout::tests::lock_holder", "--nocapture"])
         .env(HOLD, file)
         .stdout(std::process::Stdio::piped())
