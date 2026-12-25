@@ -2,7 +2,7 @@
 
 [Español](ARCHITECTURE.es.md) · [Docs index](README.md)
 
-This page describes `radixd` as it is built on branch `f3` (Block A of the roadmap: the Java node
+This page describes `radixd` as it is built today (Block A of the roadmap: the Java node
 still runs, and `radixd` replaces the Babylon Gateway next to it). Every port and path
 below is the default. radixd's own settings are in `radixd.toml`; the Java node's ports are in the
 node's `.config`, and `radix-cli api set` changes them.

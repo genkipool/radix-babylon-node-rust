@@ -19,7 +19,7 @@ or the operator's data. Both downloads (Java-backed and pure Rust) will stay ava
 | Phase | What it delivers | Status |
 |---|---|---|
 | F0 | Baseline measurements of real nodes, recordings of Gateway answers, project scaffolding | ✅ |
-| F1 | `radixd` as a single binary that installs, configures and supervises a lighter Java node, with memory under control | ✅ (on `main`) |
+| F1 | `radixd` as a single binary that installs, configures and supervises a lighter Java node, with memory under control | ✅ |
 | F2 | Ingestion and the index: read and verify the ledger stream, derive balances, vaults and NFTs, seed the index from a node's state | ✅ (tag `f2-closed`) |
 | F3 | Gateway-compatible API (existing apps work by changing only the URL), transaction submission, public mode with per-client limits | 🔄 |
 | F4 | Export of the ledger history to Parquet with indexes, automatic upload to the operator's chosen storage, and an API over it | ⏳ |
@@ -47,7 +47,7 @@ or the operator's data. Both downloads (Java-backed and pure Rust) will stay ava
 - Recordings of real Gateway answers for every route the clients use, kept outside this repository
   and used as the conformance suite.
 
-### F1 (on `main`)
+### F1
 - Single `radixd` binary that installs, configures, supervises and updates the Java node, with
   snapshots, a hardened systemd unit, an admin socket, an MCP server and English and Spanish
   messages. The commands are listed by `radix-cli help`.
@@ -66,7 +66,7 @@ Limits and open work: [F1 §5](docs/phases/F1.md#5-limitations).
   receipt answers `total_supply` from the resource's state and leaves out the fungibles'
   `total_minted` and `total_burned`.
 
-### F3 (in progress, branch `f3`, not yet published)
+### F3 (in progress)
 - Gateway-compatible API on loopback, identical to the Gateway on the recorded answers; live, every
   remaining difference has a named cause, see
   [F2 §6](docs/phases/F2.md#6-work-for-f3-done-early-on-this-branch).

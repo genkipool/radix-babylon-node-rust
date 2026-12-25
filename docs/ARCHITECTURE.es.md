@@ -2,7 +2,7 @@
 
 [English](ARCHITECTURE.md) · [Índice de la documentación](README.es.md)
 
-Esta página describe `radixd` tal como está en la rama `f3` (Bloque A de la hoja de ruta: el nodo
+Esta página describe `radixd` tal como está hoy (Bloque A de la hoja de ruta: el nodo
 Java sigue funcionando y `radixd` sustituye al Babylon Gateway a su lado). Todos los
 puertos y rutas de abajo son los valores por defecto. Los ajustes de radixd están en
 `radixd.toml`; los puertos del nodo Java están en el `.config` del nodo, y `radix-cli api set` los

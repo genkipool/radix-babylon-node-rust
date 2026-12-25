@@ -12,6 +12,7 @@
 | [Modelo de amenazas](security/threat-model.es.md) | Cada entrada que acepta radixd, quién la controla y cómo se limita y se prueba, fase a fase. | revisores de seguridad, operadores |
 | [Política de seguridad](../SECURITY.es.md) | Cómo informar de una vulnerabilidad y qué entra en su alcance. | revisores de seguridad |
 | [Fase F1](phases/F1.es.md) · [Fase F2](phases/F2.es.md) | Qué construyó cada fase cerrada, cómo se probó y sus mediciones antes y después. | revisores, operadores |
+| [Fallos oficiales](OFFICIAL-ISSUES.es.md) | Fallos encontrados en el Gateway y el nodo oficiales, y qué hace radixd en su lugar. | todos |
 | [Hoja de ruta](../ROADMAP.es.md) | Las fases, lo hecho y lo que viene. | todos |
 
 ## Glosario

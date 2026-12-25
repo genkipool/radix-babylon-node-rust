@@ -1,7 +1,8 @@
 # radix-babylon-node-rust
 
 [Español](README.es.md) · [Roadmap](ROADMAP.md) · [Docs](docs/README.md) ·
-[Architecture](docs/ARCHITECTURE.md) · [Security](SECURITY.md)
+[Architecture](docs/ARCHITECTURE.md) ·
+[Issues found in the official Gateway and node](docs/OFFICIAL-ISSUES.md) · [Security](SECURITY.md)
 
 For node operators who want to try it, and for reviewers.
 
@@ -24,7 +25,7 @@ later without the JVM. The same binary, invoked as `radix-cli`, is the administr
 | Update | `update check\|apply`, rolling back to the previous release if the node does not come back healthy |
 | Snapshots | `ledger snapshot create\|verify\|fetch` with a manifest and checksums |
 | Agents | `radix-cli mcp`: 11 tools; reads are free, actions are audited and refused for dangerous settings |
-| Index and API | The node's ledger, verified and indexed by `radixd`; Gateway read routes on `127.0.0.1:5208` ([list](ROADMAP.md#f3-in-progress-branch-f3-not-yet-published)) |
+| Index and API | The node's ledger, verified and indexed by `radixd`; Gateway read routes on `127.0.0.1:5208` ([list](ROADMAP.md#f3-in-progress)) |
 
 Node operations (`node restart|stop|start`) and every MCP action are decided by the service,
 written to an append-only audit log before they happen, and refused if the log cannot be written.

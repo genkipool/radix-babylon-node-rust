@@ -202,3 +202,20 @@ fn a_snapshot_is_downloaded_as_the_node_s_user_in_that_user_s_folder() {
     }
     assert!(!ran.iter().any(|r| r.starts_with("curl -o")), "{ran:?}");
 }
+
+/// Not knowing whose folder it is, nothing is downloaded, as root or as anybody.
+#[test]
+fn no_snapshot_is_downloaded_when_systemd_does_not_say_whose_the_node_is() {
+    let h = crate::snapshot_cmd::tests::host();
+    let asked = "systemctl show -p User --value radixd";
+    h.commands
+        .borrow_mut()
+        .insert(asked.into(), crate::tests::FAILS.into());
+    let sha = format!("--sha256={}", crate::snapshot_cmd::tests::SHA);
+    let words = ["--from=https://h.example/s.tar.zst", &sha];
+    let en = catalog(Lang::En);
+    let out = crate::snapshot_fetch::fetch("radix-cli", &words, Vec::new(), &en, &h);
+    assert_eq!(out.code, exit::CRITICAL, "{out:?}");
+    assert!(out.stderr.contains(asked), "{out:?}");
+    assert!(!h.ran.borrow().iter().any(|r| r.contains("curl -o")));
+}

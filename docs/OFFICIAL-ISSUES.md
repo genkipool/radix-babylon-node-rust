@@ -1,0 +1,205 @@
+# Issues found in the official Gateway and node
+
+While building `radixd` we compare it, answer by answer, with the official Babylon Gateway
+(C#, v1.10.7, the one serving mainnet) and run the official node (`babylon-node` v1.4.0.0).
+This page lists the faults in those official components that we found along the way, and what
+`radixd` (or our node fork) does instead.
+
+**What counts as an entry.** Only faults that we reproduced against the live official
+service or with the official code, and whose cause we could trace or whose answer contradicts
+the official API's own rules. Where we do not know the cause, we say so. Anything we checked
+that turned out *not* to be a fault is in the last section, so nobody reports it again.
+
+Spanish version: [OFFICIAL-ISSUES.es.md](OFFICIAL-ISSUES.es.md).
+
+## Summary
+
+| # | Component | Fault | Status in `radixd` / fork |
+|---|---|---|---|
+| G1 | Gateway | `at_ledger_state` by `epoch` + `round` refuses every round except the first of the epoch | Answers every round |
+| G2 | Gateway | `account_address: null` gives 500 instead of 400 | 400, as for a missing field |
+| G3 | Gateway | The Package package at `state_version` 1 gives 500 | Not imitated (see entry) |
+| G4 | Gateway | An `account_` address whose data is not 30 bytes gives 500 (by the code, an `identity_` one too) | 404 `EntityNotFoundError`, as any address that names nothing |
+| G5 | Gateway | JSON nested 32 levels deep (or an error that deep) gives 500 unless another, shallower error comes with it | 400 with every error |
+| G6 | Gateway | `/state/key-value-store/keys` `total_count` is wrong (higher or lower) for stores where one transaction wrote several keys | The number of keys the pages hold |
+| N1 | Node | `MemoryLeakDetector` throws `NullPointerException` on every GC with any collector other than G1 | Fixed in the node fork |
+
+---
+
+## G1 · Gateway: `at_ledger_state` by epoch and round only finds round 1
+
+**Seen:** 2026-12-11, public mainnet Gateway (v1.10.7).
+
+`/state/entity/details` for XRD with `"at_ledger_state": {"epoch": E, "round": R}`, in the
+current epoch `E` = 365981:
+
+| Round | Answer |
+|---|---|
+| 1 | 200 |
+| 2, 5, 566, 583 | 400 `Epoch 365981 round R is beyond the end of the known ledger or invalid` |
+| the round the Gateway itself reported in `ledger_state` a moment before | 400, same message |
+
+So the Gateway refuses a ledger state it has just reported.
+
+**Cause (in the code):** the lookup asks for the round's first transaction,
+`IndexInRound == 0` (`DbQueryExtensions.cs:122`), but ingestion only resets the counter at
+the start of an epoch, not at the start of a round
+(`LedgerTransactionProcessor.cs:184`: `data.NewEpochIndex.HasValue ? 0 : last.IndexInRound + 1`).
+Only the first round of each epoch has a transaction with index 0.
+
+**`radixd`:** answers the round's first transaction for any round (same request: 200 for
+rounds 1, 2 and the current one, each with its own `state_version`).
+
+## G2 · Gateway: `account_address: null` is a server error
+
+**Seen:** 2026-12-11, public mainnet Gateway, `/state/account/page/resource-preferences`
+and `/state/account/page/authorized-depositors`.
+
+| Body | Answer |
+|---|---|
+| `{}` | 400 `Required property 'account_address' not found in JSON.` |
+| `{"account_address": ""}` | 400 `'AccountAddress' must be a valid Bech32M-encoded RadixAddress.` |
+| `{"account_address": null}` | **500** `UnknownException` |
+
+A malformed request is a client error (400), as the first two rows show; the null case escapes
+validation and becomes an internal error.
+
+**`radixd`:** 400 `InvalidRequestError` with the missing-property message, like `{}`.
+
+## G3 · Gateway: the Package package at `state_version` 1 is a server error
+
+**Seen:** 2026-12-10 and again 2026-12-11 (three repetitions), public mainnet Gateway.
+
+`/state/entity/details` and `/state/package/page/blueprints` for
+`package_rdx1pkgxxxxxxxxxpackgexxxxxxxxx000726633226xxxxxxxxxpackge` with
+`"at_ledger_state": {"state_version": 1}` answer **500** `UnknownException`. The same package
+at versions 2, 100 and 1000 answers 200; other genesis entities at version 1 (XRD, the Account
+package, the faucet) answer 200. A request for an entity that does not exist yet answers 404
+elsewhere in the same Gateway, so 500 is not an intended answer.
+
+**Cause:** not known; we did not trace it in the code.
+
+**`radixd`:** does not imitate the 500. Today it answers 400 for this request because the
+index does not yet serve historical reads of entities that changed since; that limitation is
+ours and is tracked in the roadmap.
+
+## G4 · Gateway: an account address of the wrong length is a server error
+
+**Seen:** 2026-12-15, public mainnet Gateway (v1.10.7), every route with an address field
+(198 requests, 9 kinds of address that pass the request validation but name nothing).
+
+| Address (valid Bech32m, `_rdx` suffix) | Answer |
+|---|---|
+| HRP of another entity kind, of none, or an entity byte that does not match the HRP | 404 `EntityNotFoundError` |
+| a real account's address in upper case | 404 `EntityNotFoundError` (the lookup is by the exact text) |
+| `account_rdx…` holding 29 or 31 bytes | **500** `UnknownException` on every route but the key-value store ones |
+| the same on `/state/key-value-store/keys` and `/data` | 404 `EntityNotFoundError` |
+
+An address that names no entity is "not found" everywhere else, so the 500 is the only answer
+that differs.
+
+**Cause (in the code):** when an address is not in the database, `EntityQuerier` tries it as a
+pre-allocated account or identity (`EntityQuerier.cs:217`, `address.Decode()`), and
+`RadixAddressCodec.DecodeEntityAddress` throws `AddressException` when the data is not 30 bytes
+(`RadixAddressCodec.cs:80-82`). Nothing catches it. The key-value store routes do not go through
+that lookup, so they answer 404.
+
+**`radixd`:** 404 `EntityNotFoundError` with the address given, as for every other address that
+names nothing; in `/state/entity/details` the address is left out of `items`.
+
+## G5 · Gateway: deeply nested JSON is a server error
+
+**Seen:** 2026-12-16, mainnet Gateway (v1.10.7), `/state/entity/page/fungibles` with an
+unknown property `x` holding nested lists or objects (about 40 requests).
+
+| Body | Answer |
+|---|---|
+| `x` nested 31 levels | 200 (the unknown property is skipped) |
+| `x` nested 32 levels or more | **500** `UnknownException` |
+| the same, with `"limit_per_page":"q"` before or after it | 400: the `limit_per_page` error **and** `The reader's MaxDepth of 32 has been exceeded. Path 'x[0]…[0]'` |
+| the same, without `address` | 400: `Required property 'address' not found` and the MaxDepth error |
+| a plain syntax error (`[1 2]`) inside `x` nested 30 levels (key of 31 segments) | 400 |
+| the same nested 31 levels (key of 32 segments), alone | **500** |
+| `limit_per_page:"q"` plus a syntax error 33 levels deep, past the MaxDepth error | **500** |
+
+So the Gateway can tell what is wrong (it lists the MaxDepth error when it answers 400) but
+answers a server error for a client's mistake.
+
+**Cause (deduced from ASP.NET Core's `ModelStateDictionary`, confirmed by the five
+predictions in the table's last rows):** the Gateway reads bodies with ASP.NET Core's Newtonsoft
+formatter, whose `MaxDepth` is 32. Each read error is stored in `ModelState` under its path,
+split at `.` and `[`. A key of 32 segments is stored but left out when `ModelState` decides
+whether it is valid; a key of more segments makes `ModelState` throw. With only such errors,
+`ModelState` counts as valid although no request object was built, and the controller fails
+(500); a throw is a 500 as well. With any shallower error, `ModelState` is invalid and the 400
+lists every error.
+
+**`radixd`:** 400 `InvalidRequestError` listing every error, the MaxDepth one included, as the
+Gateway does when another error comes with them. `MaxDepth` is 32, as at the Gateway.
+
+## G6 · Gateway: key-value store `total_count` is wrong after a transaction writes several keys
+
+**Seen:** 2026-12-18, mainnet Gateway (v1.10.7), `/state/key-value-store/keys` for the 20 stores
+of our mainnet recordings whose `total_count` differed from `radixd`'s, each asked at one fixed
+`state_version`. We walked every page on both sides.
+
+| Store (end of address) | Keys in the pages (Gateway = `radixd`) | Gateway `total_count` | `radixd` `total_count` |
+|---|---:|---:|---:|
+| `…v29ftm63mhs0` (all 11 keys last written in one transaction) | 11 | **1** | 11 |
+| `…kh9amytl05pl` | 151 | **7** | 151 |
+| `…e83secxzpc05` | 146 | **49** | 146 |
+| `…rmys0ylx3myh` | 882 | **879** | 882 |
+| `…4ua75790dgfl` | 4 | **5** | 4 |
+
+In all 20 stores both sides return the same keys, in the same order and with the same versions;
+only the Gateway's `total_count` is off, in either direction. Each of the 20 has transactions
+that wrote more than one of its keys (up to 69 in one transaction). In the other 20 recorded
+stores the counts agree.
+
+**Cause (traced in the code, `c4ac0e5f8`):** `KeyValueStoreProcessor.ProcessChanges` adds one
+`key_value_store_totals_history` row **per changed key**, so a transaction that writes N keys of a
+store adds N rows with the same `from_state_version`, holding the running counts 1…N. Both
+readers take the newest row with `ORDER BY from_state_version DESC LIMIT 1` and no tie-break:
+the API query (`KeyValueStoreQueries.cs`) and the ingester's own `ExistingKeyValueStoreTotalsHistory`.
+Postgres may return any of the N rows: the API then reports an intermediate count, and when such
+a transaction ends an ingest batch, the next batch continues from that intermediate count, so the
+stored totals stay wrong from then on (this is how a count can also end up too high).
+`EntityMetadataProcessor` does it right: one totals row per entity and state version.
+
+**Fix:** write one totals row per (store, state version), as the metadata processor does; add
+`, id DESC` to both `ORDER BY`s; recompute the stored totals once from `key_value_store_entry_history`.
+
+**`radixd`:** `total_count` is the number of keys the store holds at that version (checked against
+a walk of every page in all 20 stores).
+
+## N1 · Node: `MemoryLeakDetector` crashes with any collector but G1
+
+**Seen:** on a Stokenet validator with 1 CPU, every minute.
+
+With one CPU (or little memory) the JVM picks the serial collector, whose old-generation pool
+is called `Tenured Gen`. `MemoryLeakDetector` (v1.4.0.0,
+`core/src/main/java/com/radixdlt/utils/MemoryLeakDetector.java`) only looks up `"G1 Old Gen"`:
+`getMemoryUsageBeforeGc().get(OLD_GEN_GC_NAME).getUsed()` gets `null` and throws a
+`NullPointerException` on every garbage collection, so the detector never works and the log
+fills with stack traces.
+
+**Fork:** looks for the old-generation pool of any collector (`G1 Old Gen`, `Tenured Gen`,
+`PS Old Gen`, `ZGC Old Generation`), with a unit test; commit `fcb7786e5b` on the
+`radixd-f1` branch of our `babylon-node` fork. Running on both of our test nodes.
+
+---
+
+## Checked and not counted as faults
+
+- **`NotSyncedUpError` while the network is quiet.** The Gateway refuses reads when its last
+  round is more than `ReadRequestAcceptableDbLedgerLagSeconds` (30 s by default) older than
+  the clock. On mainnet the network sometimes goes 25–45 s without committing (rounds that
+  time out), and an index at the very top is then refused. This is a design choice with a
+  configurable threshold, not a bug (we once saw the public Gateway answer 200 with a tip
+  30 s old; its configured threshold is not public). `radixd` keeps the clock rule but answers when the index holds everything the
+  node has and the node is level with the network (measured: 17 false refusals → 0 in 83 min).
+- **Open file descriptors.** A mainnet node used 42 058 of its 65 536 allowed descriptors,
+  36 448 of them for `transaction_receipts` SST files. This is a sizing risk of the default
+  RocksDB file size as the ledger grows, not a bug; it is on our roadmap (larger SST files).
+- **`/core/stream/transactions` refuses without the local transaction execution index.**
+  Documented behaviour, not a bug; `radixd` reads the ledger through its own stream instead.
