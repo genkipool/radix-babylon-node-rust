@@ -83,12 +83,6 @@ Cualquier clave se puede sobrescribir con `RADIXD_<SECCIÓN>__<CLAVE>`, por ejem
 contrarias al propósito de un nodo (por ejemplo, un validador sirviendo a terceros) producen un
 aviso, pero nunca se rechazan.
 
-## Desarrollo
-
-```sh
-git config core.hooksPath .githooks   # pre-commit: secretos, datos personales, ficheros rastreados, formato
-```
-
 ## Licencia
 
 Licencia Radix 1.0 (`LICENSE`); atribuciones en `NOTICE`.

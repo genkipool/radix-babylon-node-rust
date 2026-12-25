@@ -80,12 +80,6 @@ Any key can be overridden with `RADIXD_<SECTION>__<KEY>`, e.g. `RADIXD_IROH__SER
 `config check` shows where each value came from. Combinations that work against a node's purpose
 (a validator serving others, say) are warned about, never refused.
 
-## Development
-
-```sh
-git config core.hooksPath .githooks   # pre-commit: secrets, personal data, tracked files, format
-```
-
 ## Licence
 
 Radix License 1.0 (`LICENSE`); attributions in `NOTICE`.

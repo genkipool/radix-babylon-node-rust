@@ -1,4 +1,4 @@
-# Heavy QA gates that do not belong on every push (docs/CI-BUDGET.md):
+# Heavy QA gates that do not belong on every push:
 # mutation testing, fuzzing (cargo-fuzz), Miri and Kani; sanitizers, long P2P fuzzing and Quint join in Block B.
 name: monthly-heavy
 on:
