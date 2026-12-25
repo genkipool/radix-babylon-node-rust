@@ -195,7 +195,7 @@ doctor-api-exposed = La API { $api } escucha en { $address }, fuera de esta máq
 doctor-env-private = Solo root y el nodo pueden leer { $path }.
 doctor-env-readable = Cualquiera en esta máquina puede leer { $path } (permisos { $mode }), y puede contener secretos. Arréglalo con: chmod o-rwx { $path }
 doctor-env-group = El grupo { $group }, que no es el del nodo, puede leer { $path }, y puede contener secretos. Arréglalo con: chgrp { $right } { $path }
-doctor-folder-owner = { $path } es de { $owner }, y root edita ficheros dentro: quien controle el nodo podría sustituirlos. Arréglalo con: chown root:{ $owner } { $path } && chmod 1770 { $path }
+doctor-folder-owner = { $path } es de { $owner }, y root edita ficheros dentro: quien controle el nodo podría sustituirlos. Arréglalo con: chown root:{ $owner } { $path } && chmod 1770 { $path }. Para añadir un segundo nodo, init pide cerrarla más (0750).
 doctor-password-in-env = { $path } guarda la contraseña del keystore en texto claro. Pásala a una credencial de systemd ([java] keystore_password_credential) y quita esa línea.
 doctor-disk-ok = { $gb } GB libres donde está el ledger ({ $path }).
 doctor-disk-low = Solo quedan { $gb } GB libres donde está el ledger ({ $path }). Libera espacio o poda.
@@ -335,6 +335,7 @@ snapshot-verified = { $path } coincide con su manifiesto y solo lleva la base: {
 snapshot-other-network = Ese snapshot es de { $value }, no de la red de este nodo. No se ha cambiado nada.
 snapshot-needs-sha256 = { $value } no tiene manifiesto: da su sha256 con --sha256=HEX, de quien lo publica. No se ha cambiado nada.
 snapshot-download-failed = Ha fallado la descarga de { $value }. No se ha cambiado nada.
+snapshot-folder-closed = { $path } no la creó { $user }, el usuario del nodo, que es quien descarga ahí el snapshot y no puede escribir en ella. No se ha cambiado nada. Entrégasela con: chown -R { $user } { $path } y repite.
 snapshot-fetched = { $path } está verificado. Para ponerlo en lugar de la base de { $ledger }, repite con --yes: el nodo se para mientras se desempaqueta, y su address_book y su consensus_safety_store se quedan como están.
 snapshot-install-failed = { $reason } Se ha devuelto la base anterior. No se ha cambiado nada más.
 snapshot-installed = El snapshot está en su sitio y el nodo responde. La base anterior queda en { $old }: bórrala cuando ya no la necesites.

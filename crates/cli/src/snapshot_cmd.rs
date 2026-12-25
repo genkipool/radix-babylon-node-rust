@@ -5,6 +5,7 @@
 //! packing takes. radixd's checkpoint without stopping comes with the fork (§3.5.7).
 
 use std::ffi::OsString;
+use std::path::Path;
 
 use radixd_i18n::{Arg, Catalog};
 
@@ -153,17 +154,13 @@ pub(crate) fn snapshot_create(
     let kind = t.service.kind();
     let started = host.now_unix();
     let stopped = systemd_action(name, "stop", kind, vars.clone(), catalog, host);
-    // An archive restored on an official node must carry the log where that build replays it.
-    let ledger = std::path::Path::new(&t.ledger);
-    let layout =
-        (stopped.code == exit::OK).then(|| closed(ledger).and_then(|()| stock_wal_layout(ledger)));
-    let layout_ok = matches!(layout, Some(Ok(_)));
-    let packed = layout_ok
-        .then(|| pack(host, &t.ledger, &archive_path))
-        .flatten();
+    let ledger = Path::new(&t.ledger);
+    let packed = (stopped.code == exit::OK)
+        .then(|| pack_closed(ledger, || pack(host, &t.ledger, &archive_path)));
     let back = systemd_action(name, "start", kind, vars, catalog, host);
     let down = host.now_unix().saturating_sub(started);
-    if let Some(Err(e)) = layout {
+    if let Some(Err(e)) = packed {
+        let _ = host.command("rm", &["-f", &archive_path]);
         let id = refusal(&e, "snapshot-wal-in-use", "snapshot-wal-conflict");
         return Outcome::refused(
             exit::CRITICAL,
@@ -172,7 +169,7 @@ pub(crate) fn snapshot_create(
             &[("path", Arg::Text(&t.ledger))],
         );
     }
-    let Some((sha, archive_bytes)) = packed else {
+    let Some(Ok(Some((sha, archive_bytes)))) = packed else {
         let _ = host.command("rm", &["-f", &archive_path]);
         return Outcome::refused(exit::CRITICAL, catalog, "snapshot-pack-failed", &[]);
     };
@@ -213,6 +210,20 @@ pub(crate) fn snapshot_create(
         return Outcome::err(exit::CRITICAL, out + &back.stderr);
     }
     Outcome::out(exit::OK, out)
+}
+
+/// What `pack` gives, with the database of `ledger` closed before it and still closed after it: a
+/// node started meanwhile writes in what is being packed. The log goes first where the official
+/// build replays it, since the archive may be restored on one.
+pub(crate) fn pack_closed<T>(
+    ledger: &Path,
+    pack: impl FnOnce() -> Option<T>,
+) -> std::io::Result<Option<T>> {
+    closed(ledger)?;
+    stock_wal_layout(ledger)?;
+    let packed = pack();
+    closed(ledger)?;
+    Ok(packed)
 }
 
 /// Checks an archive against its sha256 and that it holds only `state_manager`; else the

@@ -104,7 +104,8 @@ CLI until wallet approval exists (planned for F5).
   that holds a link root did not make.
 - A snapshot that the node's user downloaded stays where that user can change it. Its sha256 then
   protects against a damaged or altered download, not against that user, who could replace the
-  archive after the check; nothing in it is written with root's rights.
+  archive after the check; nothing in it is written with root's rights. A download folder that an
+  older radix-cli made as root is not written in: the command says how to hand it over.
 
 ## F2 added surface
 

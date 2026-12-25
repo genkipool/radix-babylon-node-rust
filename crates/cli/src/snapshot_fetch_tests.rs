@@ -357,3 +357,26 @@ fn what_the_node_s_user_could_change_is_unpacked_by_that_user() {
     assert!(!ran.contains(&unpacked), "{ran:?}");
     assert!(!ran.iter().any(|r| r.starts_with("chown")), "{ran:?}");
 }
+
+/// A download folder that an older radix-cli made as root: said, with its correction, instead of a
+/// download that fails.
+#[test]
+fn a_download_folder_the_node_s_user_cannot_write_in_is_told() {
+    let h = fetching();
+    let changes = crate::node_user::CHANGES;
+    let ask = format!("runuser -u radixd -- sh -c {changes} sh {WORK}");
+    let mut c = h.commands.borrow_mut();
+    c.insert(format!("sha256sum {FILE}"), FAILS.into());
+    c.insert(
+        "systemctl show -p User --value radixd".into(),
+        "radixd\n".into(),
+    );
+    c.insert(format!("{ask} /srv/radixd -- /srv /"), "yes\n".into());
+    c.insert(format!("{ask} --"), "no\n".into());
+    drop(c);
+    let out = run(&h, &[&format!("--from={URL}")]);
+    assert_eq!(out.code, exit::CRITICAL, "{out:?}");
+    let correction = format!("chown -R radixd {WORK}");
+    assert!(out.stderr.contains(&correction), "{out:?}");
+    assert!(!h.ran.borrow().iter().any(|r| r.contains("curl -o")));
+}

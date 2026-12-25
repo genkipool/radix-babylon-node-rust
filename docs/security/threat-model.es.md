@@ -110,7 +110,8 @@ la CLI local hasta que exista aprobación con billetera (prevista para F5).
   carpeta se cierre. `init` rechaza además una carpeta con un enlace que no creó root.
 - Un snapshot que descargó el usuario del nodo queda donde ese usuario puede cambiarlo. Su sha256
   protege entonces frente a una descarga dañada o alterada, no frente a ese usuario, que podría
-  cambiar el archivo tras la comprobación; nada de él se escribe con los permisos de root.
+  cambiar el archivo tras la comprobación; nada de él se escribe con los permisos de root. En una carpeta
+  de descarga que un radix-cli anterior creó como root no se escribe: la orden dice cómo entregarla.
 
 ## Superficie añadida en F2
 

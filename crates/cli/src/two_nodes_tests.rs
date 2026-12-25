@@ -165,3 +165,24 @@ fn an_update_does_not_start_the_stopped_node_over_the_running_one() {
     }
     assert!(!update(&h).stderr.contains("radixd.service"));
 }
+
+/// The other node, started by hand while the archive is being written: what was packed is not one
+/// state of the database, so there is no archive.
+#[test]
+fn a_database_opened_while_it_is_packed_gives_no_archive() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("state_manager");
+    std::fs::create_dir_all(&db).unwrap();
+    std::fs::write(db.join("LOCK"), b"").unwrap();
+    let mut holder = None;
+    let packed = crate::snapshot_cmd::pack_closed(dir.path(), || {
+        holder = Some(crate::wal_layout::tests::hold_lock(&db.join("LOCK")));
+        Some(())
+    });
+    let mut holder = holder.unwrap();
+    holder.kill().unwrap();
+    holder.wait().unwrap();
+    assert_eq!(packed.unwrap_err().kind(), std::io::ErrorKind::ResourceBusy);
+    let closed = crate::snapshot_cmd::pack_closed(dir.path(), || Some(7)).unwrap();
+    assert_eq!(closed, Some(7));
+}

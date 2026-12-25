@@ -12,7 +12,7 @@ use radixd_i18n::{Arg, Catalog};
 
 use crate::args::Args;
 use crate::host::Host;
-use crate::node_user::{as_user, can_redirect, unit_user};
+use crate::node_user::{as_user, can_redirect, can_write_in, unit_user};
 use crate::outcome::Refusal;
 use crate::service_cmd::systemd_action;
 use crate::snapshot_cmd::{Target, check_archive};
@@ -155,8 +155,16 @@ pub(crate) fn fetch(
             Some(u) => as_user(u, &[&[program], args].concat(), host).is_some(),
             None => host.command(program, args).is_some(),
         };
-        let fetched =
-            run("mkdir", &["-p", &work]) && run("rm", &["-f", &file]) && run("curl", &args);
+        let made = run("mkdir", &["-p", &work]);
+        // An older radix-cli made the folder as root.
+        if let Some(u) = user
+            .as_deref()
+            .filter(|u| made && !can_write_in(u, &work, host))
+        {
+            let args = [("path", Arg::Text(&work)), ("user", Arg::Text(u))];
+            return Outcome::refused(exit::CRITICAL, catalog, "snapshot-folder-closed", &args);
+        }
+        let fetched = made && run("rm", &["-f", &file]) && run("curl", &args);
         if !fetched {
             return refused(Refusal::new("snapshot-download-failed", "value", w.url));
         }

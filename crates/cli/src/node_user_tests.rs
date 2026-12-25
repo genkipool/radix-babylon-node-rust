@@ -192,6 +192,7 @@ fn a_snapshot_is_downloaded_as_the_node_s_user_in_that_user_s_folder() {
         question("radixd", &format!("{work} {above}")),
         "yes\n".into(),
     );
+    c.insert(question("radixd", &format!("{work} --")), "yes\n".into());
     drop(c);
     let words = [
         "--from=https://h.example/s.tar.zst",

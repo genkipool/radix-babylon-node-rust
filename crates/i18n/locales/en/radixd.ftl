@@ -195,7 +195,7 @@ doctor-api-exposed = The { $api } API listens on { $address }, outside this mach
 doctor-env-private = Only root and the node can read { $path }.
 doctor-env-readable = Anyone on this machine can read { $path } (permissions { $mode }), and it may hold secrets. Fix it with: chmod o-rwx { $path }
 doctor-env-group = The group { $group }, which is not the node's, can read { $path }, and it may hold secrets. Fix it with: chgrp { $right } { $path }
-doctor-folder-owner = { $path } belongs to { $owner }, and root edits files in it: whoever controls the node could replace them. Fix it with: chown root:{ $owner } { $path } && chmod 1770 { $path }
+doctor-folder-owner = { $path } belongs to { $owner }, and root edits files in it: whoever controls the node could replace them. Fix it with: chown root:{ $owner } { $path } && chmod 1770 { $path }. Before adding a second node, init asks to close it further (0750).
 doctor-password-in-env = { $path } holds the keystore password in plain text. Move it to a systemd credential ([java] keystore_password_credential) and remove that line.
 doctor-disk-ok = { $gb } GB free where the ledger lives ({ $path }).
 doctor-disk-low = Only { $gb } GB free where the ledger lives ({ $path }). Free space, or prune.
@@ -335,6 +335,7 @@ snapshot-verified = { $path } matches its manifest and holds only the database: 
 snapshot-other-network = That snapshot is for { $value }, not for this node's network. Nothing was changed.
 snapshot-needs-sha256 = { $value } has no manifest: give its sha256 with --sha256=HEX, from whoever publishes it. Nothing was changed.
 snapshot-download-failed = Downloading { $value } failed. Nothing was changed.
+snapshot-folder-closed = { $path } was not made by { $user }, the node's user, who downloads the snapshot there and cannot write in it. Nothing was changed. Hand it over with: chown -R { $user } { $path } and repeat.
 snapshot-fetched = { $path } is verified. To put it in place of the database in { $ledger }, repeat with --yes: the node stops while it is unpacked, and its address_book and consensus_safety_store stay as they are.
 snapshot-install-failed = { $reason } The previous database was put back. Nothing else was changed.
 snapshot-installed = The snapshot is in place and the node answers. The previous database stays in { $old }: remove it when you no longer need it.
