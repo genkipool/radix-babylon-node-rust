@@ -8,7 +8,7 @@ use radixd_i18n::{Arg, Catalog};
 use serde_json::{Value, json};
 
 use crate::host::Host;
-use crate::node_config::read_properties;
+use crate::node_config::{NodeConfig, read_properties};
 use crate::units::whole_gigabytes;
 use crate::{DEFAULT_CONFIG, Outcome, exit, line, load_config};
 
@@ -31,8 +31,8 @@ pub(crate) struct Storage {
 }
 
 /// Where the pruner writes its status: next to the permission file named in the environment
-/// file, else in the ledger directory.
-pub(crate) fn status_file(ledger: Option<&str>, environment: Option<&str>) -> Option<String> {
+/// file, else in the node's own database directory.
+pub(crate) fn status_file(database: Option<&str>, environment: Option<&str>) -> Option<String> {
     let moved = environment.and_then(|text| {
         text.lines().find_map(|l| {
             let value = l.trim().strip_prefix(ALLOWED_FILE_VAR)?.strip_prefix('=')?;
@@ -41,7 +41,7 @@ pub(crate) fn status_file(ledger: Option<&str>, environment: Option<&str>) -> Op
             (!dir.is_empty()).then(|| format!("{dir}/{STATUS_FILE}"))
         })
     });
-    moved.or_else(|| ledger.map(|l| format!("{}/{STATUS_FILE}", l.trim_end_matches('/'))))
+    moved.or_else(|| database.map(|d| format!("{}/{STATUS_FILE}", d.trim_end_matches('/'))))
 }
 
 /// Gathers the facts, or the refusal when the configuration cannot be read.
@@ -54,8 +54,11 @@ pub(crate) fn gather(
     let checked = load_config(path, vars, catalog, &|p| host.read(p))?;
     let java = &checked.config.java;
     let read = |p: Option<&str>| p.and_then(|p| host.read(p).ok());
-    let ledger = read(java.config_file()).and_then(|t| read_properties(&t).db_location);
-    let status_file = status_file(ledger.as_deref(), read(java.environment_file()).as_deref());
+    let node = read(java.config_file()).map(|t| read_properties(&t));
+    let database = node.as_ref().and_then(NodeConfig::state_manager_dir);
+    let ledger = node.and_then(|n| n.db_location);
+    let environment = read(java.environment_file());
+    let status_file = status_file(database.as_deref(), environment.as_deref());
     let pruning = status_file
         .as_deref()
         .and_then(|p| host.read(p).ok())

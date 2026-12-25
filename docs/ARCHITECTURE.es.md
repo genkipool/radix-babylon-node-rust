@@ -158,8 +158,11 @@ a `bin/` y pasa `--dist=DIR`. `init` rechaza un `DIR` al que le falte alguno de 
 | La ruta del *stream* N10a, `/core/stream/ledger-transactions` con pruebas ([ADR 0003](adr/0003-n10a-stream.es.md)) | Es la única fuente del índice | El índice no puede seguir el ledger: `init --version` lo apaga; tras `update apply` a una versión oficial, hay que poner `index.enabled = false` |
 | `RADIX_NODE_KEYSTORE_PASSWORD_FILE` | El nodo lee la contraseña de la clave del fichero de credencial, así que la contraseña nunca está en su entorno (`[java] keystore_password_file`) | Dejar esa clave sin poner: `radixd` pasa la contraseña al nodo en su entorno |
 | Una caché validada de las actualizaciones de protocolo y la consulta de la IP externa fuera del arranque | Arranque, después del primero, mucho más rápido ([F1 §4](phases/F1.es.md#4-mediciones-antes-y-después)) | El nodo arranca tan despacio como antes |
-| El WAL donde lo lee la versión oficial | Cada versión abre la base de datos de la otra | — |
-| Poda del historial que activa `radixd`, con `history_pruning_status.json` | `radix-cli storage status` | No se muestra el avance de la poda |
+| El WAL donde lo lee la versión oficial | Cada versión abre la base de datos de la otra (sin probar si su historial se ha podado) | — |
+| Poda del historial, que solo actúa si el operador la configura y además da permiso, con `history_pruning_status.json` | Espacio en disco; `radix-cli storage status` muestra el avance | El nodo conserva todo su historial |
+
+Todos los cambios, los ajustes que traen y cómo volver al nodo oficial están en la página del propio
+fork, [Qué cambia este fork](https://github.com/genkipool/babylon-node/blob/radixd-f2/docs/radixd-fork.es.md).
 
 `radix-cli update apply` instala versiones oficiales, que sustituyen al fork hasta que se vuelva a
 compilar sobre esa versión; `update check` lo avisa.

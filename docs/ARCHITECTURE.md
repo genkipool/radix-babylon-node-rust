@@ -155,8 +155,11 @@ Unpack the zip into `DIR` so that `DIR/bin/core` exists, copy `libcorerust.so` i
 | The N10a stream route, `/core/stream/ledger-transactions` with proofs ([ADR 0003](adr/0003-n10a-stream.md)) | The index's only source | The index cannot follow the ledger: `init --version` turns it off; after `update apply` to an official release, set `index.enabled = false` |
 | `RADIX_NODE_KEYSTORE_PASSWORD_FILE` | The node reads the key's password from the credential file, so the password itself never sits in its environment (`[java] keystore_password_file`) | Leave that key unset: `radixd` hands the password itself to the node in its environment |
 | A validated cache of protocol updates and the external IP lookup off the start path | Start-up after the first start much faster ([F1 §4](phases/F1.md#4-measurements-before-and-after)) | The node starts as slowly as before |
-| The WAL kept where the official build reads it | Either build opens the other's database | — |
-| History pruning that `radixd` turns on, with `history_pruning_status.json` | `radix-cli storage status` | No pruning progress is shown |
+| The WAL kept where the official build reads it | Either build opens the other's database (not tested once its history is pruned) | — |
+| History pruning, off unless the operator sets it and gives permission, with `history_pruning_status.json` | Room on disk; `radix-cli storage status` shows its progress | The node keeps all its history |
+
+Every change, the settings it brings and how to go back to the official node are in the fork's own
+page, [What this fork changes](https://github.com/genkipool/babylon-node/blob/radixd-f2/docs/radixd-fork.md).
 
 `radix-cli update apply` installs official releases, which replace the fork until it is rebuilt
 on that release; `update check` says so.

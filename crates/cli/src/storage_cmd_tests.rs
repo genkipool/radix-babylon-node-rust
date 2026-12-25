@@ -69,7 +69,7 @@ fn the_status_file_follows_the_permission_file_or_sits_in_the_ledger() {
 fn pruning_progress_is_told_in_words_and_in_json() {
     let h = host(
         "",
-        "/srv/data/history_pruning_status.json",
+        "/srv/data/state_manager/history_pruning_status.json",
         Some(&status(1000, "5000", "4000", 120)),
     );
     let out = run(&h, Lang::En, &[]);
@@ -106,13 +106,17 @@ fn each_pruning_state_has_its_sentence_and_a_stopped_pruner_warns() {
         (status(5000, "5000", "9000", 60), "Up to date"),
     ];
     for (s, text) in cases {
-        let h = host("", "/srv/data/history_pruning_status.json", Some(&s));
+        let h = host(
+            "",
+            "/srv/data/state_manager/history_pruning_status.json",
+            Some(&s),
+        );
         let out = run(&h, Lang::En, &[]);
         assert!(out.stdout.contains(text), "missing {text}:\n{}", out.stdout);
     }
     let old = host(
         "",
-        "/srv/data/history_pruning_status.json",
+        "/srv/data/state_manager/history_pruning_status.json",
         Some(&status(1000, "5000", "5000", 3600)),
     );
     let out = run(&old, Lang::En, &[]);
@@ -121,7 +125,7 @@ fn each_pruning_state_has_its_sentence_and_a_stopped_pruner_warns() {
     // Nothing pruned yet since the node started.
     let fresh = host(
         "",
-        "/srv/data/history_pruning_status.json",
+        "/srv/data/state_manager/history_pruning_status.json",
         Some(&status(1000, "5000", "null", 0).replace(
             &format!("{{\"transactions\":801,\"ms\":303,\"unix\":{}}}", NOW - 60),
             "null",
@@ -142,7 +146,7 @@ fn no_status_unknown_space_or_no_ledger_are_said_plainly() {
     let env = "RADIXDLT_HISTORY_PRUNING_ALLOWED_FILE=/p/allowed\n";
     let h = host(
         env,
-        "/srv/data/history_pruning_status.json",
+        "/srv/data/state_manager/history_pruning_status.json",
         Some(&status(1, "2", "3", 0)),
     );
     let out = run(&h, Lang::En, &[]);
@@ -155,7 +159,7 @@ fn no_status_unknown_space_or_no_ledger_are_said_plainly() {
     // A file of another schema is not read.
     let h = host(
         "",
-        "/srv/data/history_pruning_status.json",
+        "/srv/data/state_manager/history_pruning_status.json",
         Some("{\"schema\":2}"),
     );
     assert!(run(&h, Lang::En, &[]).stdout.contains("Pruning is off"));

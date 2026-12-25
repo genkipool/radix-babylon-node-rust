@@ -95,7 +95,10 @@ fn storage_tool_reads_the_same_facts_as_the_cli_or_says_why_not() {
     };
     let v = tools.storage().unwrap();
     assert_eq!(v["ledger"], "/data");
-    assert_eq!(v["status_file"], "/data/history_pruning_status.json");
+    assert_eq!(
+        v["status_file"],
+        "/data/state_manager/history_pruning_status.json"
+    );
     assert_eq!(v["pruning"], serde_json::Value::Null);
     let missing = HostTools {
         host: &host,
