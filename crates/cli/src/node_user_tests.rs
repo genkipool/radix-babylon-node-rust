@@ -76,7 +76,8 @@ fn a_service_that_names_no_user_or_root_is_root_s() {
     }
 }
 
-/// The real `find`, on links of this test's user.
+/// The real `find`, on links of this test's user. Where that is root (the QA runs the tests in a
+/// user namespace, as its root), the link is root's own and is passed over.
 #[test]
 fn a_link_root_did_not_make_is_found() {
     let dir = tempfile::tempdir().unwrap();
@@ -96,7 +97,8 @@ fn a_link_root_did_not_make_is_found() {
     };
     assert_eq!(ask(&h), None);
     std::os::unix::fs::symlink("/etc", dir.path().join("work")).unwrap();
-    assert_eq!(ask(&h), Some(format!("{path}/work")));
+    let another_s = !rustix::process::geteuid().is_root();
+    assert_eq!(ask(&h), another_s.then(|| format!("{path}/work")));
     assert!(planted_link(path, &FakeHost::new()).is_err());
 }
 
