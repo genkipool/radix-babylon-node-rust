@@ -10,19 +10,25 @@
 set -euo pipefail
 ARCH=${ARCH:-x86_64}
 export DEBIAN_FRONTEND=noninteractive
-packages=(build-essential curl ca-certificates pkg-config)
+# clang and libclang: the bindings of RocksDB, the index's store, are made at build time.
+packages=(build-essential curl ca-certificates pkg-config clang libclang-dev)
 case "$ARCH" in
 x86_64) target=x86_64-unknown-linux-gnu ;;
 aarch64)
     target=aarch64-unknown-linux-gnu
-    packages+=(gcc-aarch64-linux-gnu libc6-dev-arm64-cross qemu-user)
+    packages+=(gcc-aarch64-linux-gnu g++-aarch64-linux-gnu libc6-dev-arm64-cross qemu-user)
     export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc
-    export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUNNER="qemu-aarch64 -L /usr/aarch64-linux-gnu"
+    # Not `-L`: it answers paths of the machine, `/` among them, from the folder it is given. The
+    # loader goes where the programs look for it instead.
+    export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUNNER="qemu-aarch64 -E LD_LIBRARY_PATH=/usr/aarch64-linux-gnu/lib"
     ;;
 *) echo "ARCH must be x86_64 or aarch64" >&2; exit 64 ;;
 esac
 apt-get update -qq
 apt-get install -y -qq --no-install-recommends "${packages[@]}" >/dev/null
+if [ "$ARCH" = aarch64 ]; then
+    ln -sf /usr/aarch64-linux-gnu/lib/ld-linux-aarch64.so.1 /lib/ld-linux-aarch64.so.1
+fi
 export RUSTUP_HOME=/cache/rustup CARGO_HOME=/cache/cargo PATH=/cache/cargo/bin:$PATH
 command -v rustup >/dev/null || {
     curl --proto =https --tlsv1.2 -sSf https://sh.rustup.rs -o /tmp/rustup.sh
@@ -40,5 +46,6 @@ if [ "$ARCH" = aarch64 ]; then
     $run "$out" version
     printf 'schema_version = 1\nnetwork = "stokenet"\nnode_type = "full"\n' >/tmp/r.toml
     $run "$out" config check /tmp/r.toml >/dev/null
-    cargo test --release --target "$target" -p radix-babylon-node-rust --lib
+    # The tests that start another copy of themselves start it the same way.
+    TEST_RUNNER=$run cargo test --release --target "$target" -p radix-babylon-node-rust --lib
 fi
