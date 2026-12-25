@@ -15,8 +15,14 @@ mod common;
 /// Runs radixd for a moment over a fake node whose ledger is `<dir>/ledger`; its stderr, and
 /// whether the fake node was started.
 fn run_briefly(dir: &Path) -> (String, bool) {
+    run_briefly_as(dir, "")
+}
+
+/// The same with a node that first does `work`.
+fn run_briefly_as(dir: &Path, work: &str) -> (String, bool) {
     let started = dir.join("started");
-    common::fake_core(dir, &format!("touch {}\nsleep 5", started.display()));
+    let node = format!("{work}touch {}\nsleep 5", started.display());
+    common::fake_core(dir, &node);
     let node_config = format!("db.location={}/ledger\n", dir.display());
     std::fs::write(dir.join("node.config"), node_config).unwrap();
     let config = dir.join("radixd.toml");
@@ -94,4 +100,21 @@ fn a_database_another_process_has_open_keeps_its_logs_and_the_node_stopped() {
     assert!(!started, "{err}");
     assert!(err.contains("LOCK is held"), "{err}");
     assert_eq!(std::fs::read(db.join("wal/000009.log")).unwrap(), b"live");
+}
+
+/// An earlier fork build writes its log in the old folder while it runs. Once it stops, any build
+/// may open the database next, also without radixd: the logs are left where all replay them.
+#[test]
+fn logs_the_node_wrote_in_the_old_folder_are_moved_back_once_it_stops() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("ledger/state_manager");
+    std::fs::create_dir_all(&db).unwrap();
+    let node = format!(
+        "mkdir -p {d}/wal\nprintf last > {d}/wal/000011.log\n",
+        d = db.display()
+    );
+    let (err, started) = run_briefly_as(dir.path(), &node);
+    assert!(started, "{err}");
+    assert_eq!(std::fs::read(db.join("000011.log")).unwrap(), b"last");
+    assert!(!db.join("wal").exists(), "{err}");
 }
