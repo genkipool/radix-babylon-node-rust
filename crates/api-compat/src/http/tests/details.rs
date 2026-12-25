@@ -372,8 +372,8 @@ fn the_entities_of_an_answer_share_the_metadata_keys_it_may_read() {
     with_server(store, move |base| {
         for (asked, keys) in [
             (json!([named]), 2),
-            // One off the ledger reads none of them.
-            (json!([named, pre_allocated]), 2),
+            // One off the ledger reads none, but takes its share as in the Gateway.
+            (json!([named, pre_allocated]), 0),
             (json!([named, holder]), 0),
         ] {
             let (status, body) =

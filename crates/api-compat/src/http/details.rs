@@ -342,8 +342,8 @@ pub(super) async fn details(State(api): State<Arc<ApiState>>, body: Bytes) -> An
         let found = entities(api, &enc, &nodes, state.state_version)?;
         let versions = (&state, &current);
         let (pages, share) = non_fungibles(api, &enc, &found, versions, &asked)?;
-        // As in the Gateway, the entities whose metadata is read share the limit.
-        let metadata_share = read_share(found.iter().filter(|e| !e.pre_allocated).count());
+        // As in the Gateway, every entity of the answer takes a share, read or not.
+        let metadata_share = read_share(found.len());
         let mut items = Vec::with_capacity(found.len());
         for (entity, held) in found.into_iter().zip(pages) {
             let read = (held, share);
