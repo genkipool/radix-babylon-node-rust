@@ -1,4 +1,4 @@
-//! The transaction previews' request types.
+//! The request types of the transaction previews and of the submission.
 
 use super::*;
 use crate::newtonsoft::{Family, Names};
@@ -160,5 +160,19 @@ request!(
         );
         f.preview_transaction(r.get("preview_transaction"));
         f.not_null(r, "flags", "Flags", "Flags");
+    }
+);
+
+request!(
+    /// `/transaction/submit`.
+    TransactionSubmitRequest,
+    &[required("notarized_transaction_hex", STR)],
+    |r, _cx, f| {
+        f.hex_text(
+            r,
+            "notarized_transaction_hex",
+            "NotarizedTransactionHex",
+            "Notarized Transaction Hex",
+        );
     }
 );

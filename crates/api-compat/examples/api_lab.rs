@@ -1,14 +1,35 @@
 //! Lab server: `api_lab <index> <stokenet|mainnet> <port>` serves the compatible routes from an
 //! index (opened read-write: stop anything else using it, or point at a copy) on 127.0.0.1.
+//! `RADIXD_LAB_NODE` is the Core API of a node to ask what only a node can answer.
 
 #![allow(clippy::print_stdout, reason = "a lab tool")]
 
 use std::str::FromStr as _;
 use std::sync::Arc;
+use std::time::Duration;
 
 use radix_common::network::NetworkDefinition;
-use radixd_api_compat::http::{ApiState, router};
+use radixd_api_compat::http::{ApiState, CoreApi, router};
 use radixd_index_store::Store;
+
+/// The node at one Core API address.
+#[derive(Debug)]
+struct Node(String);
+
+impl CoreApi for Node {
+    fn post(&self, path: &str, body: &[u8], within: Duration) -> Option<(u16, Vec<u8>)> {
+        let mut answer = ureq::post(&format!("{}{path}", self.0))
+            .config()
+            .http_status_as_error(false)
+            .timeout_global(Some(within))
+            .build()
+            .header("Content-Type", "application/json")
+            .send(body)
+            .ok()?;
+        let status = answer.status().as_u16();
+        Some((status, answer.body_mut().read_to_vec().ok()?))
+    }
+}
 
 fn main() -> Result<(), String> {
     let args: Vec<String> = std::env::args().collect();
@@ -28,7 +49,9 @@ fn main() -> Result<(), String> {
         max_lag,
         now_ms: radixd_api_compat::http::system_now_ms,
         node_tip: None,
-        node: None,
+        node: std::env::var("RADIXD_LAB_NODE")
+            .ok()
+            .map(|url| Arc::new(Node(url)) as Arc<dyn CoreApi>),
     });
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)

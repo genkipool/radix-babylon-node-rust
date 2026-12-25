@@ -1,6 +1,7 @@
 //! The transaction previews, against a node that answers what a test says.
 
 use std::sync::Mutex;
+use std::time::Duration;
 
 use super::*;
 use crate::http::CoreApi;
@@ -13,7 +14,7 @@ struct FakeNode {
 }
 
 impl CoreApi for FakeNode {
-    fn post(&self, path: &str, body: &[u8]) -> Option<(u16, Vec<u8>)> {
+    fn post(&self, path: &str, body: &[u8], _: Duration) -> Option<(u16, Vec<u8>)> {
         let body = serde_json::from_slice(body).unwrap();
         self.asked.lock().unwrap().push((path.to_owned(), body));
         let (status, answer) = self.answer.clone()?;

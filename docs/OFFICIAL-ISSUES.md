@@ -22,6 +22,8 @@ that turned out *not* to be a fault is in the last section, so nobody reports it
 | [G4](#g4--gateway-an-account-address-of-the-wrong-length-is-a-server-error) | Gateway | An `account_` address whose data is not 30 bytes gives 500 (by the code, an `identity_` one too) | 404 `EntityNotFoundError`, as any address that names nothing |
 | [G5](#g5--gateway-deeply-nested-json-is-a-server-error) | Gateway | JSON nested 32 levels deep (or an error that deep) gives 500 unless another, shallower error comes with it | 400 with every error |
 | [G6](#g6--gateway-key-value-store-total_count-is-wrong-after-a-transaction-writes-several-keys) | Gateway | `/state/key-value-store/keys` `total_count` is wrong (higher or lower) for stores where one transaction wrote several keys | The number of keys the pages hold |
+| [G7](#g7--gateway-a-refused-transactions-error-carries-its-message-as-the-type) | Gateway | The error of a refused transaction has the message where its `type` goes | `InvalidTransactionError`, as the API defines |
+| [G8](#g8--gateway-a-transaction-of-two-bytes-is-a-server-error) | Gateway | `/transaction/submit` with fewer than 3 bytes gives 500 | 400, as for an unknown prefix |
 | [N1](#n1--node-memoryleakdetector-crashes-with-any-collector-but-g1) | Node | `MemoryLeakDetector` throws `NullPointerException` on every GC with any collector other than G1 | Fixed in the node fork |
 
 ---
@@ -171,6 +173,47 @@ stored totals stay wrong from then on (this is how a count can also end up too h
 
 **`radixd`:** `total_count` is the number of keys the store holds at that version (checked against
 a walk of every page in all 20 stores).
+
+## G7 · Gateway: a refused transaction's error carries its message as the `type`
+
+**Seen:** 2026-12-25, public mainnet Gateway (v1.10.7), `/transaction/submit` with 16 transactions
+no network can take (epochs over or not begun, another network, a wrong signature, cut bytes…).
+
+Every one of the 16 answers has the message twice, the second time where the kind of error goes:
+
+```json
+{"message": "Expected notarized transaction", "code": 400,
+ "details": {"type": "Expected notarized transaction"}}
+```
+
+The API's definition lists the values of `details.type`, and the one for this error is
+`InvalidTransactionError`; a client that reads the answer by that field finds a type that does not
+exist. The public Stokenet Gateway answers the same transactions with `InvalidTransactionError`.
+
+**Cause (in the code):** `InvalidTransactionException.cs` creates the error with
+`new InvalidTransactionError(userFacingMessage)`, but the only parameter of that constructor is
+`type`.
+
+**Fix:** `new InvalidTransactionError()`.
+
+**`radixd`:** `InvalidTransactionError`, with the Gateway's `message` word for word.
+
+## G8 · Gateway: a transaction of two bytes is a server error
+
+**Seen:** 2026-12-25, public mainnet Gateway (v1.10.7), `/transaction/submit`.
+
+| `notarized_transaction_hex` | Answer |
+|---|---|
+| `4d2203` | 400 `Expected notarized transaction` |
+| `4d22` | **500** `UnknownException` |
+
+**Cause (in the code):** `SubmissionService.cs` reads `notarizedTransactionBytes[2]` without
+looking at the length first.
+
+**Fix:** refuse fewer than three bytes as it does an unknown prefix.
+
+**`radixd`:** 400 `Invalid transaction: Unable to decode transaction. Unexpected payload prefix.`,
+which is what the public Stokenet Gateway answers.
 
 ## N1 · Node: `MemoryLeakDetector` crashes with any collector but G1
 

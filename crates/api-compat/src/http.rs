@@ -34,9 +34,11 @@ mod packages;
 mod entity_routes;
 mod errors;
 mod nf_routes;
+mod node;
 mod parse;
 mod previews;
 mod reads;
+mod submit;
 
 use crate::http::at_state::current_state;
 use crate::http::entity_routes::{
@@ -47,7 +49,7 @@ use crate::http::nf_routes::{minted_ids, non_fungible_data, non_fungible_locatio
 use crate::http::reads::{Answer, Reading, blocking, ok_page};
 use crate::status::{gateway_status, network_configuration};
 
-pub use crate::http::previews::CoreApi;
+pub use crate::http::node::CoreApi;
 
 /// What the routes read.
 #[derive(Debug)]
@@ -272,6 +274,10 @@ pub fn router(state: Arc<ApiState>) -> Router {
         .route(
             "/transaction/preview-v2",
             post(previews::preview_v2).layer(DefaultBodyLimit::max(previews::MAX_BODY)),
+        )
+        .route(
+            "/transaction/submit",
+            post(submit::submit).layer(submit::layer()),
         )
         .route("/status/gateway-status", post(status))
         .route("/status/network-configuration", post(configuration))

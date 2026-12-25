@@ -46,6 +46,19 @@ pub(super) fn other_error(text: String) -> Response {
     (StatusCode::BAD_REQUEST, axum::Json(body)).into_response()
 }
 
+/// The Gateway's `InvalidTransactionException`: a transaction that cannot be committed. The
+/// mainnet Gateway repeats the message as the `type`, against its own API's definition; radixd
+/// gives the type the definition names.
+pub(super) fn invalid_transaction(why: String) -> Response {
+    let body = serde_json::json!({
+        "message": why,
+        "code": 400,
+        "details": {"type": "InvalidTransactionError"},
+        "trace_id": trace_id(),
+    });
+    (StatusCode::BAD_REQUEST, axum::Json(body)).into_response()
+}
+
 pub(super) fn one(path: &str, error: impl Into<String>) -> Vec<ValidationError> {
     vec![ValidationError {
         path: path.into(),

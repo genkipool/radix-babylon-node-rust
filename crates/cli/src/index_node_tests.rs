@@ -2,6 +2,8 @@ use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 
 use super::*;
 
+const SOON: Duration = Duration::from_secs(10);
+
 /// Answers one request with `status` and `body`; what it was asked.
 fn node(status: &str, body: &'static str) -> (String, std::thread::JoinHandle<(String, String)>) {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -36,7 +38,7 @@ fn node(status: &str, body: &'static str) -> (String, std::thread::JoinHandle<(S
 fn an_answer_comes_with_its_status_whatever_it_is() {
     for (status, code) in [("200 OK", 200), ("400 Bad Request", 400)] {
         let (url, asked) = node(status, "{\"a\":1}");
-        let answer = CoreClient::new(&url).post("/core/x", b"{}");
+        let answer = CoreClient::new(&url).post("/core/x", b"{}", SOON);
         assert_eq!(answer, Some((code, b"{\"a\":1}".to_vec())));
         let (line, sent) = asked.join().unwrap();
         assert_eq!(line, "POST /core/x HTTP/1.1\r\n");
@@ -49,5 +51,15 @@ fn a_node_that_is_not_there_gives_no_answer() {
     let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", taken.local_addr().unwrap());
     drop(taken);
-    assert_eq!(CoreClient::new(&url).post("/core/x", b"{}"), None);
+    assert_eq!(CoreClient::new(&url).post("/core/x", b"{}", SOON), None);
+}
+
+#[test]
+fn a_node_that_says_nothing_is_waited_for_only_so_long() {
+    let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", silent.local_addr().unwrap());
+    let began = std::time::Instant::now();
+    let within = Duration::from_millis(200);
+    assert_eq!(CoreClient::new(&url).post("/core/x", b"{}", within), None);
+    assert!(began.elapsed() < SOON);
 }

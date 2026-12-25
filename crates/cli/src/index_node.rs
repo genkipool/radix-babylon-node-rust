@@ -4,8 +4,6 @@ use std::time::Duration;
 
 use radixd_api_compat::http::CoreApi;
 
-/// The longest answer waited for: the Gateway's client gives up sooner or at the same time.
-const TIMEOUT: Duration = Duration::from_secs(10);
 /// A receipt of the largest transaction is far below this.
 const MAX_ANSWER: u64 = 64 * 1024 * 1024;
 
@@ -21,7 +19,6 @@ impl CoreClient {
     pub(crate) fn new(core_api: &str) -> Self {
         Self {
             agent: ureq::Agent::config_builder()
-                .timeout_global(Some(TIMEOUT))
                 .http_status_as_error(false)
                 .build()
                 .into(),
@@ -31,10 +28,13 @@ impl CoreClient {
 }
 
 impl CoreApi for CoreClient {
-    fn post(&self, path: &str, body: &[u8]) -> Option<(u16, Vec<u8>)> {
+    fn post(&self, path: &str, body: &[u8], within: Duration) -> Option<(u16, Vec<u8>)> {
         let mut answer = self
             .agent
             .post(&format!("{}{path}", self.base))
+            .config()
+            .timeout_global(Some(within))
+            .build()
             .header("Content-Type", "application/json")
             .send(body)
             .ok()?;

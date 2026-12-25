@@ -1,0 +1,237 @@
+//! `/transaction/submit`, against a node that answers what a test says.
+
+use std::sync::Mutex;
+use std::time::Duration;
+
+use radix_common::crypto::Ed25519PrivateKey;
+use radix_common::types::Epoch;
+use radix_transactions::builder::{ManifestBuilder, TransactionBuilder};
+use radix_transactions::model::{TransactionHeaderV1, TransactionPayload as _};
+use tokio::sync::mpsc;
+use tokio::time::Instant;
+
+use super::*;
+use crate::http::CoreApi;
+
+/// Gives the answers in order, the last one for good, and tells of each request.
+#[derive(Debug)]
+struct FakeNode {
+    answers: Mutex<Vec<Option<(u16, Value)>>>,
+    asked: mpsc::UnboundedSender<(String, Value, Duration)>,
+}
+
+impl CoreApi for FakeNode {
+    fn post(&self, path: &str, body: &[u8], within: Duration) -> Option<(u16, Vec<u8>)> {
+        let body = serde_json::from_slice(body).unwrap();
+        let _ = self.asked.send((path.to_owned(), body, within));
+        let mut answers = self.answers.lock().unwrap();
+        let answer = match answers.len() {
+            1 => answers[0].clone(),
+            _ => answers.remove(0),
+        };
+        let (status, body) = answer?;
+        Some((status, body.to_string().into_bytes()))
+    }
+}
+
+struct Api {
+    app: axum::Router,
+    asked: mpsc::UnboundedReceiver<(String, Value, Duration)>,
+    _dir: tempfile::TempDir,
+}
+
+impl Api {
+    /// On `network` in `epoch`, with a node that gives `answers`.
+    fn new(network: NetworkDefinition, epoch: u64, answers: &[Option<(u16, Value)>]) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path(), false).unwrap();
+        let roots = LedgerHashes {
+            state_root: Hash([1; 32]),
+            transaction_root: Hash([2; 32]),
+            receipt_root: Hash([3; 32]),
+        };
+        let round = RoundInfo {
+            epoch,
+            round: 4,
+            proposer_timestamp_ms: ROUND_MS,
+        };
+        let end = seed_end(47, 45, &roots, (47, &round)).unwrap();
+        store.commit(&end).unwrap();
+        let (tell, asked) = mpsc::unbounded_channel();
+        let app = router(Arc::new(ApiState {
+            store: Arc::new(store),
+            network,
+            max_lag: None,
+            now_ms: || 0,
+            node_tip: None,
+            node: Some(Arc::new(FakeNode {
+                answers: Mutex::new(answers.to_vec()),
+                asked: tell,
+            })),
+        }));
+        Self {
+            app,
+            asked,
+            _dir: dir,
+        }
+    }
+
+    async fn submit(&self, hex: &str) -> (u16, Value) {
+        let body = json!({"notarized_transaction_hex": hex}).to_string();
+        let request = axum::http::Request::post("/transaction/submit")
+            .body(axum::body::Body::from(body))
+            .unwrap();
+        let answer = tower::ServiceExt::oneshot(self.app.clone(), request)
+            .await
+            .unwrap();
+        let status = answer.status().as_u16();
+        let bytes = axum::body::to_bytes(answer.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        (status, serde_json::from_slice(&bytes).unwrap())
+    }
+}
+
+const EPOCH: u64 = 1000;
+
+/// A transaction Stokenet would take in the epochs from `start` to before `end`.
+fn transaction(start: u64, end: u64) -> String {
+    let key = Ed25519PrivateKey::from_u64(7).unwrap();
+    let transaction = TransactionBuilder::new()
+        .header(TransactionHeaderV1 {
+            network_id: NetworkDefinition::stokenet().id,
+            start_epoch_inclusive: Epoch::of(start),
+            end_epoch_exclusive: Epoch::of(end),
+            nonce: 1,
+            notary_public_key: key.public_key().into(),
+            notary_is_signatory: true,
+            tip_percentage: 0,
+        })
+        .manifest(ManifestBuilder::new().drop_all_proofs().build())
+        .notarize(&key)
+        .build();
+    hex::encode(transaction.to_raw().unwrap())
+}
+
+fn accepted() -> Option<(u16, Value)> {
+    Some((200, json!({"duplicate": false})))
+}
+
+fn refused(permanent: bool) -> Option<(u16, Value)> {
+    let details = json!({
+        "type": "Rejected", "error_message": "no fee", "is_fresh": true,
+        "is_payload_rejection_permanent": permanent, "is_intent_rejection_permanent": false,
+    });
+    Some((
+        400,
+        json!({"code": 400, "message": "m", "details": details}),
+    ))
+}
+
+/// What the Gateways of mainnet and Stokenet answered to each (recorded 2026-12-25). The mainnet
+/// one repeats the message as the `type`, against its own API's definition.
+#[tokio::test]
+async fn a_transaction_no_network_can_take_is_refused_in_the_gateways_words() {
+    let cases: Vec<Value> = serde_json::from_str(include_str!("submit_refused.json")).unwrap();
+    assert!(cases.len() > 30);
+    for case in cases {
+        let network = match case["network"].as_str().unwrap() {
+            "mainnet" => NetworkDefinition::mainnet(),
+            _ => NetworkDefinition::stokenet(),
+        };
+        let mut api = Api::new(network, case["epoch"].as_u64().unwrap(), &[accepted()]);
+        let (status, body) = api.submit(case["hex"].as_str().unwrap()).await;
+        assert_eq!(status, 400, "{case}");
+        assert_eq!(body["code"], 400);
+        assert_eq!(body["message"], case["message"], "{}", case["case"]);
+        assert_eq!(body["details"], json!({"type": "InvalidTransactionError"}));
+        assert!(api.asked.try_recv().is_err(), "{case}");
+    }
+}
+
+/// The mainnet Gateway's messages for bodies that hold no transaction (recorded 2026-12-25).
+#[tokio::test]
+async fn a_body_without_a_transaction_is_an_invalid_request() {
+    let api = Api::new(NetworkDefinition::stokenet(), EPOCH, &[accepted()]);
+    for (hex, errors) in [
+        (
+            "zz",
+            json!(["'Notarized Transaction Hex' must be HEX-encoded value."]),
+        ),
+        (
+            "",
+            json!(["'Notarized Transaction Hex' must not be empty."]),
+        ),
+    ] {
+        let (status, body) = api.submit(hex).await;
+        assert_eq!(status, 400);
+        let error = &body["details"]["validation_errors"][0];
+        assert_eq!(error["path"], "NotarizedTransactionHex");
+        assert_eq!(error["errors"], errors);
+    }
+}
+
+#[tokio::test]
+async fn it_is_taken_from_one_epoch_before_its_first_to_its_last() {
+    for (start, end, taken) in [
+        (EPOCH + 2, EPOCH + 5, false),
+        (EPOCH + 1, EPOCH + 5, true),
+        (EPOCH - 5, EPOCH + 1, true),
+        (EPOCH - 5, EPOCH, false),
+    ] {
+        let api = Api::new(NetworkDefinition::stokenet(), EPOCH, &[accepted()]);
+        let (status, _) = api.submit(&transaction(start, end)).await;
+        assert_eq!(status == 200, taken, "{start} {end}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_node_is_given_it_at_once_and_again_while_it_is_not_committed() {
+    let answers = [accepted(), None, refused(false), accepted()];
+    let mut api = Api::new(NetworkDefinition::stokenet(), EPOCH, &answers);
+    let hex = transaction(EPOCH, EPOCH + 5);
+    let came = Instant::now();
+    assert_eq!(api.submit(&hex).await, (200, json!({"duplicate": false})));
+    assert_eq!(api.submit(&hex).await, (200, json!({"duplicate": true})));
+    for wait in [0, 10, 30, 70, 150] {
+        let (path, body, within) = api.asked.recv().await.unwrap();
+        assert_eq!(came.elapsed().as_secs(), wait);
+        assert_eq!(path, "/core/transaction/submit");
+        assert_eq!(within, Duration::from_secs(4));
+        assert_eq!(
+            body,
+            json!({"network": "stokenet", "notarized_transaction_hex": hex,
+                   "force_recalculate": false})
+        );
+    }
+    let more = tokio::time::timeout(Duration::from_secs(3600), api.asked.recv()).await;
+    assert!(more.is_err());
+}
+
+#[tokio::test(start_paused = true)]
+async fn one_the_node_will_never_take_is_refused_then_and_after() {
+    let mut api = Api::new(NetworkDefinition::stokenet(), EPOCH, &[refused(true)]);
+    let hex = transaction(EPOCH, EPOCH + 5);
+    for _ in 0..2 {
+        let (status, body) = api.submit(&hex).await;
+        assert_eq!((status, &body["message"]), (400, &json!("no fee")));
+        assert_eq!(body["details"], json!({"type": "InvalidTransactionError"}));
+    }
+    assert!(api.asked.recv().await.is_some());
+    let more = tokio::time::timeout(Duration::from_secs(3600), api.asked.recv()).await;
+    assert!(more.is_err());
+}
+
+#[tokio::test(start_paused = true)]
+async fn it_goes_on_when_the_client_leaves() {
+    let mut api = Api::new(NetworkDefinition::stokenet(), EPOCH, &[None]);
+    let hex = transaction(EPOCH, EPOCH + 5);
+    tokio::select! {
+        biased;
+        _ = api.submit(&hex) => panic!("the client was to leave before the answer"),
+        () = async { while api.asked.is_empty() { tokio::task::yield_now().await } } => {}
+    }
+    for _ in 0..5 {
+        assert!(api.asked.recv().await.is_some());
+    }
+}

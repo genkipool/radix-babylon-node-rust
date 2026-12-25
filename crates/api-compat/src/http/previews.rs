@@ -3,6 +3,7 @@
 //! (`TransactionPreviewService`). Nothing is sent to the network.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::body::Bytes;
 use axum::extract::State;
@@ -12,6 +13,7 @@ use tokio::sync::Semaphore;
 
 use crate::http::ApiState;
 use crate::http::errors::{internal, other_error};
+use crate::http::node::on_its_own_thread;
 use crate::http::parse::parse_body;
 use crate::http::reads::{Answer, ok_page};
 use crate::shapes;
@@ -22,14 +24,9 @@ pub(super) const MAX_BODY: usize = 4 * 1024 * 1024;
 /// How many previews the node runs at once for this API; more wait, holding no thread. A
 /// preview runs the engine, so it costs the node far more than a read.
 const AT_ONCE: usize = 4;
+/// The longest answer waited for: the Gateway's client gives up sooner or at the same time.
+const WITHIN: Duration = Duration::from_secs(10);
 static PREVIEWS: Semaphore = Semaphore::const_new(AT_ONCE);
-
-/// This machine's node, asked over its Core API.
-pub trait CoreApi: std::fmt::Debug + Send + Sync {
-    /// The status and body the node answers a POST of `body` to `path` with; `None` when it does
-    /// not answer.
-    fn post(&self, path: &str, body: &[u8]) -> Option<(u16, Vec<u8>)>;
-}
 
 fn flag(of: Option<&Value>, name: &str) -> bool {
     of.and_then(|o| o.get(name)).and_then(Value::as_bool) == Some(true)
@@ -157,10 +154,10 @@ async fn ask(
 ) -> Answer {
     let silent = || internal("the node did not answer the preview");
     let node = api.node.clone().ok_or_else(silent)?;
-    let _turn = PREVIEWS.acquire().await.map_err(|_| silent())?;
     let body = request.to_string();
-    let answer = tokio::task::spawn_blocking(move || node.post(path, body.as_bytes()));
-    let (status, body) = answer.await.ok().flatten().ok_or_else(silent)?;
+    let answer =
+        on_its_own_thread(&PREVIEWS, move || node.post(path, body.as_bytes(), WITHIN)).await;
+    let (status, body) = answer.flatten().ok_or_else(silent)?;
     let Ok(Value::Object(said)) = serde_json::from_slice(&body) else {
         return Err(silent());
     };

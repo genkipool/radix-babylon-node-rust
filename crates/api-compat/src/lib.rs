@@ -34,6 +34,7 @@ pub mod sbor_json;
 pub mod serve;
 pub(crate) mod shapes;
 pub(crate) mod status;
+pub(crate) mod submissions;
 pub(crate) mod substates;
 pub(crate) mod supply;
 #[cfg(test)]

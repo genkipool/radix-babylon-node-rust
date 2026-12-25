@@ -22,6 +22,8 @@ un fallo está en la última sección, para que nadie lo vuelva a informar.
 | [G4](#g4--gateway-una-dirección-de-cuenta-de-longitud-errónea-es-un-error-del-servidor) | Gateway | Una dirección `account_` cuyos datos no miden 30 bytes da 500 (según el código, también una `identity_`) | 404 `EntityNotFoundError`, como cualquier dirección que no nombra nada |
 | [G5](#g5--gateway-un-json-muy-anidado-es-un-error-del-servidor) | Gateway | Un JSON anidado 32 niveles (o un error a esa profundidad) da 500 salvo que venga otro error menos profundo | 400 con todos los errores |
 | [G6](#g6--gateway-el-total_count-de-un-almacén-clave-valor-sale-mal-tras-una-transacción-que-escribe-varias-claves) | Gateway | El `total_count` de `/state/key-value-store/keys` sale mal (de más o de menos) en los almacenes donde una transacción escribió varias claves | El número de claves que dan las páginas |
+| [G7](#g7--gateway-el-error-de-una-transacción-rechazada-lleva-el-mensaje-como-type) | Gateway | El error de una transacción rechazada lleva el mensaje donde va su `type` | `InvalidTransactionError`, como define la API |
+| [G8](#g8--gateway-una-transacción-de-dos-bytes-es-un-error-del-servidor) | Gateway | `/transaction/submit` con menos de 3 bytes da 500 | 400, como con un prefijo desconocido |
 | [N1](#n1--nodo-memoryleakdetector-falla-con-cualquier-recolector-que-no-sea-g1) | Nodo | `MemoryLeakDetector` lanza `NullPointerException` en cada recolección con cualquier recolector que no sea G1 | Corregido en el fork del nodo |
 
 ---
@@ -173,6 +175,49 @@ añadir `, id DESC` a los dos `ORDER BY`; recalcular una vez los totales guardad
 
 **`radixd`:** `total_count` es el número de claves que tiene el almacén en esa versión
 (comprobado recorriendo todas las páginas de los 20 almacenes).
+
+## G7 · Gateway: el error de una transacción rechazada lleva el mensaje como `type`
+
+**Visto:** 25-12-2026, Gateway público de mainnet (v1.10.7), `/transaction/submit` con 16
+transacciones que ninguna red puede aceptar (épocas pasadas o futuras, otra red, firma errónea,
+bytes cortados…).
+
+Las 16 respuestas llevan el mensaje dos veces, la segunda donde va la clase de error:
+
+```json
+{"message": "Expected notarized transaction", "code": 400,
+ "details": {"type": "Expected notarized transaction"}}
+```
+
+La definición de la API enumera los valores de `details.type`, y el de este error es
+`InvalidTransactionError`; un cliente que lea la respuesta por ese campo encuentra un tipo que no
+existe. El Gateway público de Stokenet responde a las mismas transacciones con
+`InvalidTransactionError`.
+
+**Causa (en el código):** `InvalidTransactionException.cs` crea el error con
+`new InvalidTransactionError(userFacingMessage)`, pero el único parámetro de ese constructor es
+`type`.
+
+**Arreglo:** `new InvalidTransactionError()`.
+
+**`radixd`:** `InvalidTransactionError`, con el `message` del Gateway palabra por palabra.
+
+## G8 · Gateway: una transacción de dos bytes es un error del servidor
+
+**Visto:** 25-12-2026, Gateway público de mainnet (v1.10.7), `/transaction/submit`.
+
+| `notarized_transaction_hex` | Respuesta |
+|---|---|
+| `4d2203` | 400 `Expected notarized transaction` |
+| `4d22` | **500** `UnknownException` |
+
+**Causa (en el código):** `SubmissionService.cs` lee `notarizedTransactionBytes[2]` sin mirar antes
+la longitud.
+
+**Arreglo:** rechazar menos de tres bytes igual que un prefijo desconocido.
+
+**`radixd`:** 400 `Invalid transaction: Unable to decode transaction. Unexpected payload prefix.`,
+que es lo que responde el Gateway público de Stokenet.
 
 ## N1 · Nodo: `MemoryLeakDetector` falla con cualquier recolector que no sea G1
 

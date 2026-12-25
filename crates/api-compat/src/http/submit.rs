@@ -1,0 +1,210 @@
+//! `/transaction/submit`: the transaction checked as the Gateway checks it, given to this
+//! machine's node over its Core API, and given again while it may still be committed
+//! (`SubmissionService`, `PendingTransactionResubmissionService`).
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::body::Bytes;
+use axum::extract::{DefaultBodyLimit, Extension, State};
+use axum::response::Response;
+use radix_common::crypto::Hash;
+use radix_common::network::NetworkDefinition;
+use radix_common::types::Epoch;
+use radix_transactions::model::{
+    HasNotarizedTransactionHash as _, NotarizedTransactionV1, NotarizedTransactionV2,
+    RawNotarizedTransaction, TransactionPayload as _,
+};
+use radix_transactions::validation::TransactionValidator;
+use serde_json::json;
+use tokio::sync::{Semaphore, oneshot};
+use tokio::time::Instant;
+use tower::ServiceBuilder;
+use tower::layer::util::{Identity, Stack};
+
+use crate::http::at_state::current_state;
+use crate::http::errors::{internal, invalid_transaction};
+use crate::http::node::on_its_own_thread;
+use crate::http::parse::parse_body;
+use crate::http::reads::{Answer, Reading, ok_page};
+use crate::http::{ApiState, check_lag, previews};
+use crate::shapes;
+use crate::submissions::{Said, Submissions};
+
+/// The Gateway's `SubmitTransactionNodeRequestTimeoutMilliseconds`.
+const WITHIN: Duration = Duration::from_secs(4);
+
+/// How many submissions the node is given at once for this API; more wait, holding no thread.
+const AT_ONCE: usize = 4;
+static SUBMISSIONS: Semaphore = Semaphore::const_new(AT_ONCE);
+
+type Layers = ServiceBuilder<Stack<Extension<Arc<Submissions>>, Stack<DefaultBodyLimit, Identity>>>;
+
+/// What the route needs besides the API's state: its body limit and what was submitted.
+pub(super) fn layer() -> Layers {
+    ServiceBuilder::new()
+        .layer(DefaultBodyLimit::max(previews::MAX_BODY))
+        .layer(Extension(Arc::default()))
+}
+
+/// What a notarized transaction says of itself, once it is known to be well made.
+#[derive(Debug)]
+struct Notarized {
+    hash: Hash,
+    start: Epoch,
+    end: Epoch,
+}
+
+/// Reads and checks a transaction without the ledger; why not, in the Gateway's words.
+fn notarized(payload: &[u8], network: &NetworkDefinition) -> Result<Notarized, String> {
+    let validator = TransactionValidator::new_with_latest_config(network);
+    let raw = RawNotarizedTransaction::from_slice(payload);
+    let unread = |_| "Expected notarized transaction".to_owned();
+    // The error's `Debug` is what the Gateway's toolkit gives as its text.
+    let (hash, start, end) = match payload.get(2) {
+        Some(3) => {
+            let transaction = NotarizedTransactionV1::from_raw(&raw).map_err(unread)?;
+            let checked = transaction
+                .prepare_and_validate(&validator)
+                .map_err(|e| format!("Invalid transaction: {e:?}"))?;
+            let header = &transaction.signed_intent.intent.header;
+            (
+                checked.prepared.notarized_transaction_hash(),
+                header.start_epoch_inclusive,
+                header.end_epoch_exclusive,
+            )
+        }
+        Some(12) => {
+            let transaction = NotarizedTransactionV2::from_raw(&raw).map_err(unread)?;
+            let checked = transaction
+                .prepare_and_validate(&validator)
+                .map_err(|e| format!("Invalid transaction: {e:?}"))?;
+            let intent = &transaction.signed_transaction_intent.transaction_intent;
+            let header = &intent.root_intent_core.header;
+            (
+                checked.prepared.notarized_transaction_hash(),
+                header.start_epoch_inclusive,
+                header.end_epoch_exclusive,
+            )
+        }
+        _ => {
+            return Err(
+                "Invalid transaction: Unable to decode transaction. Unexpected payload prefix."
+                    .into(),
+            );
+        }
+    };
+    Ok(Notarized {
+        hash: hash.0,
+        start,
+        end,
+    })
+}
+
+/// `CheckPendingTransactionEpochValidity`: the node takes a transaction one epoch early.
+fn in_its_epochs(transaction: &Notarized, current: u64) -> Result<(), String> {
+    let (start, end) = (transaction.start.number(), transaction.end.number());
+    if start > current.saturating_add(1) {
+        return Err(format!(
+            "Transaction start epoch {start} is not yet close enough to current epoch {current}"
+        ));
+    }
+    if end <= current {
+        return Err(format!(
+            "Transaction is no longer valid from epoch {end} but it is now epoch {current}"
+        ));
+    }
+    Ok(())
+}
+
+fn checked(api: &Reading<'_>, payload: &[u8]) -> Result<Notarized, Response> {
+    check_lag(api, "Read")?;
+    let current = current_state(api)?.epoch;
+    let transaction = notarized(payload, api.network).map_err(invalid_transaction)?;
+    in_its_epochs(&transaction, current).map_err(invalid_transaction)?;
+    Ok(transaction)
+}
+
+/// Gives the transaction to the node once, at `asked`, if it still is to be; when to do it again.
+fn attempt(
+    api: &ApiState,
+    submissions: &Submissions,
+    hash: &Hash,
+    asked: Instant,
+) -> Option<Instant> {
+    let epoch = current_state(&Reading::new(api)).ok().map(|s| s.epoch);
+    let payload = submissions.attempt(hash, asked, epoch)?;
+    let request = json!({
+        "network": api.network.logical_name,
+        "notarized_transaction_hex": hex::encode(payload),
+        "force_recalculate": false,
+    });
+    let answer = api.node.as_ref().and_then(|node| {
+        node.post(
+            "/core/transaction/submit",
+            request.to_string().as_bytes(),
+            WITHIN,
+        )
+    });
+    submissions.said(hash, Said::of(answer.as_ref()), asked)
+}
+
+/// Gives the transaction to the node until it is not to be given to it any more; says on
+/// `first` when the first attempt ended.
+async fn keep_submitting(
+    api: Arc<ApiState>,
+    submissions: Arc<Submissions>,
+    hash: Hash,
+    first: oneshot::Sender<()>,
+) {
+    let mut first = Some(first);
+    loop {
+        let now = Instant::now();
+        let (api, submissions) = (Arc::clone(&api), Arc::clone(&submissions));
+        let next = on_its_own_thread(&SUBMISSIONS, move || {
+            attempt(&api, &submissions, &hash, now)
+        })
+        .await;
+        if let Some(first) = first.take() {
+            // Nobody listens when the client is gone.
+            let _ = first.send(());
+        }
+        match next {
+            Some(Some(next)) => tokio::time::sleep_until(next).await,
+            _ => return,
+        }
+    }
+}
+
+/// `/transaction/submit`.
+pub(super) async fn submit(
+    State(api): State<Arc<ApiState>>,
+    Extension(submissions): Extension<Arc<Submissions>>,
+    body: Bytes,
+) -> Answer {
+    let request = parse_body::<shapes::TransactionSubmitRequest>(&body, &api.network)?;
+    let stopped = |_| internal("the submission stopped");
+    let hex = request["notarized_transaction_hex"].as_str();
+    let payload = hex::decode(hex.unwrap_or_default())
+        .map_err(|_| internal("a transaction's hex does not read"))?;
+    let reader = Arc::clone(&api);
+    let (transaction, payload) = tokio::task::spawn_blocking(move || {
+        checked(&Reading::new(&reader), &payload).map(|t| (t, payload))
+    })
+    .await
+    .map_err(stopped)??;
+    let Notarized { hash, end, .. } = transaction;
+    let new = submissions.add(hash, &payload, end.number(), Instant::now());
+    if new {
+        let (first, ended) = oneshot::channel();
+        // On its own, so that it goes on when the client leaves.
+        tokio::spawn(keep_submitting(api, Arc::clone(&submissions), hash, first));
+        ended
+            .await
+            .map_err(|_| internal("the submission stopped"))?;
+    }
+    match submissions.never(&hash) {
+        Some(why) => Err(invalid_transaction(why)),
+        None => ok_page(json!({"duplicate": !new})),
+    }
+}

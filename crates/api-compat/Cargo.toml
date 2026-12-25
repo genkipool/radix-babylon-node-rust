@@ -11,6 +11,7 @@ publish.workspace = true
 [dependencies]
 radix-common = { workspace = true, features = ["serde"] }
 radix-engine-interface.workspace = true
+radix-transactions.workspace = true
 radix-blueprint-schema-init.workspace = true
 radixd-index-store.workspace = true
 radixd-indexer.workspace = true
@@ -33,7 +34,7 @@ radixd-ledger-types = { workspace = true, features = ["test-support"] }
 radixd-testdata.workspace = true
 ureq.workspace = true
 tempfile.workspace = true
-tokio = { workspace = true, features = ["io-util"] }
+tokio = { workspace = true, features = ["io-util", "test-util"] }
 radixd-state-seed.workspace = true
 radixd-ledger-source.workspace = true
 

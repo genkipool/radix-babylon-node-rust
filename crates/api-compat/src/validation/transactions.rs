@@ -1,4 +1,4 @@
-//! The rules of the transaction previews' requests.
+//! The rules of the transaction routes' requests.
 
 use serde_json::Value;
 
@@ -39,6 +39,15 @@ impl Failures {
         }
     }
 
+    /// `NotEmpty().Hex()` on a text.
+    pub(crate) fn hex_text(&mut self, request: &Value, json: &str, path: &str, words: &str) {
+        self.not_empty(request, json, path, words);
+        let hex = request.get(json).and_then(Value::as_str);
+        if hex.is_some_and(|text| !is_hex(text)) {
+            self.add(path, format!("'{words}' must be HEX-encoded value."));
+        }
+    }
+
     /// `InclusiveBetween(0, most)`.
     pub(crate) fn between(&mut self, value: i64, most: i64, (path, words): (&str, &str)) {
         if !(0..=most).contains(&value) {
@@ -71,12 +80,7 @@ impl Failures {
             );
             return;
         }
-        let path = format!("{path}.KeyHex");
-        self.not_empty(key, "key_hex", &path, "Key Hex");
-        let hex = key.get("key_hex").and_then(Value::as_str);
-        if hex.is_some_and(|text| !is_hex(text)) {
-            self.add(&path, "'Key Hex' must be HEX-encoded value.");
-        }
+        self.hex_text(key, "key_hex", &format!("{path}.KeyHex"), "Key Hex");
     }
 
     /// `CompiledPreviewTransactionValidator`; a type given as a number, as in [`Self::public_key`].

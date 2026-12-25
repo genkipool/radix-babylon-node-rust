@@ -1490,6 +1490,7 @@ dependencies = [
  "radix-blueprint-schema-init",
  "radix-common",
  "radix-engine-interface",
+ "radix-transactions",
  "radixd-index-store",
  "radixd-indexer",
  "radixd-ingest",

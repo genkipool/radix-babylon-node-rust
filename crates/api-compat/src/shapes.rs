@@ -156,7 +156,9 @@ pub(crate) use non_fungibles::{
     StateEntityNonFungiblesPageRequest, StateNonFungibleDataRequest, StateNonFungibleIdsRequest,
     StateNonFungibleLocationRequest,
 };
-pub(crate) use transactions::{TransactionPreviewRequest, TransactionPreviewV2Request};
+pub(crate) use transactions::{
+    TransactionPreviewRequest, TransactionPreviewV2Request, TransactionSubmitRequest,
+};
 
 request!(
     /// `/state/entity/page/fungibles`.
