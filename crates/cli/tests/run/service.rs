@@ -44,7 +44,9 @@ fn status_asks_the_running_service_over_its_socket() {
     let socket = open_socket(dir.path());
     let mode = std::fs::metadata(&socket).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode, 0o600);
-    std::thread::sleep(Duration::from_millis(700));
+    super::wait_for_node(dir.path());
+    // The service notes the start just after the node makes its file.
+    std::thread::sleep(Duration::from_millis(300));
     let out = super::common::radixd()
         .args([
             "status",
@@ -77,7 +79,8 @@ fn a_stale_socket_is_replaced_and_a_second_radixd_is_refused() {
     drop(std::os::unix::net::UnixListener::bind(&socket).unwrap());
     assert!(socket.exists());
     let first = radixd(dir.path(), 5);
-    std::thread::sleep(Duration::from_millis(800));
+    super::wait_for_node(dir.path());
+    open_socket(dir.path());
     let second = radixd(dir.path(), 5);
     let (code, err) = finish(second, Duration::from_secs(5));
     assert_eq!(code, 2, "{err}");

@@ -51,26 +51,28 @@ fn radixd_with(dir: &std::path::Path, grace: u32, index: &str, health_url: &str)
 }
 
 /// A folder whose node runs until its parent is gone, or a SIGTERM runs `on_term` (nothing: it
-/// ignores the signal).
+/// ignores the signal). The file `up` says that it runs and has heard of the signal.
 fn waiting_node(on_term: &str) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     common::fake_core(
         dir.path(),
         &format!(
-            "trap '{on_term}' TERM; n=0; while kill -0 $PPID 2>/dev/null && [ $n -lt 6000 ]; do n=$((n+1)); sleep 0.1; done"
+            "trap '{on_term}' TERM; : > {}/up; n=0; while kill -0 $PPID 2>/dev/null && [ $n -lt 6000 ]; do n=$((n+1)); sleep 0.1; done",
+            dir.path().display()
         ),
     );
     dir
 }
 
+/// Waits until the node of [`waiting_node`] runs.
+fn wait_for_node(dir: &std::path::Path) {
+    common::wait_until("the fake node", || dir.join("up").exists());
+}
+
 /// The service's admin socket, once it is there.
 fn open_socket(dir: &std::path::Path) -> std::path::PathBuf {
     let socket = dir.join("admin.sock");
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while !socket.exists() {
-        assert!(Instant::now() < deadline, "no socket");
-        std::thread::sleep(Duration::from_millis(50));
-    }
+    common::wait_until("the socket", || socket.exists());
     socket
 }
 
@@ -107,14 +109,14 @@ fn a_node_that_keeps_exiting_is_restarted_with_growing_waits_and_stops_on_sigter
         &format!("echo \"$FAKE_FLAG $1\" >> {}; sleep 0.3", log.display()),
     );
     let child = radixd(dir.path(), 5);
-    std::thread::sleep(Duration::from_millis(6500));
+    let count = || std::fs::read_to_string(&log).map_or(0, |s| s.lines().count());
+    common::wait_until("the third start", || count() >= 3);
     term(&child);
     let (code, err) = finish(child, Duration::from_secs(10));
     assert_eq!(code, 0, "{err}");
     let starts = std::fs::read_to_string(&log).unwrap();
     let n = starts.lines().count();
-    // Waits of 1, 2 and 4 s (plus up to half a second each to notice the exit): the third start
-    // lands by about 5 s, a fourth not before 8.5 s.
+    // The third start is waited for; a fourth comes 4 s after its end at the soonest.
     assert_eq!(n, 3, "{starts}\n{err}");
     assert!(
         starts
@@ -131,7 +133,7 @@ fn a_node_that_keeps_exiting_is_restarted_with_growing_waits_and_stops_on_sigter
 fn a_node_that_stops_when_asked_ends_the_run_cleanly() {
     let dir = waiting_node("exit 0");
     let child = radixd(dir.path(), 5);
-    std::thread::sleep(Duration::from_millis(800));
+    wait_for_node(dir.path());
     let asked = Instant::now();
     term(&child);
     let (code, err) = finish(child, Duration::from_secs(5));
@@ -169,7 +171,7 @@ fn a_taken_api_port_leaves_the_node_running_without_its_index() {
     let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let bind = taken.local_addr().unwrap().to_string();
     let child = radixd_with_index(dir.path(), 5, &format!("api_bind = \"{bind}\"\n"));
-    std::thread::sleep(Duration::from_millis(800));
+    wait_for_node(dir.path());
     term(&child);
     let (code, err) = finish(child, Duration::from_secs(5));
     assert_eq!(code, 0, "{err}");
@@ -185,7 +187,7 @@ fn a_taken_api_port_leaves_the_node_running_without_its_index() {
 fn with_the_index_turned_off_the_run_says_nothing_about_it() {
     let dir = waiting_node("exit 0");
     let child = radixd_with_index(dir.path(), 5, "enabled = false\n");
-    std::thread::sleep(Duration::from_millis(800));
+    wait_for_node(dir.path());
     term(&child);
     let (code, err) = finish(child, Duration::from_secs(5));
     assert_eq!(code, 0, "{err}");
@@ -199,7 +201,7 @@ fn with_the_index_turned_off_the_run_says_nothing_about_it() {
 fn a_node_that_ignores_sigterm_is_killed_after_the_grace() {
     let dir = waiting_node("");
     let child = radixd(dir.path(), 1);
-    std::thread::sleep(Duration::from_millis(800));
+    wait_for_node(dir.path());
     let asked = Instant::now();
     term(&child);
     let (code, err) = finish(child, Duration::from_secs(6));
