@@ -18,7 +18,8 @@ radix-common.workspace = true
 radix-substate-store-impls.workspace = true
 radix-substate-store-interface.workspace = true
 radix-engine-interface.workspace = true
-rocksdb = { workspace = true, features = ["zstd", "bindgen-runtime"] }
+# Snappy: the official node writes its database with it.
+rocksdb = { workspace = true, features = ["snappy", "zstd", "bindgen-runtime"] }
 
 [dev-dependencies]
 radixd-ledger-types = { workspace = true, features = ["test-support"] }
