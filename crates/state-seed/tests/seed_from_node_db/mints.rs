@@ -14,16 +14,10 @@ fn seeded_burn(history: &History) -> (Option<Vec<u8>>, radixd_state_seed::SeedRe
 #[test]
 fn a_burn_is_located_at_its_receipt_or_read_back_to_it() {
     let history = |burned_at: Vec<u64>, pruned_below| History {
-        vault_changed_at: Vec::new(),
-        vault_touched_at: Vec::new(),
         account_changes: None,
         pruned_below,
         burned_at,
-        minted_at: Vec::new(),
-        metadata_created_at: Vec::new(),
-        metadata_updated_at: Vec::new(),
-        data_updated_at: Vec::new(),
-        vault_owned_by_component: false,
+        ..History::default()
     };
     // The leaf (2) is the burn.
     let (location, report) = seeded_burn(&history(vec![2], 0));

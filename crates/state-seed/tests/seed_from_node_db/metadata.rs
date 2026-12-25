@@ -38,23 +38,9 @@ pub(crate) fn metadata_substates() -> (Vec<Substate>, [NodeId; 3]) {
     (substates, [account, xrd, component])
 }
 
-/// A seeded `metadata_entry` row: key, version, value, locked.
+/// An entity's seeded metadata rows.
 pub(crate) fn metadata_rows(store: &Store, entity: &NodeId) -> Vec<KvRow> {
-    store
-        .scan_prefix(Table::MetadataEntry, entity.as_bytes())
-        .unwrap()
-        .into_iter()
-        .map(|(k, v)| {
-            let (value, locked) = radixd_index_store::decode_kv_entry(&v).unwrap();
-            let (key, version) = k[30..].split_at(k.len() - 38);
-            (
-                key.to_vec(),
-                u64::from_be_bytes(version.try_into().unwrap()),
-                value.map(<[u8]>::to_vec),
-                locked,
-            )
-        })
-        .collect()
+    entry_rows(store, Table::MetadataEntry, entity)
 }
 
 pub(crate) fn seed_metadata(
@@ -201,12 +187,17 @@ fn the_first_sighting_scan_has_its_own_budget() {
         ..History::default()
     };
     let (extra, _) = metadata_substates();
+    let dir = tempfile::tempdir().unwrap();
+    let _node = write_node_full(&dir.path().join("node"), Some(3), false, &extra, &history);
+    // A fresh index each time, from the same node.
+    let opened = |name: &str| {
+        let sec = dir.path().join(format!("sec-{name}"));
+        let view = NodeDb::open_secondary(&dir.path().join("node"), &sec).unwrap();
+        let store = Store::open(&dir.path().join(format!("index-{name}")), true).unwrap();
+        (view, store)
+    };
     let scans = |rewrite: u64, first_sighting: u64| {
-        let dir = tempfile::tempdir().unwrap();
-        let _node = write_node_full(&dir.path().join("node"), Some(3), false, &extra, &history);
-        let view =
-            NodeDb::open_secondary(&dir.path().join("node"), &dir.path().join("sec")).unwrap();
-        let store = Store::open(&dir.path().join("index"), true).unwrap();
+        let (view, store) = opened(&format!("{rewrite}-{first_sighting}"));
         let r = radixd_state_seed::seed_with_scans(&view, &store, 100, rewrite, first_sighting, 0)
             .unwrap();
         (
@@ -224,10 +215,7 @@ fn the_first_sighting_scan_has_its_own_budget() {
     // No rewrite scan: the first sightings are still looked for.
     assert_eq!(scans(0, default), (1, 1, 2));
     // By default the first sightings are looked for in every receipt, whatever the rewrite scan.
-    let dir = tempfile::tempdir().unwrap();
-    let _node = write_node_full(&dir.path().join("node"), Some(3), false, &extra, &history);
-    let view = NodeDb::open_secondary(&dir.path().join("node"), &dir.path().join("sec")).unwrap();
-    let store = Store::open(&dir.path().join("index"), true).unwrap();
+    let (view, store) = opened("by-default");
     let r = radixd_state_seed::seed_with(&view, &store, 100, 0).unwrap();
     assert_eq!((r.metadata.scan_versions, r.rewrite_scan_versions), (1, 0));
     assert_eq!(radixd_state_seed::DEFAULT_FIRST_SIGHTING_SCAN, u64::MAX);

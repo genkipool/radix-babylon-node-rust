@@ -142,6 +142,7 @@ def gate(root):
                     if {x.split(":")[0], y.split(":")[0]} == {a, b}:
                         print(f"      {length} tokens: {x}  {y}")
             elif count < allowed[key]:
+                fail = True
                 print(f"  lower the baseline ({g}): {a} and {b} now {count} (allowed {allowed[key]})")
     for key in sorted(set(allowed) - used):
         fail = True

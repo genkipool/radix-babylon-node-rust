@@ -127,27 +127,17 @@ fn a_cursor_this_route_did_not_give_starts_at_the_first_page() {
 /// Gateway's, byte for byte once parsed (field names, nesting, amounts' text, left-out fields).
 #[test]
 fn recorded_answers_come_out_the_same() {
-    let Some(root) = std::env::var_os("RADIXD_RECORDINGS") else {
-        return;
-    };
     let mut checked = 0;
-    for entry in walk(std::path::Path::new(&root)) {
-        if !entry.ends_with("stokenet/state__entity__page__fungibles.jsonl.gz")
-            && !entry.ends_with("mainnet/state__entity__page__fungibles.jsonl.gz")
-        {
-            continue;
-        }
-        let network = if entry.to_string_lossy().contains("/mainnet/") {
-            NetworkDefinition::mainnet()
-        } else {
-            NetworkDefinition::stokenet()
-        };
-        for line in gunzip_lines(&entry) {
-            let record: serde_json::Value = serde_json::from_str(&line).unwrap();
-            if rebuild_and_compare(&network, &record) {
+    let ran = each_recorded(
+        "/state__entity__page__fungibles.jsonl.gz",
+        |network, _, record| {
+            if rebuild_and_compare(network, record) {
                 checked += 1;
             }
-        }
+        },
+    );
+    if !ran {
+        return;
     }
     assert!(checked > 0, "no recorded answer checked");
     println!("recorded fungibles answers equal: {checked}");

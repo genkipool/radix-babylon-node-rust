@@ -87,17 +87,7 @@ fn a_lockers_claims_are_seeded_with_their_stores_vaults() {
             stored(as_value(&Own(vault)), false),
         ),
     ];
-    let dir = tempfile::tempdir().unwrap();
-    let _node = write_node_full(
-        &dir.path().join("node"),
-        Some(3),
-        false,
-        &extra,
-        &History::default(),
-    );
-    let view = NodeDb::open_secondary(&dir.path().join("node"), &dir.path().join("sec")).unwrap();
-    let store = Store::open(&dir.path().join("index"), true).unwrap();
-    let report = seed(&view, &store, 100).unwrap();
+    let (_dir, store, report) = seeded_with(&extra);
     assert_eq!(
         (
             report.locker_entries,

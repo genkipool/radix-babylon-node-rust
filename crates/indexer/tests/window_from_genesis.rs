@@ -13,6 +13,9 @@ use radixd_index_store::{Rows, Store, Table};
 use radixd_indexer::{Pipeline, round_at, rounds_known_from};
 use radixd_ledger_source::Transaction;
 
+mod common;
+use common::transactions;
+
 /// The versioned history tables: `entry ‖ version` keys, the last row at or before a version
 /// is the entry then.
 const VERSIONED: [Table; 11] = [
@@ -28,26 +31,6 @@ const VERSIONED: [Table; 11] = [
     Table::LockerTouch,
     Table::ResourceSupply,
 ];
-
-fn transactions() -> Vec<Transaction> {
-    let mut out = Vec::new();
-    for path in std::env::var("RADIXD_N10A_PAGES")
-        .unwrap_or_default()
-        .split(',')
-    {
-        let body = std::fs::read(path).unwrap();
-        let first = serde_json::from_slice::<serde_json::Value>(&body).unwrap()["transactions"][0]
-            ["state_version"]
-            .as_u64()
-            .unwrap();
-        out.extend(
-            radixd_ledger_source::parse_page(&body, first, 1000, 1 << 30)
-                .unwrap()
-                .transactions,
-        );
-    }
-    out
-}
 
 fn index(txs: &[Transaction], window: Option<u64>) -> (tempfile::TempDir, Arc<Store>) {
     let dir = tempfile::tempdir().unwrap();

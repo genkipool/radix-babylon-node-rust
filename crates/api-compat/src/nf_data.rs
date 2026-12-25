@@ -206,4 +206,4 @@ fn data_at(
 
 #[cfg(test)]
 #[path = "nf_data_tests.rs"]
-mod tests;
+pub(crate) mod tests;

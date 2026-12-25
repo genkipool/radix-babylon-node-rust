@@ -124,34 +124,15 @@ fn the_ids_route_refuses_as_the_gateway_refuses() {
 
 #[test]
 fn data_answers_with_the_id_type_and_refuses_as_the_gateway_refuses() {
+    use crate::nf_data::tests::{Badge, put_badge_type};
     use radix_common::address::AddressBech32Encoder;
     use radix_common::prelude::*;
     use radixd_index_store::{PLACE_UNKNOWN, first_seen_value, map_entry_key, nf_data_value};
-    #[derive(ScryptoSbor)]
-    struct Badge {
-        level: u8,
-    }
     let dir = tempfile::tempdir().unwrap();
     let (store, _) = index(dir.path());
     let nft = node(EntityType::GlobalNonFungibleResourceManager, 5);
-    let (type_id, schema) = generate_full_schema_from_single_type::<Badge, ScryptoCustomSchema>();
-    let hash = SchemaHash(Hash([7; 32]));
     let mut rows = Batch::new(51, 51);
-    rows.put(
-        Table::NfIdType,
-        nft.as_bytes().to_vec(),
-        scrypto_encode(&NonFungibleIdType::Integer).unwrap(),
-    );
-    rows.put(
-        Table::NfDataType,
-        nft.as_bytes().to_vec(),
-        scrypto_encode(&GenericSubstitution::Local(ScopedTypeId(hash, type_id))).unwrap(),
-    );
-    rows.put(
-        Table::Schema,
-        [nft.as_bytes(), &hash.0.0[..]].concat(),
-        scrypto_encode(&schema).unwrap(),
-    );
+    put_badge_type(&mut rows, &nft);
     for (n, version, place) in [(1, 20, 0), (7, 48, PLACE_UNKNOWN)] {
         let id = scrypto_encode(&NonFungibleLocalId::integer(n)).unwrap();
         rows.put(

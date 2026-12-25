@@ -14,25 +14,14 @@ use radix_common::math::{CheckedAdd, CheckedMul, U256};
 use radix_common::network::NetworkDefinition;
 use radixd_index_store::{Rows, SUPPLY_FROM_GENESIS, Store, Table};
 use radixd_ingest::Supply;
-use serde_json::{Value, json};
+use serde_json::json;
+
+#[path = "common/post.rs"]
+mod post;
+use post::post;
 
 /// The Gateway's limit of addresses in one entity details request.
 const BATCH: usize = 20;
-
-fn post(agent: &ureq::Agent, url: &str, body: &Value) -> Result<Value, String> {
-    let mut response = agent
-        .post(url)
-        .header("Content-Type", "application/json")
-        .send(body.to_string())
-        .map_err(|e| format!("{url}: {e}"))?;
-    let bytes = response
-        .body_mut()
-        .with_config()
-        .limit(64 << 20)
-        .read_to_vec()
-        .map_err(|e| e.to_string())?;
-    serde_json::from_slice(&bytes).map_err(|e| e.to_string())
-}
 
 /// A Gateway decimal string ("12", "0.5") as attos.
 fn attos_of(text: &str) -> Result<U256, String> {

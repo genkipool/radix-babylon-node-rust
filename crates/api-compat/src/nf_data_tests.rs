@@ -12,8 +12,8 @@ use serde_json::json;
 use super::{DataError, data_schema, id_type, id_type_name, read_data};
 
 #[derive(ScryptoSbor)]
-struct Badge {
-    level: u8,
+pub(crate) struct Badge {
+    pub(crate) level: u8,
 }
 
 use radixd_ledger_types::test_support::test_node as node;
@@ -28,14 +28,9 @@ fn badge(level: u8) -> Vec<u8> {
 
 const HASH: SchemaHash = SchemaHash(Hash([7; 32]));
 
-/// A resource whose `Badge` data type is its own: #1 minted at 10 (updated at 25), #2 minted at
-/// 10 after #1 (burned at 22), #3 at 20, #4 first seen at 30 (mint unverified), #5 minted at 5
-/// with its data known only from 30.
-fn store(dir: &std::path::Path) -> (Store, NodeId) {
-    let store = Store::open(dir, false).unwrap();
-    let nft = node(EntityType::GlobalNonFungibleResourceManager, 5);
+/// `nft` has integer ids whose data is a [`Badge`], a type of its own.
+pub(crate) fn put_badge_type(rows: &mut Batch, nft: &NodeId) {
     let (type_id, schema) = generate_full_schema_from_single_type::<Badge, ScryptoCustomSchema>();
-    let mut rows = Batch::new(1, 40);
     rows.put(
         Table::NfIdType,
         nft.as_bytes().to_vec(),
@@ -51,6 +46,16 @@ fn store(dir: &std::path::Path) -> (Store, NodeId) {
         [nft.as_bytes(), &HASH.0.0[..]].concat(),
         scrypto_encode(&schema).unwrap(),
     );
+}
+
+/// A resource whose `Badge` data type is its own: #1 minted at 10 (updated at 25), #2 minted at
+/// 10 after #1 (burned at 22), #3 at 20, #4 first seen at 30 (mint unverified), #5 minted at 5
+/// with its data known only from 30.
+fn store(dir: &std::path::Path) -> (Store, NodeId) {
+    let store = Store::open(dir, false).unwrap();
+    let nft = node(EntityType::GlobalNonFungibleResourceManager, 5);
+    let mut rows = Batch::new(1, 40);
+    put_badge_type(&mut rows, &nft);
     let key = |n| [nft.as_bytes(), &id(n)[..]].concat();
     for (n, version, place) in [
         (1, 10, 0),

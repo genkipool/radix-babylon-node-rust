@@ -193,22 +193,24 @@ fn serve(
     });
 }
 
-fn post(base: &str, body: &Value) -> (u16, Value) {
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .http_status_as_error(false)
-        .build()
-        .into();
-    let mut response = agent
-        .post(&format!("{base}/state/entity/page/fungibles"))
-        .header("Content-Type", "application/json")
-        .send(body.to_string())
-        .unwrap();
-    let status = response.status().as_u16();
-    let text = response.body_mut().read_to_string().unwrap();
-    (status, serde_json::from_str(&text).unwrap())
+/// `route` answers 500, saying the index does not read.
+fn refused_as_unreadable(store: Store, route: &'static str, request: &Value) {
+    let request = request.clone();
+    with_server(store, move |base| {
+        let (status, body) = post_to(base, route, &request);
+        assert_eq!(status, 500, "{body}");
+        assert_eq!(
+            body["message"], "Internal server error: the index does not read",
+            "{body}"
+        );
+    });
 }
 
-pub(super) fn post_to(base: &str, route: &str, body: &Value) -> (u16, Value) {
+fn post(base: &str, body: &Value) -> (u16, Value) {
+    post_to(base, "/state/entity/page/fungibles", body)
+}
+
+pub(in crate::http) fn post_to(base: &str, route: &str, body: &Value) -> (u16, Value) {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .http_status_as_error(false)
         .build()

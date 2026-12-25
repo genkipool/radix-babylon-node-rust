@@ -154,16 +154,9 @@ fn a_metadata_value_the_index_cannot_read_is_a_server_error() {
             kv_entry_value(Some(&[0xff]), false),
         );
     });
-    with_server(store, move |base| {
-        let (status, body) = post_to(
-            base,
-            "/state/entity/page/metadata",
-            &json!({"address": address}),
-        );
-        assert_eq!(status, 500, "{body}");
-        assert_eq!(
-            body["message"], "Internal server error: the index does not read",
-            "{body}"
-        );
-    });
+    refused_as_unreadable(
+        store,
+        "/state/entity/page/metadata",
+        &json!({"address": address}),
+    );
 }

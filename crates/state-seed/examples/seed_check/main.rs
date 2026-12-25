@@ -14,26 +14,14 @@ use radix_common::math::{Decimal, I192};
 use radix_common::network::NetworkDefinition;
 use radix_common::prelude::*;
 use radixd_index_store::{Rows, Store, Table, decode_vault_balance};
-use serde_json::{Value, json};
+use serde_json::json;
 
 mod gateway;
+#[path = "../common/post.rs"]
+mod post;
 
 use gateway::compare_with_gateway;
-
-fn post(agent: &ureq::Agent, url: &str, body: &Value) -> Result<Value, String> {
-    let mut response = agent
-        .post(url)
-        .header("Content-Type", "application/json")
-        .send(body.to_string())
-        .map_err(|e| format!("{url}: {e}"))?;
-    let bytes = response
-        .body_mut()
-        .with_config()
-        .limit(64 << 20)
-        .read_to_vec()
-        .map_err(|e| e.to_string())?;
-    serde_json::from_slice(&bytes).map_err(|e| e.to_string())
-}
+use post::post;
 
 fn node_of(bytes: &[u8]) -> Result<NodeId, String> {
     bytes

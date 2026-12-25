@@ -4,6 +4,22 @@ use crate::{
     MAX_INDEX_API_READ_THREADS, Origin, check, default_index_api_read_threads,
 };
 
+/// `section.key` takes no address another machine reaches, nor a name or a bare port, whether it
+/// comes from the file or from the environment.
+fn refuses_other_machines(section: &str, key: &str, port: u16) {
+    let bad = |origin| ConfigError::BadValue {
+        key: Some(format!("{section}.{key}")),
+        origin: Some(origin),
+    };
+    for host in ["0.0.0.0:", "192.0.2.10:", "localhost:", ""] {
+        let file = format!("{MINIMAL_FULL}[{section}]\n{key} = \"{host}{port}\"\n");
+        assert_eq!(err(&file), bad(Origin::File), "{host}{port}");
+    }
+    let variable = format!("RADIXD_{section}__{key}").to_uppercase();
+    let from_env = check(MINIMAL_FULL, [(variable.as_str(), "0.0.0.0:1")]).unwrap_err();
+    assert_eq!(from_env, bad(Origin::Env));
+}
+
 #[test]
 fn metrics_listen_on_this_machine_only() {
     let c = ok(MINIMAL_FULL).config;
@@ -13,25 +29,7 @@ fn metrics_listen_on_this_machine_only() {
         let file = format!("{MINIMAL_FULL}[metrics]\nbind = \"{bind}\"\n");
         assert_eq!(ok(&file).config.metrics_bind(), bind);
     }
-    for bind in ["0.0.0.0:3338", "192.0.2.10:3338", "localhost:3338", "3338"] {
-        let file = format!("{MINIMAL_FULL}[metrics]\nbind = \"{bind}\"\n");
-        assert_eq!(
-            err(&file),
-            ConfigError::BadValue {
-                key: Some("metrics.bind".into()),
-                origin: Some(Origin::File)
-            },
-            "{bind}"
-        );
-    }
-    let from_env = check(MINIMAL_FULL, [("RADIXD_METRICS__BIND", "0.0.0.0:1")]).unwrap_err();
-    assert_eq!(
-        from_env,
-        ConfigError::BadValue {
-            key: Some("metrics.bind".into()),
-            origin: Some(Origin::Env)
-        }
-    );
+    refuses_other_machines("metrics", "bind", 3338);
 }
 
 #[test]
@@ -45,25 +43,7 @@ fn the_index_api_listens_on_this_machine_only() {
         (c.index_dir(), c.index_api_bind()),
         ("/srv/idx", "[::1]:8080")
     );
-    for bind in ["0.0.0.0:5208", "192.0.2.10:5208", "localhost:5208", "5208"] {
-        let file = format!("{MINIMAL_FULL}[index]\napi_bind = \"{bind}\"\n");
-        assert_eq!(
-            err(&file),
-            ConfigError::BadValue {
-                key: Some("index.api_bind".into()),
-                origin: Some(Origin::File)
-            },
-            "{bind}"
-        );
-    }
-    let from_env = check(MINIMAL_FULL, [("RADIXD_INDEX__API_BIND", "0.0.0.0:1")]).unwrap_err();
-    assert_eq!(
-        from_env,
-        ConfigError::BadValue {
-            key: Some("index.api_bind".into()),
-            origin: Some(Origin::Env)
-        }
-    );
+    refuses_other_machines("index", "api_bind", 5208);
 }
 
 #[test]

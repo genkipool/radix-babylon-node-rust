@@ -39,11 +39,7 @@ fn status(dir: &std::path::Path) -> serde_json::Value {
 /// `radixd status`.
 #[test]
 fn the_node_s_health_is_probed_said_and_shown_in_the_status() {
-    let dir = tempfile::tempdir().unwrap();
-    super::common::fake_core(
-        dir.path(),
-        "trap 'exit 0' TERM; n=0; while kill -0 $PPID 2>/dev/null && [ $n -lt 6000 ]; do n=$((n+1)); sleep 0.1; done",
-    );
+    let dir = waiting_node("exit 0");
     let url = health_server(r#"{"status":"SYNCING"}"#);
     let child = radixd_with(dir.path(), 5, "enabled = false\n", &url);
     let deadline = Instant::now() + Duration::from_secs(20);

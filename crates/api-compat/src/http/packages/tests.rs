@@ -9,6 +9,7 @@ use radixd_ingest::Ancestry;
 use radixd_ledger_types::{LedgerHashes, RoundInfo};
 use serde_json::Value;
 
+use super::super::tests::post_to;
 use super::super::{ApiState, router};
 
 /// The corpus' first page from genesis (versions 1 to 9, where the native packages are
@@ -84,21 +85,6 @@ fn with_mainnet_server(store: Store, client: impl FnOnce(&str) + Send + 'static)
 
 fn post(base: &str, body: &Value) -> (u16, Value) {
     post_to(base, "/state/package/page/blueprints", body)
-}
-
-fn post_to(base: &str, route: &str, body: &Value) -> (u16, Value) {
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .http_status_as_error(false)
-        .build()
-        .into();
-    let mut response = agent
-        .post(&format!("{base}{route}"))
-        .header("Content-Type", "application/json")
-        .send(body.to_string())
-        .unwrap();
-    let status = response.status().as_u16();
-    let text = response.body_mut().read_to_string().unwrap();
-    (status, serde_json::from_str(&text).unwrap())
 }
 
 /// The mainnet Gateway's answers at version 9 for every package genesis publishes, and pages

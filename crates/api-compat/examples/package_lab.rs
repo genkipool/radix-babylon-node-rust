@@ -3,10 +3,10 @@
 //! `package_lab <index> <stokenet|mainnet>` (opens the index: stop anything else using it).
 #![allow(clippy::print_stdout, reason = "a lab tool reports on stdout")]
 
-use radix_common::address::AddressBech32Encoder;
-use radix_common::network::NetworkDefinition;
-use radixd_index_store::{Rows, Store, Table};
-use std::str::FromStr as _;
+use radixd_index_store::{Rows as _, Table};
+
+#[path = "common/index.rs"]
+mod index;
 
 /// A package address's length in a touch key, before the version and the place.
 const PACKAGE_LEN: usize = 30;
@@ -16,10 +16,7 @@ fn main() -> Result<(), String> {
     let [_, index, network] = args.as_slice() else {
         return Err("usage: package_lab <index> <stokenet|mainnet>".into());
     };
-    let network =
-        NetworkDefinition::from_str(network).map_err(|_| format!("unknown network {network}"))?;
-    let enc = AddressBech32Encoder::new(&network);
-    let store = Store::open(std::path::Path::new(index), false).map_err(|e| format!("{e:?}"))?;
+    let (store, enc, _) = index::open(index, network)?;
     let rows = store
         .scan_prefix(Table::PackageBlueprintTouch, &[])
         .map_err(|e| format!("{e:?}"))?;

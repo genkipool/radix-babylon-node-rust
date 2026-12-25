@@ -4,21 +4,18 @@
 #![allow(clippy::print_stdout, reason = "a lab tool reports on stdout")]
 
 use std::collections::BTreeMap;
-use std::str::FromStr as _;
 
-use radix_common::address::AddressBech32Encoder;
-use radix_common::network::NetworkDefinition;
-use radixd_index_store::{Rows, Store, Table};
+use radixd_index_store::{Rows as _, Table};
+
+#[path = "common/index.rs"]
+mod index;
 
 fn main() -> Result<(), String> {
     let args: Vec<String> = std::env::args().collect();
     let [_, index, network] = args.as_slice() else {
         return Err("usage: rules_lab <index> <stokenet|mainnet>".into());
     };
-    let network =
-        NetworkDefinition::from_str(network).map_err(|_| format!("unknown network {network}"))?;
-    let enc = AddressBech32Encoder::new(&network);
-    let store = Store::open(std::path::Path::new(index), false).map_err(|e| format!("{e:?}"))?;
+    let (store, enc, _) = index::open(index, network)?;
     for (name, table) in [
         ("resource-preferences", Table::ResourcePreferenceOrder),
         ("authorized-depositors", Table::AuthorizedDepositorOrder),

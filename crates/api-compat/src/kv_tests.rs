@@ -18,15 +18,10 @@ fn key(n: u8) -> Vec<u8> {
     scrypto_encode(&n).unwrap()
 }
 
-/// A store of `u8` keys and values: key 1 first seen at 10 (place 0) holding 1, then 2 at 20;
-/// key 2 at 10 (place 1) holding 3, emptied at 15; key 3 at 12 holding 4, locked; key 4 at 30
-/// holding 5.
-fn store(dir: &std::path::Path) -> (Store, NodeId) {
-    let store = Store::open(dir, false).unwrap();
-    let kv = node(EntityType::InternalKeyValueStore, 3);
-    let (type_id, schema) = generate_full_schema_from_single_type::<u8, ScryptoCustomSchema>();
+/// `kv` holds keys and values of type `T`.
+fn put_types<T: ScryptoDescribe>(rows: &mut Batch, kv: &NodeId) {
+    let (type_id, schema) = generate_full_schema_from_single_type::<T, ScryptoCustomSchema>();
     let sub = GenericSubstitution::Local(ScopedTypeId(HASH, type_id));
-    let mut rows = Batch::new(1, 40);
     rows.put(
         Table::KvType,
         kv.as_bytes().to_vec(),
@@ -37,6 +32,16 @@ fn store(dir: &std::path::Path) -> (Store, NodeId) {
         [kv.as_bytes(), &HASH.0.0[..]].concat(),
         scrypto_encode(&schema).unwrap(),
     );
+}
+
+/// A store of `u8` keys and values: key 1 first seen at 10 (place 0) holding 1, then 2 at 20;
+/// key 2 at 10 (place 1) holding 3, emptied at 15; key 3 at 12 holding 4, locked; key 4 at 30
+/// holding 5.
+fn store(dir: &std::path::Path) -> (Store, NodeId) {
+    let store = Store::open(dir, false).unwrap();
+    let kv = node(EntityType::InternalKeyValueStore, 3);
+    let mut rows = Batch::new(1, 40);
+    put_types::<u8>(&mut rows, &kv);
     for (n, first, place) in [(1, 10, 0), (2, 10, 1), (3, 12, 0), (4, 30, 0)] {
         let item = [kv.as_bytes(), &key(n)[..]].concat();
         rows.put(Table::KvKey, item, first_seen_value(first, place));
@@ -206,19 +211,8 @@ fn a_page_longer_than_one_index_read_holds_each_key_once() {
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(dir.path(), false).unwrap();
     let kv = node(EntityType::InternalKeyValueStore, 6);
-    let (type_id, schema) = generate_full_schema_from_single_type::<u16, ScryptoCustomSchema>();
-    let sub = GenericSubstitution::Local(ScopedTypeId(HASH, type_id));
     let mut rows = Batch::new(1, 1);
-    rows.put(
-        Table::KvType,
-        kv.as_bytes().to_vec(),
-        scrypto_encode(&(sub.clone(), sub)).unwrap(),
-    );
-    rows.put(
-        Table::Schema,
-        [kv.as_bytes(), &HASH.0.0[..]].concat(),
-        scrypto_encode(&schema).unwrap(),
-    );
+    put_types::<u16>(&mut rows, &kv);
     // 300 keys, key n first seen at 100 + n, each holding a value.
     for n in 0..300u16 {
         let k = scrypto_encode(&n).unwrap();

@@ -263,6 +263,35 @@ fn assert_held_ids_located(store: &Store, w: &World, report: &radixd_state_seed:
 /// A seeded `kv_entry` row: key, version, value, locked.
 type KvRow = (Vec<u8>, u64, Option<Vec<u8>>, bool);
 
+/// The rows of `entity` in a table of entries kept per version (key-value or metadata).
+fn entry_rows(store: &Store, table: Table, entity: &NodeId) -> Vec<KvRow> {
+    store
+        .scan_prefix(table, entity.as_bytes())
+        .unwrap()
+        .into_iter()
+        .map(|(k, v)| {
+            let (value, locked) = radixd_index_store::decode_kv_entry(&v).unwrap();
+            let (key, version) = k[30..].split_at(k.len() - 38);
+            (
+                key.to_vec(),
+                u64::from_be_bytes(version.try_into().unwrap()),
+                value.map(<[u8]>::to_vec),
+                locked,
+            )
+        })
+        .collect()
+}
+
+/// The index seeded from the usual node with `extra` substates too; its folder goes with it.
+fn seeded_with(
+    extra: &[(Vec<u8>, Vec<u8>)],
+) -> (tempfile::TempDir, Store, radixd_state_seed::SeedReport) {
+    let dir = tempfile::tempdir().unwrap();
+    let _node = write_node_with(&dir.path().join("node"), Some(3), false, extra);
+    let (store, report) = seed_both_ways(dir.path(), radixd_state_seed::DEFAULT_REWRITE_SCAN);
+    (dir, store, report)
+}
+
 /// Every verification step is noted, in order, with the memory it ended at (Linux).
 fn assert_verify_steps(report: &radixd_state_seed::SeedReport) {
     let steps: Vec<_> = report.verify_steps.iter().map(|s| s.name).collect();

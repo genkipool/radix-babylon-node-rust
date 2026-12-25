@@ -50,6 +50,30 @@ fn radixd_with(dir: &std::path::Path, grace: u32, index: &str, health_url: &str)
     common::run(&config, Stdio::piped())
 }
 
+/// A folder whose node runs until its parent is gone, or a SIGTERM runs `on_term` (nothing: it
+/// ignores the signal).
+fn waiting_node(on_term: &str) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    common::fake_core(
+        dir.path(),
+        &format!(
+            "trap '{on_term}' TERM; n=0; while kill -0 $PPID 2>/dev/null && [ $n -lt 6000 ]; do n=$((n+1)); sleep 0.1; done"
+        ),
+    );
+    dir
+}
+
+/// The service's admin socket, once it is there.
+fn open_socket(dir: &std::path::Path) -> std::path::PathBuf {
+    let socket = dir.join("admin.sock");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !socket.exists() {
+        assert!(Instant::now() < deadline, "no socket");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    socket
+}
+
 fn term(child: &Child) {
     let pid = rustix::process::Pid::from_child(child);
     rustix::process::kill_process(pid, rustix::process::Signal::TERM).unwrap();
@@ -105,11 +129,7 @@ fn a_node_that_keeps_exiting_is_restarted_with_growing_waits_and_stops_on_sigter
 
 #[test]
 fn a_node_that_stops_when_asked_ends_the_run_cleanly() {
-    let dir = tempfile::tempdir().unwrap();
-    common::fake_core(
-        dir.path(),
-        "trap 'exit 0' TERM; n=0; while kill -0 $PPID 2>/dev/null && [ $n -lt 6000 ]; do n=$((n+1)); sleep 0.1; done",
-    );
+    let dir = waiting_node("exit 0");
     let child = radixd(dir.path(), 5);
     std::thread::sleep(Duration::from_millis(800));
     let asked = Instant::now();
@@ -145,11 +165,7 @@ fn a_node_that_stops_when_asked_ends_the_run_cleanly() {
 #[cfg(feature = "index")]
 #[test]
 fn a_taken_api_port_leaves_the_node_running_without_its_index() {
-    let dir = tempfile::tempdir().unwrap();
-    common::fake_core(
-        dir.path(),
-        "trap 'exit 0' TERM; n=0; while kill -0 $PPID 2>/dev/null && [ $n -lt 6000 ]; do n=$((n+1)); sleep 0.1; done",
-    );
+    let dir = waiting_node("exit 0");
     let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let bind = taken.local_addr().unwrap().to_string();
     let child = radixd_with_index(dir.path(), 5, &format!("api_bind = \"{bind}\"\n"));
@@ -167,11 +183,7 @@ fn a_taken_api_port_leaves_the_node_running_without_its_index() {
 
 #[test]
 fn with_the_index_turned_off_the_run_says_nothing_about_it() {
-    let dir = tempfile::tempdir().unwrap();
-    common::fake_core(
-        dir.path(),
-        "trap 'exit 0' TERM; n=0; while kill -0 $PPID 2>/dev/null && [ $n -lt 6000 ]; do n=$((n+1)); sleep 0.1; done",
-    );
+    let dir = waiting_node("exit 0");
     let child = radixd_with_index(dir.path(), 5, "enabled = false\n");
     std::thread::sleep(Duration::from_millis(800));
     term(&child);
@@ -185,11 +197,7 @@ fn with_the_index_turned_off_the_run_says_nothing_about_it() {
 
 #[test]
 fn a_node_that_ignores_sigterm_is_killed_after_the_grace() {
-    let dir = tempfile::tempdir().unwrap();
-    common::fake_core(
-        dir.path(),
-        "trap '' TERM; n=0; while kill -0 $PPID 2>/dev/null && [ $n -lt 6000 ]; do n=$((n+1)); sleep 0.1; done",
-    );
+    let dir = waiting_node("");
     let child = radixd(dir.path(), 1);
     std::thread::sleep(Duration::from_millis(800));
     let asked = Instant::now();

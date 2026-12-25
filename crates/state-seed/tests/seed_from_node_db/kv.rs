@@ -129,19 +129,7 @@ fn schemas_blueprint_types_and_data_types_are_seeded() {
     let ticket = ScopedTypeId(SchemaHash(Hash([3; 32])), LocalTypeId::SchemaLocalIndex(2));
     let data_type = GenericSubstitution::Local(ticket);
     let extra = type_substates(package, badge, ticket, &data_type);
-    let dir = tempfile::tempdir().unwrap();
-    let _node = write_node_full(
-        &dir.path().join("node"),
-        Some(3),
-        false,
-        &extra,
-        &History::default(),
-    );
-    let view = NodeDb::open_secondary(&dir.path().join("node"), &dir.path().join("sec")).unwrap();
-    let store = Store::open(&dir.path().join("index"), true).unwrap();
-    let report =
-        radixd_state_seed::seed_with(&view, &store, 100, radixd_state_seed::DEFAULT_REWRITE_SCAN)
-            .unwrap();
+    let (_dir, store, report) = seeded_with(&extra);
     assert_eq!(
         (report.schemas, report.blueprint_types, report.nf_data_types),
         (1, 1, 1)
@@ -217,24 +205,6 @@ fn kv_store_info(key: &GenericSubstitution, value: &GenericSubstitution) -> Vec<
     .unwrap()
 }
 
-fn kv_rows(store: &Store, kv: &NodeId) -> Vec<KvRow> {
-    store
-        .scan_prefix(Table::KvEntry, kv.as_bytes())
-        .unwrap()
-        .into_iter()
-        .map(|(k, v)| {
-            let (value, locked) = radixd_index_store::decode_kv_entry(&v).unwrap();
-            let (key, version) = k[30..].split_at(k.len() - 38);
-            (
-                key.to_vec(),
-                u64::from_be_bytes(version.try_into().unwrap()),
-                value.map(<[u8]>::to_vec),
-                locked,
-            )
-        })
-        .collect()
-}
-
 #[test]
 fn key_value_entries_counts_and_types_are_seeded() {
     let kv = node(EntityType::InternalKeyValueStore, 5);
@@ -268,20 +238,12 @@ fn key_value_entries_counts_and_types_are_seeded() {
             kv_entry_bytes(None, false),
         ),
     ];
-    let dir = tempfile::tempdir().unwrap();
-    let _node = write_node_full(
-        &dir.path().join("node"),
-        Some(3),
-        false,
-        &extra,
-        &History::default(),
-    );
-    let (store, report) = seed_both_ways(dir.path(), radixd_state_seed::DEFAULT_REWRITE_SCAN);
+    let (_dir, store, report) = seeded_with(&extra);
     assert_eq!(
         (report.kv_entries, report.kv_counts, report.kv_types),
         (5, 2, 1)
     );
-    let entries = kv_rows(&store, &kv);
+    let entries = entry_rows(&store, Table::KvEntry, &kv);
     let tip = report.tip;
     // The test's tree writes these substates at version 2: their leaves' version.
     let leaf = 2;

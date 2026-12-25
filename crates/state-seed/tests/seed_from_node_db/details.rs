@@ -44,19 +44,7 @@ fn details_substates_are_seeded_as_stored_at_their_leaf() {
     let code_sort = [&hash(&code_key).0[..20], &code_key[..]].concat();
     extra.push((db_key(&package, 69, &code_sort), v(8)));
     extra.push((db_key(&package, 70, &code_sort), code_entry(&code)));
-    let dir = tempfile::tempdir().unwrap();
-    let _node = write_node_full(
-        &dir.path().join("node"),
-        Some(3),
-        false,
-        &extra,
-        &History::default(),
-    );
-    let view = NodeDb::open_secondary(&dir.path().join("node"), &dir.path().join("sec")).unwrap();
-    let store = Store::open(&dir.path().join("index"), true).unwrap();
-    let report =
-        radixd_state_seed::seed_with(&view, &store, 100, radixd_state_seed::DEFAULT_REWRITE_SCAN)
-            .unwrap();
+    let (_dir, store, report) = seeded_with(&extra);
     assert_eq!(
         store
             .scan_prefix(Table::PackageCodeTouch, package.as_bytes())

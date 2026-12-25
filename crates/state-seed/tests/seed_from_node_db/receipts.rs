@@ -23,15 +23,8 @@ fn seeded_balance_version_scanning(
 fn a_leaf_version_the_receipt_confirms_is_kept() {
     let (version, report) = seeded_balance_version(&History {
         vault_changed_at: vec![4],
-        vault_touched_at: Vec::new(),
         account_changes: Some(vec![2, 4]),
-        pruned_below: 0,
-        burned_at: Vec::new(),
-        minted_at: Vec::new(),
-        metadata_created_at: Vec::new(),
-        metadata_updated_at: Vec::new(),
-        data_updated_at: Vec::new(),
-        vault_owned_by_component: false,
+        ..History::default()
     });
     assert_eq!(version, 4);
     // The non-fungible vault's count, written when its receipt created it, is confirmed too.
@@ -43,15 +36,8 @@ fn a_rewrite_without_change_moves_back_to_the_last_real_change() {
     // The tree's leaf says 4 (a rewrite); the receipts say the balance last changed at 2.
     let (version, report) = seeded_balance_version(&History {
         vault_changed_at: vec![2],
-        vault_touched_at: Vec::new(),
         account_changes: Some(vec![1, 2, 3]),
-        pruned_below: 0,
-        burned_at: Vec::new(),
-        minted_at: Vec::new(),
-        metadata_created_at: Vec::new(),
-        metadata_updated_at: Vec::new(),
-        data_updated_at: Vec::new(),
-        vault_owned_by_component: false,
+        ..History::default()
     });
     assert_eq!(version, 2);
     assert_eq!(
@@ -69,15 +55,9 @@ fn a_change_index_pointing_at_a_pruned_receipt_leaves_the_leaf_version() {
     // scan stops at the same pruned receipt.
     let (version, report) = seeded_balance_version(&History {
         vault_changed_at: vec![2],
-        vault_touched_at: Vec::new(),
         account_changes: Some(vec![1, 2, 3]),
         pruned_below: 3,
-        burned_at: Vec::new(),
-        minted_at: Vec::new(),
-        metadata_created_at: Vec::new(),
-        metadata_updated_at: Vec::new(),
-        data_updated_at: Vec::new(),
-        vault_owned_by_component: false,
+        ..History::default()
     });
     assert_eq!(version, 4);
     assert_eq!(
@@ -95,15 +75,8 @@ fn a_receipt_missing_between_the_leaf_and_the_change_stops_the_walk() {
     // then 2; what 3 held cannot be told, so 2 is not taken and the leaf version stays.
     let history = History {
         vault_changed_at: vec![2],
-        vault_touched_at: Vec::new(),
         account_changes: Some(vec![1, 2, 3]),
-        pruned_below: 0,
-        burned_at: Vec::new(),
-        minted_at: Vec::new(),
-        metadata_created_at: Vec::new(),
-        metadata_updated_at: Vec::new(),
-        data_updated_at: Vec::new(),
-        vault_owned_by_component: false,
+        ..History::default()
     };
     let dir = tempfile::tempdir().unwrap();
     let (primary, w) = write_node_full(&dir.path().join("node"), Some(4), false, &[], &history);
@@ -128,13 +101,7 @@ fn without_an_account_change_index_the_receipts_are_read_back_to_the_last_real_c
         vault_changed_at: vec![2],
         vault_touched_at: vec![3],
         account_changes: None,
-        pruned_below: 0,
-        burned_at: Vec::new(),
-        minted_at: Vec::new(),
-        metadata_created_at: Vec::new(),
-        metadata_updated_at: Vec::new(),
-        data_updated_at: Vec::new(),
-        vault_owned_by_component: false,
+        ..History::default()
     };
     let (version, report) = seeded_balance_version(&history);
     assert_eq!(version, 2);
@@ -157,15 +124,9 @@ fn the_scan_stops_at_a_pruned_receipt_and_leaves_the_leaf_version() {
     // The real change at 2 is below the pruned receipts: nothing can tell.
     let (version, report) = seeded_balance_version(&History {
         vault_changed_at: vec![2],
-        vault_touched_at: Vec::new(),
         account_changes: None,
         pruned_below: 3,
-        burned_at: Vec::new(),
-        minted_at: Vec::new(),
-        metadata_created_at: Vec::new(),
-        metadata_updated_at: Vec::new(),
-        data_updated_at: Vec::new(),
-        vault_owned_by_component: false,
+        ..History::default()
     });
     assert_eq!(version, 4);
     // The non-fungible vault, created at the pruned 2, cannot be checked either.

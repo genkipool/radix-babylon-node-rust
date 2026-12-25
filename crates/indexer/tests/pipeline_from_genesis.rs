@@ -11,32 +11,15 @@ use radixd_index_store::{Rows, Store, Table};
 use radixd_indexer::Pipeline;
 use radixd_ledger_source::Transaction;
 
+mod common;
+use common::transactions;
+
 /// Mainnet's genesis (versions 1 to 9) from the corpus every `cargo test` has.
 fn genesis() -> Vec<Transaction> {
     let body = radixd_testdata::read(radixd_testdata::mainnet("genesis-1")).unwrap();
     radixd_ledger_source::parse_page(&body, 1, 1000, 1 << 30)
         .unwrap()
         .transactions
-}
-
-fn transactions() -> Vec<Transaction> {
-    let mut out = Vec::new();
-    for path in std::env::var("RADIXD_N10A_PAGES")
-        .unwrap_or_default()
-        .split(',')
-    {
-        let body = std::fs::read(path).unwrap();
-        let first = serde_json::from_slice::<serde_json::Value>(&body).unwrap()["transactions"][0]
-            ["state_version"]
-            .as_u64()
-            .unwrap();
-        out.extend(
-            radixd_ledger_source::parse_page(&body, first, 1000, 1 << 30)
-                .unwrap()
-                .transactions,
-        );
-    }
-    out
 }
 
 fn dump(store: &Store) -> Vec<Vec<radixd_index_store::Row>> {

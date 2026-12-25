@@ -7,13 +7,13 @@
 #![allow(clippy::print_stdout, reason = "a lab tool reports on stdout")]
 
 use std::collections::BTreeSet;
-use std::str::FromStr as _;
 
-use radix_common::address::{AddressBech32Decoder, AddressBech32Encoder};
-use radix_common::network::NetworkDefinition;
-use radixd_index_store::{
-    PLACE_UNKNOWN, Rows, Store, Table, decode_first_seen, decode_first_seen_order_key,
-};
+use radixd_index_store::{PLACE_UNKNOWN, Rows as _, Table, decode_first_seen};
+
+#[path = "common/index.rs"]
+mod index;
+#[path = "common/key_order.rs"]
+mod key_order;
 
 /// A metadata key's name: the key is the name's SBOR string (`5c` when present, `0c`, LEB128
 /// length, UTF-8).
@@ -32,11 +32,7 @@ fn main() -> Result<(), String> {
     let (Some(index), Some(network)) = (args.get(1), args.get(2)) else {
         return Err("usage: meta_order_lab <index> <stokenet|mainnet> [address...]".into());
     };
-    let network =
-        NetworkDefinition::from_str(network).map_err(|_| format!("unknown network {network}"))?;
-    let enc = AddressBech32Encoder::new(&network);
-    let dec = AddressBech32Decoder::new(&network);
-    let store = Store::open(std::path::Path::new(index), false).map_err(|e| format!("{e:?}"))?;
+    let (store, enc, dec) = index::open(index, network)?;
     let entities: BTreeSet<Vec<u8>> = if args.len() > 3 {
         args[3..]
             .iter()
@@ -54,21 +50,13 @@ fn main() -> Result<(), String> {
     };
     for entity in entities {
         let address = enc.encode(&entity).map_err(|e| format!("{e:?}"))?;
-        let rows = store
-            .scan_prefix_rev(Table::MetadataKeyOrder, &entity, None, usize::MAX)
-            .map_err(|e| format!("{e:?}"))?;
-        for (row, _) in rows {
-            let (_, first, place, key) =
-                decode_first_seen_order_key(&row).ok_or("a malformed order row")?;
-            let stored = store
-                .lookup(Table::MetadataKey, &[&entity[..], key].concat())
-                .map_err(|e| format!("{e:?}"))?
-                .and_then(|v| decode_first_seen(&v));
-            let known = match stored {
-                Some((_, p)) if p != PLACE_UNKNOWN => "known",
-                _ => "unknown",
-            };
-            println!("{address}\t{}\t{first}\t{place}\t{known}", name(key));
+        for k in key_order::key_order(
+            &store,
+            (Table::MetadataKeyOrder, Table::MetadataKey),
+            &entity,
+        )? {
+            let (key, first, place, known) = (name(&k.key), k.first_seen, k.place, k.known);
+            println!("{address}\t{key}\t{first}\t{place}\t{known}");
         }
     }
     Ok(())

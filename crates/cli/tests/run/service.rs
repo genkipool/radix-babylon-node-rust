@@ -39,18 +39,9 @@ fn config_set_replaces_the_real_file_atomically_with_a_backup_and_the_same_mode(
 
 #[test]
 fn status_asks_the_running_service_over_its_socket() {
-    let dir = tempfile::tempdir().unwrap();
-    super::common::fake_core(
-        dir.path(),
-        "trap 'exit 0' TERM; n=0; while kill -0 $PPID 2>/dev/null && [ $n -lt 6000 ]; do n=$((n+1)); sleep 0.1; done",
-    );
+    let dir = waiting_node("exit 0");
     let child = radixd(dir.path(), 5);
-    let socket = dir.path().join("admin.sock");
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while !socket.exists() {
-        assert!(Instant::now() < deadline, "no socket");
-        std::thread::sleep(Duration::from_millis(50));
-    }
+    let socket = open_socket(dir.path());
     let mode = std::fs::metadata(&socket).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode, 0o600);
     std::thread::sleep(Duration::from_millis(700));
@@ -80,11 +71,7 @@ fn status_asks_the_running_service_over_its_socket() {
 
 #[test]
 fn a_stale_socket_is_replaced_and_a_second_radixd_is_refused() {
-    let dir = tempfile::tempdir().unwrap();
-    super::common::fake_core(
-        dir.path(),
-        "trap 'exit 0' TERM; n=0; while kill -0 $PPID 2>/dev/null && [ $n -lt 6000 ]; do n=$((n+1)); sleep 0.1; done",
-    );
+    let dir = waiting_node("exit 0");
     // A socket file left by a crash: nobody listens on it.
     let socket = dir.path().join("admin.sock");
     drop(std::os::unix::net::UnixListener::bind(&socket).unwrap());
@@ -158,18 +145,9 @@ fn hup(child: &Child) {
 
 #[test]
 fn sighup_applies_hot_settings_lists_the_rest_and_keeps_a_broken_file_out() {
-    let dir = tempfile::tempdir().unwrap();
-    super::common::fake_core(
-        dir.path(),
-        "trap 'exit 0' TERM; n=0; while kill -0 $PPID 2>/dev/null && [ $n -lt 6000 ]; do n=$((n+1)); sleep 0.1; done",
-    );
+    let dir = waiting_node("exit 0");
     let child = radixd(dir.path(), 5);
-    let socket = dir.path().join("admin.sock");
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while !socket.exists() {
-        assert!(Instant::now() < deadline, "no socket");
-        std::thread::sleep(Duration::from_millis(50));
-    }
+    open_socket(dir.path());
     let config = dir.path().join("radixd.toml");
     let good = std::fs::read_to_string(&config).unwrap();
     std::fs::write(&config, "schema_version = ").unwrap();

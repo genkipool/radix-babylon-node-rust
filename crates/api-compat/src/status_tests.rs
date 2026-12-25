@@ -1,10 +1,8 @@
 #![allow(clippy::unwrap_used, clippy::print_stdout, reason = "tests")]
 
-use radix_common::network::NetworkDefinition;
-
 use super::{OPEN_API_SCHEMA_VERSION, gateway_status, network_configuration};
 use crate::model::LedgerState;
-use crate::support_tests::{gunzip_lines, walk};
+use crate::support_tests::each_recorded;
 
 /// Where each key of `text` first appears in `raw`, which must be increasing.
 fn keys_in_order(ours: &str, raw: &str, keys: &[&str]) {
@@ -20,23 +18,11 @@ fn keys_in_order(ours: &str, raw: &str, keys: &[&str]) {
 /// same key order.
 #[test]
 fn recorded_network_configurations_come_out_the_same() {
-    let Some(root) = std::env::var_os("RADIXD_RECORDINGS") else {
-        return;
-    };
     let mut checked = 0;
-    for file in walk(std::path::Path::new(&root)) {
-        let name = file.to_string_lossy().into_owned();
-        if !name.ends_with("status__network-configuration.jsonl.gz") {
-            continue;
-        }
-        let network = if name.contains("/mainnet/") {
-            NetworkDefinition::mainnet()
-        } else {
-            NetworkDefinition::stokenet()
-        };
-        for line in gunzip_lines(&file) {
-            let record: serde_json::Value = serde_json::from_str(&line).unwrap();
-            let ours = network_configuration(&network).unwrap();
+    let ran = each_recorded(
+        "status__network-configuration.jsonl.gz",
+        |network, line, record| {
+            let ours = network_configuration(network).unwrap();
             let ours_text = serde_json::to_string(&ours).unwrap();
             assert_eq!(
                 serde_json::from_str::<serde_json::Value>(&ours_text).unwrap(),
@@ -51,7 +37,10 @@ fn recorded_network_configurations_come_out_the_same() {
             let raw = &line[line.find("\"response\"").unwrap()..];
             keys_in_order(&ours_text, raw, &keys);
             checked += 1;
-        }
+        },
+    );
+    if !ran {
+        return;
     }
     assert!(checked > 0, "no recorded network configuration");
     println!("recorded network configurations equal: {checked}");
@@ -75,24 +64,13 @@ fn the_gateway_status_names_radixd_and_the_schema_it_answers_to() {
     let version = status["release_info"]["release_version"].as_str().unwrap();
     assert!(version.starts_with("radixd-"), "{version}");
     // Recorded answers carry the same three release fields.
-    let Some(root) = std::env::var_os("RADIXD_RECORDINGS") else {
-        return;
-    };
-    for file in walk(std::path::Path::new(&root)) {
-        if file
-            .to_string_lossy()
-            .ends_with("status__gateway-status.jsonl.gz")
-        {
-            for line in gunzip_lines(&file) {
-                let record: serde_json::Value = serde_json::from_str(&line).unwrap();
-                let theirs = record["response"]["release_info"].as_object().unwrap();
-                let ours = status["release_info"].as_object().unwrap();
-                assert_eq!(
-                    theirs.keys().collect::<Vec<_>>(),
-                    ours.keys().collect::<Vec<_>>()
-                );
-                assert_eq!(theirs["open_api_schema_version"], OPEN_API_SCHEMA_VERSION);
-            }
-        }
-    }
+    each_recorded("status__gateway-status.jsonl.gz", |_, _, record| {
+        let theirs = record["response"]["release_info"].as_object().unwrap();
+        let ours = status["release_info"].as_object().unwrap();
+        assert_eq!(
+            theirs.keys().collect::<Vec<_>>(),
+            ours.keys().collect::<Vec<_>>()
+        );
+        assert_eq!(theirs["open_api_schema_version"], OPEN_API_SCHEMA_VERSION);
+    });
 }

@@ -11,7 +11,7 @@ use radix_common::math::Decimal;
 use radix_common::network::NetworkDefinition;
 use radix_common::types::{EntityType, NodeId};
 
-use crate::support_tests::{gunzip_lines, walk};
+use crate::support_tests::each_recorded;
 
 use super::{
     FungiblesError, FungiblesRequest, PAGE_SIZE, VaultRow, page_from_rows, vaults_page_from_rows,

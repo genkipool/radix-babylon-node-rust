@@ -6,7 +6,7 @@ use super::{
     BalanceError, VaultChange, fungible_vault_changes, fungible_vault_deltas,
     non_fungible_vault_changes, vault_creation_order,
 };
-use crate::tests::{balance_bytes, dec, node};
+use crate::tests::{balance_bytes, dec, kept_pages, node};
 
 fn with_vault_changes(
     changes: Vec<(NodeId, radixd_ledger_types::SubstateChangeAction)>,
@@ -142,15 +142,9 @@ fn vault_balances_match_the_node_s_substates() {
     let mut last_seen: std::collections::HashMap<String, Option<Decimal>> = Default::default();
     let (mut values, mut deltas) = (0, 0);
     let mut next = None;
-    for path in env("RADIXD_N10A_PAGES").split(',') {
-        let body = radixd_testdata::read(path).unwrap();
-        let first = serde_json::from_slice::<serde_json::Value>(&body).unwrap()["transactions"][0]
-            ["state_version"]
-            .as_u64()
-            .unwrap();
-        let page = radixd_ledger_source::parse_page(&body, first, 1000, 1 << 30).unwrap();
+    for page in kept_pages() {
         // After a gap in versions the last value seen is no longer the one before.
-        if next != Some(first) {
+        if next != Some(page.transactions[0].state_version) {
             last_seen.clear();
         }
         next = page.transactions.last().map(|t| t.state_version + 1);

@@ -9,7 +9,7 @@ use radix_engine_interface::object_modules::metadata::{
 use serde_json::json;
 
 use super::{instant_text, metadata_item_value};
-use crate::support_tests::{gunzip_lines, walk};
+use crate::support_tests::each_recorded;
 
 fn stokenet() -> AddressBech32Encoder {
     AddressBech32Encoder::new(&NetworkDefinition::stokenet())
@@ -194,22 +194,11 @@ fn kept_values_of_every_type_come_out_the_same() {
 /// `raw_hex`, `programmatic_json` and `typed`.
 #[test]
 fn recorded_item_values_come_out_the_same() {
-    let Some(root) = std::env::var_os("RADIXD_RECORDINGS") else {
-        return;
-    };
     let (mut checked, mut different) = (0, 0);
-    for entry in walk(std::path::Path::new(&root)) {
-        if !entry.ends_with("state__entity__page__metadata.jsonl.gz") {
-            continue;
-        }
-        let network = if entry.to_string_lossy().contains("/mainnet/") {
-            NetworkDefinition::mainnet()
-        } else {
-            NetworkDefinition::stokenet()
-        };
-        let enc = AddressBech32Encoder::new(&network);
-        for line in gunzip_lines(&entry) {
-            let record: serde_json::Value = serde_json::from_str(&line).unwrap();
+    let ran = each_recorded(
+        "/state__entity__page__metadata.jsonl.gz",
+        |network, _, record| {
+            let enc = AddressBech32Encoder::new(network);
             for item in record["response"]["items"].as_array().unwrap() {
                 let recorded = &item["value"];
                 let raw = hex::decode(recorded["raw_hex"].as_str().unwrap()).unwrap();
@@ -221,7 +210,10 @@ fn recorded_item_values_come_out_the_same() {
                     println!("DIFFERENT {recorded} | {ours:?}");
                 }
             }
-        }
+        },
+    );
+    if !ran {
+        return;
     }
     println!("recorded metadata values: {checked}, different: {different}");
     assert!(checked > 0, "no recorded value checked");

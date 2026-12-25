@@ -258,13 +258,7 @@ fn derived_fees_match_the_node_s_own() {
     }
     let (mut checked, mut paying, mut tipping) = (0, 0, 0);
     let started = std::time::Instant::now();
-    for path in env("RADIXD_N10A_PAGES").split(',') {
-        let body = radixd_testdata::read(path).unwrap();
-        let first = serde_json::from_slice::<serde_json::Value>(&body).unwrap()["transactions"][0]
-            ["state_version"]
-            .as_u64()
-            .unwrap();
-        let page = radixd_ledger_source::parse_page(&body, first, 1000, 1 << 30).unwrap();
+    for page in kept_pages() {
         for t in &page.transactions {
             let r = radixd_ledger_types::decode_receipt(&t.receipt).unwrap();
             let fee = fee_paid(&r).unwrap();
@@ -285,6 +279,20 @@ fn derived_fees_match_the_node_s_own() {
         "{checked} transactions ({paying} paying, {tipping} tipping) match the node's fee and tip, in {:.1} ms",
         started.elapsed().as_secs_f64() * 1e3
     );
+}
+
+/// Each `stream/transactions` page named in `RADIXD_N10A_PAGES`, or the kept mainnet ones.
+pub(crate) fn kept_pages() -> impl Iterator<Item = radixd_ledger_source::Page> {
+    let paths = radixd_testdata::var_or_mainnet("RADIXD_N10A_PAGES");
+    let paths: Vec<String> = paths.split(',').map(str::to_owned).collect();
+    paths.into_iter().map(|path| {
+        let body = radixd_testdata::read(path).unwrap();
+        let first = serde_json::from_slice::<serde_json::Value>(&body).unwrap()["transactions"][0]
+            ["state_version"]
+            .as_u64()
+            .unwrap();
+        radixd_ledger_source::parse_page(&body, first, 1000, 1 << 30).unwrap()
+    })
 }
 
 pub(crate) fn xrd_burn(amount: &str) -> ApplicationEvent {

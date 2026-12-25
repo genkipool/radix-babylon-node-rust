@@ -50,33 +50,21 @@ fn the_vaults_route_walks_a_resource_s_vaults_from_the_fungibles_page_s_vault_cu
 /// The recorded fungible-vaults answers that fit a page, rebuilt from their own vaults.
 #[test]
 fn recorded_vault_pages_come_out_the_same() {
-    let Some(root) = std::env::var_os("RADIXD_RECORDINGS") else {
-        return;
-    };
     let mut checked = 0;
-    for entry in walk(std::path::Path::new(&root)) {
-        let name = entry.to_string_lossy().into_owned();
-        if !name.ends_with("state__entity__page__fungible-vaults.jsonl.gz") {
-            continue;
-        }
-        let network = if name.contains("/mainnet/") {
-            NetworkDefinition::mainnet()
-        } else {
-            NetworkDefinition::stokenet()
-        };
-        let dec = AddressBech32Decoder::new(&network);
-        let node_of = |a: &serde_json::Value| -> NodeId {
-            let (_, bytes) = dec.validate_and_decode(a.as_str().unwrap()).unwrap();
-            NodeId(bytes.try_into().unwrap())
-        };
-        for line in gunzip_lines(&entry) {
-            let record: serde_json::Value = serde_json::from_str(&line).unwrap();
+    let ran = each_recorded(
+        "state__entity__page__fungible-vaults.jsonl.gz",
+        |network, _, record| {
+            let dec = AddressBech32Decoder::new(network);
+            let node_of = |a: &serde_json::Value| -> NodeId {
+                let (_, bytes) = dec.validate_and_decode(a.as_str().unwrap()).unwrap();
+                NodeId(bytes.try_into().unwrap())
+            };
             let response = &record["response"];
             if response.get("ledger_state").is_none()
                 || response.get("next_cursor").is_some()
                 || record["request"].get("cursor").is_some()
             {
-                continue;
+                return;
             }
             let owner = node_of(&response["address"]);
             let resource = node_of(&response["resource_address"]);
@@ -99,7 +87,7 @@ fn recorded_vault_pages_come_out_the_same() {
             let ls = &response["ledger_state"];
             let ours = vaults_page_from_rows(
                 rows,
-                &AddressBech32Encoder::new(&network),
+                &AddressBech32Encoder::new(network),
                 LedgerState {
                     network: ls["network"].as_str().unwrap().into(),
                     state_version: ls["state_version"].as_u64().unwrap(),
@@ -116,7 +104,10 @@ fn recorded_vault_pages_come_out_the_same() {
             .unwrap();
             assert_eq!(&serde_json::to_value(&ours).unwrap(), response);
             checked += 1;
-        }
+        },
+    );
+    if !ran {
+        return;
     }
     assert!(checked > 0, "no recorded vault page checked");
     println!("recorded fungible-vaults answers equal: {checked}");

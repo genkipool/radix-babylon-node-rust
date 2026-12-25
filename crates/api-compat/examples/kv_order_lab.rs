@@ -6,13 +6,13 @@
 //! using it).
 #![allow(clippy::print_stdout, reason = "a lab tool reports on stdout")]
 
-use radix_common::address::{AddressBech32Decoder, AddressBech32Encoder};
-use radix_common::network::NetworkDefinition;
-use radixd_index_store::{
-    PLACE_UNKNOWN, Rows, Store, Table, decode_first_seen, decode_first_seen_order_key,
-};
+use radixd_index_store::{PLACE_UNKNOWN, Table};
 use radixd_ingest::storage_order_place;
-use std::str::FromStr as _;
+
+#[path = "common/index.rs"]
+mod index;
+#[path = "common/key_order.rs"]
+mod key_order;
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
@@ -23,35 +23,16 @@ fn main() -> Result<(), String> {
     let (Some(index), Some(network)) = (args.get(1), args.get(2)) else {
         return Err("usage: kv_order_lab <index> <stokenet|mainnet> <address...>".into());
     };
-    let network =
-        NetworkDefinition::from_str(network).map_err(|_| format!("unknown network {network}"))?;
-    let enc = AddressBech32Encoder::new(&network);
-    let dec = AddressBech32Decoder::new(&network);
-    let store = Store::open(std::path::Path::new(index), false).map_err(|e| format!("{e:?}"))?;
+    let (store, enc, dec) = index::open(index, network)?;
     for address in args.iter().skip(3) {
         let (_, entity) = dec
             .validate_and_decode(address)
             .map_err(|e| format!("{e:?}"))?;
         let address = enc.encode(&entity).map_err(|e| format!("{e:?}"))?;
-        let rows = store
-            .scan_prefix_rev(Table::KvKeyOrder, &entity, None, usize::MAX)
-            .map_err(|e| format!("{e:?}"))?;
-        for (row, _) in rows {
-            let (_, first, place, key) =
-                decode_first_seen_order_key(&row).ok_or("a malformed order row")?;
-            let stored = store
-                .lookup(Table::KvKey, &[&entity[..], key].concat())
-                .map_err(|e| format!("{e:?}"))?
-                .and_then(|v| decode_first_seen(&v));
-            let known = match stored {
-                Some((_, p)) if p != PLACE_UNKNOWN => "known",
-                _ => "unknown",
-            };
-            let hashed = storage_order_place(PLACE_UNKNOWN, PLACE_UNKNOWN, key);
-            println!(
-                "{address}\t{}\t{first}\t{place}\t{hashed}\t{known}",
-                hex(key)
-            );
+        for k in key_order::key_order(&store, (Table::KvKeyOrder, Table::KvKey), &entity)? {
+            let hashed = storage_order_place(PLACE_UNKNOWN, PLACE_UNKNOWN, &k.key);
+            let (key, first, place, known) = (hex(&k.key), k.first_seen, k.place, k.known);
+            println!("{address}\t{key}\t{first}\t{place}\t{hashed}\t{known}");
         }
     }
     Ok(())

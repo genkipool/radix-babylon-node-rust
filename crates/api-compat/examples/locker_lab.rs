@@ -3,20 +3,17 @@
 //! `locker_lab <index> <stokenet|mainnet>` (opens the index: stop anything else using it).
 #![allow(clippy::print_stdout, reason = "a lab tool reports on stdout")]
 
-use radix_common::address::AddressBech32Encoder;
-use radix_common::network::NetworkDefinition;
-use radixd_index_store::{Rows, Store, Table};
-use std::str::FromStr as _;
+use radixd_index_store::{Rows as _, Table};
+
+#[path = "common/index.rs"]
+mod index;
 
 fn main() -> Result<(), String> {
     let args: Vec<String> = std::env::args().collect();
     let [_, index, network] = args.as_slice() else {
         return Err("usage: locker_lab <index> <stokenet|mainnet>".into());
     };
-    let network =
-        NetworkDefinition::from_str(network).map_err(|_| format!("unknown network {network}"))?;
-    let enc = AddressBech32Encoder::new(&network);
-    let store = Store::open(std::path::Path::new(index), false).map_err(|e| format!("{e:?}"))?;
+    let (store, enc, _) = index::open(index, network)?;
     let bad = |e| format!("{e:?}");
     for (pair, value) in store.scan_prefix(Table::LockerEntry, &[]).map_err(bad)? {
         let (locker, account) = pair.split_at_checked(30).ok_or("a short entry key")?;

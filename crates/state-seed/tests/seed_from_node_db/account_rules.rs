@@ -93,15 +93,7 @@ fn an_accounts_resource_preferences_and_depositors_are_seeded() {
             stored(&preference),
         ),
     ];
-    let dir = tempfile::tempdir().unwrap();
-    let _node = write_node_full(
-        &dir.path().join("node"),
-        Some(3),
-        false,
-        &extra,
-        &History::default(),
-    );
-    let (store, report) = seed_both_ways(dir.path(), radixd_state_seed::DEFAULT_REWRITE_SCAN);
+    let (_dir, store, report) = seeded_with(&extra);
     // No receipt writes them: left at their leaf (2), their first sighting unknown.
     for dated in [&report.resource_preferences, &report.authorized_depositors] {
         assert_eq!(

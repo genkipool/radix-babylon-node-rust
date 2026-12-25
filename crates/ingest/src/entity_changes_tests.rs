@@ -5,7 +5,9 @@ use radix_common::prelude::*;
 
 use super::{ChangeError, FeeKind, entity_changes};
 use crate::non_fungible_changes;
-use crate::tests::{dec, deposit_event, node, pay_event, receipt, vault_write, xrd_burn};
+use crate::tests::{
+    dec, deposit_event, kept_pages, node, pay_event, receipt, vault_write, xrd_burn,
+};
 use crate::{Ancestry, Parent};
 
 type Side = (Vec<(String, String)>, BTreeMap<String, String>);
@@ -169,13 +171,7 @@ fn entity_changes_match_the_node_s_balance_changes() {
     let mut non_fungible = 0;
     let (mut transactions, mut entities) = (0, 0);
     let started = std::time::Instant::now();
-    for path in env("RADIXD_N10A_PAGES").split(',') {
-        let body = radixd_testdata::read(path).unwrap();
-        let first = serde_json::from_slice::<serde_json::Value>(&body).unwrap()["transactions"][0]
-            ["state_version"]
-            .as_u64()
-            .unwrap();
-        let page = radixd_ledger_source::parse_page(&body, first, 1000, 1 << 30).unwrap();
+    for page in kept_pages() {
         for t in &page.transactions {
             let r = radixd_ledger_types::decode_receipt(&t.receipt).unwrap();
             ancestry.learn_from(&r).unwrap();
