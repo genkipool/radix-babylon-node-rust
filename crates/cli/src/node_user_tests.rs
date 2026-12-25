@@ -126,6 +126,24 @@ fn no_node_is_written_where_its_user_can_change_files() {
     }
 }
 
+/// Such as `/tmp`: the advice is another folder, never to close that one.
+#[test]
+fn a_folder_everybody_uses_is_not_to_be_closed() {
+    let h = machine();
+    h.open
+        .borrow_mut()
+        .insert("radixd /shared".into(), "/shared".into());
+    h.modes.borrow_mut().insert("/shared".into(), 0o777);
+    let out = init(
+        &h,
+        &["--network=mainnet", "--dir=/shared/n", "--dist=/opt/node"],
+    );
+    assert_eq!(out.code, exit::CRITICAL, "{out:?}");
+    assert!(out.stderr.contains("--dir="), "{out:?}");
+    assert!(!out.stderr.contains("chmod"), "{out:?}");
+    assert!(h.written.borrow().is_empty());
+}
+
 /// The release goes where the node's user cannot reach, and the node is told so.
 #[test]
 fn init_downloads_nothing_in_a_folder_the_node_s_user_can_change() {

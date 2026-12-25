@@ -143,7 +143,14 @@ fn folders(spec: &InitSpec, user: &str, host: &dyn Host) -> Result<(), Refusal> 
     let asked = if asked.is_empty() { "/" } else { asked };
     if let Some(open) = open_folder(user, &[asked], host) {
         // There or in a folder above, that user could swap what root is about to write there, whatever root checks first.
-        return Err(Refusal::new("init-open-folder", "path", open));
+        // Closing a folder everybody uses, such as /tmp, would break the machine.
+        let everybody_s = host.mode(&open).is_some_and(|m| m & 0o002 != 0);
+        let id = if everybody_s {
+            "init-shared-folder"
+        } else {
+            "init-open-folder"
+        };
+        return Err(Refusal::new(id, "path", open));
     }
     if spec.shared.is_none() {
         make("root", &[&spec.dir])?;

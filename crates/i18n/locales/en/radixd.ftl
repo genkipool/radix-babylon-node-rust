@@ -257,6 +257,7 @@ init-dist-not-for-user = The node's user cannot run { $path }/bin/core or read i
 init-no-dist = No node distribution at { $path }: it must hold bin/core.
 init-no-library = The node's native library is missing: { $path }. Put libcorerust.so beside bin/ in the distribution.
 init-open-folder = The node's user can change { $path }, and root would write the node's files there or in a folder inside, so that user could put others in their place. Nothing was written. Close the folder (chown root { $path } && chmod 0750 { $path }; what is inside stays as it is) and run init again.
+init-shared-folder = Anybody can write in { $path }, so the node's user could put other files in the place of those root would write there. Nothing was written. Choose a folder that only root can change, such as --dir=/srv/radixd.
 init-planted-link = { $path } is a link that root did not make: following it would give the node's user the folder it points to. Look at where it goes; then remove it, or make it root's (chown -h root: { $path }) if it is yours, and run init again.
 init-exists = { $path } already exists: init never replaces an installation. For a node that babylon-nodecli runs, use import.
 init-no-random = Could not read random bytes from { $path } for the keystore password.

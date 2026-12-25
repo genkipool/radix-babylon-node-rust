@@ -111,15 +111,15 @@ fn step_through(path: &Path, see: &mut dyn FnMut(&Step<'_>) -> Result<()>) -> Re
 /// The first folder or link on the way to `path`, or `path` itself, that the user `uid` could
 /// change, and so lead root elsewhere: one it owns, or one its group or anybody can write in,
 /// whichever the group is (an access list shows there too). Above `path` a sticky bit is enough:
-/// what is inside already is not that user's to rename. Whoever asks looks by itself: that
+/// what is inside already is not that user's to rename, though what is missing is its to make. Whoever asks looks by itself: that
 /// user's own processes could answer anything. What cannot be looked at counts as `path` being
-/// open; what does not exist yet is nobody's.
+/// open.
 #[must_use]
 pub fn first_open_folder(uid: u32, path: &Path) -> Option<PathBuf> {
     if !path.is_absolute() {
         return Some(path.to_owned());
     }
-    let mut open = None;
+    let (mut open, mut shared) = (None, None);
     let end = step_through(path, &mut |step| {
         let writable = !step.link && step.mode & 0o022 != 0;
         let kept = !step.last && step.mode & 0o1000 != 0;
@@ -127,10 +127,12 @@ pub fn first_open_folder(uid: u32, path: &Path) -> Option<PathBuf> {
             open = Some(step.path.to_owned());
             return Err(Error::from(ErrorKind::PermissionDenied));
         }
+        shared = writable.then(|| step.path.to_owned());
         Ok(())
     });
     match end {
-        Err(e) if open.is_none() && e.kind() != ErrorKind::NotFound => Some(path.to_owned()),
+        Err(e) if open.is_none() && e.kind() == ErrorKind::NotFound => shared,
+        Err(_) if open.is_none() => Some(path.to_owned()),
         _ => open,
     }
 }

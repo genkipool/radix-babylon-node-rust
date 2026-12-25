@@ -125,6 +125,11 @@ fn a_folder_its_group_or_anybody_can_write_in_is_open() {
     }
     mode("real/in", 0o750);
     assert_eq!(asked("real/not/yet"), None);
+    // Anybody can make what is missing from a shared folder, and not what is there.
+    mode("real", 0o1777);
+    assert_eq!(asked("real/not/yet"), Some(at("real")));
+    assert_eq!(asked("real/in/not"), None);
+    mode("real", 0o755);
     assert_eq!(asked("loop"), Some(at("loop")));
     assert_eq!(asked("real/f/x"), Some(at("real/f/x")));
     let relative = Path::new("real");
