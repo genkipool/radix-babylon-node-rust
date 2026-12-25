@@ -44,7 +44,7 @@ jobs:
           ./scripts/qa/secrets.sh
           ./scripts/qa/no-personal-data.sh
           ./scripts/qa/tracked-files.sh
-      - name: Each phase on its own branch (docs/BRANCHES.md)
+      - name: Each phase on its own branch
         run: |
           ./scripts/qa/phase-branch.sh --self-test
           ./scripts/qa/phase-branch.sh

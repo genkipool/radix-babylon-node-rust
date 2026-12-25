@@ -12,8 +12,6 @@ export and peer-to-peer access. **Block B** then replaces the Java node, piece b
 inside the same binary, without changing the CLI, the configuration or the operator's data. Both
 downloads (Java-backed and pure Rust) will stay available side by side.
 
-Every phase closes only when the full QA (`scripts/qa/all.sh`) is green.
-
 ### Block A: no Gateway
 
 | Phase | What it delivers | Status |

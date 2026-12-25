@@ -1,4 +1,4 @@
-# Heavy QA gates that do not belong on every push (docs/CI-BUDGET.md):
+# Heavy QA gates that do not belong on every push:
 # mutation testing today; Miri, sanitizers, long fuzzing, Kani and Quint join in later phases.
 name: monthly-heavy
 on:

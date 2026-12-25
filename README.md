@@ -12,8 +12,7 @@ later without the JVM. The same binary, invoked as `radix-cli`, is the administr
 **Status (December 2026):** F1 is done and is what `main` holds. F2 (indexes and the first
 Gateway-compatible routes) is closed on branch [`f2`](../../tree/f2); it
 already serves the Gateway's state routes from its own index next to a mainnet full node. F3 (the
-rest of the Gateway-compatible API) is in progress on branch [`f3`](../../tree/f3). Each phase
-has its own branch ([docs/BRANCHES.md](docs/BRANCHES.md)); the [roadmap](ROADMAP.md) lists the
+rest of the Gateway-compatible API) is in progress on branch [`f3`](../../tree/f3). The [roadmap](ROADMAP.md) lists the
 routes, measurements and what is still missing.
 
 ## What F1 gives
@@ -85,13 +84,6 @@ serve = "private"
 Any key can be overridden with `RADIXD_<SECTION>__<KEY>`, e.g. `RADIXD_IROH__SERVE=public`;
 `config check` shows where each value came from. Combinations that work against a node's purpose
 (a validator serving others, say) are warned about, never refused.
-
-## Development
-
-```sh
-git config core.hooksPath .githooks   # pre-commit: secrets, personal data, tracked files, format
-                                      # commit-msg: no work on a closed phase (docs/BRANCHES.md)
-```
 
 ## Licence
 
