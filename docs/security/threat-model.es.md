@@ -21,7 +21,7 @@ operación, un socket de administración y un servidor MCP.
 | MCP por stdio | el agente de IA lanzado por el operador | líneas limitadas a 64 KiB y argumentos a 1 KiB; las herramientas de lectura devuelven solo conteos y resúmenes (sin direcciones de pares); las herramientas de acción solo *piden* al socket de administración (`config_set` solo se ofrece donde `radixd` puede escribir `radixd.toml`), de modo que el servicio aplica los mismos niveles y auditoría que para `node restart\|stop\|start` | fuzz (`mcp/src/fuzz_tests.rs`), inspector oficial de MCP |
 | escucha de métricas (TCP) | procesos locales (loopback) y páginas web a través del navegador | solo loopback, límites por conexión, `Host` comprobado: [detalle](#escucha-de-métricas) | unitarias, pruebas de cliente lento y de tope de conexiones (`cli/src/metrics_server.rs`) |
 | descargas HTTPS (`init`, `update`, `snapshot fetch`) | el servidor de *releases* o quien publique un snapshot | `curl` limitado a `--proto =https` (y `file:` para snapshots locales), TLS ≥ 1.2; las versiones del nodo se comprueban contra sumas sha256 compiladas en `radix-cli`; el JSON de *releases* y los manifiestos de snapshot se tratan como texto no confiable | fuzz (`cli/src/parser_fuzz_tests.rs`) |
-| archivo de snapshot | quien lo haya publicado | sha256 verificado antes de usarlo; listado antes de descomprimir y rechazado si alguna entrada sale de `state_manager/` (rutas absolutas, `..`); descomprimido con `--no-same-owner`; nunca incluye pares, `safety_store`, claves ni ajustes; la base anterior se conserva y se restaura si el nodo no vuelve sano | fuzz, unitarias, prueba en VM |
+| archivo de snapshot | quien lo haya publicado | sha256 verificado antes de usarlo; listado antes de descomprimir y rechazado si alguna entrada sale de `state_manager/` (rutas absolutas, `..`); descomprimido con `--no-same-owner`; nunca incluye pares, `safety_store`, claves ni ajustes; la base anterior se conserva y se restaura si el nodo no vuelve a funcionar correctamente | fuzz, unitarias, prueba en VM |
 | contraseña del keystore | el operador en cada arranque | nunca se guarda ni se anota; llega al nodo por el entorno o, con el fork, como ruta de fichero: [detalle](#contraseña-del-keystore) | unitarias, integración |
 | el propio servicio (`radix-cli systemd unit`, `init`) | un nodo o proceso `radixd` comprometido | usuario sin privilegios, sin capacidades, sistema de solo lectura: [detalle](#unidad-de-systemd) | unitarias (`systemd_cmd_tests.rs`, `RemoveIPC` en `init_cmd_tests.rs` e `init_shared_tests.rs`), probado en nodo de laboratorio |
 | ficheros que edita root y descargas que desempaqueta root (`api set`, `config set`, `update`, `snapshot fetch`) | un nodo comprometido, cuyo usuario puede escribir junto a ellos | sin seguir enlaces de otro usuario; una *release*, siempre en una carpeta de root; un snapshot, también, o lo descarga y desempaqueta el usuario del nodo: [detalle](#ficheros-que-edita-root) | unitarias (`whole_file_tests.rs`, `safe_folder_tests.rs`, `init_cmd_tests.rs`, `doctor_env_tests.rs`, `node_user_tests.rs`) |
@@ -129,7 +129,7 @@ servida desde él.
 
 | Entrada | Quién la controla | Tratamiento | Pruebas |
 |---|---|---|---|
-| API compatible con el Gateway (`[index] api_bind`) | procesos locales y páginas web a través del navegador | solo loopback, solo lectura, conexiones y temporizadores acotados: [detalle](#api-compatible-con-el-gateway) | rutas comparadas con el Gateway de mainnet (respuestas grabadas, en el grupo `local` de la QA completa que cierra cada fase), fuzzing por mutación del lector de cuerpos (`api-compat/src/newtonsoft/fuzz_tests.rs`), pruebas de cabecera lenta, conexiones locales y cierre (`api-compat/src/serve_tests.rs`, `guard_tests.rs`) |
+| API compatible con el Gateway (`[index] api_bind`) | procesos locales y páginas web a través del navegador | solo loopback, solo lectura, conexiones y temporizadores acotados: [detalle](#api-compatible-con-el-gateway) | rutas comparadas con el Gateway de mainnet (respuestas grabadas), fuzzing por mutación del lector de cuerpos (`api-compat/src/newtonsoft/fuzz_tests.rs`), pruebas de cabecera lenta, conexiones locales y cierre (`api-compat/src/serve_tests.rs`, `guard_tests.rs`) |
 | páginas web en el navegador del operador | cualquier sitio que visite | pueden enviar pero no leer; `Host` comprobado contra *DNS rebinding*: [detalle](#páginas-web-en-el-navegador-del-operador) | unitarias (`admin-core/src/host_tests.rs`), HTTP de punta a punta (`cli/src/index_service_tests.rs`), configuración (`index.api_hosts` rechazado si no son nombres de máquina) |
 | páginas del *stream* N10a (seguimiento) | la Core API del nodo, o quien responda en su dirección | cada página se comprueba antes de usarla: empieza donde se pidió, sin huecos, bajo el tope anunciado, siguiente página exactamente cuando queda alguna, tope de tamaño; una página de una compilación anterior del nodo (hex) se nombra como tal; el SBOR se decodifica y se comprueba con las pruebas firmadas; una página rechazada se avisa (una vez por hora mientras se repite) y no se guarda nada de ella | unitarias (`ledger-source`), fuzzing de recibos (`ingest/src/fuzz_tests.rs`), páginas reales de mainnet |
 | base de datos del nodo, leída por la siembra | el nodo | se abre como secundaria de RocksDB de solo lectura, con sus ficheros auxiliares en un directorio de `radixd` que se borra al acabar; la siembra corre en un proceso hijo (`radixd index-seed`) que muere con `radixd run` (señal por muerte del padre, y comprueba el pid de su padre antes de empezar), así que su memoria vuelve al sistema al terminar | integración con el corpus de mainnet (`real-data-tests.sh`), pruebas del proceso hijo |
@@ -148,8 +148,8 @@ servida desde él.
   que el límite de hyper estaba apagado y un cliente que mandaba un byte cada 2 s seguía conectado
   para siempre.
 - Toda respuesta lleva `X-Content-Type-Options: nosniff`.
-- Los cuerpos los lee un puerto del lector JSON del Gateway de referencia, con anidamiento máximo
-  32.
+- Los cuerpos los lee una adaptación a Rust del lector JSON del Gateway de referencia, con un
+  anidamiento máximo de 32.
 
 ### Páginas web en el navegador del operador
 
@@ -176,14 +176,14 @@ F3 añade un prototipo de la exportación del historial de F4, que se lanza a ma
 
 ## Fuzzing
 
-Los analizadores controlados por un atacante se someten a pruebas deterministas de mutación en cada
-pasada de QA, con la toolchain estable fijada. Las entradas válidas se mutan byte a byte: estructura
+Los analizadores controlados por un atacante se someten a pruebas deterministas de mutación en
+cada ejecución de las pruebas, con la toolchain estable fijada. Las entradas válidas se mutan byte a byte: estructura
 JSON insertada, pasos de ruta, números extremos, no ASCII. Cada analizador recibe 20 000 casos por
 defecto. Cada caso comprueba que nada entra en pánico y que todo lo aceptado cumple sus invariantes.
-`RADIXD_FUZZ_CASES` sube el número al lanzar `cargo test` directamente; `scripts/qa/all.sh` la borra.
+`RADIXD_FUZZ_CASES` sube el número de casos.
 
 Comparten un único generador con semilla fija
-(`radixd_testdata::fuzz`), así que una entrada que falla vuelve a salir en la siguiente pasada. Cubierto en F1: `radixd.toml` y sus sobrescrituras, el manejador
+(`radixd_testdata::fuzz`), así que una entrada que falla vuelve a salir en la siguiente ejecución. Cubierto en F1: `radixd.toml` y sus sobrescrituras, el manejador
 JSON-RPC de MCP, la línea de petición del socket de administración, el manifiesto y listado de
 archivos de snapshot, la punta de la Core API y el JSON de *releases*. F2 añade las páginas N10a
 (`ledger-source`), los recibos y los *substates* y eventos que contienen (`ingest`) y los cuerpos de
@@ -191,8 +191,8 @@ petición de la API compatible con el Gateway (`api-compat`, 1 000 000 de casos 
 F3 añade el manifiesto y los segmentos de `export` (`history-export`); sus páginas pasan por
 `ledger-source`.
 
-`cargo-fuzz` guiado por cobertura (libFuzzer) necesita una toolchain nightly y no es hermético, por
-lo que no es puerta de cada pasada de QA. Corre junto a las pruebas de mutación para los
+`cargo-fuzz` guiado por cobertura (libFuzzer) necesita una toolchain nightly y no es hermético, así
+que se ejecuta aparte. Complementa las pruebas de mutación en los
 analizadores de entradas binarias más grandes, donde la mutación determinista cubre menos del
 espacio de entrada. `fuzz/` tiene tres objetivos de libFuzzer, que corren cada mes en CI
 y a mano con `scripts/qa/fuzz.sh`:
@@ -213,8 +213,6 @@ Kani.
 ## Reglas vigentes desde ahora
 
 - Nunca secretos en `radixd.toml`, logs, métricas ni `status`.
-- `unsafe` prohibido en todo el workspace; cualquier excepción lleva presupuesto y nota `SAFETY:`.
-- Todo lector de bytes controlados por un atacante tiene objetivo de fuzzing antes de publicarse.
 - Las operaciones del nodo y toda acción del servidor MCP las decide el servicio y quedan
   auditadas antes de ejecutarse; las órdenes que editan ficheros actúan con los permisos del
   usuario que las ejecuta; `systemd start|stop|restart` (root) y `update apply` reinician con

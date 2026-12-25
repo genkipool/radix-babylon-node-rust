@@ -15,12 +15,6 @@ radix-cli config check radixd.toml   # salida 0 válido, 1 válido con avisos, 2
 defecto). Cualquier clave se puede cambiar con `RADIXD_<SECCIÓN>__<CLAVE>`, por ejemplo
 `RADIXD_INDEX__API_READ_THREADS=2`. Una clave que el esquema no conoce se rechaza.
 
-Una puerta mantiene esta página al día con el código (`scripts/qa/config-docs.py`): cada clave
-del esquema tiene su fila, cada fila es una clave y cada constante de
-`crates/config/src/model/defaults.rs` está en la fila de su clave. La prueba
-`crates/config/tests/docs_defaults.rs` compara cada valor por defecto de abajo, también los
-calculados, con el que usa el código para un fichero mínimo `full` y otro `validator`.
-
 ## Nivel superior
 
 | Clave | Qué hace | Por defecto |
@@ -91,7 +85,7 @@ tampoco tiene efecto aún: la API sigue en loopback diga lo que diga.
 
 | Clave | Qué hará | Por defecto |
 |---|---|---|
-| `iroh.serve` | A quién responde el extremo iroh: `off`, `private` o `public`. | `private` |
+| `iroh.serve` | A quién atiende la conexión iroh: `off`, `private` o `public`. | `private` |
 | `iroh.relay.enabled` | Ejecuta el relé iroh propio del operador. | `false` |
 | `archive.enabled` | Guarda, exporta y sirve el historial completo. | `false` |
 | `archive.destinations` | Adónde van el historial y los snapshots: `local`, `archive.org`, `huggingface`, `s3`. | `[]` |

@@ -1,5 +1,7 @@
 # Fallos encontrados en el Gateway y el nodo oficiales
 
+[English](OFFICIAL-ISSUES.md) · [Índice de la documentación](README.es.md)
+
 Mientras construimos `radixd` lo comparamos, respuesta a respuesta, con el Babylon Gateway
 oficial (C#, v1.10.7, el que sirve mainnet) y usamos el nodo oficial (`babylon-node`
 v1.4.0.0). Esta página recoge los fallos de esos componentes oficiales que hemos encontrado y
@@ -10,19 +12,17 @@ código oficial, cuya causa hemos localizado o cuya respuesta contradice las pro
 la API oficial. Cuando no sabemos la causa, lo decimos. Lo que comprobamos y resultó *no* ser
 un fallo está en la última sección, para que nadie lo vuelva a informar.
 
-Versión en inglés: [OFFICIAL-ISSUES.md](OFFICIAL-ISSUES.md).
-
 ## Resumen
 
 | # | Componente | Fallo | Estado en `radixd` / fork |
 |---|---|---|---|
-| G1 | Gateway | `at_ledger_state` por `epoch` + `round` rechaza todas las rondas salvo la primera de la época | Responde cualquier ronda |
-| G2 | Gateway | `account_address: null` da 500 en vez de 400 | 400, como si faltara el campo |
-| G3 | Gateway | El paquete Package en `state_version` 1 da 500 | No se imita (ver entrada) |
-| G4 | Gateway | Una dirección `account_` cuyos datos no miden 30 bytes da 500 (según el código, también una `identity_`) | 404 `EntityNotFoundError`, como cualquier dirección que no nombra nada |
-| G5 | Gateway | Un JSON anidado 32 niveles (o un error a esa profundidad) da 500 salvo que venga otro error menos profundo | 400 con todos los errores |
-| G6 | Gateway | El `total_count` de `/state/key-value-store/keys` sale mal (de más o de menos) en los almacenes donde una transacción escribió varias claves | El número de claves que dan las páginas |
-| N1 | Nodo | `MemoryLeakDetector` lanza `NullPointerException` en cada recolección con cualquier recolector que no sea G1 | Corregido en el fork del nodo |
+| [G1](#g1--gateway-at_ledger_state-por-época-y-ronda-solo-encuentra-la-ronda-1) | Gateway | `at_ledger_state` por `epoch` + `round` rechaza todas las rondas salvo la primera de la época | Responde cualquier ronda de su ventana de historial |
+| [G2](#g2--gateway-account_address-null-es-un-error-del-servidor) | Gateway | `account_address: null` da 500 en vez de 400 | 400, como si faltara el campo |
+| [G3](#g3--gateway-el-paquete-package-en-state_version-1-es-un-error-del-servidor) | Gateway | El paquete Package en `state_version` 1 da 500 | No se imita (ver entrada) |
+| [G4](#g4--gateway-una-dirección-de-cuenta-de-longitud-errónea-es-un-error-del-servidor) | Gateway | Una dirección `account_` cuyos datos no miden 30 bytes da 500 (según el código, también una `identity_`) | 404 `EntityNotFoundError`, como cualquier dirección que no nombra nada |
+| [G5](#g5--gateway-un-json-muy-anidado-es-un-error-del-servidor) | Gateway | Un JSON anidado 32 niveles (o un error a esa profundidad) da 500 salvo que venga otro error menos profundo | 400 con todos los errores |
+| [G6](#g6--gateway-el-total_count-de-un-almacén-clave-valor-sale-mal-tras-una-transacción-que-escribe-varias-claves) | Gateway | El `total_count` de `/state/key-value-store/keys` sale mal (de más o de menos) en los almacenes donde una transacción escribió varias claves | El número de claves que dan las páginas |
+| [N1](#n1--nodo-memoryleakdetector-falla-con-cualquier-recolector-que-no-sea-g1) | Nodo | `MemoryLeakDetector` lanza `NullPointerException` en cada recolección con cualquier recolector que no sea G1 | Corregido en el fork del nodo |
 
 ---
 
@@ -47,8 +47,9 @@ empezar una época, no al empezar una ronda
 (`LedgerTransactionProcessor.cs:184`: `data.NewEpochIndex.HasValue ? 0 : last.IndexInRound + 1`).
 Solo la primera ronda de cada época tiene una transacción con índice 0.
 
-**`radixd`:** responde la primera transacción de cualquier ronda (misma petición: 200 para las
-rondas 1, 2 y la actual, cada una con su `state_version`).
+**`radixd`:** responde la primera transacción de cualquier ronda dentro del historial que guarda
+su índice (las últimas 1 000 000 de versiones; una ronda más antigua recibe un 400). La misma petición da 200 para las
+rondas 1, 2 y la actual, cada una con su `state_version`.
 
 ## G2 · Gateway: `account_address: null` es un error del servidor
 
@@ -79,9 +80,8 @@ partes del mismo Gateway, así que el 500 no es una respuesta prevista.
 
 **Causa:** desconocida; no la hemos localizado en el código.
 
-**`radixd`:** no imita el 500. Hoy responde 400 a esta petición porque el índice aún no sirve
-lecturas históricas de entidades que han cambiado desde entonces; esa limitación es nuestra y
-está en la hoja de ruta.
+**`radixd`:** no imita el 500. Responde 400, porque la versión 1 es anterior al historial
+que guarda su índice ([F2 §2](phases/F2.es.md#2-qué-se-ha-hecho)). Ese límite es nuestro.
 
 ## G4 · Gateway: una dirección de cuenta de longitud errónea es un error del servidor
 
@@ -152,7 +152,7 @@ cada uno en una `state_version` fija. Recorrimos todas las páginas en los dos.
 | `…4ua75790dgfl` | 4 | **5** | 4 |
 
 En los 20 almacenes los dos dan las mismas claves, en el mismo orden y con las mismas versiones;
-solo falla el `total_count` del Gateway, por arriba o por abajo. Los 20 tienen transacciones que
+solo falla el `total_count` del Gateway, por exceso o por defecto. Los 20 tienen transacciones que
 escribieron más de una de sus claves (hasta 69 en una transacción). En los otros 20 almacenes
 grabados las cuentas coinciden.
 
@@ -205,6 +205,6 @@ prueba.
 - **Descriptores de fichero abiertos.** Un nodo de mainnet usaba 42 058 de los 65 536
   descriptores permitidos, 36 448 de ellos para ficheros SST de `transaction_receipts`. Es un
   riesgo de dimensionado del tamaño de fichero por defecto de RocksDB a medida que crece el
-  ledger, no un fallo; está en nuestra hoja de ruta (SST más grandes).
+  ledger, no un fallo.
 - **`/core/stream/transactions` se niega sin el índice de ejecuciones locales.** Comportamiento
   documentado, no un fallo; `radixd` lee el ledger con su propio *stream*.

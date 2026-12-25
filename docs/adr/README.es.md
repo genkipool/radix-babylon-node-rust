@@ -14,15 +14,3 @@ muestra el resultado, estas páginas, los motivos.
 | [0004](0004-own-rocksdb-index.es.md) | radixd guarda su propio índice en RocksDB, no en PostgreSQL | Aceptada |
 | [0005](0005-seed-from-node-db.es.md) | Un índice vacío se siembra desde la base del nodo | Aceptada |
 | [0006](0006-crate-layers.es.md) | Los crates van por capas y los más bajos no hacen E/S | Aceptada |
-
-## Cómo añadir uno
-
-- Se añade un registro cuando un cambio es difícil de deshacer o un revisor preguntaría
-  «¿por qué no X?»: un proceso, un almacén, un protocolo, una dependencia de las entrañas de
-  otro proyecto o una capa nuevos.
-- Siguiente número libre, un nombre corto, los dos idiomas (`NNNN-nombre.md` y
-  `NNNN-nombre.es.md`).
-- Secciones: Estado, Contexto, Decisión, Descartado, Consecuencias, Cómo se comprueba. Solo
-  cifras medidas, diciendo de dónde salen.
-- Un registro no se reescribe cuando la decisión cambia: uno nuevo lo sustituye y el viejo
-  pasa a «Sustituida por NNNN».

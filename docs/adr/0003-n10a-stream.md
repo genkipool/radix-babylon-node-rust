@@ -33,7 +33,7 @@ and derives balance changes itself from the receipt's state changes.
 - Works on any node, including one started from an official snapshot, without a resync.
 - Base64 pages are 67 % of the hex size, and 14 % smaller than the official route on the same
   mainnet page (measured on real mainnet pages).
-- Under gzip the gain mostly goes: base64 is 7 % smaller on a recent mainnet page but 17 % larger
+- With gzip most of the gain disappears: base64 is 7 % smaller on a recent mainnet page but 17 % larger
   on the genesis page. radixd reads the stream over loopback without compression, so the
   uncompressed size is the one that counts; a compressed transfer would need its own measurement.
 - What exists only in the node's local execution record (for example the fees paid) is not in

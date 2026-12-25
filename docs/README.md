@@ -33,7 +33,7 @@
 | proof (signed) | A ledger proof signed by the validators; radixd checks each page against them before indexing it. |
 | epoch, round | Consensus time units. An epoch holds many rounds; each round commits zero or more transactions. |
 | Block A, Block B | Block A (phases F0–F7) removes the Gateway; Block B (F8–F14) replaces the Java node with Rust inside radixd (F8–F13) and adds iroh/QUIC between Rust nodes (F14). |
-| phase (F*N*) | One step of the roadmap, developed on its own branch `fN` and closed with the tag `fN-closed`. |
+| phase (F*N*) | One step of the [roadmap](../ROADMAP.md), from F0 to F14. |
 | loopback | `127.0.0.1`: reachable only from the same machine. |
 | cursor | The index's own record of the last state version it holds, written in the same atomic write as the rows. No cursor means the index is not followed. |
 | column family | A named table inside one RocksDB database; the node's database and the index each have several. |

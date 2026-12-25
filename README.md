@@ -40,12 +40,8 @@ Security reports: see [`SECURITY.md`](SECURITY.md).
 ```sh
 cargo build --release          # target/release/radixd
 ln -s radixd target/release/radix-cli
-QA_GROUP=lint ./scripts/qa/all.sh   # fast gates; also tests, coverage; report in target/qa/report.json
+cargo test --workspace
 ```
-
-The whole QA (`./scripts/qa/all.sh`) also runs the `local` group, which needs a real-node data
-set that is not public (`RADIXD_REAL_DATA`, `RADIXD_RECORDINGS`); the
-maintainers run it.
 
 The toolchain is pinned in `rust-toolchain.toml`.
 
@@ -86,7 +82,7 @@ radix-cli import > radixd.toml && head -8 radixd.toml
 
 ## Configuration
 
-`radixd.toml` is the single source of truth. Two node types, `validator` (consensus only) and
+`radixd.toml` is the single source of truth. There are two node types, `validator` (consensus only) and
 `full`; the rest are options of the full node. Check a file without applying it:
 
 ```sh

@@ -1,5 +1,7 @@
 # Issues found in the official Gateway and node
 
+[Español](OFFICIAL-ISSUES.es.md) · [Docs index](README.md)
+
 While building `radixd` we compare it, answer by answer, with the official Babylon Gateway
 (C#, v1.10.7, the one serving mainnet) and run the official node (`babylon-node` v1.4.0.0).
 This page lists the faults in those official components that we found along the way, and what
@@ -10,19 +12,17 @@ service or with the official code, and whose cause we could trace or whose answe
 the official API's own rules. Where we do not know the cause, we say so. Anything we checked
 that turned out *not* to be a fault is in the last section, so nobody reports it again.
 
-Spanish version: [OFFICIAL-ISSUES.es.md](OFFICIAL-ISSUES.es.md).
-
 ## Summary
 
 | # | Component | Fault | Status in `radixd` / fork |
 |---|---|---|---|
-| G1 | Gateway | `at_ledger_state` by `epoch` + `round` refuses every round except the first of the epoch | Answers every round |
-| G2 | Gateway | `account_address: null` gives 500 instead of 400 | 400, as for a missing field |
-| G3 | Gateway | The Package package at `state_version` 1 gives 500 | Not imitated (see entry) |
-| G4 | Gateway | An `account_` address whose data is not 30 bytes gives 500 (by the code, an `identity_` one too) | 404 `EntityNotFoundError`, as any address that names nothing |
-| G5 | Gateway | JSON nested 32 levels deep (or an error that deep) gives 500 unless another, shallower error comes with it | 400 with every error |
-| G6 | Gateway | `/state/key-value-store/keys` `total_count` is wrong (higher or lower) for stores where one transaction wrote several keys | The number of keys the pages hold |
-| N1 | Node | `MemoryLeakDetector` throws `NullPointerException` on every GC with any collector other than G1 | Fixed in the node fork |
+| [G1](#g1--gateway-at_ledger_state-by-epoch-and-round-only-finds-round-1) | Gateway | `at_ledger_state` by `epoch` + `round` refuses every round except the first of the epoch | Answers every round in its history window |
+| [G2](#g2--gateway-account_address-null-is-a-server-error) | Gateway | `account_address: null` gives 500 instead of 400 | 400, as for a missing field |
+| [G3](#g3--gateway-the-package-package-at-state_version-1-is-a-server-error) | Gateway | The Package package at `state_version` 1 gives 500 | Not imitated (see entry) |
+| [G4](#g4--gateway-an-account-address-of-the-wrong-length-is-a-server-error) | Gateway | An `account_` address whose data is not 30 bytes gives 500 (by the code, an `identity_` one too) | 404 `EntityNotFoundError`, as any address that names nothing |
+| [G5](#g5--gateway-deeply-nested-json-is-a-server-error) | Gateway | JSON nested 32 levels deep (or an error that deep) gives 500 unless another, shallower error comes with it | 400 with every error |
+| [G6](#g6--gateway-key-value-store-total_count-is-wrong-after-a-transaction-writes-several-keys) | Gateway | `/state/key-value-store/keys` `total_count` is wrong (higher or lower) for stores where one transaction wrote several keys | The number of keys the pages hold |
+| [N1](#n1--node-memoryleakdetector-crashes-with-any-collector-but-g1) | Node | `MemoryLeakDetector` throws `NullPointerException` on every GC with any collector other than G1 | Fixed in the node fork |
 
 ---
 
@@ -47,8 +47,9 @@ the start of an epoch, not at the start of a round
 (`LedgerTransactionProcessor.cs:184`: `data.NewEpochIndex.HasValue ? 0 : last.IndexInRound + 1`).
 Only the first round of each epoch has a transaction with index 0.
 
-**`radixd`:** answers the round's first transaction for any round (same request: 200 for
-rounds 1, 2 and the current one, each with its own `state_version`).
+**`radixd`:** answers the round's first transaction for any round within the history its index
+keeps (the last 1,000,000 versions; an older round gets a 400). The same request answers 200 for
+rounds 1, 2 and the current one, each with its own `state_version`.
 
 ## G2 · Gateway: `account_address: null` is a server error
 
@@ -79,9 +80,8 @@ elsewhere in the same Gateway, so 500 is not an intended answer.
 
 **Cause:** not known; we did not trace it in the code.
 
-**`radixd`:** does not imitate the 500. Today it answers 400 for this request because the
-index does not yet serve historical reads of entities that changed since; that limitation is
-ours and is tracked in the roadmap.
+**`radixd`:** does not imitate the 500. It answers 400, because version 1 is before the
+history its index keeps ([F2 §2](phases/F2.md#2-what-was-built)). That limit is ours.
 
 ## G4 · Gateway: an account address of the wrong length is a server error
 
@@ -198,8 +198,8 @@ fills with stack traces.
   configurable threshold, not a bug (we once saw the public Gateway answer 200 with a tip
   30 s old; its configured threshold is not public). `radixd` keeps the clock rule but answers when the index holds everything the
   node has and the node is level with the network (measured: 17 false refusals → 0 in 83 min).
-- **Open file descriptors.** A mainnet node used 42 058 of its 65 536 allowed descriptors,
-  36 448 of them for `transaction_receipts` SST files. This is a sizing risk of the default
-  RocksDB file size as the ledger grows, not a bug; it is on our roadmap (larger SST files).
+- **Open file descriptors.** A mainnet node used 42,058 of its 65,536 allowed descriptors,
+  36,448 of them for `transaction_receipts` SST files. This is a sizing risk of the default
+  RocksDB file size as the ledger grows, not a bug.
 - **`/core/stream/transactions` refuses without the local transaction execution index.**
   Documented behaviour, not a bug; `radixd` reads the ledger through its own stream instead.

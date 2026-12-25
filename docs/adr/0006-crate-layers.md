@@ -21,8 +21,8 @@ test dependency.
 
 ## Rejected
 
-- **A rule written only in a document**: it is broken the first time nobody looks; here a gate
-  fails the QA.
+- **A rule written only in a document**: it is broken the first time nobody looks; here a script
+  checks it.
 - **One crate per directory with no order**: cycles are refused by Cargo only once they exist,
   and nothing stops a pure crate from starting to read files.
 
@@ -31,7 +31,7 @@ test dependency.
 - Code that decides is tested with plain values, fast and without a node; the same crates can be
   called from the Rust node in Block B.
 - A new crate must first be placed in a layer, which makes its purpose explicit.
-- Moving code between layers is a visible change to `architecture.txt`, reviewed like code.
+- Moving code between layers is a visible change to `architecture.txt`.
 - `stream` (F3) holds `ledger-source` alone, below `parts`: the history export, a part, reads the
   ledger through it, with the same page checks as the follow reader instead of a copy of them.
 - `stream-client` (F3, a part) is the stream's one HTTP client: `ledger-source` does no I/O and
@@ -39,5 +39,4 @@ test dependency.
 
 ## How it is checked
 
-Gate **Architecture** (`scripts/qa/architecture.py`) reads the real dependency graph from
-`cargo metadata`. Its self-test feeds it graphs that break each rule, and must see each one fail.
+`scripts/qa/architecture.py` reads the real dependency graph from `cargo metadata`.

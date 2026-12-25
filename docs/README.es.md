@@ -33,7 +33,7 @@
 | prueba (firmada) | Una prueba del ledger firmada por los validadores; radixd comprueba cada página con ellas antes de indexarla. |
 | época, ronda | Unidades de tiempo del consenso. Una época tiene muchas rondas; cada ronda confirma cero o más transacciones. |
 | Bloque A, Bloque B | El Bloque A (fases F0–F7) elimina el Gateway; el Bloque B (F8–F14) sustituye el nodo Java por Rust dentro de radixd (F8–F13) y añade iroh/QUIC entre nodos Rust (F14). |
-| fase (F*N*) | Un paso de la hoja de ruta, desarrollado en su rama `fN` y cerrado con la etiqueta `fN-closed`. |
+| fase (F*N*) | Un paso de la [hoja de ruta](../ROADMAP.es.md), de F0 a F14. |
 | loopback | `127.0.0.1`: solo se alcanza desde la misma máquina. |
 | cursor | El registro propio del índice con la última versión de estado que contiene, escrito en la misma escritura atómica que las filas. Sin cursor, el índice no se sigue. |
 | *column family* | Una tabla con nombre dentro de una base RocksDB; la base del nodo y el índice tienen varias cada uno. |

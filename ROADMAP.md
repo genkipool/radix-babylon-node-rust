@@ -20,7 +20,7 @@ or the operator's data. Both downloads (Java-backed and pure Rust) will stay ava
 |---|---|---|
 | F0 | Baseline measurements of real nodes, recordings of Gateway answers, project scaffolding | ✅ |
 | F1 | `radixd` as a single binary that installs, configures and supervises a lighter Java node, with memory under control | ✅ |
-| F2 | Ingestion and the index: read and verify the ledger stream, derive balances, vaults and NFTs, seed the index from a node's state | ✅ (tag `f2-closed`) |
+| F2 | Ingestion and the index: read and verify the ledger stream, derive balances, vaults and NFTs, seed the index from a node's state | ✅ |
 | F3 | Gateway-compatible API (existing apps work by changing only the URL), transaction submission, public mode with per-client limits | 🔄 |
 | F4 | Export of the ledger history to Parquet with indexes, automatic upload to the operator's chosen storage, and an API over it | ⏳ |
 | F5 | iroh: access without certificates or open ports, P2P distribution of history segments, own relays, approval of dangerous node actions in the operator's Radix Wallet | ⏳ |
@@ -54,9 +54,9 @@ or the operator's data. Both downloads (Java-backed and pure Rust) will stay ava
 - The Java node's memory falls by about two thirds with a lighter profile; start-up after the
   first start is much faster. Figures and method: [F1 §4](docs/phases/F1.md#4-measurements-before-and-after).
 
-Limits and open work: [F1 §5](docs/phases/F1.md#5-limitations).
+Limits: [F1 §5](docs/phases/F1.md#5-limitations).
 
-### F2 (tag `f2-closed`)
+### F2
 - Ledger stream reader with verification of hashes and signatures; fees, tips, fungible and
   non-fungible balances identical to the node's, from genesis.
 - Index store, indexer and sync pipeline; an empty index is seeded from the node's database in a
@@ -69,7 +69,7 @@ Limits and open work: [F1 §5](docs/phases/F1.md#5-limitations).
 ### F3 (in progress)
 - Gateway-compatible API on loopback, identical to the Gateway on the recorded answers; live, every
   remaining difference has a named cause, see
-  [F2 §6](docs/phases/F2.md#6-work-for-f3-done-early-on-this-branch).
+  [F2 §6](docs/phases/F2.md#6-gateway-compatible-routes-to-be-completed-in-f3).
   Routes served today:
   - `status/gateway-status`, `status/network-configuration`, `transaction/construction`
   - `state/entity/details` (accounts, identities, components, pools, validators, account lockers

@@ -88,7 +88,7 @@ flowchart TB
 | Prometheus (Java) | `127.0.0.1:3335` | `radixd` la añade a sus métricas | Sí, igual que la anterior. |
 | Engine State API (Java) | `127.0.0.1:3336` | nada de radixd; herramientas que leen el estado actual del ledger | Sí, igual que la anterior. |
 | API compatible con el Gateway | `127.0.0.1:5208` (`[index] api_bind`) | billeteras, dApps y herramientas de esta máquina | Todavía no: la comprobación de la configuración rechaza cualquier dirección que no sea loopback. Abrirla a otros exige antes los límites por cliente de F3 ([hoja de ruta](../ROADMAP.es.md)). |
-| métricas | `127.0.0.1:3338` (`[metrics] bind`) | Prometheus de esta máquina | Todavía no: solo loopback hasta que el extremo pueda pedir un token. |
+| métricas | `127.0.0.1:3338` (`[metrics] bind`) | Prometheus de esta máquina | Todavía no: solo loopback hasta que el punto de métricas pueda pedir un token. |
 | socket de administración | `/run/radixd/admin.sock` | `radix-cli`, `radix-cli mcp` | No. Es un socket Unix: nunca está en la red. Modo 0600; la identidad de quien llama la da el núcleo (`SO_PEERCRED`). |
 
 Los límites de cada escucha (conexiones, tamaño de petición, hilos de lectura) y por qué se
@@ -171,7 +171,7 @@ Cada elección que da forma a esta página, con las alternativas descartadas y l
 
 ## Qué cambia en las fases siguientes
 
-- F3–F7 (Bloque A): más rutas del Gateway, historial en Parquet, extremos iroh y abrir las APIs a
+- F3–F7 (Bloque A): más rutas del Gateway, historial en Parquet, conexiones iroh y abrir las APIs a
   otros con límites por cliente. Ver la [hoja de ruta](../ROADMAP.es.md).
 - F8–F13 (Bloque B): el nodo Java se sustituye, pieza a pieza, por Rust dentro del mismo proceso
   `radixd`. La línea de órdenes, la configuración y los datos no cambian. F14 añade iroh/QUIC

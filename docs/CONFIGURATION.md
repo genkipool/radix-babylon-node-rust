@@ -15,11 +15,6 @@ radix-cli config check radixd.toml   # exit 0 valid, 1 valid with warnings, 2 re
 default). Any key can be overridden with `RADIXD_<SECTION>__<KEY>`, for example
 `RADIXD_INDEX__API_READ_THREADS=2`. A key the schema does not know is refused.
 
-A gate keeps this page in step with the code (`scripts/qa/config-docs.py`): every key of the
-schema has a row, every row is a key, and each constant of `crates/config/src/model/defaults.rs`
-is in its key's row. The test `crates/config/tests/docs_defaults.rs` compares every default below,
-the computed ones too, with what the code uses for a minimal `full` and `validator` file.
-
 ## Top level
 
 | Key | What it does | Default |
