@@ -303,7 +303,7 @@ pub(crate) fn init(name: &str, args: &[&str], catalog: &Catalog, host: &dyn Host
         spec.file(&format!("{KEYSTORE_PASSWORD_CREDENTIAL}.cred")),
         spec.service().unit_path(),
     ];
-    let exists = |p: &str| host.mode(p).is_some() || host.read(p).is_ok();
+    let exists = |p: &str| host.mode(p).is_some();
     let before: Vec<bool> = ours.iter().map(|p| exists(p)).collect();
     let prompt = catalog.text("keystore-prompt", &[]);
     let ask = ask.then_some(prompt.as_str());

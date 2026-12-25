@@ -301,3 +301,35 @@ fn a_node_that_answers_is_never_called_unreachable() {
         );
     }
 }
+
+#[test]
+fn free_space_is_judged_at_5_and_20_gb() {
+    let level = |free| disk_finding("/d", Some(free)).level;
+    assert_eq!(level(4_999_999_999), Level::Critical);
+    assert_eq!(level(5_000_000_000), Level::Warning);
+    assert_eq!(level(19_999_999_999), Level::Warning);
+    assert_eq!(level(20_000_000_000), Level::Ok);
+}
+
+/// Without inbound peers, a mainnet node is warned; a Stokenet one, where they are few, is not.
+#[test]
+fn only_a_mainnet_node_is_warned_that_no_peer_reaches_it() {
+    for (network, warned) in [(1, true), (2, false)] {
+        let h = host(&format!("network.id={network}\n"), "", 0o600);
+        let mut http = h.http.borrow_mut();
+        http.insert(HEALTH.into(), r#"{"status":"UP"}"#.into());
+        http.insert(
+            crate::node_config::read_properties("").system_peers_url(),
+            r#"{"peers":[{"channels":[{"type":"OUT"}]}]}"#.into(),
+        );
+        drop(http);
+        let out = run(&h, Lang::En);
+        let line = out.stdout.lines().find(|l| l.contains("outgoing"));
+        assert_eq!(
+            line.map(|l| l.starts_with("[warning]")),
+            Some(warned),
+            "{network}: {}",
+            out.stdout
+        );
+    }
+}
