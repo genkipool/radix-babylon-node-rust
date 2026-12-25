@@ -8,6 +8,7 @@
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
 
 /// The `radixd` binary under test, with English messages.
 pub(crate) fn radixd() -> Command {
@@ -23,6 +24,16 @@ pub(crate) fn run(config: &Path, stderr: Stdio) -> Child {
         .stderr(stderr)
         .spawn()
         .unwrap()
+}
+
+/// Waits until `done`, far longer than any machine needs: a test that slept a fixed time instead
+/// would fail on a slow disk.
+pub(crate) fn wait_until(what: &str, done: impl Fn() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !done() {
+        assert!(Instant::now() < deadline, "waited for {what}");
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }
 
 /// A node dist at `dist`: an executable `bin/core` shell script running `body`.

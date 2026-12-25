@@ -8,7 +8,7 @@
 use std::io::Read as _;
 use std::path::Path;
 use std::process::Stdio;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 mod common;
 
@@ -29,7 +29,11 @@ fn run_briefly(dir: &Path) -> (String, bool) {
     );
     std::fs::write(&config, text).unwrap();
     let mut child = common::run(&config, Stdio::piped());
-    std::thread::sleep(Duration::from_millis(1500));
+    // Whether it starts is what is asked: a slow disk gets time, a refusal is waited out.
+    let asked = Instant::now();
+    while !started.exists() && asked.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(50));
+    }
     let pid = rustix::process::Pid::from_child(&child);
     rustix::process::kill_process(pid, rustix::process::Signal::TERM).unwrap();
     let _ = child.wait().unwrap();
