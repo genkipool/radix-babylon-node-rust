@@ -50,7 +50,16 @@ pub(crate) fn start(
     status: SharedStatus,
     hosts: HostRule,
 ) -> std::io::Result<()> {
-    let listener = TcpListener::bind(bind)?;
+    serve(TcpListener::bind(bind)?, node_url, status, hosts)
+}
+
+/// Answers scrapes on `listener` until the process ends.
+fn serve(
+    listener: TcpListener,
+    node_url: String,
+    status: SharedStatus,
+    hosts: HostRule,
+) -> std::io::Result<()> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(NODE_TIME))
         .build()
@@ -146,9 +155,17 @@ mod tests {
         url
     }
 
-    fn free_port() -> String {
-        let l = TcpListener::bind("127.0.0.1:0").unwrap();
-        l.local_addr().unwrap().to_string()
+    /// Where no Java node answers: the discard port, which nothing here listens on.
+    const NO_NODE: &str = "http://127.0.0.1:9/m";
+
+    /// An endpoint on a port of its own, held from the start: one let go to be bound again could
+    /// be taken by another test in between.
+    fn serving(node_url: &str, status: Option<Status>, hosts: HostRule) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        let status = Arc::new(Mutex::new(status));
+        serve(listener, node_url.to_owned(), status, hosts).unwrap();
+        addr
     }
 
     fn get(addr: &str, request: &str) -> String {
@@ -165,10 +182,7 @@ mod tests {
 
     /// An endpoint whose Java node is not there, so a scrape answers at once.
     fn endpoint(hosts: HostRule) -> String {
-        let addr = free_port();
-        let dead = format!("http://{}/m", free_port());
-        start(&addr, dead, Arc::new(Mutex::new(None)), hosts).unwrap();
-        addr
+        serving(NO_NODE, None, hosts)
     }
 
     /// Reads until the server closes (or resets) the connection; how long that took.
@@ -195,15 +209,8 @@ mod tests {
 
     #[test]
     fn a_scrape_joins_radixd_s_metrics_and_the_node_s() {
-        let addr = free_port();
-        let shared: SharedStatus = Arc::new(Mutex::new(Some(scraped_status())));
-        start(
-            &addr,
-            fake_node("rn_ledger_state_version 5\n"),
-            shared,
-            open(),
-        )
-        .unwrap();
+        let node = fake_node("rn_ledger_state_version 5\n");
+        let addr = serving(&node, Some(scraped_status()), open());
         let answer = get(&addr, "GET /metrics HTTP/1.1\r\nHost: localhost\r\n\r\n");
         assert!(answer.starts_with("HTTP/1.1 200 OK\r\n"));
         assert!(answer.contains("\nradixd_java_restarts_total 2\n"));
@@ -215,9 +222,7 @@ mod tests {
 
     #[test]
     fn a_silent_node_and_no_status_yet_still_answer() {
-        let addr = free_port();
-        let dead = format!("http://{}/m", free_port());
-        start(&addr, dead, Arc::new(Mutex::new(None)), open()).unwrap();
+        let addr = endpoint(open());
         let answer = get(&addr, "GET /metrics HTTP/1.1\r\n\r\n");
         assert!(answer.starts_with("HTTP/1.1 200 OK\r\n"));
         assert!(answer.ends_with(&format!("\r\n\r\n{}", metrics_body("", None))));
