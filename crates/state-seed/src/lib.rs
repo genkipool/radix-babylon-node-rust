@@ -20,6 +20,7 @@ mod mints;
 mod pending;
 mod report;
 mod rows;
+mod subintents_seed;
 mod supply_seed;
 mod tip;
 mod verify_versions;

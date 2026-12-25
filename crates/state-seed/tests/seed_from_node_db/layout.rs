@@ -15,6 +15,7 @@ fn node_with(dir: &Path, rows: &[(&str, Vec<u8>)]) -> NodeDb {
         RECEIPTS,
         TREE,
         RAW_TRANSACTIONS,
+        SUBINTENTS,
         ACCOUNT_CHANGES,
     ];
     let primary = DB::open_cf(&options, dir.join("node"), families).unwrap();
@@ -107,6 +108,7 @@ fn a_database_written_by_the_official_node_or_by_the_fork_is_read() {
             RECEIPTS,
             TREE,
             RAW_TRANSACTIONS,
+            SUBINTENTS,
             ACCOUNT_CHANGES,
         ]
         .map(|name| {

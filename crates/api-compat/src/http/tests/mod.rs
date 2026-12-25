@@ -35,6 +35,7 @@ mod reads;
 mod resources;
 mod rules;
 mod status;
+mod subintent_status;
 mod submit;
 mod tip;
 mod while_following;

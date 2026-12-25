@@ -6,6 +6,9 @@ pub use packages::{
     decode_code_touch, decode_package_touch_key, package_touch_key, schema_row_key,
 };
 
+mod subintents;
+pub use subintents::{decode_subintent, subintent_value};
+
 /// The first `N` bytes (a node, a hash), and the rest; `None` when shorter.
 fn head<const N: usize>(bytes: &[u8]) -> Option<([u8; N], &[u8])> {
     let (head, rest) = bytes.split_first_chunk::<N>()?;
@@ -18,9 +21,9 @@ fn leading_version(bytes: &[u8]) -> Option<(u64, &[u8])> {
     Some((u64::from_be_bytes(*version), rest))
 }
 
-/// A version (8, big-endian) ‖ a node.
-fn version_then(version: u64, node: &[u8]) -> Vec<u8> {
-    [&version.to_be_bytes()[..], node].concat()
+/// A version (8, big-endian) ‖ what goes with it (a node, a hash).
+fn version_then(version: u64, rest: &[u8]) -> Vec<u8> {
+    [&version.to_be_bytes()[..], rest].concat()
 }
 
 /// [`version_then`] back into (version, node); `None` when malformed.

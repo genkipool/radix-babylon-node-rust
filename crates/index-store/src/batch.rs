@@ -8,13 +8,14 @@ pub use codec::{
     decode_history_by_version_key, decode_kv_entry, decode_locker_entry, decode_locker_vault_key,
     decode_locker_vault_value, decode_nf_data, decode_nf_entry, decode_nf_location,
     decode_nf_order_value, decode_node_entry_key, decode_package_touch_key, decode_parent,
-    decode_substate_key, decode_u64_value, decode_vault_balance, decode_version_key,
-    decode_versioned_key, entity_vault_key, entity_vault_value, first_seen_order_key,
-    first_seen_value, history_by_version_key, kv_entry_value, locker_entry_value, locker_vault_key,
-    locker_vault_value, map_entry_key, nf_data_value, nf_entry_value, nf_location_value,
-    nf_order_key, nf_order_value, node_entry_key, package_touch_key, parent_value, schema_row_key,
-    split_versioned_key, substate_key, substate_prefix, tx_fee_value, u64_value,
-    vault_balance_value, version_key, versioned_key,
+    decode_subintent, decode_substate_key, decode_u64_value, decode_vault_balance,
+    decode_version_key, decode_versioned_key, entity_vault_key, entity_vault_value,
+    first_seen_order_key, first_seen_value, history_by_version_key, kv_entry_value,
+    locker_entry_value, locker_vault_key, locker_vault_value, map_entry_key, nf_data_value,
+    nf_entry_value, nf_location_value, nf_order_key, nf_order_value, node_entry_key,
+    package_touch_key, parent_value, schema_row_key, split_versioned_key, subintent_value,
+    substate_key, substate_prefix, tx_fee_value, u64_value, vault_balance_value, version_key,
+    versioned_key,
 };
 
 /// The tables (one RocksDB column family each).
@@ -185,6 +186,11 @@ pub enum Table {
     /// from genesis through that transaction (32 ‖ 32, little-endian; see
     /// `radixd_ingest::Supply`): the Gateway's `resource_entity_supply_history`.
     ResourceSupply,
+    /// subintent hash (32) → the state version whose transaction finalized it (8, big-endian) ‖
+    /// that transaction's intent hash (32): the Gateway's `ledger_finalized_subintents`. Only a
+    /// transaction that succeeds finalizes its subintents, so each has one row at most. See
+    /// [`subintent_value`].
+    Subintent,
     /// tag (1) ‖ key → value: entries a seed is still checking that no longer fit its memory
     /// budget (see `radixd_state_seed`'s pending maps). Empty outside a seed, and emptied when
     /// the seed ends.
@@ -192,7 +198,7 @@ pub enum Table {
 }
 
 impl Table {
-    pub const ALL: [Self; 46] = [
+    pub const ALL: [Self; 47] = [
         Self::EntityTx,
         Self::TxFee,
         Self::VaultBalance,
@@ -238,6 +244,7 @@ impl Table {
         Self::PackageCodeTouch,
         Self::PackageCode,
         Self::ResourceSupply,
+        Self::Subintent,
         Self::SeedPending,
     ];
 
@@ -290,6 +297,7 @@ impl Table {
             Self::PackageCodeTouch => "package_code_touch",
             Self::PackageCode => "package_code",
             Self::ResourceSupply => "resource_supply",
+            Self::Subintent => "subintent",
             Self::SeedPending => "seed_pending",
         }
     }

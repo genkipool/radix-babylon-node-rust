@@ -26,6 +26,8 @@ radixd-ingest = { workspace = true, features = ["test-support"] }
 radixd-testdata.workspace = true
 radix-engine-interface.workspace = true
 dhat.workspace = true
+hex.workspace = true
+radix-transactions.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 

@@ -59,6 +59,10 @@ pub enum SeedError {
     Tree(String),
     /// A stored receipt that does not decode.
     Receipt(String),
+    /// A finalized subintent's version whose stored identifiers do not decode.
+    Identifiers(String),
+    /// A finalized subintent (its hash) whose version does not read, or is no user transaction's.
+    Subintent(Vec<u8>),
     /// At this version, a mint or burn event that does not decode or totals no ledger holds.
     Supply(u64, radixd_ingest::SupplyError),
 }

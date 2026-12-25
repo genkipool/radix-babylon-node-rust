@@ -186,6 +186,7 @@ fn a_real_seed_from_an_empty_node_database_is_reported() {
         radixd_state_seed::node_db::RECEIPTS,
         radixd_state_seed::node_db::TREE,
         radixd_state_seed::node_db::RAW_TRANSACTIONS,
+        radixd_state_seed::node_db::SUBINTENTS,
     ];
     drop(rocksdb::DB::open_cf(&options, root.path().join("node"), families).unwrap());
     let index = start(&settings).unwrap();

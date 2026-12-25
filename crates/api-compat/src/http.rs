@@ -38,6 +38,7 @@ mod node;
 mod parse;
 mod previews;
 mod reads;
+mod subintent_status;
 mod submit;
 mod tx_details;
 mod tx_status;
@@ -290,6 +291,10 @@ pub fn router(state: Arc<ApiState>) -> Router {
         .route(
             "/transaction/status",
             post(tx_status::status).layer(Extension(submissions)),
+        )
+        .route(
+            "/transaction/subintent-status",
+            post(subintent_status::subintent_status),
         )
         .route("/status/gateway-status", post(status))
         .route("/status/network-configuration", post(configuration))

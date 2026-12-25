@@ -25,6 +25,7 @@ fn node_with(dir: &Path, receipts: &[(u64, Vec<u8>)]) -> NodeDb {
         RECEIPTS,
         TREE,
         RAW_TRANSACTIONS,
+        SUBINTENTS,
     ];
     let db = DB::open_cf(&options, dir.join("node"), families).unwrap();
     for (version, bytes) in receipts {

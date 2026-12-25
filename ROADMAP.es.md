@@ -89,6 +89,9 @@ Límites: [F1 §5](docs/phases/F1.es.md#5-limitaciones).
     las dos redes, como hace el Gateway de mainnet y no el de Stokenet. Hasta la versión 344465 de
     mainnet el Gateway conserva las `manifest_classes` que daban unas reglas anteriores; aquí todas
     salen de las actuales)
+  - `transaction/subintent-status` (del índice, que conserva cada subintent confirmado; un índice
+    sembrado desde un nodo que poda no conoce los anteriores a lo que ese nodo conserva, y responde
+    `Unknown`)
   - lecturas en versiones anteriores del ledger (`at_ledger_state`).
 - Prototipo de la exportación del historial de F4, a mano (`radix-cli export run|verify`): páginas
   N10a a segmentos Parquet con manifiesto; aún no forma parte de `radixd run`

@@ -15,6 +15,7 @@ pub use maps::{
 mod metadata;
 mod pipeline;
 mod prune;
+mod subintents;
 mod substates;
 mod sweep;
 

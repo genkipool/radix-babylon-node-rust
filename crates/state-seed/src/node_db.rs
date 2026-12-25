@@ -28,6 +28,18 @@ pub const IDENTIFIERS: &str = "committed_transaction_identifiers";
 pub const RECEIPTS: &str = "transaction_receipts";
 pub const TREE: &str = "state_hash_tree_nodes";
 pub const RAW_TRANSACTIONS: &str = "raw_ledger_transactions";
+/// Each finalized subintent's hash → the version that finalized it.
+pub const SUBINTENTS: &str = "finalized_subintent_hashes";
+/// The families every node database has, all of them opened.
+pub const FAMILIES: [&str; 7] = [
+    SUBSTATES,
+    ANCESTRY,
+    IDENTIFIERS,
+    RECEIPTS,
+    TREE,
+    RAW_TRANSACTIONS,
+    SUBINTENTS,
+];
 /// Optional: only on nodes with `db.account_change_index.enable`.
 pub const ACCOUNT_CHANGES: &str = "account_change_state_versions";
 
@@ -90,14 +102,7 @@ impl NodeDb {
         if wal.is_dir() {
             options.set_wal_dir(&wal);
         }
-        let mut families = vec![
-            SUBSTATES,
-            ANCESTRY,
-            IDENTIFIERS,
-            RECEIPTS,
-            TREE,
-            RAW_TRANSACTIONS,
-        ];
+        let mut families = FAMILIES.to_vec();
         let has_account_changes = DB::list_cf(&options, primary)?
             .iter()
             .any(|name| name == ACCOUNT_CHANGES);
@@ -126,14 +131,7 @@ impl NodeDb {
     /// left out.
     #[must_use]
     pub fn reader_memory(&self) -> Vec<(&'static str, u64, u64)> {
-        let mut families = vec![
-            SUBSTATES,
-            ANCESTRY,
-            IDENTIFIERS,
-            RECEIPTS,
-            TREE,
-            RAW_TRANSACTIONS,
-        ];
+        let mut families = FAMILIES.to_vec();
         if self.has_account_changes {
             families.push(ACCOUNT_CHANGES);
         }
@@ -192,6 +190,16 @@ impl NodeDb {
         let receipt = self.db.get_cf(self.family(RECEIPTS)?, key)?;
         let ids = self.db.get_cf(self.family(IDENTIFIERS)?, key)?;
         Ok(receipt.zip(ids))
+    }
+
+    /// The stored identifiers of `version` alone (`None`: pruned or not committed).
+    ///
+    /// # Errors
+    /// RocksDB's.
+    pub fn identifiers(&self, version: u64) -> Result<Option<Vec<u8>>, SeedFailure> {
+        Ok(self
+            .db
+            .get_cf(self.family(IDENTIFIERS)?, version.to_be_bytes())?)
     }
 
     /// The stored raw transaction of `version` (`None`: pruned or not committed).

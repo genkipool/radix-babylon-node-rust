@@ -69,6 +69,7 @@ pub(crate) const fn how_kept(table: Table) -> Kept {
         | Table::LockerOf
         | Table::LockerVault
         | Table::PackageCode
+        | Table::Subintent
         | Table::SeedPending => Kept::OnePerThing,
     }
 }

@@ -244,3 +244,13 @@ fn balances_and_id_data_match_their_hand_written_bytes_and_decode_back() {
         assert_eq!(decode_nf_data(malformed), None);
     }
 }
+
+#[test]
+fn a_subintent_row_matches_its_hand_written_bytes_and_decodes_back() {
+    let row = subintent_value(0x0102, &[7; 32]);
+    assert_eq!(row, [&[0, 0, 0, 0, 0, 0, 1, 2][..], &[7; 32]].concat());
+    assert_eq!(decode_subintent(&row), Some((0x0102, [7; 32])));
+    assert_eq!(decode_subintent(&row[..39]), None);
+    assert_eq!(decode_subintent(&[&row[..], &[0]].concat()), None);
+    assert_eq!(decode_subintent(&[0; 7]), None);
+}

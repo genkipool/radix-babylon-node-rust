@@ -183,6 +183,16 @@ request!(
     }
 );
 
+request!(
+    /// `/transaction/subintent-status`.
+    TransactionSubintentStatusRequest,
+    &[required("subintent_hash", STR)],
+    |r, cx, f| {
+        f.not_null(r, "subintent_hash", "SubintentHash", "Subintent Hash");
+        f.address_only(r, "subintent_hash", "SubintentHash", cx);
+    }
+);
+
 const DETAILS_OPT_INS: Class = Class {
     name: "TransactionDetailsOptIns",
     creator: true,

@@ -8,7 +8,9 @@
 use radix_common::crypto::Hash;
 use radix_common::prelude::*;
 use radix_engine_interface::types::Emitter;
-use radix_transactions::model::{PreparationSettings, RawLedgerTransaction};
+use radix_transactions::model::{
+    LedgerTransactionHashesV2, PreparationSettings, RawLedgerTransaction,
+};
 
 use crate::accumulator::EpochAccumulator;
 use crate::{
@@ -22,6 +24,9 @@ pub struct Verified {
     pub state_version: u64,
     pub receipt: LedgerTransactionReceipt,
     pub identifiers: CommittedTransactionIdentifiers,
+    /// The transaction's hashes (its intent's and its subintents' too), computed here from its
+    /// bytes: of those in `identifiers` only the ledger transaction hash is checked.
+    pub hashes: LedgerTransactionHashesV2,
     /// This transaction ended its epoch.
     pub epoch_change: bool,
 }
@@ -124,9 +129,8 @@ impl StreamVerifier {
         let prepared = RawLedgerTransaction::from_slice(raw)
             .prepare(&settings)
             .map_err(|e| undecodable(format!("{e:?}")))?;
-        if prepared.create_hashes().ledger_transaction_hash
-            != ids.transaction_hashes.ledger_transaction_hash
-        {
+        let hashes = prepared.create_hashes();
+        if hashes.ledger_transaction_hash != ids.transaction_hashes.ledger_transaction_hash {
             return Err(VerifyError::TransactionHash { version });
         }
         let mut receipts = self.receipts.clone();
@@ -156,6 +160,7 @@ impl StreamVerifier {
             state_version: version,
             receipt,
             identifiers: ids,
+            hashes,
             epoch_change,
         })
     }

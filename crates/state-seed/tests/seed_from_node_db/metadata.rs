@@ -56,7 +56,7 @@ pub(crate) fn seed_metadata(
     let families: Vec<_> = view.reader_memory().iter().map(|f| f.0).collect();
     assert_eq!(
         families.len(),
-        6 + usize::from(history.account_changes.is_some())
+        7 + usize::from(history.account_changes.is_some())
     );
     (store, report, dir)
 }

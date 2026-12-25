@@ -87,6 +87,9 @@ Limits: [F1 §5](docs/phases/F1.md#5-limitations).
     transaction older than what it keeps is not found. `previous_value` is told on both networks, as
     the mainnet Gateway does and the Stokenet one does not. Up to mainnet version 344465 the
     Gateway keeps the `manifest_classes` older rules gave; here today's rules give them all)
+  - `transaction/subintent-status` (from the index, which keeps each committed subintent; an index
+    seeded from a node that prunes does not know those older than what that node keeps, and
+    answers `Unknown`)
   - reads at past ledger versions (`at_ledger_state`).
 - Prototype of the F4 history export, run by hand (`radix-cli export run|verify`): N10a pages to
   Parquet segments with a manifest; not part of `radixd run` yet

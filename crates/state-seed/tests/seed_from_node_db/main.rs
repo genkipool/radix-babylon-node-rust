@@ -40,7 +40,8 @@ use radixd_ledger_types::{
     VersionedLedgerTransactionReceipt,
 };
 use radixd_state_seed::node_db::{
-    ACCOUNT_CHANGES, ANCESTRY, IDENTIFIERS, NodeDb, RAW_TRANSACTIONS, RECEIPTS, SUBSTATES, TREE,
+    ACCOUNT_CHANGES, ANCESTRY, FAMILIES, IDENTIFIERS, NodeDb, RAW_TRANSACTIONS, RECEIPTS,
+    SUBINTENTS, SUBSTATES, TREE,
 };
 use radixd_state_seed::rules::{
     AncestryRecordV1, SeedError, SubstateReference, VersionedAncestryRecord,
@@ -61,6 +62,7 @@ mod mints;
 mod receipts;
 mod receipts_scan;
 mod seed;
+mod subintents;
 mod supply;
 mod vault_ids;
 mod verify_rows;
@@ -122,14 +124,7 @@ fn write_node_full(
     if wal_subdir {
         options.set_wal_dir(path.join("wal"));
     }
-    let mut families = vec![
-        SUBSTATES,
-        ANCESTRY,
-        IDENTIFIERS,
-        RECEIPTS,
-        TREE,
-        RAW_TRANSACTIONS,
-    ];
+    let mut families = FAMILIES.to_vec();
     if history.account_changes.is_some() {
         families.push(ACCOUNT_CHANGES);
     }
@@ -308,6 +303,7 @@ fn assert_verify_steps(report: &radixd_state_seed::SeedReport) {
             "code order",
             "mint order",
             "history base",
+            "subintents",
             "supply totals"
         ]
     );

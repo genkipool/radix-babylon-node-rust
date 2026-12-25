@@ -217,6 +217,10 @@ pub struct SeedReport {
     pub codes_kept: u64,
     pub code_bytes: u64,
     pub codes_missing: u64,
+    /// Subintents finalized up to the tip.
+    pub subintents: u64,
+    /// Those left out because their transaction's identifiers are pruned.
+    pub subintents_unverifiable: u64,
     /// Resources' supply totals summed from every receipt (see `supply_seed`).
     pub supply: SupplySeed,
     /// Global entities, each dated by its `TypeInfo`'s leaf (its creation).

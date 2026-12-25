@@ -16,6 +16,7 @@ use radixd_ledger_types::{
 };
 
 use crate::prune::{Cuts, fees_to_prune, history_floor, history_to_prune, rounds_to_prune};
+use crate::subintents::finalized_subintents;
 use crate::sweep::Sweep;
 use crate::{IndexError, store_backed_ancestry, stretch_batch};
 
@@ -289,6 +290,7 @@ impl Pipeline {
         let mut fresh: Vec<(u64, LedgerTransactionReceipt)> = Vec::new();
         let mut epoch_start = None;
         let mut rounds = Vec::new();
+        let mut subintents = Vec::new();
         for t in page {
             let v = self
                 .verifier
@@ -303,6 +305,7 @@ impl Pipeline {
             if let Some(r) = round_update(&t.raw) {
                 rounds.push(round_row(t.state_version, &r));
             }
+            subintents.extend(finalized_subintents(&v));
             fresh.push((v.state_version, v.receipt));
         }
         let written = fresh.len();
@@ -326,6 +329,9 @@ impl Pipeline {
         }
         for (key, value) in rounds {
             batch.put(Table::Round, key, value);
+        }
+        for (key, value) in subintents {
+            batch.put(Table::Subintent, key, value);
         }
         if let Some(&(last, _)) = fresh.last() {
             self.prune_window(&mut batch, last)?;
