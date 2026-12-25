@@ -1,7 +1,7 @@
 # radix-babylon-node-rust
 
 [English](README.md) · [Hoja de ruta](ROADMAP.es.md) · [Documentación](docs/README.es.md) ·
-[Arquitectura](docs/ARCHITECTURE.es.md) · [Trabajar en este repositorio](AGENTS.es.md) ·
+[Arquitectura](docs/ARCHITECTURE.es.md) ·
 [Seguridad](SECURITY.es.md)
 
 Para operadores de nodos que quieran probarlo y para revisores.
@@ -47,7 +47,7 @@ QA_GROUP=lint ./scripts/qa/all.sh   # puertas rápidas; también tests, coverage
 
 La QA completa (`./scripts/qa/all.sh`) ejecuta además el grupo `local`, que necesita un conjunto
 de datos de nodos reales que no es público (`RADIXD_REAL_DATA`, `RADIXD_RECORDINGS`); la ejecutan
-los mantenedores antes de cerrar una fase.
+los mantenedores.
 
 La versión de la toolchain está fijada en `rust-toolchain.toml`.
 
@@ -110,14 +110,6 @@ Cada clave, qué hace y su valor por defecto: [Referencia de configuración](doc
 `public_http`, `iroh.*`, `archive.*` y `snapshots.enabled` se aceptan y se comprueban ya, para que
 los ficheros escritos hoy sigan valiendo, pero aún no hacen nada (F3–F5): la API escucha solo en
 loopback diga lo que diga `public_http`.
-
-## Desarrollo
-
-```sh
-git config core.hooksPath .githooks   # pre-commit: las puertas rápidas de .githooks/pre-commit (ver AGENTS.es.md)
-```
-
-El hook necesita `gitleaks`, `jq` y `python3`. Reglas y puertas: [AGENTS.es.md](AGENTS.es.md).
 
 ## Licencia
 

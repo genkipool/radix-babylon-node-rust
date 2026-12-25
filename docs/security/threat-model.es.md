@@ -186,7 +186,7 @@ F3 añade el manifiesto y los segmentos de `export` (`history-export`); sus pág
 lo que no es puerta de cada pasada de QA. Corre junto a las pruebas de mutación para los
 analizadores de entradas binarias más grandes, donde la mutación determinista cubre menos del
 espacio de entrada. `fuzz/` tiene tres objetivos de libFuzzer, que corren cada mes en CI
-([duración](../CI-BUDGET.es.md#hecho)) y a mano con `scripts/qa/fuzz.sh`:
+y a mano con `scripts/qa/fuzz.sh`:
 
 - `receipt`: el SBOR de un recibo o de sus identificadores, y luego cada dato que `ingest` saca de
   él y cada decodificador de bytes sobre cada *substate* que escribe.

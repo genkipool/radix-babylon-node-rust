@@ -1,7 +1,7 @@
 # radix-babylon-node-rust
 
 [Español](README.es.md) · [Roadmap](ROADMAP.md) · [Docs](docs/README.md) ·
-[Architecture](docs/ARCHITECTURE.md) · [Working on this repo](AGENTS.md) · [Security](SECURITY.md)
+[Architecture](docs/ARCHITECTURE.md) · [Security](SECURITY.md)
 
 For node operators who want to try it, and for reviewers.
 
@@ -43,8 +43,8 @@ QA_GROUP=lint ./scripts/qa/all.sh   # fast gates; also tests, coverage; report i
 ```
 
 The whole QA (`./scripts/qa/all.sh`) also runs the `local` group, which needs a real-node data
-set that is not public (`RADIXD_REAL_DATA`, `RADIXD_RECORDINGS`); the maintainers run it before a
-phase closes.
+set that is not public (`RADIXD_REAL_DATA`, `RADIXD_RECORDINGS`); the
+maintainers run it.
 
 The toolchain is pinned in `rust-toolchain.toml`.
 
@@ -105,14 +105,6 @@ Every key, what it does and its default: [Configuration reference](docs/CONFIGUR
 `public_http`, `iroh.*`, `archive.*` and `snapshots.enabled` are accepted and checked today so
 that files written now keep working, but they do nothing yet (F3–F5): the API listens only on
 loopback whatever `public_http` says.
-
-## Development
-
-```sh
-git config core.hooksPath .githooks   # pre-commit: the fast gates in .githooks/pre-commit (see AGENTS.md)
-```
-
-The hook needs `gitleaks`, `jq` and `python3`. Rules and gates: [AGENTS.md](AGENTS.md).
 
 ## Licence
 

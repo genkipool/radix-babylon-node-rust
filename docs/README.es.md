@@ -11,9 +11,6 @@
 | [Decisiones de arquitectura](adr/README.es.md) | Por qué se tomó cada elección que da forma al código, qué se descartó y qué cuesta. | revisores, colaboradores |
 | [Modelo de amenazas](security/threat-model.es.md) | Cada entrada que acepta radixd, quién la controla y cómo se limita y se prueba, fase a fase. | revisores de seguridad, operadores |
 | [Política de seguridad](../SECURITY.es.md) | Cómo informar de una vulnerabilidad y qué entra en su alcance. | revisores de seguridad |
-| [Cómo trabajar en este repositorio](../AGENTS.es.md) | Dónde va cada cosa, las reglas que comprueba cada puerta de QA y cómo cambiar algo. | colaboradores (personas y agentes de IA) |
-| [Ramas](BRANCHES.es.md) | Una rama por fase, cómo se cierra una fase y cómo llega un arreglo a una fase cerrada. | colaboradores |
-| [Presupuesto de CI](CI-BUDGET.es.md) | Qué flujos corren, cuándo y cuánto tardan (medido). | mantenedores |
 | [Fase F1](phases/F1.es.md) · [Fase F2](phases/F2.es.md) | Qué construyó cada fase cerrada, cómo se probó y sus mediciones antes y después. | revisores, operadores |
 | [Hoja de ruta](../ROADMAP.es.md) | Las fases, lo hecho y lo que viene. | todos |
 

@@ -11,9 +11,6 @@
 | [Architecture decisions](adr/README.md) | Why each choice that shapes the code was taken, what was rejected, and what it costs. | reviewers, contributors |
 | [Threat model](security/threat-model.md) | Every input radixd accepts, who controls it, and how it is limited and tested, phase by phase. | security reviewers, operators |
 | [Security policy](../SECURITY.md) | How to report a vulnerability and what is in scope. | security reviewers |
-| [Working on this repository](../AGENTS.md) | Where code goes, the rules each QA gate checks, and how to change something. | contributors (people and AI agents) |
-| [Branches](BRANCHES.md) | One branch per phase, how a phase is closed, and how a fix reaches a closed phase. | contributors |
-| [CI budget](CI-BUDGET.md) | Which workflows run, when, and how long they take (measured). | maintainers |
 | [Phase F1](phases/F1.md) · [Phase F2](phases/F2.md) | What each closed phase built, how it was tested, and its measurements before and after. | reviewers, operators |
 | [Roadmap](../ROADMAP.md) | The phases, what is done and what comes next. | everyone |
 

@@ -12,7 +12,7 @@ Pages without a twin by design are listed in NO_TWIN. Links inside code are not 
 """
 import os, re, subprocess, sys
 
-NO_TWIN = {"CLAUDE.md"}  # a pointer for one tool, read by no person
+NO_TWIN = {"NOTES.md"}
 LINK = re.compile(r"\]\(([^)\s]+)\)")
 FENCE = re.compile(r"^\s*(```|~~~)")
 # A measured figure is written once, where it was measured; other pages link to it. A figure
@@ -20,8 +20,6 @@ FENCE = re.compile(r"^\s*(```|~~~)")
 # that no longer repeats fails, so the list only shrinks.
 FIGURE = re.compile(r"(?<![\w.,])(\d[\d,.]*)\s?(MiB|GiB|KiB|GB|min|minutes|years|hours|h|ms|s|%)(?![\w])")
 SAME_FIGURE = {
-    "100%": "the coverage floor of decision crates, a rule (AGENTS, F1, F2)",
-    "10min": "unrelated: a CI job time and a fuzz run length (CI budget), a clock skew test (F1)",
     "200ms": "unrelated: the tip poll interval and the admin socket's line timer (both constants)",
     "2GiB": "unrelated: the Java heap (F1) and the export page body cap (threat model), both constants",
     "31GiB": "the test machine's RAM, described on each page that measured on it",
@@ -114,7 +112,7 @@ def self_test():
         "docs/B.md": "# B\n\n## Two `words`\n\n[up](../README.md) [lic](../LICENSE)\n",
         "docs/B.es.md": "# B\n\n## Dos `palabras`\n\n[arriba](../README.es.md) [lic](../LICENSE)\n",
         "LICENSE": None,
-        "CLAUDE.md": "[agents](README.md)\n",
+        "NOTES.md": "[notes](README.md)\n",
     }
     saved = dict(SAME_FIGURE)
     SAME_FIGURE.clear()

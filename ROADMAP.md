@@ -14,8 +14,6 @@ a Gateway-compatible API, history export and peer-to-peer access. **Block B** th
 node, piece by piece, with Rust inside the same binary, without changing the CLI, the configuration
 or the operator's data. Both downloads (Java-backed and pure Rust) will stay available side by side.
 
-Every phase closes only when the full QA (`scripts/qa/all.sh`) is green.
-
 ### Block A: no Gateway
 
 | Phase | What it delivers | Status |

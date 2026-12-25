@@ -171,7 +171,7 @@ adds the `export` manifest and segments (`history-export`); its pages go through
 Coverage-guided `cargo-fuzz` (libFuzzer) needs a nightly toolchain and is not hermetic, so it is
 not a gate of every QA pass. It runs beside the mutation tests for the parsers of larger, binary
 input, where deterministic mutation reaches less of the input space. `fuzz/` holds three libFuzzer
-targets, run monthly in CI ([run length](../CI-BUDGET.md#done)) and by hand with
+targets, run monthly in CI and by hand with
 `scripts/qa/fuzz.sh`:
 
 - `receipt`: a receipt's or identifiers' SBOR, then every fact `ingest` takes out of it and every
