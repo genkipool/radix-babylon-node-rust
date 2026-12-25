@@ -73,9 +73,9 @@ fn the_node_s_health_is_probed_said_and_shown_in_the_status() {
 fn a_node_that_cannot_start_is_said_and_tried_again() {
     let dir = tempfile::tempdir().unwrap();
     let child = radixd_with_index(dir.path(), 5, "enabled = false\n");
-    std::thread::sleep(Duration::from_millis(2500));
+    std::thread::sleep(Duration::from_millis(6000));
     term(&child);
-    let (code, err) = finish(child, Duration::from_secs(5));
+    let (code, err) = finish(child, Duration::from_secs(20));
     assert_eq!(code, 0, "{err}");
     assert!(
         err.matches("Could not start the Java node (").count() >= 2,

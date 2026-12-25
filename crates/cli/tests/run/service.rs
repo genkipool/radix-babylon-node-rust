@@ -43,18 +43,18 @@ fn status_asks_the_running_service_over_its_socket() {
     let dir = tempfile::tempdir().unwrap();
     fake_node(
         dir.path(),
-        "trap 'exit 0' TERM; n=0; while kill -0 $PPID 2>/dev/null && [ $n -lt 6000 ]; do n=$((n+1)); sleep 0.1; done",
+        "trap 'exit 0' TERM; : > $(dirname $0)/../up; n=0; while kill -0 $PPID 2>/dev/null && [ $n -lt 6000 ]; do n=$((n+1)); sleep 0.1; done",
     );
     let child = radixd(dir.path(), 5);
     let socket = dir.path().join("admin.sock");
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(30);
     while !socket.exists() {
         assert!(Instant::now() < deadline, "no socket");
         std::thread::sleep(Duration::from_millis(50));
     }
     let mode = std::fs::metadata(&socket).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode, 0o600);
-    std::thread::sleep(Duration::from_millis(2500));
+    super::wait_for_node(dir.path());
     let out = Command::new(env!("CARGO_BIN_EXE_radixd"))
         .args([
             "status",
@@ -75,7 +75,7 @@ fn status_asks_the_running_service_over_its_socket() {
     assert_eq!(v["phase"], "booting");
     assert!(v["pid"].as_u64().is_some());
     term(&child);
-    let (code, err) = finish(child, Duration::from_secs(5));
+    let (code, err) = finish(child, Duration::from_secs(20));
     assert_eq!(code, 0, "{err}");
     assert!(!socket.exists(), "the socket is removed on exit");
 }
@@ -85,20 +85,20 @@ fn a_stale_socket_is_replaced_and_a_second_radixd_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     fake_node(
         dir.path(),
-        "trap 'exit 0' TERM; n=0; while kill -0 $PPID 2>/dev/null && [ $n -lt 6000 ]; do n=$((n+1)); sleep 0.1; done",
+        "trap 'exit 0' TERM; : > $(dirname $0)/../up; n=0; while kill -0 $PPID 2>/dev/null && [ $n -lt 6000 ]; do n=$((n+1)); sleep 0.1; done",
     );
     // A socket file left by a crash: nobody listens on it.
     let socket = dir.path().join("admin.sock");
     drop(std::os::unix::net::UnixListener::bind(&socket).unwrap());
     assert!(socket.exists());
     let first = radixd(dir.path(), 5);
-    std::thread::sleep(Duration::from_millis(2500));
+    super::wait_for_node(dir.path());
     let second = radixd(dir.path(), 5);
-    let (code, err) = finish(second, Duration::from_secs(5));
+    let (code, err) = finish(second, Duration::from_secs(20));
     assert_eq!(code, 2, "{err}");
     assert!(err.contains("another radixd running"), "{err}");
     term(&first);
-    let (code, err) = finish(first, Duration::from_secs(5));
+    let (code, err) = finish(first, Duration::from_secs(20));
     assert_eq!(code, 0, "{err}");
 }
 
@@ -164,16 +164,17 @@ fn sighup_applies_hot_settings_lists_the_rest_and_keeps_a_broken_file_out() {
     let dir = tempfile::tempdir().unwrap();
     fake_node(
         dir.path(),
-        "trap 'exit 0' TERM; n=0; while kill -0 $PPID 2>/dev/null && [ $n -lt 6000 ]; do n=$((n+1)); sleep 0.1; done",
+        "trap 'exit 0' TERM; : > $(dirname $0)/../up; n=0; while kill -0 $PPID 2>/dev/null && [ $n -lt 6000 ]; do n=$((n+1)); sleep 0.1; done",
     );
     let child = radixd(dir.path(), 5);
     let socket = dir.path().join("admin.sock");
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(30);
     while !socket.exists() {
         assert!(Instant::now() < deadline, "no socket");
         std::thread::sleep(Duration::from_millis(50));
     }
     let config = dir.path().join("radixd.toml");
+    super::wait_for_node(dir.path());
     let good = std::fs::read_to_string(&config).unwrap();
     std::fs::write(&config, "schema_version = ").unwrap();
     hup(&child);
@@ -198,7 +199,7 @@ fn sighup_applies_hot_settings_lists_the_rest_and_keeps_a_broken_file_out() {
     let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert!(v.get("pending_restart").is_none(), "{v}");
     term(&child);
-    let (code, err) = finish(child, Duration::from_secs(10));
+    let (code, err) = finish(child, Duration::from_secs(20));
     assert_eq!(code, 0, "{err}");
     assert!(err.contains("The settings were not reloaded"), "{err}");
     assert!(

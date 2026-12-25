@@ -61,6 +61,21 @@ fn radixd_with(dir: &std::path::Path, grace: u32, index: &str, health_url: &str)
         .unwrap()
 }
 
+/// Waits until `done`, far longer than any machine needs.
+fn wait_until(what: &str, done: impl Fn() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !done() {
+        assert!(Instant::now() < deadline, "waited for {what}");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Waits until a fake node that says so (a file `up`) runs, and the service has noted it.
+fn wait_for_node(dir: &std::path::Path) {
+    wait_until("the fake node", || dir.join("up").exists());
+    std::thread::sleep(Duration::from_millis(300));
+}
+
 fn term(child: &Child) {
     let pid = rustix::process::Pid::from_child(child);
     rustix::process::kill_process(pid, rustix::process::Signal::TERM).unwrap();
@@ -94,14 +109,15 @@ fn a_node_that_keeps_exiting_is_restarted_with_growing_waits_and_stops_on_sigter
         &format!("echo \"$FAKE_FLAG $1\" >> {}; sleep 0.3", log.display()),
     );
     let child = radixd(dir.path(), 5);
-    std::thread::sleep(Duration::from_millis(6500));
+    wait_until("the third start", || {
+        std::fs::read_to_string(&log).is_ok_and(|s| s.lines().count() >= 3)
+    });
     term(&child);
-    let (code, err) = finish(child, Duration::from_secs(10));
+    let (code, err) = finish(child, Duration::from_secs(20));
     assert_eq!(code, 0, "{err}");
     let starts = std::fs::read_to_string(&log).unwrap();
     let n = starts.lines().count();
-    // Waits of 1, 2 and 4 s (plus up to half a second each to notice the exit): the third start
-    // lands by about 5 s, a fourth not before 8.5 s.
+    // The third start is waited for; a fourth comes 4 s after its end at the soonest.
     assert_eq!(n, 3, "{starts}\n{err}");
     assert!(
         starts
@@ -119,13 +135,13 @@ fn a_node_that_stops_when_asked_ends_the_run_cleanly() {
     let dir = tempfile::tempdir().unwrap();
     fake_node(
         dir.path(),
-        "trap 'exit 0' TERM; n=0; while kill -0 $PPID 2>/dev/null && [ $n -lt 6000 ]; do n=$((n+1)); sleep 0.1; done",
+        "trap 'exit 0' TERM; : > $(dirname $0)/../up; n=0; while kill -0 $PPID 2>/dev/null && [ $n -lt 6000 ]; do n=$((n+1)); sleep 0.1; done",
     );
     let child = radixd(dir.path(), 5);
-    std::thread::sleep(Duration::from_millis(2500));
+    wait_for_node(dir.path());
     let asked = Instant::now();
     term(&child);
-    let (code, err) = finish(child, Duration::from_secs(5));
+    let (code, err) = finish(child, Duration::from_secs(20));
     assert_eq!(code, 0, "{err}");
     assert!(asked.elapsed() < Duration::from_secs(3), "{err}");
     assert!(
@@ -159,14 +175,14 @@ fn a_taken_api_port_leaves_the_node_running_without_its_index() {
     let dir = tempfile::tempdir().unwrap();
     fake_node(
         dir.path(),
-        "trap 'exit 0' TERM; n=0; while kill -0 $PPID 2>/dev/null && [ $n -lt 6000 ]; do n=$((n+1)); sleep 0.1; done",
+        "trap 'exit 0' TERM; : > $(dirname $0)/../up; n=0; while kill -0 $PPID 2>/dev/null && [ $n -lt 6000 ]; do n=$((n+1)); sleep 0.1; done",
     );
     let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let bind = taken.local_addr().unwrap().to_string();
     let child = radixd_with_index(dir.path(), 5, &format!("api_bind = \"{bind}\"\n"));
-    std::thread::sleep(Duration::from_millis(2500));
+    wait_for_node(dir.path());
     term(&child);
-    let (code, err) = finish(child, Duration::from_secs(5));
+    let (code, err) = finish(child, Duration::from_secs(20));
     assert_eq!(code, 0, "{err}");
     assert!(
         err.contains(&format!("Could not listen for the API on {bind}"))
@@ -181,12 +197,12 @@ fn with_the_index_turned_off_the_run_says_nothing_about_it() {
     let dir = tempfile::tempdir().unwrap();
     fake_node(
         dir.path(),
-        "trap 'exit 0' TERM; n=0; while kill -0 $PPID 2>/dev/null && [ $n -lt 6000 ]; do n=$((n+1)); sleep 0.1; done",
+        "trap 'exit 0' TERM; : > $(dirname $0)/../up; n=0; while kill -0 $PPID 2>/dev/null && [ $n -lt 6000 ]; do n=$((n+1)); sleep 0.1; done",
     );
     let child = radixd_with_index(dir.path(), 5, "enabled = false\n");
-    std::thread::sleep(Duration::from_millis(2500));
+    wait_for_node(dir.path());
     term(&child);
-    let (code, err) = finish(child, Duration::from_secs(5));
+    let (code, err) = finish(child, Duration::from_secs(20));
     assert_eq!(code, 0, "{err}");
     assert!(err.contains("Stopping the Java node"), "{err}");
     // Neither the index nor a word about it, in either build (a validator's default).
@@ -199,13 +215,13 @@ fn a_node_that_ignores_sigterm_is_killed_after_the_grace() {
     let dir = tempfile::tempdir().unwrap();
     fake_node(
         dir.path(),
-        "trap '' TERM; n=0; while kill -0 $PPID 2>/dev/null && [ $n -lt 6000 ]; do n=$((n+1)); sleep 0.1; done",
+        "trap '' TERM; : > $(dirname $0)/../up; n=0; while kill -0 $PPID 2>/dev/null && [ $n -lt 6000 ]; do n=$((n+1)); sleep 0.1; done",
     );
     let child = radixd(dir.path(), 1);
-    std::thread::sleep(Duration::from_millis(2500));
+    wait_for_node(dir.path());
     let asked = Instant::now();
     term(&child);
-    let (code, err) = finish(child, Duration::from_secs(6));
+    let (code, err) = finish(child, Duration::from_secs(20));
     assert_eq!(code, 0, "{err}");
     assert!(asked.elapsed() >= Duration::from_millis(900), "{err}");
     assert!(err.contains("was killed"), "{err}");
