@@ -241,3 +241,72 @@ fn the_ledgers_word_goes_first_and_its_transaction_is_told_once() {
     assert_eq!(payloads[1]["handling_status"], "Concluded");
     assert_eq!(payloads[1]["status"], "Pending");
 }
+
+/// The texts of the Gateway's `PendingTransactionResponseAggregator` (v1.10.7).
+#[test]
+fn each_status_is_described_in_the_gateways_words() {
+    for (name, text) in [
+        (
+            "Unknown",
+            "No information is known about the possible outcome of this transaction payload.",
+        ),
+        (
+            "CommittedSuccess",
+            "This particular payload for this transaction has been committed to the ledger as a success. For more information, use the /transaction/committed-details endpoint.",
+        ),
+        (
+            "CommittedFailure",
+            "This particular payload for this transaction has been committed to the ledger as a failure. For more information, use the /transaction/committed-details endpoint.",
+        ),
+        (
+            "CommitPendingOutcomeUnknown",
+            "This particular payload for this transaction has been committed to the ledger, but the Gateway is still waiting for further details about its result.",
+        ),
+        (
+            "PermanentlyRejected",
+            "This particular payload for this transaction has been permanently rejected. It is not possible for this particular transaction payload to be committed to this network.",
+        ),
+        (
+            "TemporarilyRejected",
+            "This particular payload for this transaction was rejected at its last execution. It may still be possible for this transaction payload to be committed to this network.",
+        ),
+        (
+            "Pending",
+            "This particular payload for this transaction has been accepted into a node's mempool on the network. It's possible but not certain that it will be committed to this network.",
+        ),
+    ] {
+        assert_eq!(payload_description(name), text, "{name}");
+    }
+    for (name, text) in [
+        (
+            "Unknown",
+            "No information is known about the possible outcome of this transaction.",
+        ),
+        (
+            "CommittedSuccess",
+            "This transaction has been committed to the ledger as a success. For more information, use the /transaction/committed-details endpoint.",
+        ),
+        (
+            "CommittedFailure",
+            "This transaction has been committed to the ledger as a failure. For more information, use the /transaction/committed-details endpoint.",
+        ),
+        (
+            "CommitPendingOutcomeUnknown",
+            "This transaction has been committed to the ledger, but the Gateway is still waiting for further details about its result.",
+        ),
+        (
+            "PermanentlyRejected",
+            "This transaction is permanently rejected, so can never be committed to this network.",
+        ),
+        (
+            "Pending",
+            "A payload for this transaction has been accepted into a node's mempool on the network. It's possible but not certain that it will be committed to this network.",
+        ),
+        (
+            "LikelyButNotCertainRejection",
+            "All known payload/s for this transaction have been temporarily rejected at their last execution. It may still be possible for this transaction to be committed to this network.",
+        ),
+    ] {
+        assert_eq!(intent_description(name), text, "{name}");
+    }
+}

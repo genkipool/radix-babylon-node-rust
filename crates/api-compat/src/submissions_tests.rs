@@ -315,3 +315,14 @@ fn it_holds_up_to_64_mib_of_transactions_for_five_minutes() {
     assert_eq!(Submissions::default().limits, (10_000, 67_108_864));
     assert_eq!(GIVE_UP_AFTER.as_secs(), 300);
 }
+
+#[test]
+fn the_bytes_of_what_the_node_said_are_counted_anew_at_each_answer() {
+    let (all, now) = one();
+    for (why, held) in [("123", 6), ("12345", 8), ("1", 4)] {
+        assert!(all.attempt(&hash(1), now, None).is_some());
+        let said = rejected(why, false, false);
+        assert!(all.said(&hash(1), said, now, None).is_some());
+        assert_eq!(all.known().texts, held, "the first reason and {why}");
+    }
+}
