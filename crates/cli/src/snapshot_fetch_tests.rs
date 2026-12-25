@@ -344,8 +344,8 @@ fn what_the_node_s_user_could_change_is_unpacked_by_that_user() {
         "radixd\n".into(),
     );
     c.insert(
-        format!("runuser -u radixd -- sh -c {changes} sh {WORK} /srv/radixd -- /srv /"),
-        "yes\n".into(),
+        format!("runuser -u radixd -- sh -c {changes} sh {WORK} /srv/radixd"),
+        "/srv/radixd\n".into(),
     );
     drop(c);
     let out = run(&h, &[&format!("--from={URL}"), "--yes"]);
@@ -371,8 +371,8 @@ fn a_download_folder_the_node_s_user_cannot_write_in_is_told() {
         "systemctl show -p User --value radixd".into(),
         "radixd\n".into(),
     );
-    c.insert(format!("{ask} /srv/radixd -- /srv /"), "yes\n".into());
-    c.insert(format!("{ask} --"), "no\n".into());
+    c.insert(format!("{ask} /srv/radixd"), "/srv/radixd\n".into());
+    c.insert(format!("runuser -u radixd -- test -w {WORK}"), FAILS.into());
     drop(c);
     let out = run(&h, &[&format!("--from={URL}")]);
     assert_eq!(out.code, exit::CRITICAL, "{out:?}");

@@ -7,11 +7,11 @@ use super::*;
 use crate::tests::{FakeHost, catalog};
 use crate::{DEFAULT_CONFIG, exit};
 
-/// The question `CHANGES` as asked of `dirs` and, after `--`, those above, by this test's user.
-fn asked(words: &[&str]) -> String {
+/// The question `CHANGES` as asked of `paths` by this test's user.
+fn asked(paths: &[&str]) -> String {
     let out = Command::new("sh")
         .args(["-c", CHANGES, "sh"])
-        .args(words)
+        .args(paths)
         .output()
         .unwrap();
     String::from_utf8(out.stdout).unwrap().trim().to_owned()
@@ -25,17 +25,55 @@ fn a_folder_its_user_owns_or_writes_in_can_be_changed() {
     std::fs::create_dir(&mine).unwrap();
     // Owning it is enough: the owner can give itself the permission back.
     std::fs::set_permissions(&mine, std::fs::Permissions::from_mode(0o500)).unwrap();
-    let mine = mine.to_str().unwrap();
-    assert_eq!(asked(&["/proc", mine]), "yes");
-    assert_eq!(asked(&["/proc", "--", "/", mine]), "yes");
-    assert_eq!(asked(&["/proc", "/nothing/here", "--", "/"]), "no");
+    assert_ne!(asked(&["/proc", mine.to_str().unwrap()]), "no");
+    assert_eq!(
+        asked(&["/proc", "/proc/nothing/here", "/proc//./sys/.."]),
+        "no"
+    );
     // Any user can add a name to a sticky folder, but not rename what root has in it.
     let sticky =
         std::fs::metadata("/dev/shm").is_ok_and(|m| m.permissions().mode() & 0o1002 == 0o1002);
     if sticky {
-        assert_eq!(asked(&["/dev/shm"]), "yes");
-        assert_eq!(asked(&["/proc", "--", "/dev/shm"]), "no");
+        assert_eq!(asked(&["/proc", "/dev/shm"]), "/dev/shm");
+        assert_eq!(asked(&["/dev/shm/nothing"]), "no");
     }
+}
+
+/// The folder asked about is root's (`/proc/PID/root` is `/`), one above it is this user's: that
+/// is enough to put another in its place, and it is the one named.
+#[test]
+fn a_folder_above_that_its_user_can_change_is_named() {
+    let mine = format!("/proc/{}", std::process::id());
+    assert_eq!(asked(&[&format!("{mine}/root/proc")]), mine);
+}
+
+/// A link in a sticky folder, asked about by the user who made it and by `another` (its `id` says
+/// so): the first can make it lead elsewhere, the second only owns where it leads.
+#[test]
+fn a_link_is_one_s_own_or_is_followed_to_where_it_leads() {
+    let shm = std::path::Path::new("/dev/shm");
+    if !std::fs::metadata(shm).is_ok_and(|m| m.permissions().mode() & 0o1002 == 0o1002) {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let id = dir.path().join("id");
+    std::fs::write(&id, "#!/bin/sh\necho 4242\n").unwrap();
+    std::fs::set_permissions(&id, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:/usr/bin:/bin", dir.path().display());
+    let link = shm.join(format!("radixd-link-{}", std::process::id()));
+    let _ = std::fs::remove_file(&link);
+    let mine = format!("/proc/{}", std::process::id());
+    std::os::unix::fs::symlink(format!("{mine}/root"), &link).unwrap();
+    let asked_of = format!("{}/proc", link.display());
+    let own = asked(&[&asked_of]);
+    let out = Command::new("sh")
+        .args(["-c", CHANGES, "sh", &asked_of])
+        .env("PATH", path)
+        .output()
+        .unwrap();
+    std::fs::remove_file(&link).unwrap();
+    assert_eq!(own, link.to_str().unwrap());
+    assert_eq!(String::from_utf8(out.stdout).unwrap().trim(), mine);
 }
 
 fn question(user: &str, dirs: &str) -> String {
@@ -44,10 +82,10 @@ fn question(user: &str, dirs: &str) -> String {
 
 #[test]
 fn releases_leave_a_folder_the_node_s_user_can_change() {
-    let ask = question("radixd", "/srv/n/dist /srv/n -- /srv /");
+    let ask = question("radixd", "/srv/n/dist /srv/n");
     for (said, home) in [
         ("no\n", "/srv/n"),
-        ("yes\n", RELEASES_DIR),
+        ("/srv\n", RELEASES_DIR),
         ("", RELEASES_DIR),
     ] {
         let h = FakeHost::new();
@@ -72,8 +110,10 @@ fn a_service_that_names_no_user_or_root_is_root_s() {
         h.commands
             .borrow_mut()
             .insert("systemctl show -p User --value radixd".into(), said.into());
-        assert_eq!(unit_user(Service::First, &h).as_deref(), user);
+        assert_eq!(unit_user(Service::First, &h).unwrap().as_deref(), user);
     }
+    // No answer is not root: what asks stops there.
+    assert!(unit_user(Service::First, &FakeHost::new()).is_err());
 }
 
 /// The real `find`, on links of this test's user. Where that is root (the QA runs the tests in a
@@ -135,26 +175,30 @@ fn init_makes_no_folder_through_a_link_left_in_the_node_s() {
     assert!(h.mode(DEFAULT_CONFIG).is_none());
 }
 
-/// Such as a folder that is root's but lets the node's group add names (`chmod 1770`).
+/// Such as a folder that is root's but lets the node's group add names (`chmod 1770`), or one of
+/// root's inside another of that user's, as babylon-nodecli leaves `/etc/radixdlt`.
 #[test]
 fn no_second_node_is_written_where_the_first_one_s_user_can_change_files() {
-    let h = machine();
-    assert_eq!(init(&h, &["--network=mainnet", "--dist=/opt/node"]).code, 0);
-    h.commands
-        .borrow_mut()
-        .insert(question("radixd", "/srv/radixd --"), "yes\n".into());
-    h.ran.borrow_mut().clear();
-    h.written.borrow_mut().clear();
-    let second = ["--network=mainnet", "--type=validator", "--dist=/opt/node"];
-    let out = init(&h, &second);
-    assert_eq!(out.code, exit::CRITICAL, "{out:?}");
-    assert!(out.stderr.contains("chmod 0750 /srv/radixd"), "{out:?}");
-    assert!(h.written.borrow().is_empty());
-    let ran = h.ran.borrow();
-    assert!(
-        !ran.iter()
-            .any(|r| r.starts_with("install") || r.starts_with("ch"))
-    );
+    for open in ["/srv/radixd", "/srv"] {
+        let h = machine();
+        assert_eq!(init(&h, &["--network=mainnet", "--dist=/opt/node"]).code, 0);
+        h.commands
+            .borrow_mut()
+            .insert(question("radixd", "/srv/radixd"), format!("{open}\n"));
+        h.ran.borrow_mut().clear();
+        h.written.borrow_mut().clear();
+        let second = ["--network=mainnet", "--type=validator", "--dist=/opt/node"];
+        let out = init(&h, &second);
+        assert_eq!(out.code, exit::CRITICAL, "{out:?}");
+        let advice = format!("chmod 0750 {open};");
+        assert!(out.stderr.contains(&advice), "{out:?}");
+        assert!(h.written.borrow().is_empty());
+        let ran = h.ran.borrow();
+        assert!(
+            !ran.iter()
+                .any(|r| r.starts_with("install") || r.starts_with("ch"))
+        );
+    }
 }
 
 /// The release goes where the node's user cannot reach, and the node is told so.
@@ -162,8 +206,8 @@ fn no_second_node_is_written_where_the_first_one_s_user_can_change_files() {
 fn init_downloads_nothing_in_a_folder_the_node_s_user_can_change() {
     let h = machine();
     let dist = format!("{RELEASES_DIR}/dist/v1.4.0.0");
-    let ask = question("radixd", "/srv/radixd/dist /srv/radixd -- /srv /");
-    h.commands.borrow_mut().insert(ask, "yes\n".into());
+    let ask = question("radixd", "/srv/radixd/dist /srv/radixd");
+    h.commands.borrow_mut().insert(ask, "/srv/radixd\n".into());
     h.files
         .borrow_mut()
         .insert(format!("{dist}/bin/core"), Ok(String::new()));
@@ -184,7 +228,7 @@ fn init_downloads_nothing_in_a_folder_the_node_s_user_can_change() {
 fn a_snapshot_is_downloaded_as_the_node_s_user_in_that_user_s_folder() {
     let h = crate::snapshot_cmd::tests::host();
     let sha = crate::snapshot_cmd::tests::SHA;
-    let (work, above) = ("/srv/radixd/snapshot-download", "/srv/radixd -- /srv /");
+    let (work, above) = ("/srv/radixd/snapshot-download", "/srv/radixd");
     let mut c = h.commands.borrow_mut();
     c.insert(
         "systemctl show -p User --value radixd".into(),
@@ -192,9 +236,12 @@ fn a_snapshot_is_downloaded_as_the_node_s_user_in_that_user_s_folder() {
     );
     c.insert(
         question("radixd", &format!("{work} {above}")),
-        "yes\n".into(),
+        "/srv/radixd\n".into(),
     );
-    c.insert(question("radixd", &format!("{work} --")), "yes\n".into());
+    c.insert(
+        format!("runuser -u radixd -- test -w {work}"),
+        String::new(),
+    );
     drop(c);
     let words = [
         "--from=https://h.example/s.tar.zst",

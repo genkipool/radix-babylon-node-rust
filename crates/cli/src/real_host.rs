@@ -123,8 +123,8 @@ impl Host for RealHost {
             .then(|| String::from_utf8(out.stdout).ok())?
     }
 
-    fn replace(&self, path: &str, text: &str) -> Result<(), WriteError> {
-        radix_babylon_node_rust::replace_atomically(std::path::Path::new(path), text)
+    fn replace(&self, path: &str, was: &str, text: &str) -> Result<(), WriteError> {
+        radix_babylon_node_rust::replace_atomically(std::path::Path::new(path), was, text)
             .map_err(|e| WriteError::from(e.kind()))
     }
 }

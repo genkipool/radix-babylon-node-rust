@@ -29,7 +29,7 @@ cargo mutants --no-shuffle -j "${MUTANTS_JOBS:-2}" -o "$out/cli" -p radix-babylo
     -f crates/cli/src/admin_server.rs -f crates/cli/src/shell.rs -f crates/cli/src/shell_ops.rs \
     -f crates/cli/src/service_rules.rs -f crates/cli/src/snapshot_cmd.rs \
     -f crates/cli/src/snapshot_fetch.rs -f crates/cli/src/update_cmd.rs \
-    -f crates/cli/src/update_files.rs -f crates/cli/src/whole_file.rs \
+    -f crates/cli/src/update_files.rs -f crates/cli/src/whole_file.rs -f crates/cli/src/safe_folder.rs \
     -f crates/cli/src/init_cmd.rs -f crates/cli/src/doctor_cmd.rs -f crates/cli/src/doctor_env.rs \
     -f crates/cli/src/node_user.rs -f crates/cli/src/install.rs
 for run in pure cli; do

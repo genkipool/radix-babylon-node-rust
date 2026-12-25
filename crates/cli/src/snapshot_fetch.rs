@@ -12,7 +12,7 @@ use radixd_i18n::{Arg, Catalog};
 
 use crate::args::Args;
 use crate::host::Host;
-use crate::node_user::{as_user, can_redirect, can_write_in, unit_user};
+use crate::node_user::{as_user, can_redirect, unit_user};
 use crate::outcome::Refusal;
 use crate::service_cmd::systemd_action;
 use crate::snapshot_cmd::{Target, check_archive};
@@ -145,8 +145,11 @@ pub(crate) fn fetch(
     // Beside a ledger whose parent is the node's user's, that user downloads and unpacks: never
     // root, since the archive could be another one after its check.
     let parent = work.trim_end_matches("/snapshot-download");
-    let user = unit_user(t.service, host)
-        .filter(|u| can_redirect(Some(u), parent, "snapshot-download", host));
+    let user = match unit_user(t.service, host) {
+        Ok(u) => u,
+        Err(e) => return refused(e),
+    };
+    let user = user.filter(|u| can_redirect(Some(u), parent, "snapshot-download", host));
     if sha256(host, &file).as_deref() != Some(w.sha256.as_str()) {
         let mut args = CURL.to_vec();
         args.splice(..0, ["-o", file.as_str()]);
@@ -159,7 +162,7 @@ pub(crate) fn fetch(
         // An older radix-cli made the folder as root.
         if let Some(u) = user
             .as_deref()
-            .filter(|u| made && !can_write_in(u, &work, host))
+            .filter(|u| made && as_user(u, &["test", "-w", &work], host).is_none())
         {
             let args = [("path", Arg::Text(&work)), ("user", Arg::Text(u))];
             return Outcome::refused(exit::CRITICAL, catalog, "snapshot-folder-closed", &args);

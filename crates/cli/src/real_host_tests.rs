@@ -20,7 +20,8 @@ fn files_are_read_created_once_replaced_listed_and_their_mode_and_space_known() 
     assert_eq!(h.read(&file).unwrap(), "one");
     assert_eq!(h.mode(&file), Some(0o600));
     assert_eq!(h.mode(&path(&dir, "none")), None);
-    h.replace(&file, "three").unwrap();
+    assert_eq!(h.replace(&file, "two", "x"), Err(WriteError::Changed));
+    h.replace(&file, "one", "three").unwrap();
     assert_eq!(read_file(&file).unwrap(), "three");
     assert!(
         h.list(dir.path().to_str().unwrap())
@@ -33,7 +34,7 @@ fn files_are_read_created_once_replaced_listed_and_their_mode_and_space_known() 
         h.create_new(&missing, "x"),
         Err(CreateError::Write(WriteError::Other))
     );
-    assert_eq!(h.replace(&missing, "x"), Err(WriteError::Other));
+    assert_eq!(h.replace(&missing, "", "x"), Err(WriteError::Other));
 }
 
 #[test]
@@ -125,7 +126,10 @@ fn what_the_user_may_not_touch_is_told_as_permission_denied() {
         h.create_new(&file, "x"),
         Err(CreateError::Write(WriteError::PermissionDenied))
     );
-    assert_eq!(h.replace(&kept, "x"), Err(WriteError::PermissionDenied));
+    assert_eq!(
+        h.replace(&kept, "old", "x"),
+        Err(WriteError::PermissionDenied)
+    );
     assert_eq!(h.ask(&socket, "x"), Err(AskError::PermissionDenied));
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o700)).unwrap();
 }

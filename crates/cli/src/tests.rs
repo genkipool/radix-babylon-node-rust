@@ -130,7 +130,7 @@ impl Host for FakeHost {
         if self.files.borrow().contains_key(path) {
             return Err(crate::host::CreateError::Exists);
         }
-        self.replace(path, text)
+        self.replace(path, "", text)
             .map_err(crate::host::CreateError::Write)
     }
 
@@ -189,7 +189,7 @@ impl Host for FakeHost {
             .collect()
     }
 
-    fn replace(&self, path: &str, text: &str) -> Result<(), WriteError> {
+    fn replace(&self, path: &str, was: &str, text: &str) -> Result<(), WriteError> {
         self.written.borrow_mut().push(path.to_owned());
         let run = self.written.borrow().iter().filter(|w| *w == path).count();
         if self.fail_writes
@@ -199,6 +199,11 @@ impl Host for FakeHost {
                 .contains(&(path.to_owned(), run))
         {
             return Err(WriteError::PermissionDenied);
+        }
+        if let Some(Ok(now)) = self.files.borrow().get(path)
+            && now != was
+        {
+            return Err(WriteError::Changed);
         }
         self.files
             .borrow_mut()

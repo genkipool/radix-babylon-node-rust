@@ -14,6 +14,8 @@ fn each_system_error_names_what_the_operator_can_act_on() {
         WriteError::from(K::PermissionDenied),
         WriteError::PermissionDenied
     );
+    assert_eq!(WriteError::from(K::InvalidInput), WriteError::Redirected);
+    assert_eq!(WriteError::from(K::InvalidData), WriteError::Changed);
     assert_eq!(WriteError::from(K::StorageFull), WriteError::Other);
     assert_eq!(CreateError::from(K::AlreadyExists), CreateError::Exists);
     assert_eq!(

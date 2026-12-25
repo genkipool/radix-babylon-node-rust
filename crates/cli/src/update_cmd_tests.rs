@@ -278,7 +278,7 @@ fn a_release_the_node_s_user_cannot_open_is_not_switched_to() {
         "radixd\n".into(),
     );
     let changes = crate::node_user::CHANGES;
-    let folders = "/srv/radixd/dist /srv/radixd -- /srv /";
+    let folders = "/srv/radixd/dist /srv/radixd";
     h.commands.borrow_mut().insert(
         format!("runuser -u radixd -- sh -c {changes} sh {folders}"),
         "no\n".into(),

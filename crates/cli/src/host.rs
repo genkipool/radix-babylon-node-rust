@@ -32,6 +32,10 @@ impl ReadError {
 pub enum WriteError {
     /// The process may not write there.
     PermissionDenied,
+    /// It is not a file, or a link another user made is on the way to it.
+    Redirected,
+    /// It is no longer the file that was read.
+    Changed,
     /// Anything else the system reported (full disk, read-only file system…).
     Other,
 }
@@ -42,6 +46,8 @@ impl WriteError {
     pub const fn message_id(self) -> &'static str {
         match self {
             Self::PermissionDenied => "write-permission-denied",
+            Self::Redirected => "write-redirected",
+            Self::Changed => "write-changed",
             Self::Other => "write-other",
         }
     }
@@ -54,11 +60,12 @@ pub trait Host {
     /// # Errors
     /// Why it could not be read.
     fn read(&self, path: &str) -> Result<String, ReadError>;
-    /// Replaces the whole file atomically, keeping the previous one as `<path>.bak`.
+    /// Replaces the whole file, which held `was` when it was read, atomically, keeping the
+    /// previous one as `<path>.bak`.
     ///
     /// # Errors
     /// Why it could not be written; the old file is then untouched.
-    fn replace(&self, path: &str, text: &str) -> Result<(), WriteError>;
+    fn replace(&self, path: &str, was: &str, text: &str) -> Result<(), WriteError>;
     /// Sends one request line to the service's administration socket and returns its answer line.
     ///
     /// # Errors
@@ -162,6 +169,8 @@ impl From<std::io::ErrorKind> for WriteError {
     fn from(kind: std::io::ErrorKind) -> Self {
         match kind {
             std::io::ErrorKind::PermissionDenied => Self::PermissionDenied,
+            std::io::ErrorKind::InvalidInput => Self::Redirected,
+            std::io::ErrorKind::InvalidData => Self::Changed,
             _ => Self::Other,
         }
     }

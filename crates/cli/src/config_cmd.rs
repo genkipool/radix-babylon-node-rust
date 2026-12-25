@@ -65,7 +65,7 @@ pub(crate) fn config_set(
         Ok(e) => e,
         Err(err) => return Outcome::err(exit::CRITICAL, line(refusal(path, &err, catalog))),
     };
-    if let Err(e) = host.replace(path, &edited.text) {
+    if let Err(e) = host.replace(path, &text, &edited.text) {
         return Outcome::err(
             exit::CRITICAL,
             line(catalog.text(e.message_id(), &[("path", Arg::Text(path))])),

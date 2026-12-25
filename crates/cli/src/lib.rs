@@ -43,6 +43,7 @@ mod outcome;
 mod redact;
 mod reload;
 mod report_cmd;
+mod safe_folder;
 mod service_cmd;
 pub mod service_rules;
 mod snapshot_cmd;

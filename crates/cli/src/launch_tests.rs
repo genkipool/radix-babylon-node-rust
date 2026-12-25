@@ -53,7 +53,12 @@ fn a_launch_without_paths_is_refused_in_the_reader_s_language() {
 #[test]
 fn write_errors_have_their_own_sentences() {
     let c = catalog(Lang::En);
-    for e in [WriteError::PermissionDenied, WriteError::Other] {
+    for e in [
+        WriteError::PermissionDenied,
+        WriteError::Redirected,
+        WriteError::Changed,
+        WriteError::Other,
+    ] {
         let text = c.text(e.message_id(), &[("path", radixd_i18n::Arg::Text("f"))]);
         assert!(!text.starts_with("write-"), "{text}");
     }

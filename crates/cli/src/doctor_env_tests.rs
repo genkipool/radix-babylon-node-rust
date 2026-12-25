@@ -77,8 +77,9 @@ fn a_password_in_the_file_is_a_warning() {
 fn a_folder_of_the_node_s_user_that_holds_root_s_files_is_a_warning() {
     let h = FakeHost::new();
     let mut c = h.commands.borrow_mut();
-    c.insert("stat -c %U /srv/radixd".into(), "radixd\n".into());
-    c.insert("stat -c %U /etc/node".into(), "root\n".into());
+    c.insert("stat -L -c %U /srv/radixd".into(), "radixd\n".into());
+    c.insert("stat -L -c %U /etc/node".into(), "root\n".into());
+    c.insert("stat -L -c %U /opt/nodecli".into(), "radixd\n".into());
     drop(c);
     let of = |config, env| folder_findings(&[config, env], &h);
     let config = Some("/srv/radixd/node.config");
@@ -87,6 +88,13 @@ fn a_folder_of_the_node_s_user_that_holds_root_s_files_is_a_warning() {
     assert_eq!(of(config, Some(ENV)), warned);
     assert_eq!(of(Some("/etc/node/node.config"), Some(ENV)), warned);
     assert_eq!(of(Some("/etc/node/node.config"), None), []);
+    // The folder may be root's: the one above it is not.
+    let above = finding(
+        Level::Warning,
+        "doctor-folder-owner",
+        &[("path", "/opt/nodecli"), ("owner", "radixd")],
+    );
+    assert_eq!(of(Some("/opt/nodecli/node/node.config"), None), [above]);
     assert_eq!(of(Some("node.config"), Some("/environment")), []);
 }
 

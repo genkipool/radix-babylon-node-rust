@@ -233,7 +233,10 @@ fn switch(
     catalog: &Catalog,
     host: &dyn Host,
 ) -> Outcome {
-    let user = unit_user(p.service, host);
+    let user = match unit_user(p.service, host) {
+        Ok(u) => u,
+        Err(refusal) => return refusal.outcome(exit::CRITICAL, catalog),
+    };
     let base = release_base(&p.old_dist, user.as_deref(), host);
     let new_dist = match fetch(p.release, &base, host) {
         Ok(d) => d,

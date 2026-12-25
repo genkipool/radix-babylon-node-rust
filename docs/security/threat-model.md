@@ -24,7 +24,7 @@ MCP server.
 | snapshot archive | whoever published it | sha256 checked before use; listed before unpacking and refused if any entry is outside `state_manager/` (absolute paths, `..`); unpacked with `--no-same-owner`; never carries peers, the safety store, keys or settings; the previous database is kept and restored if the node does not come back healthy | fuzz, unit, VM test |
 | keystore password | the operator at each start | never stored or logged; passed to the node by environment or, with the fork, by file path: [details](#keystore-password) | unit, integration |
 | the service itself (`radix-cli systemd unit`, `init`) | a compromised node or radixd process | unprivileged user, no capabilities, read-only system: [details](#systemd-unit) | unit (`systemd_cmd_tests.rs`, `RemoveIPC` in `init_cmd_tests.rs` and `init_shared_tests.rs`), run on a lab node |
-| files root edits and downloads root unpacks (`api set`, `config set`, `update`, `snapshot fetch`) | a compromised node, whose user may write beside them | no link followed; a release always in a folder of root's; a snapshot in one too, or downloaded and unpacked by the node's user: [details](#files-root-edits) | unit (`whole_file_tests.rs`, `init_cmd_tests.rs`, `doctor_env_tests.rs`, `node_user_tests.rs`) |
+| files root edits and downloads root unpacks (`api set`, `config set`, `update`, `snapshot fetch`) | a compromised node, whose user may write beside them | no link of another user's followed; a release always in a folder of root's; a snapshot in one too, or downloaded and unpacked by the node's user: [details](#files-root-edits) | unit (`whole_file_tests.rs`, `safe_folder_tests.rs`, `init_cmd_tests.rs`, `doctor_env_tests.rs`, `node_user_tests.rs`) |
 | node `.config` and environment file | the operator | read for paths and ports only; `import` reads the unit babylon-nodecli wrote without executing it | unit |
 | Core API stream route (N10a, fork) | clients of the Core API (loopback by default) | page size 1–1,000 and a byte cap; pruned history answers 410 with the first stored version | handler tests in the fork (`stream_ledger_transactions_tests.rs`: page size 1–1,000, byte cap, 410 below the prune floor); pages compared with the official stream on mainnet |
 | ledger database (fork) | the node | write-ahead log kept where the official build replays it, so either build can open the other's database without losing writes; radixd also moves logs an earlier fork build left in `state_manager/wal` back before each start and snapshot | RocksDB interoperability tests (fork), integration (`tests/wal_layout.rs`) |
@@ -92,16 +92,23 @@ CLI until wallet approval exists (planned for F5).
   downloaded snapshots to root. The node writes only in `ledger` and `work` inside it, so it
   cannot put another file in the place of one that root reads or runs.
 - A file is replaced through a new temporary file: whatever has its name is removed first and
-  never opened (`O_EXCL`), and owner and permissions are set on the open file. A file that is a
-  link is refused. Nothing planted in the folder leads root's write to another file.
+  never opened (`O_EXCL`), and owner and permissions are set on the open file. Its folder is
+  opened one name at a time and held open (`safe_folder.rs`). A file that is a link is refused,
+  and so is a link on the way that neither root nor whoever runs the command made. The file must
+  still hold the text the change was made from, so a folder swapped while `update` downloads
+  a release does not lead root's write, or what root read, to another file.
 - An `init` older than this rule gave the folder to the node's user. `doctor` warns about it and
   gives the command that corrects it: the folder becomes root's, with the sticky bit. The node's
   user can still add names to it, so root makes and downloads nothing there: the next rule.
 - Before root downloads a release or a snapshot, or writes a second node's files, radix-cli asks,
-  as the node's user, whether that user can change the folder (`node_user.rs`); no answer counts as yes. If it can, a release goes
-  to a folder of root's beside radixd's state folder, a snapshot is downloaded and unpacked by the
-  node's user itself, and `init` adds no second node until the folder is closed. `init` also refuses a folder
-  that holds a link root did not make.
+  as the node's user, whether that user can change the folder, any folder above it, or any link on
+  the way (`node_user.rs`). No answer counts as yes. If it can, a release goes to a folder of
+  root's beside radixd's state folder, a snapshot is downloaded and unpacked by the node's user
+  itself, and `init` adds no second node until the folder it names is closed. `init` also refuses
+  a folder that holds a link root did not make. When systemd does not say which user a service
+  runs as, the command stops: it does not take it for root.
+- babylon-nodecli gives its whole folder in /etc to the node's user. `doctor` warns about each of
+  those folders on an imported node.
 - A snapshot that the node's user downloaded stays where that user can change it. Its sha256 then
   protects against a damaged or altered download, not against that user, who could replace the
   archive after the check; nothing in it is written with root's rights. A download folder that an

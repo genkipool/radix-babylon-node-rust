@@ -15,7 +15,7 @@ use crate::init_files::{InitSpec, environment, node_config, radixd_toml};
 use crate::init_shared::first_node;
 use crate::install::{FIRST_UNIT, RADIXD_BINARY};
 use crate::launch::KEYSTORE_PASSWORD_CREDENTIAL;
-use crate::node_user::{can_open, can_write_in, planted_link, release_home};
+use crate::node_user::{can_open, open_folder, planted_link, release_home};
 use crate::outcome::Refusal;
 use crate::steps::run_step;
 use crate::systemd_cmd::{UnitSpec, unit};
@@ -133,9 +133,9 @@ fn folders(spec: &InitSpec, user: &str, host: &dyn Host) -> Result<(), Refusal> 
     // A node sharing a ledger leaves the first node's folder and ledger as they are.
     if spec.shared.is_none() {
         make("root", &[&spec.dir])?;
-    } else if can_write_in(user, &spec.dir, host) {
-        // That user could swap what root is about to write there, whatever root checks first.
-        return Err(Refusal::new("init-open-folder", "path", spec.dir.clone()));
+    } else if let Some(open) = open_folder(user, &[&spec.dir], host) {
+        // There or in a folder above, that user could swap what root is about to write there, whatever root checks first.
+        return Err(Refusal::new("init-open-folder", "path", open));
     }
     if let Some(link) = planted_link(&spec.dir, host)? {
         return Err(Refusal::new("init-planted-link", "path", link));

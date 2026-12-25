@@ -83,8 +83,8 @@ impl Runner<'_> {
             let _ = self.act(action, at);
         }
         let mut pending_restart = Vec::new();
-        if let Some(text) = new_text {
-            if replace_atomically(Path::new(self.path), &text).is_err() {
+        if let Some((was, text)) = new_text {
+            if replace_atomically(Path::new(self.path), &was, &text).is_err() {
                 return refuse(self, refuse_with("config-write"));
             }
             self.reload();
@@ -105,14 +105,15 @@ impl Runner<'_> {
         })
     }
 
-    /// For `config_set`, the checked new file; nothing for the other actions.
-    fn prepare(&self, request: &Request) -> Result<Option<String>, Refusal> {
+    /// For `config_set`, the file read and the checked new one; nothing for the other actions.
+    fn prepare(&self, request: &Request) -> Result<Option<(String, String)>, Refusal> {
         let Request::ConfigSet { key, value } = request else {
             return Ok(None);
         };
         let text = std::fs::read_to_string(self.path).map_err(|_| refuse_with("config-refused"))?;
         let env = radix_babylon_node_rust::prefixed_env(std::env::vars_os().collect())
             .map_err(|_| refuse_with("config-refused"))?;
-        prepare_config(&text, key, value, &env).map(Some)
+        let new = prepare_config(&text, key, value, &env)?;
+        Ok(Some((text, new)))
     }
 }

@@ -2,8 +2,6 @@
 //! folders it can change. Root must not write by name in a folder that user can change: a link
 //! left there leads root's write, or the owner it gives, to any file of the machine.
 
-use std::path::Path;
-
 use crate::host::Host;
 use crate::install::Service;
 use crate::outcome::Refusal;
@@ -13,24 +11,43 @@ use crate::steps::step_failed;
 /// radixd's state folder, which is the node's user's.
 pub(crate) const RELEASES_DIR: &str = "/var/lib/radixd-releases";
 
-/// Run as the node's user, says `yes` when it can change one of the folders given: it owns it, or
-/// can write in it. Those after `--` are the ones above, where a sticky bit is enough: what is
-/// inside already is root's, and only its owner can rename it.
-pub(crate) const CHANGES: &str = r#"own=1
-for d; do
-  if [ "$d" = -- ]; then own=; continue; fi
-  if [ -O "$d" ] || { [ -w "$d" ] && { [ -n "$own" ] || [ ! -k "$d" ]; }; }; then
-    echo yes; exit
-  fi
+/// Run as the node's user, answers with the first folder it can change on the way to each path
+/// given, or `no`. It can change one it owns or can write in; above the path itself a sticky bit
+/// is enough, since what is inside already is root's and only its owner can rename it. Links are
+/// followed one by one, asking about every folder they go through; one of that user's own, or a
+/// folder it cannot look into, is an answer too.
+pub(crate) const CHANGES: &str = r#"open() { echo "${1:-/}"; exit; }
+for path; do
+  at= rest=${path#/}/ links=0
+  while [ -n "$rest" ]; do
+    name=${rest%%/*} rest=${rest#*/}
+    case $name in ''|.) continue;; ..) at=${at%/*}; continue;; esac
+    dir=${at:-/}
+    if [ -O "$dir" ] || { [ -w "$dir" ] && [ ! -k "$dir" ]; } || [ ! -x "$dir" ]; then
+      open "$dir"
+    fi
+    if [ -L "$at/$name" ]; then
+      links=$((links+1))
+      [ "$links" -le 40 ] && [ "$(stat -c %u "$at/$name")" != "$(id -u)" ] || open "$at/$name"
+      to=$(readlink "$at/$name") || open "$at/$name"
+      case $to in /*) at=;; esac
+      rest=${to#/}/$rest
+    elif [ -e "$at/$name" ]; then at=$at/$name
+    else continue 2
+    fi
+  done
+  if [ -O "${at:-/}" ] || [ -w "${at:-/}" ]; then open "$at"; fi
 done
 echo no"#;
 
-/// The user of a service; `None` when its unit names none, and so it runs as root.
-pub(crate) fn unit_user(service: Service, host: &dyn Host) -> Option<String> {
-    let unit = service.unit_name();
-    host.command("systemctl", &["show", "-p", "User", "--value", &unit])
-        .map(|u| u.trim().to_owned())
-        .filter(|u| !u.is_empty() && u != "root")
+/// The user of a service; `None` when its unit names none, and so it runs as root. The step fails
+/// when systemd does not answer: not knowing is not root.
+pub(crate) fn unit_user(service: Service, host: &dyn Host) -> Result<Option<String>, Refusal> {
+    let show = ["show", "-p", "User", "--value", &service.unit_name()];
+    let said = host
+        .command("systemctl", &show)
+        .ok_or_else(|| step_failed("systemctl", &show))?;
+    Ok(Some(said.trim().to_owned()).filter(|u| !u.is_empty() && u != "root"))
 }
 
 /// Whether `user` can run the distribution's `bin/core` and read its library, through every
@@ -42,29 +59,21 @@ pub(crate) fn can_open(user: &str, dist: &str, host: &dyn Host) -> bool {
     as_user(user, &test, host).is_some()
 }
 
-/// Whether `user` can change `dirs`, or put another folder in their place through one above
-/// (`above`). A question that gets no answer counts as yes.
-fn can_change(user: &str, dirs: &[&str], above: &[&str], host: &dyn Host) -> bool {
-    let ask = [&["sh", "-c", CHANGES, "sh"], dirs, &["--"], above].concat();
-    as_user(user, &ask, host).is_none_or(|said| said.trim() != "no")
-}
-
-/// Whether `user` can put a name in `dir` or take one away.
-pub(crate) fn can_write_in(user: &str, dir: &str, host: &dyn Host) -> bool {
-    can_change(user, &[dir], &[], host)
+/// The first folder on the way to one of `dirs`, or one of them, that `user` can change, and so
+/// lead root elsewhere. A question that gets no answer counts as the last of `dirs`.
+pub(crate) fn open_folder(user: &str, dirs: &[&str], host: &dyn Host) -> Option<String> {
+    let ask = [&["sh", "-c", CHANGES, "sh"], dirs].concat();
+    let said = as_user(user, &ask, host).unwrap_or_default();
+    match said.trim() {
+        "no" => None,
+        "" => dirs.last().map(|d| (*d).to_owned()),
+        open => Some(open.to_owned()),
+    }
 }
 
 /// Whether `user` can change `dir`, its subfolder `sub` or the way to them. `None` is root.
 pub(crate) fn can_redirect(user: Option<&str>, dir: &str, sub: &str, host: &dyn Host) -> bool {
-    let Some(user) = user else {
-        return false;
-    };
-    let above: Vec<&str> = Path::new(dir)
-        .ancestors()
-        .skip(1)
-        .filter_map(Path::to_str)
-        .collect();
-    can_change(user, &[&format!("{dir}/{sub}"), dir], &above, host)
+    user.is_some_and(|u| open_folder(u, &[&format!("{dir}/{sub}"), dir], host).is_some())
 }
 
 /// The folder whose `dist` root downloads releases to: `dir`, the node's own, unless the node's

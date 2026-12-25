@@ -1,6 +1,8 @@
 //! `doctor` on the node's environment file (who can read it, and whether it holds the keystore
 //! password) and on the folders of the files root edits.
 
+use std::path::Path;
+
 use crate::doctor_cmd::{Finding, Level, finding};
 use crate::host::Host;
 use crate::install::Service;
@@ -81,20 +83,23 @@ pub(crate) fn environment_findings(
     out
 }
 
-/// The check on the folders of `files`, which root edits: whoever owns a folder can put another
-/// file in the place of any inside, whatever its own permissions. `init` gives them to root; an
-/// older radix-cli gave them to the node's user.
+/// The check on the folders of `files`, which root edits, and on those above them: whoever owns a
+/// folder can put another in the place of any inside, whatever its own permissions. `init` gives
+/// them to root; babylon-nodecli and an older radix-cli gave them to the node's user.
 pub(crate) fn folder_findings(files: &[Option<&str>], host: &dyn Host) -> Vec<Finding> {
     let mut folders: Vec<&str> = files
         .iter()
-        .filter_map(|f| f.and_then(|f| f.rsplit_once('/')).map(|(d, _)| d))
-        .filter(|d| !d.is_empty())
+        .flatten()
+        .flat_map(|f| Path::new(f).ancestors().skip(1))
+        .filter_map(Path::to_str)
+        .filter(|d| !d.is_empty() && *d != "/")
         .collect();
+    folders.sort_unstable();
     folders.dedup();
     folders
         .iter()
         .filter_map(|d| {
-            let owner = host.command("stat", &["-c", "%U", d])?;
+            let owner = host.command("stat", &["-L", "-c", "%U", d])?;
             let owner = Some(owner.trim()).filter(|o| !o.is_empty() && *o != "root")?;
             let args = [("path", *d), ("owner", owner)];
             Some(finding(Level::Warning, "doctor-folder-owner", &args))

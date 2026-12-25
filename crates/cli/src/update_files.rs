@@ -34,11 +34,12 @@ pub(crate) fn write_both(
         let args = [("path", Arg::Text(path))];
         Outcome::refused(exit::CRITICAL, catalog, e.message_id(), &args)
     };
-    host.replace(env, new.env).map_err(|e| refused(e, env))?;
-    let Err(e) = host.replace(toml, new.toml) else {
+    host.replace(env, before.env, new.env)
+        .map_err(|e| refused(e, env))?;
+    let Err(e) = host.replace(toml, before.toml, new.toml) else {
         return Ok(());
     };
-    if host.replace(env, before.env).is_ok() {
+    if host.replace(env, new.env, before.env).is_ok() {
         return Err(refused(e, toml));
     }
     let args = [

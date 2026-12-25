@@ -276,7 +276,7 @@ fn write_toml(
             &[("path", Arg::Text(path))],
         )
     })?;
-    host.replace(path, &edited.text).map_err(|e| {
+    host.replace(path, &toml.text, &edited.text).map_err(|e| {
         Outcome::refused(
             exit::CRITICAL,
             catalog,
@@ -306,7 +306,7 @@ impl NodeSet<'_> {
         let port_key = format!("api.{}.port", req.api);
         let text = set_property(self.node_text, &bind_key, &new.host);
         let text = set_property(&text, &port_key, &new.port.to_string());
-        if let Err(e) = host.replace(self.node_path, &text) {
+        if let Err(e) = host.replace(self.node_path, self.node_text, &text) {
             return Outcome::refused(
                 exit::CRITICAL,
                 catalog,
