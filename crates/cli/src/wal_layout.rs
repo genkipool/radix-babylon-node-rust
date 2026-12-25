@@ -3,8 +3,8 @@
 //! Earlier builds of the fork kept the log in `<ledger>/state_manager/wal`. The stock build only
 //! replays logs in `<ledger>/state_manager`, so opening such a database with it (a rollback,
 //! `update apply` to an official release, a snapshot restored on an official node) silently lost
-//! the newest writes. Before the node starts and before a snapshot is packed, radixd moves those
-//! logs back. Every build accepts that layout: the stock one and the current fork replay the logs
+//! the newest writes. Before the node starts, once it stops and before a snapshot is packed, radixd
+//! moves those logs back. Every build accepts that layout: the stock one and the current fork replay the logs
 //! there, and an earlier fork build moves them into its own folder again when it opens.
 
 use std::io;

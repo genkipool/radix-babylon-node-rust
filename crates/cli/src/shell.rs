@@ -226,6 +226,10 @@ impl Runner<'_> {
             self.child = None;
             // A node that is not running has no health: the last answer belonged to it.
             self.last_health = None;
+            // An earlier fork build has just written its logs in its own folder. Whatever opens
+            // the database next, with radixd or without, must find them; what cannot be moved
+            // is said if the node is started again.
+            let _ = self.stock_wal_layout();
             return Some(Event::Exited { at });
         }
         if !service_rules::probe_due(self.child.is_some(), at, self.next_probe) {
@@ -293,7 +297,9 @@ impl Runner<'_> {
     }
 
     fn start(&mut self, at: u64) {
-        if !self.stock_wal_layout() {
+        if let Err((e, ledger)) = self.stock_wal_layout() {
+            let id = wal_layout::refusal(&e, "run-wal-in-use", "run-wal-conflict");
+            self.say(id, &[("path", Arg::Text(&ledger))]);
             // Counts as an exit: the back-off applies, and the operator is told what to fix.
             let _ = self.supervisor.on(Event::Started { at });
             let action = self.supervisor.on(Event::Exited { at });
@@ -336,9 +342,9 @@ impl Runner<'_> {
     }
 
     /// Moves write-ahead logs an earlier fork build left in `state_manager/wal` back to where
-    /// every build replays them (see `wal_layout`). False, said, when a log is in both places
-    /// or another process has the database open.
-    fn stock_wal_layout(&self) -> bool {
+    /// every build replays them (see `wal_layout`), and says how many. The ledger and why not,
+    /// when a log is in both places or another process has the database open.
+    fn stock_wal_layout(&self) -> Result<(), (std::io::Error, String)> {
         let Some(ledger) = self
             .current
             .java
@@ -346,20 +352,14 @@ impl Runner<'_> {
             .and_then(|p| std::fs::read_to_string(p).ok())
             .and_then(|text| wal_layout::ledger_of(&text))
         else {
-            return true; // no ledger named: the node itself will say what is missing
+            return Ok(()); // no ledger named: the node itself will say what is missing
         };
         match wal_layout::stock_wal_layout(std::path::Path::new(&ledger)) {
-            Ok(0) => true,
-            Ok(n) => {
-                self.say("run-wal-moved", &[("count", Arg::Count(n as u64))]);
-                true
-            }
-            Err(e) => {
-                let id = wal_layout::refusal(&e, "run-wal-in-use", "run-wal-conflict");
-                self.say(id, &[("path", Arg::Text(&ledger))]);
-                false
-            }
+            Ok(0) => {}
+            Ok(n) => self.say("run-wal-moved", &[("count", Arg::Count(n as u64))]),
+            Err(e) => return Err((e, ledger)),
         }
+        Ok(())
     }
 
     fn signal_term(&self) {
