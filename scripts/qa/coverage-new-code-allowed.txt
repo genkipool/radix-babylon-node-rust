@@ -8,7 +8,6 @@ crates/cli/src/index_seed.rs	Ok(()) => ExitCode::SUCCESS,	a real seed that succe
 crates/cli/src/index_seed.rs	Ok(())	the same successful real seed as above
 crates/cli/src/index_serve.rs	return;	tokio failing to build its runtime or to adopt a bound socket: an operating-system failure
 crates/cli/src/index_service.rs	Err(e) => Event::ClearError(format!("{e:?}")),	RocksDB failing to delete rows of an index it opened: a disk failure
-crates/cli/src/wal_layout.rs	Err(e) => Err(e.into()),	fcntl failing with other than EAGAIN/EACCES on a file we opened: an operating-system failure
 crates/state-seed/src/supply_seed.rs	.map_err(|e| SeedError::Supply(version, e))?;	totals overflowing U256: each mint or burn is at most a Decimal (< 2^192 attos) and a ledger holds fewer than 2^64 events, so their sum fits; kept as a guard, unreachable with any ledger
 crates/state-seed/src/chunked.rs	Err(e) => Some(Err(e.into())),	RocksDB failing to iterate a table of an index it opened: a disk failure
 crates/api-compat/src/location.rs	fn from(_: StoreError) -> Self {	locations only look rows up, so the only StoreError is RocksDB failing to read: a disk failure

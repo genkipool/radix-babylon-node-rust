@@ -228,6 +228,11 @@ fn an_index_seeded_inside_a_round_refuses_the_versions_of_that_round_before_the_
         .commit(&seed_end(50, 45, &roots, (47, &round)).unwrap())
         .unwrap();
     store.commit(&Batch::new(51, 52)).unwrap();
+    // The index tells the ledger's state from its seed to its last version, and no further.
+    for (version, told) in [(49, false), (50, true), (52, true), (53, false)] {
+        let state = crate::ledger_state_at(&store.view(), "stokenet", version).unwrap();
+        assert_eq!(state.map(|s| s.state_version), told.then_some(version));
+    }
     with_server(store, move |base| {
         for (selector, status) in [
             (json!({"state_version": 46}), 400),
