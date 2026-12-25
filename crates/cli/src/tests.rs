@@ -151,7 +151,10 @@ impl Host for FakeHost {
         match self.commands.borrow().get(&key) {
             Some(a) if a == FAILS => None,
             Some(a) => Some(a.clone()),
-            None => self.commands_succeed.then(String::new),
+            None if !self.commands_succeed => None,
+            // Folders are root's alone, unless a test says otherwise.
+            None if key.contains(crate::node_user::CHANGES) => Some("no\n".to_owned()),
+            None => Some(String::new()),
         }
     }
 

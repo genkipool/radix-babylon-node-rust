@@ -4,6 +4,8 @@
 
 use radixd_config::NodeType;
 
+use crate::host::Host;
+
 /// Where the configuration is when a command is not given a path.
 pub const DEFAULT_CONFIG: &str = "/etc/radixd/radixd.toml";
 /// The binary the units run.
@@ -62,6 +64,22 @@ impl Service {
     pub(crate) fn unit_name(self) -> String {
         self.kind()
             .map_or_else(|| "radixd".to_owned(), |k| format!("radixd-{k}"))
+    }
+
+    /// Whether systemd says it is running.
+    pub(crate) fn active(self, host: &dyn Host) -> bool {
+        let unit = self.unit_name();
+        host.command("systemctl", &["is-active", "--quiet", &unit])
+            .is_some()
+    }
+
+    /// The other node of this machine that is running while this one is not: their units
+    /// conflict, so starting this one would stop it.
+    pub(crate) fn other_running(self, host: &dyn Host) -> Option<Self> {
+        if self.active(host) {
+            return None;
+        }
+        Self::ALL.into_iter().find(|s| *s != self && s.active(host))
     }
 
     /// Its unit file.

@@ -161,23 +161,6 @@ fn a_validator_is_added_beside_the_full_node_sharing_its_ledger() {
 }
 
 #[test]
-fn in_a_folder_of_the_node_s_user_root_makes_nothing() {
-    let h = full_first();
-    h.commands
-        .borrow_mut()
-        .insert("stat -c %U /srv/radixdlt".into(), "radixdlt\n".into());
-    let es = Catalog::new(Lang::Es).unwrap();
-    let args = ["--network=mainnet", "--type=validator", "--dist=/opt/node"];
-    assert_eq!(init("b", &args, &es, &h).code, exit::OK);
-    let ran = h.ran.borrow();
-    let made: Vec<_> = ran.iter().filter(|r| r.contains("0750")).collect();
-    assert_eq!(
-        made,
-        ["runuser -u radixdlt -- mkdir -p -m 0750 /srv/radixdlt/work"]
-    );
-}
-
-#[test]
 fn the_folder_of_a_node_is_the_one_that_holds_its_files() {
     for (working_dir, node_file, folder_is) in [
         ("/srv/radixd/work", "/srv/radixd/node.config", "/srv/radixd"),

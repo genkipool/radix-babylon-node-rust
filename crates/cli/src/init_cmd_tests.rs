@@ -37,8 +37,10 @@ fn a_new_stokenet_node_gets_its_user_files_credential_and_unit_in_order() {
     let ran = h.ran.borrow();
     assert_eq!(ran[0], "id -u radixd");
     assert_eq!(ran[1], "install -d -m 0750 -o root -g radixd /srv/radixd");
+    let links = "-maxdepth 1 -type l ! -user root -print -quit";
+    assert_eq!(ran[2], format!("find /srv/radixd/ {links}"));
     assert_eq!(
-        ran[2],
+        ran[3],
         "install -d -m 0750 -o radixd -g radixd /srv/radixd/ledger /srv/radixd/work"
     );
     assert!(ran.contains(&"chown root:radixd /etc/radixd/radixd.toml".to_owned()));
@@ -86,6 +88,7 @@ fn a_missing_user_is_made_and_a_validator_is_told_how_to_register() {
     for ok in [
         "useradd --system --user-group --no-create-home --home-dir /var/node --shell /usr/sbin/nologin val",
         "install -d -m 0750 -o root -g val /var/node",
+        "find /var/node/ -maxdepth 1 -type l ! -user root -print -quit",
         "install -d -m 0750 -o val -g val /var/node/ledger /var/node/work",
         "runuser -u val -- test -x /opt/node/bin/core -a -r /opt/node/libcorerust.so",
         "install -d -m 0755 /etc/radixd",
@@ -203,6 +206,7 @@ fn a_failed_step_is_named_and_stops_the_rest() {
     for ok in [
         "id -u radixd",
         "install -d -m 0750 -o root -g radixd /srv/radixd",
+        "find /srv/radixd/ -maxdepth 1 -type l ! -user root -print -quit",
         "install -d -m 0750 -o radixd -g radixd /srv/radixd/ledger /srv/radixd/work",
         "runuser -u radixd -- test -x /opt/node/bin/core -a -r /opt/node/libcorerust.so",
         "install -d -m 0755 /etc/radixd",

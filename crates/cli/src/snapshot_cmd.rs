@@ -22,6 +22,7 @@ use crate::snapshot_shell::{bytes, list, pack};
 use crate::steps::sha256;
 use crate::system_url::running_version;
 use crate::units::gigabytes;
+use crate::wal_layout::{closed, refusal, stock_wal_layout};
 use crate::{Outcome, exit, line, load_config};
 
 /// The node a configuration runs, as `ledger snapshot` needs it.
@@ -75,12 +76,6 @@ impl Target {
             core_url: format!("{}/core/status/network-status", node.core_api()),
             health_url: config.health_url().to_owned(),
         })
-    }
-
-    pub(crate) fn active(&self, host: &dyn Host) -> bool {
-        let unit = self.service.unit_name();
-        host.command("systemctl", &["is-active", "--quiet", &unit])
-            .is_some()
     }
 
     /// The node's tip, from its Core API.
@@ -140,6 +135,11 @@ pub(crate) fn snapshot_create(
         let args = [("path", Arg::Text(out_dir)), ("gb", Arg::Decimal(&gb))];
         return Outcome::refused(exit::CRITICAL, catalog, "snapshot-no-room", &args);
     }
+    // The other node of a shared ledger answers on the same ports: this one must be the one asked.
+    if !t.service.active(host) {
+        let args = [("path", Arg::Text(path))];
+        return Outcome::refused(exit::CRITICAL, catalog, "snapshot-node-stopped", &args);
+    }
     let (Some((version, root)), Some(node_version)) =
         (t.tip(host), running_version(&t.health_url, host))
     else {
@@ -154,8 +154,9 @@ pub(crate) fn snapshot_create(
     let started = host.now_unix();
     let stopped = systemd_action(name, "stop", kind, vars.clone(), catalog, host);
     // An archive restored on an official node must carry the log where that build replays it.
-    let layout = (stopped.code == exit::OK)
-        .then(|| crate::wal_layout::stock_wal_layout(std::path::Path::new(&t.ledger)));
+    let ledger = std::path::Path::new(&t.ledger);
+    let layout =
+        (stopped.code == exit::OK).then(|| closed(ledger).and_then(|()| stock_wal_layout(ledger)));
     let layout_ok = matches!(layout, Some(Ok(_)));
     let packed = layout_ok
         .then(|| pack(host, &t.ledger, &archive_path))
@@ -163,7 +164,7 @@ pub(crate) fn snapshot_create(
     let back = systemd_action(name, "start", kind, vars, catalog, host);
     let down = host.now_unix().saturating_sub(started);
     if let Some(Err(e)) = layout {
-        let id = crate::wal_layout::refusal(&e, "snapshot-wal-in-use", "snapshot-wal-conflict");
+        let id = refusal(&e, "snapshot-wal-in-use", "snapshot-wal-conflict");
         return Outcome::refused(
             exit::CRITICAL,
             catalog,

@@ -15,6 +15,7 @@ use crate::init_files::{InitSpec, environment, node_config, radixd_toml};
 use crate::init_shared::first_node;
 use crate::install::{FIRST_UNIT, RADIXD_BINARY};
 use crate::launch::KEYSTORE_PASSWORD_CREDENTIAL;
+use crate::node_user::{can_open, can_write_in, planted_link, release_home};
 use crate::outcome::Refusal;
 use crate::steps::run_step;
 use crate::systemd_cmd::{UnitSpec, unit};
@@ -121,30 +122,33 @@ fn check_dist(dist: &str, host: &dyn Host) -> Result<(), Refusal> {
 
 /// The node's folders. The one that holds them, and the files root edits, is root's: whoever
 /// owns a folder can put another file, or a link, in the place of any file inside, and root
-/// would then read or write it.
+/// would then read or write it. A link left there before it was root's is refused: `install`
+/// would give the node's user the folder it points to.
 fn folders(spec: &InitSpec, user: &str, host: &dyn Host) -> Result<(), Refusal> {
     let work = spec.work();
     let make = |owner: &str, dirs: &[&str]| {
         let mode = ["-d", "-m", "0750", "-o", owner, "-g", user];
         run_step(host, "install", &[&mode[..], dirs].concat())
     };
+    // A node sharing a ledger leaves the first node's folder and ledger as they are.
     if spec.shared.is_none() {
         make("root", &[&spec.dir])?;
-        return make(user, &[&spec.path("ledger"), &work]);
+    } else if can_write_in(user, &spec.dir, host) {
+        // That user could swap what root is about to write there, whatever root checks first.
+        return Err(Refusal::new("init-open-folder", "path", spec.dir.clone()));
     }
-    // A node sharing a ledger leaves the first node's folder and ledger as they are. In a folder
-    // of the node's user the new one is made as that user, never by root.
-    let owner = host.command("stat", &["-c", "%U", &spec.dir]);
-    if owner.is_some_and(|o| o.trim() == user) {
-        let as_user = ["-u", user, "--", "mkdir", "-p", "-m", "0750", &work];
-        return run_step(host, "runuser", &as_user);
+    if let Some(link) = planted_link(&spec.dir, host)? {
+        return Err(Refusal::new("init-planted-link", "path", link));
+    }
+    if spec.shared.is_none() {
+        return make(user, &[&spec.path("ledger"), &work]);
     }
     make(user, &[&work])
 }
 
 /// The files written, and whether the keystore password is sealed to the TPM2.
 fn steps(
-    spec: &InitSpec,
+    spec: &mut InitSpec,
     user: &str,
     fetched: Option<&Release>,
     tpm2: Tpm2,
@@ -180,15 +184,12 @@ fn steps(
     }
     folders(spec, user, host)?;
     if let Some(release) = fetched {
-        fetch(release, &spec.dir, host)?;
+        spec.dist = fetch(release, &release_home(Some(user), &spec.dir, host), host)?;
         check_dist(&spec.dist, host)?;
     }
     // init runs as root, which opens anything: the node runs as `user`, who must reach the
     // distribution through every folder above it.
-    let core = format!("{}/bin/core", spec.dist);
-    let library = format!("{}/libcorerust.so", spec.dist);
-    let as_user = ["-u", user, "--", "test", "-x", &core, "-a", "-r", &library];
-    if host.command("runuser", &as_user).is_none() {
+    if !can_open(user, &spec.dist, host) {
         return Err(Refusal::new(
             "init-dist-not-for-user",
             "path",
@@ -290,9 +291,6 @@ pub(crate) fn init(name: &str, args: &[&str], catalog: &Catalog, host: &dyn Host
             spec.dir = first.dir;
             user = first.user;
             spec.shared = Some(first.ledger);
-            if let Some(v) = &version {
-                spec.dist = release_dir(spec.dir.trim_end_matches('/'), v);
-            }
         }
     }
     // Files a failed run leaves behind are named, so the operator can remove them and retry:
@@ -309,7 +307,7 @@ pub(crate) fn init(name: &str, args: &[&str], catalog: &Catalog, host: &dyn Host
     let before: Vec<bool> = ours.iter().map(|p| exists(p)).collect();
     let prompt = catalog.text("keystore-prompt", &[]);
     let ask = ask.then_some(prompt.as_str());
-    match steps(&spec, &user, fetched, tpm2, ask, host) {
+    match steps(&mut spec, &user, fetched, tpm2, ask, host) {
         Ok((written, sealed)) => {
             let mut out = String::new();
             for path in &written {

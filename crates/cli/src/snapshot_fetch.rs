@@ -12,6 +12,7 @@ use radixd_i18n::{Arg, Catalog};
 
 use crate::args::Args;
 use crate::host::Host;
+use crate::node_user::{as_user, can_redirect, unit_user};
 use crate::outcome::Refusal;
 use crate::service_cmd::systemd_action;
 use crate::snapshot_cmd::{Target, check_archive};
@@ -19,6 +20,7 @@ use crate::snapshot_manifest::{Packing, STATE_DIR, archive_url, is_sha256, parse
 use crate::snapshot_shell::unpack;
 use crate::steps::sha256;
 use crate::units::gigabytes;
+use crate::wal_layout::closed;
 use crate::{Outcome, exit, line};
 
 /// What is to be downloaded.
@@ -144,9 +146,16 @@ pub(crate) fn fetch(
         let mut args = CURL.to_vec();
         args.splice(..0, ["-o", file.as_str()]);
         args.push(&w.url);
-        let fetched = host.command("mkdir", &["-p", &work]).is_some()
-            && host.command("rm", &["-f", &file]).is_some()
-            && host.command("curl", &args).is_some();
+        // Beside a ledger whose parent is the node's user's, that user downloads: never root.
+        let user = unit_user(t.service, host);
+        let parent = work.trim_end_matches("/snapshot-download");
+        let user = user.filter(|u| can_redirect(Some(u), parent, "snapshot-download", host));
+        let run = |program: &str, args: &[&str]| match &user {
+            Some(u) => as_user(u, &[&[program], args].concat(), host).is_some(),
+            None => host.command(program, args).is_some(),
+        };
+        let fetched =
+            run("mkdir", &["-p", &work]) && run("rm", &["-f", &file]) && run("curl", &args);
         if !fetched {
             return refused(Refusal::new("snapshot-download-failed", "value", w.url));
         }
@@ -231,7 +240,8 @@ impl Swap<'_> {
     }
 }
 
-/// Stops the node, moves its database aside, unpacks, starts it again, and goes back when it
+/// Stops the node, makes sure nothing else has its database open, moves it aside, unpacks,
+/// starts it again, and goes back when it
 /// does not come back healthy. A node that was stopped stays stopped. Nothing is removed unless
 /// the previous database is already aside.
 fn install(
@@ -250,7 +260,7 @@ fn install(
         vars,
         catalog,
         host,
-        was_active: t.active(host),
+        was_active: t.service.active(host),
         aside: had_state.then(|| format!("{state}.before-snapshot-{}", host.now_unix())),
         state,
     };
@@ -259,6 +269,9 @@ fn install(
         && let Err(said) = swap.service("stop")
     {
         return swap.refused("snapshot-not-stopped", &said, "-");
+    }
+    if let Err(e) = closed(std::path::Path::new(&t.ledger)) {
+        return swap.run_again("snapshot-in-use", &e.to_string(), "-");
     }
     if let Some(aside) = &swap.aside
         && !swap.moved(&swap.state, aside)

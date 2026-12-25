@@ -37,6 +37,7 @@ mod mcp_reads;
 mod metrics_http;
 mod node_cmd;
 mod node_config;
+mod node_user;
 mod old_unit;
 mod outcome;
 mod redact;
@@ -262,3 +263,5 @@ mod ask_password_tests;
 mod parser_fuzz_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod two_nodes_tests;

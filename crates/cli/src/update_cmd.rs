@@ -12,7 +12,8 @@ use radixd_i18n::{Arg, Catalog};
 
 use crate::args::Args;
 use crate::init_dist::{fetch, known_versions, release};
-use crate::install::{STATE_DIR, Service};
+use crate::install::Service;
+use crate::node_user::{RELEASES_DIR, can_open, release_home, unit_user};
 use crate::service_cmd::systemd_action;
 use crate::system_url::running_version;
 use crate::update_check::version_numbers;
@@ -29,15 +30,16 @@ pub(crate) fn library_dir(env: &str) -> Option<(usize, &str)> {
     Some((start, rest.get(..end)?))
 }
 
-/// The folder `init_dist::fetch` puts a release under, next to the running distribution.
-pub(crate) fn release_base(dist: &str) -> String {
+/// The folder `init_dist::fetch` puts a release under: next to the running distribution, where
+/// `user`, the node's, cannot lead root's download elsewhere.
+pub(crate) fn release_base(dist: &str, user: Option<&str>, host: &dyn Host) -> String {
     let dist = dist.trim_end_matches('/');
     match dist.rsplit_once('/') {
         Some((parent, _)) if parent.ends_with("/dist") => {
-            parent.trim_end_matches("/dist").to_owned()
+            release_home(user, parent.trim_end_matches("/dist"), host)
         }
         // Not in a `…/dist/<version>` folder (a node installed by `babylonnode`).
-        _ => STATE_DIR.to_owned(),
+        _ => RELEASES_DIR.to_owned(),
     }
 }
 
@@ -165,6 +167,7 @@ fn prepare(
     }
     let validator = config.node_type == radixd_config::NodeType::Validator;
     needs_yes(version, running.as_deref(), validator, yes, catalog)?;
+    alone(service, catalog, host)?;
     Ok(Prepared {
         version: version.to_owned(),
         release,
@@ -179,6 +182,17 @@ fn prepare(
         health_url,
         env_vars,
     })
+}
+
+/// An update restarts its node, which would stop another one that is running in its place.
+fn alone(service: Service, catalog: &Catalog, host: &dyn Host) -> Result<(), Outcome> {
+    let Some(other) = service.other_running(host) else {
+        return Ok(());
+    };
+    let (unit, path) = (other.unit_name(), other.config_path());
+    let args = [("unit", Arg::Text(&unit)), ("path", Arg::Text(&path))];
+    let id = "update-other-running";
+    Err(Outcome::refused(exit::CRITICAL, catalog, id, &args))
 }
 
 /// A validator, or a release older than the running one, is switched only with `--yes`.
@@ -219,11 +233,13 @@ fn switch(
     catalog: &Catalog,
     host: &dyn Host,
 ) -> Outcome {
-    let new_dist = match fetch(p.release, &release_base(&p.old_dist), host) {
+    let user = unit_user(p.service, host);
+    let base = release_base(&p.old_dist, user.as_deref(), host);
+    let new_dist = match fetch(p.release, &base, host) {
         Ok(d) => d,
         Err(refusal) => return refusal.outcome(exit::CRITICAL, catalog),
     };
-    if !node_user_can_open(&new_dist, p.service, host) {
+    if user.is_some_and(|u| !can_open(&u, &new_dist, host)) {
         let args = [("path", Arg::Text(&new_dist))];
         return Outcome::refused(exit::CRITICAL, catalog, "update-not-for-user", &args);
     }
@@ -266,33 +282,6 @@ fn switch(
         return Outcome::out(exit::OK, line(catalog.text("update-done", &args)));
     }
     roll_back(name, p, (&new, &old), &restarted, vars, catalog, host)
-}
-
-/// Whether the service's user can run the release's `bin/core` and read its library; a unit
-/// without a `User=` runs as root, who can.
-fn node_user_can_open(dist: &str, service: Service, host: &dyn Host) -> bool {
-    let unit = service.unit_name();
-    let Some(user) = host
-        .command("systemctl", &["show", "-p", "User", "--value", &unit])
-        .map(|u| u.trim().to_owned())
-        .filter(|u| !u.is_empty())
-    else {
-        return true;
-    };
-    let core = format!("{dist}/bin/core");
-    let lib = format!("{dist}/libcorerust.so");
-    let as_user = [
-        "-u",
-        user.as_str(),
-        "--",
-        "test",
-        "-x",
-        &core,
-        "-a",
-        "-r",
-        &lib,
-    ];
-    host.command("runuser", &as_user).is_some()
 }
 
 /// The environment text with the library path's first folder set to `dist`.

@@ -60,12 +60,17 @@ fn the_library_path_s_first_folder_is_found_and_replaced() {
     );
     assert_eq!(library_dir("X=1\n"), None);
     assert_eq!(with_library("X=1\n", NEW), "X=1\n");
-    assert_eq!(release_base("/srv/radixd/dist/v1.3.0.5/"), "/srv/radixd");
-    assert_eq!(
-        release_base("/etc/radixdlt/babylon/node/core"),
-        "/var/lib/radixd"
-    );
-    assert_eq!(release_base("core"), "/var/lib/radixd");
+    let base = |dist, user| release_base(dist, user, &FakeHost::new());
+    assert_eq!(base("/srv/radixd/dist/v1.3.0.5/", None), "/srv/radixd");
+    // A node that `import` brought, or one whose folder its user may change: never radixd's
+    // state folder, which is that user's too.
+    for dist in [
+        "/etc/radixdlt/babylon/node/core",
+        "core",
+        "/srv/radixd/dist/v1",
+    ] {
+        assert_eq!(base(dist, Some("radixd")), "/var/lib/radixd-releases");
+    }
 }
 
 #[test]
@@ -269,6 +274,12 @@ fn a_release_the_node_s_user_cannot_open_is_not_switched_to() {
     h.commands.borrow_mut().insert(
         "systemctl show -p User --value radixd".into(),
         "radixd\n".into(),
+    );
+    let changes = crate::node_user::CHANGES;
+    let folders = "/srv/radixd/dist /srv/radixd -- /srv /";
+    h.commands.borrow_mut().insert(
+        format!("runuser -u radixd -- sh -c {changes} sh {folders}"),
+        "no\n".into(),
     );
     let out = apply(&h, &["v1.4.0.0"]);
     assert_eq!(out.code, exit::CRITICAL);

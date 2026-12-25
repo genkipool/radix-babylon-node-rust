@@ -1,0 +1,211 @@
+use std::os::unix::fs::PermissionsExt as _;
+use std::process::Command;
+
+use radixd_i18n::Lang;
+
+use super::*;
+use crate::tests::{FakeHost, catalog};
+use crate::{DEFAULT_CONFIG, exit};
+
+/// The question `CHANGES` as asked of `dirs` and, after `--`, those above, by this test's user.
+fn asked(words: &[&str]) -> String {
+    let out = Command::new("sh")
+        .args(["-c", CHANGES, "sh"])
+        .args(words)
+        .output()
+        .unwrap();
+    String::from_utf8(out.stdout).unwrap().trim().to_owned()
+}
+
+/// Asked of real folders: this user's own, root's, and the shared sticky one.
+#[test]
+fn a_folder_its_user_owns_or_writes_in_can_be_changed() {
+    let dir = tempfile::tempdir().unwrap();
+    let mine = dir.path().join("mine");
+    std::fs::create_dir(&mine).unwrap();
+    // Owning it is enough: the owner can give itself the permission back.
+    std::fs::set_permissions(&mine, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let mine = mine.to_str().unwrap();
+    assert_eq!(asked(&["/proc", mine]), "yes");
+    assert_eq!(asked(&["/proc", "--", "/", mine]), "yes");
+    assert_eq!(asked(&["/proc", "/nothing/here", "--", "/"]), "no");
+    // Any user can add a name to a sticky folder, but not rename what root has in it.
+    let sticky =
+        std::fs::metadata("/dev/shm").is_ok_and(|m| m.permissions().mode() & 0o1002 == 0o1002);
+    if sticky {
+        assert_eq!(asked(&["/dev/shm"]), "yes");
+        assert_eq!(asked(&["/proc", "--", "/dev/shm"]), "no");
+    }
+}
+
+fn question(user: &str, dirs: &str) -> String {
+    format!("runuser -u {user} -- sh -c {CHANGES} sh {dirs}")
+}
+
+#[test]
+fn releases_leave_a_folder_the_node_s_user_can_change() {
+    let ask = question("radixd", "/srv/n/dist /srv/n -- /srv /");
+    for (said, home) in [
+        ("no\n", "/srv/n"),
+        ("yes\n", RELEASES_DIR),
+        ("", RELEASES_DIR),
+    ] {
+        let h = FakeHost::new();
+        h.commands.borrow_mut().insert(ask.clone(), said.into());
+        assert_eq!(
+            release_home(Some("radixd"), "/srv/n/", &h),
+            home,
+            "{said:?}"
+        );
+        assert_eq!(*h.ran.borrow(), std::slice::from_ref(&ask));
+    }
+    // No answer is no permission; a node that runs as root needs none.
+    let h = FakeHost::new();
+    assert_eq!(release_home(Some("radixd"), "/srv/n", &h), RELEASES_DIR);
+    assert_eq!(release_home(None, "/srv/n", &h), "/srv/n");
+}
+
+#[test]
+fn a_service_that_names_no_user_or_root_is_root_s() {
+    for (said, user) in [("\n", None), ("root\n", None), ("radixd\n", Some("radixd"))] {
+        let h = FakeHost::new();
+        h.commands
+            .borrow_mut()
+            .insert("systemctl show -p User --value radixd".into(), said.into());
+        assert_eq!(unit_user(Service::First, &h).as_deref(), user);
+    }
+}
+
+/// The real `find`, on links of this test's user.
+#[test]
+fn a_link_root_did_not_make_is_found() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().to_str().unwrap();
+    let h = FakeHost::new();
+    let ask = |h: &FakeHost| {
+        let words = format!("{path}/ -maxdepth 1 -type l ! -user root -print -quit");
+        let out = Command::new("find")
+            .args(words.split(' '))
+            .output()
+            .unwrap();
+        let said = String::from_utf8(out.stdout).unwrap();
+        h.commands
+            .borrow_mut()
+            .insert(format!("find {words}"), said);
+        planted_link(path, h).unwrap()
+    };
+    assert_eq!(ask(&h), None);
+    std::os::unix::fs::symlink("/etc", dir.path().join("work")).unwrap();
+    assert_eq!(ask(&h), Some(format!("{path}/work")));
+    assert!(planted_link(path, &FakeHost::new()).is_err());
+}
+
+fn init(h: &FakeHost, words: &[&str]) -> crate::Outcome {
+    crate::init_cmd::init("b", words, &catalog(Lang::En), h)
+}
+
+fn machine() -> FakeHost {
+    let mut h = FakeHost::new();
+    h.commands_succeed = true;
+    h.files
+        .borrow_mut()
+        .insert("/opt/node/bin/core".into(), Ok(String::new()));
+    h.modes
+        .borrow_mut()
+        .insert("/opt/node/libcorerust.so".into(), 0o644);
+    h
+}
+
+/// `install -d -o USER` through a link would give that user the folder it points to.
+#[test]
+fn init_makes_no_folder_through_a_link_left_in_the_node_s() {
+    let h = machine();
+    let find = "find /srv/radixd/ -maxdepth 1 -type l ! -user root -print -quit";
+    h.commands
+        .borrow_mut()
+        .insert(find.into(), "/srv/radixd/work\n".into());
+    let out = init(&h, &["--network=mainnet", "--dist=/opt/node"]);
+    assert_eq!(out.code, exit::CRITICAL, "{out:?}");
+    assert!(out.stderr.contains("/srv/radixd/work"), "{out:?}");
+    let ran = h.ran.borrow();
+    let made: Vec<_> = ran.iter().filter(|r| r.starts_with("install")).collect();
+    assert_eq!(made, ["install -d -m 0750 -o root -g radixd /srv/radixd"]);
+    assert!(h.mode(DEFAULT_CONFIG).is_none());
+}
+
+/// Such as a folder that is root's but lets the node's group add names (`chmod 1770`).
+#[test]
+fn no_second_node_is_written_where_the_first_one_s_user_can_change_files() {
+    let h = machine();
+    assert_eq!(init(&h, &["--network=mainnet", "--dist=/opt/node"]).code, 0);
+    h.commands
+        .borrow_mut()
+        .insert(question("radixd", "/srv/radixd --"), "yes\n".into());
+    h.ran.borrow_mut().clear();
+    h.written.borrow_mut().clear();
+    let second = ["--network=mainnet", "--type=validator", "--dist=/opt/node"];
+    let out = init(&h, &second);
+    assert_eq!(out.code, exit::CRITICAL, "{out:?}");
+    assert!(out.stderr.contains("chmod 0750 /srv/radixd"), "{out:?}");
+    assert!(h.written.borrow().is_empty());
+    let ran = h.ran.borrow();
+    assert!(
+        !ran.iter()
+            .any(|r| r.starts_with("install") || r.starts_with("ch"))
+    );
+}
+
+/// The release goes where the node's user cannot reach, and the node is told so.
+#[test]
+fn init_downloads_nothing_in_a_folder_the_node_s_user_can_change() {
+    let h = machine();
+    let dist = format!("{RELEASES_DIR}/dist/v1.4.0.0");
+    let ask = question("radixd", "/srv/radixd/dist /srv/radixd -- /srv /");
+    h.commands.borrow_mut().insert(ask, "yes\n".into());
+    h.files
+        .borrow_mut()
+        .insert(format!("{dist}/bin/core"), Ok(String::new()));
+    h.modes
+        .borrow_mut()
+        .insert(format!("{dist}/libcorerust.so"), 0o644);
+    let out = init(&h, &["--network=mainnet", "--version=v1.4.0.0"]);
+    assert_eq!(out.code, exit::OK, "{out:?}");
+    let toml = h.get(DEFAULT_CONFIG);
+    assert!(toml.contains(&format!("dist_dir = \"{dist}\"")), "{toml}");
+    let env = h.get("/srv/radixd/environment");
+    assert!(env.contains(&format!("library.path={dist}")), "{env}");
+}
+
+/// Beside a ledger whose parent folder is the node's user's, root would download through any link
+/// left under the archive's name.
+#[test]
+fn a_snapshot_is_downloaded_as_the_node_s_user_in_that_user_s_folder() {
+    let h = crate::snapshot_cmd::tests::host();
+    let sha = crate::snapshot_cmd::tests::SHA;
+    let (work, above) = ("/srv/radixd/snapshot-download", "/srv/radixd -- /srv /");
+    let mut c = h.commands.borrow_mut();
+    c.insert(
+        "systemctl show -p User --value radixd".into(),
+        "radixd\n".into(),
+    );
+    c.insert(
+        question("radixd", &format!("{work} {above}")),
+        "yes\n".into(),
+    );
+    drop(c);
+    let words = [
+        "--from=https://h.example/s.tar.zst",
+        &format!("--sha256={sha}"),
+    ];
+    let en = catalog(Lang::En);
+    let _ = crate::snapshot_fetch::fetch("radix-cli", &words, Vec::new(), &en, &h);
+    let ran = h.ran.borrow();
+    for made in ["mkdir -p", "rm -f", "curl -o"] {
+        let as_user = format!("runuser -u radixd -- {made} {work}");
+        assert!(
+            ran.iter().any(|r| r.starts_with(&as_user)),
+            "{made}: {ran:?}"
+        );
+    }
+    assert!(!ran.iter().any(|r| r.starts_with("curl -o")), "{ran:?}");
+}

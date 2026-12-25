@@ -35,9 +35,7 @@ pub fn stock_wal_layout(ledger: &Path) -> io::Result<usize> {
         let _ = std::fs::remove_dir(&old);
         return Ok(0);
     }
-    if in_use(&db)? {
-        return Err(io::Error::from(io::ErrorKind::ResourceBusy));
-    }
+    closed(ledger)?;
     let mut moved = 0;
     for name in logs {
         let target = db.join(&name);
@@ -50,6 +48,18 @@ pub fn stock_wal_layout(ledger: &Path) -> io::Result<usize> {
     // Only an empty folder goes; anything else in it is left for the operator.
     let _ = std::fs::remove_dir(&old);
     Ok(moved)
+}
+
+/// That no process has the database of `ledger` open. A stopped service is no proof of it: a second
+/// node may share the ledger, and a node may run by hand.
+///
+/// # Errors
+/// [`io::ErrorKind::ResourceBusy`] while one has it, or why its `LOCK` could not be tried.
+pub fn closed(ledger: &Path) -> io::Result<()> {
+    if in_use(&ledger.join("state_manager"))? {
+        return Err(io::Error::from(io::ErrorKind::ResourceBusy));
+    }
+    Ok(())
 }
 
 /// Whether a process has the database at `db` open: `RocksDB` holds a `fcntl` write lock on its
