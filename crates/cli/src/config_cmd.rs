@@ -13,9 +13,9 @@ pub(crate) fn config_get(
     path: &str,
     vars: Vec<(OsString, OsString)>,
     catalog: &Catalog,
-    files: &dyn Host,
+    host: &dyn Host,
 ) -> Outcome {
-    let checked = match load_config(path, vars, catalog, &|p| files.read(p)) {
+    let checked = match load_config(path, vars, catalog, &|p| host.read(p)) {
         Ok(c) => c,
         Err(refused) => return refused,
     };
@@ -40,7 +40,7 @@ pub(crate) fn config_set(
     path: &str,
     vars: Vec<(OsString, OsString)>,
     catalog: &Catalog,
-    files: &dyn Host,
+    host: &dyn Host,
 ) -> Outcome {
     let env = match prefixed_env(vars) {
         Ok(env) => env,
@@ -51,7 +51,7 @@ pub(crate) fn config_set(
             );
         }
     };
-    let text = match files.read(path) {
+    let text = match host.read(path) {
         Ok(t) => t,
         Err(e) => {
             return Outcome::err(
@@ -65,7 +65,7 @@ pub(crate) fn config_set(
         Ok(e) => e,
         Err(err) => return Outcome::err(exit::CRITICAL, line(refusal(path, &err, catalog))),
     };
-    if let Err(e) = files.replace(path, &edited.text) {
+    if let Err(e) = host.replace(path, &text, &edited.text) {
         return Outcome::err(
             exit::CRITICAL,
             line(catalog.text(e.message_id(), &[("path", Arg::Text(path))])),
@@ -176,7 +176,27 @@ fn refusal(path: &str, err: &ConfigError, catalog: &Catalog) -> String {
     }
 }
 
-pub(crate) fn report(path: &str, checked: &radixd_config::Checked, catalog: &Catalog) -> String {
+/// `config check FILE`: the settings in force and every warning; exit code WARNING when any.
+pub(crate) fn config_check(
+    path: &str,
+    vars: Vec<(OsString, OsString)>,
+    catalog: &Catalog,
+    host: &dyn Host,
+) -> Outcome {
+    match load_config(path, vars, catalog, &|p| host.read(p)) {
+        Ok(checked) => {
+            let code = if checked.warnings.is_empty() {
+                exit::OK
+            } else {
+                exit::WARNING
+            };
+            Outcome::out(code, report(path, &checked, catalog))
+        }
+        Err(refused) => refused,
+    }
+}
+
+fn report(path: &str, checked: &radixd_config::Checked, catalog: &Catalog) -> String {
     let mut out = line(catalog.text("config-ok", &[("path", Arg::Text(path))]));
     for (key, value) in radixd_config::effective(&checked.config) {
         let origin = origin_word(checked.origins.get(&key), catalog);

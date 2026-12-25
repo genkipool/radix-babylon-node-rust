@@ -3,3 +3,8 @@
 core
 core.*
 dhat-heap.json
+/target-jammy
+/fuzz/target
+/fuzz/artifacts
+/fuzz/corpus
+/fuzz/coverage

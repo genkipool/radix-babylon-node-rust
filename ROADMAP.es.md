@@ -1,28 +1,31 @@
 # Hoja de ruta
 
-[English](ROADMAP.md) · [README](README.es.md)
+[English](ROADMAP.md) · [README](README.es.md) · [Documentación](docs/README.es.md)
 
-Estado a 2026-12-18. Leyenda: ✅ hecho · 🔄 en curso · ⏳ sin empezar.
+Para quien quiera saber qué está hecho y qué viene después.
+
+Estado a 2026-12-25. Leyenda: ✅ hecho · 🔄 en curso · ⏳ sin empezar.
 
 ## Fases
 
 El trabajo tiene dos bloques. El **Bloque A** quita la necesidad del Gateway de Radix: `radixd`
-ejecuta el nodo Java oficial como proceso hijo y añade el indexador, una API compatible con la del
-Gateway, la exportación del historial y el acceso P2P. El **Bloque B** sustituye después el nodo
-Java, pieza a pieza, por Rust dentro del mismo binario, sin cambiar la CLI, la configuración ni los
-datos del operador. Las dos descargas (con Java y 100 % Rust) seguirán disponibles.
+ejecuta el nodo Java de Babylon (el oficial o el pequeño fork de este proyecto) como proceso hijo y
+añade el indexador, una API compatible con la del Gateway, la exportación del historial y el acceso
+P2P. El **Bloque B** sustituye después el nodo Java, pieza a pieza, por Rust dentro del mismo
+binario, sin cambiar la CLI, la configuración ni los datos del operador. Las dos descargas (con Java
+y 100 % Rust) seguirán disponibles.
 
 ### Bloque A: sin Gateway
 
 | Fase | Qué entrega | Estado |
 |---|---|---|
 | F0 | Mediciones de partida de nodos reales, grabaciones de respuestas del Gateway, andamiaje | ✅ |
-| F1 | `radixd` como binario único que instala, configura y supervisa un nodo Java más ligero, con la memoria controlada | ✅ código terminado; 🔄 pruebas de resistencia de 7 días |
-| F2 | Ingesta e índices: leer y verificar el *stream* del ledger, derivar saldos, vaults y NFT, sembrar los índices desde el estado de un nodo | ✅ código terminado (rama `f2`); compilación del nodo en marcha en el nodo de producción de mainnet |
-| F3 | API compatible con el Gateway (las apps funcionan cambiando solo la URL), envío de transacciones, modo público | 🔄 |
+| F1 | `radixd` como binario único que instala, configura y supervisa un nodo Java más ligero, con la memoria controlada | ✅ |
+| F2 | Ingesta y el índice: leer y verificar el *stream* del ledger, derivar saldos, bóvedas y NFT, sembrar el índice desde el estado de un nodo | ✅ (etiqueta `f2-closed`) |
+| F3 | API compatible con el Gateway (las apps funcionan cambiando solo la URL), envío de transacciones, modo público con límites por cliente | 🔄 |
 | F4 | Exportación del historial a Parquet con índices, subida automática al almacenamiento que elija cada operador y una API sobre ella | ⏳ |
-| F5 | iroh: acceso sin certificados ni puertos abiertos, distribución P2P de segmentos del historial, relés propios | ⏳ |
-| F6 | Clientes (wallets, conector, dApp toolkit, web `radix-community`) que ya no necesitan una URL central | ⏳ |
+| F5 | iroh: acceso sin certificados ni puertos abiertos, distribución P2P de segmentos del historial, relés propios, aprobación de las acciones peligrosas del nodo en la Radix Wallet del operador | ⏳ |
+| F6 | Clientes (billeteras, conector, dApp toolkit, web `radix-community`) que ya no necesitan una URL central | ⏳ |
 | F7 | Lecturas nativas en el nodo, indexador opcional y retirada del Gateway | ⏳ |
 
 ### Bloque B: el nodo en Rust
@@ -45,59 +48,40 @@ datos del operador. Las dos descargas (con Java y 100 % Rust) seguirán disponib
 - Grabaciones de respuestas reales del Gateway para cada ruta que usan los clientes; se guardan
   fuera de este repositorio y sirven de suite de conformidad.
 
-### F1 (esta rama, `main`)
-- Binario único `radixd`: `init`, `run`, `config`, `systemd`, `import`, `key info`, `doctor`,
-  `status`, `node`, `storage`, `api`, `update`, `ledger snapshot` (ver `radixd help`).
-- Supervisión del nodo Java: arranque, comprobaciones de salud, parada limpia, reinicio,
-  actualización con vuelta atrás automática y snapshots con manifiesto.
-- Unidad systemd endurecida (`systemd-analyze security`: 1,6 OK); `RemoveIPC` solo con un usuario
-  propio del nodo.
-- Memoria: perfil Java más ligero medido en una copia de un nodo completo de mainnet, en
-  ~2,6–2,9 GiB frente a 9,5 GiB con el montón de serie de 16 GB; `radixd` en sí, ~12 MiB.
-- Socket de administración y métricas acotados frente a clientes lentos o abusivos.
-- Mensajes en español e inglés.
-- QA: formato, clippy, pruebas, cobertura, mutantes, fugas, cadena de suministro, secretos, datos
-  personales y presupuesto de memoria.
+### F1
+- Binario único `radixd` que instala, configura, vigila y actualiza el nodo Java, con snapshots,
+  una unidad systemd endurecida, un socket de administración, un servidor MCP y mensajes en
+  español e inglés. Los comandos los lista `radix-cli help`.
+- La memoria del nodo Java baja unos dos tercios con un perfil más ligero; el arranque, después del
+  primero, es mucho más rápido. Cifras y método:
+  [F1 §4](docs/phases/F1.es.md#4-mediciones-antes-y-después).
 
-Pendiente de F1: las pruebas de resistencia de 7 días con límites de 8 GB y 4,5 GB, y un muestreo
-de memoria de 24 h contando el swap.
+Límites y trabajo pendiente: [F1 §5](docs/phases/F1.es.md#5-limitaciones).
 
-### F2 y el comienzo de F3 (rama `f2`, cerrada el 18-dic-2026 en la etiqueta `f2-closed`; F3 sigue en la rama `f3`)
+### F2 (etiqueta `f2-closed`)
 - Lector del *stream* del ledger con verificación de hashes y firmas; comisiones, propinas y saldos
   fungibles y no fungibles idénticos a los del nodo desde la génesis.
-- Almacén de índices, indexador y *pipeline* de sincronización; siembra de los índices desde el
-  estado de un nodo (en mainnet tarda ~1,5 h y usa menos de 2,5 GiB de memoria).
-- Rutas compatibles con el Gateway, idénticas a él en las respuestas grabadas; en vivo, las únicas
-  diferencias que quedan vienen de recibos que el nodo ya ha podado: `status/*`,
-  `state/entity/page/{fungibles,fungible-vaults,non-fungibles,non-fungible-vaults,non-fungible-vault/ids}`,
-  `state/non-fungible/{ids,data,location}`, `state/key-value-store/{keys,data}`,
-  `state/entity/page/metadata`, `state/account/page/{resource-preferences,authorized-depositors}`,
-  `state/account-locker/page/vaults`, `state/account-lockers/touched-at`,
-  `state/package/page/{blueprints,codes}`, `transaction/construction`
-  y lecturas en versiones anteriores del ledger, elegidas por versión, fecha, época o época y ronda;
-  una lectura de antes de que exista la entidad responde 404 «Entity not found», como el Gateway.
-- `radixd run` abre el índice, sigue la punta del nodo (unos 0,1 s por detrás) y sirve la API
-  desde el mismo proceso, por defecto solo en loopback.
-- Un índice vacío se siembra desde la propia base de datos del nodo antes de seguir la punta
-  (unas 1 h 41 min en mainnet en vez de unas 80 h desde el génesis por la Core API);
-  `[index] start = "genesis"` conserva el camino lento, y `doctor` dice antes cuál se usará.
-- Los validadores pueden compilar `radixd` sin el índice: 9,26 MB en vez de 20,76 MB, y unos
-  6 MiB de memoria en reposo en vez de 14 MiB.
-- Las peticiones se leen y se rechazan como lo hace el Gateway de mainnet (1.10.7), en un solo
-  sitio: las mismas conversiones de tipos, rutas y textos de error, y cursores; las claves dadas
-  como JSON programático (`key_json`) se leen y codifican como el Gateway y su toolkit.
-- `state/entity/details` para cuentas, identidades, componentes, pools, validadores, account lockers
-  y recursos, con el suministro total y las cantidades acuñadas y quemadas sacadas de los eventos de
-  acuñación y quema desde el génesis; falta: código/blueprints/esquemas de paquetes, enlaces dApp de
-  doble sentido y estado del access controller.
-- Compilación F2 del nodo (rama `radixd-f2` del fork), en marcha en nuestro nodo completo de mainnet
-  desde el 18-dic-2026 con el nombre `v1.4.0.0-radixd.0.2.0`: el stream del ledger se sirve en
-  base64, así que una página reciente de 1000 transacciones ocupa 6,20 MB en vez de 9,23 MB en hex,
-  y el indexador sigue al nodo directamente, a la par de su punta (0 versiones por detrás) y con unos 200 MiB de memoria.
-- Las lecturas de la API usan un número acotado de hilos (`[index] api_read_threads`, por defecto
-  la mitad de los núcleos), así que las peticiones pesadas ya no pueden quitarle todos los núcleos
-  al nodo: con 4 hilos y carga pesada, 4,1 núcleos y 115 MiB en vez de 7,7 núcleos y 352 MiB, a
-  cambio de un tercio de las peticiones por segundo de esa ruta.
-- F3 (rama `f3`), primero las rutas pesadas: las búsquedas en el índice reutilizan un iterador por petición;
-  `state/entity/details` con 20 direcciones atiende un 18 % más de peticiones por segundo (p99
-  84 → 71 ms), una cuenta grande un 25 % más y `state/key-value-store/keys` un 55 % más.
+- Almacén del índice, indexador y *pipeline* de sincronización; un índice vacío se siembra desde la
+  base de datos del nodo en un proceso hijo. Cifras: [F2 §4](docs/phases/F2.es.md#4-mediciones-antes-y-después).
+- Totales de suministro de los recursos sumados de todos los eventos de acuñación y quema desde la
+  génesis, iguales a los del Gateway en todos los recursos de mainnet acuñados o quemados alguna
+  vez. Un nodo que ya no guarda todos los recibos responde `total_supply` desde el estado del
+  recurso y omite `total_minted` y `total_burned` de los fungibles.
+
+### F3 (en curso)
+- API compatible con el Gateway en loopback, idéntica a él en las respuestas grabadas; en vivo, cada
+  diferencia que queda tiene una causa con nombre, ver
+  [F2 §6](docs/phases/F2.es.md#6-trabajo-de-f3-adelantado-en-esta-rama). Rutas que sirve hoy:
+  - `status/gateway-status`, `status/network-configuration`, `transaction/construction`
+  - `state/entity/details` (cuentas, identidades, componentes, pools, validadores, account lockers
+    y recursos), `state/entity/page/{fungibles,fungible-vaults,non-fungibles,non-fungible-vaults,non-fungible-vault/ids,metadata}`
+  - `state/non-fungible/{ids,data,location}`, `state/key-value-store/{keys,data}`
+  - `state/package/page/{blueprints,codes}`
+  - `state/account/page/{resource-preferences,authorized-depositors}`,
+    `state/account-locker/page/vaults`, `state/account-lockers/touched-at`
+  - lecturas en versiones anteriores del ledger (`at_ledger_state`).
+- Prototipo de la exportación del historial de F4, a mano (`radix-cli export run|verify`): páginas
+  N10a a segmentos Parquet con manifiesto; aún no forma parte de `radixd run`
+  ([modelo de amenazas](docs/security/threat-model.es.md#superficie-añadida-en-f3)).
+- Falta en `state/entity/details`: código, blueprints y esquemas de paquetes, enlaces dApp de doble
+  sentido y estado del access controller.

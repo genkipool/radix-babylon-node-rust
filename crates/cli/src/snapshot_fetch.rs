@@ -10,11 +10,17 @@ use std::ffi::OsString;
 
 use radixd_i18n::{Arg, Catalog};
 
-use crate::files::Host;
+use crate::args::Args;
+use crate::host::Host;
+use crate::node_user::{as_user, can_redirect, unit_user};
+use crate::outcome::Refusal;
 use crate::service_cmd::systemd_action;
-use crate::snapshot_cmd::{Target, check_archive, fail, gigabytes};
+use crate::snapshot_cmd::{Target, check_archive};
 use crate::snapshot_manifest::{Packing, STATE_DIR, archive_url, is_sha256, parse_manifest};
-use crate::snapshot_shell::{sha256, unpack};
+use crate::snapshot_shell::unpack;
+use crate::steps::sha256;
+use crate::units::gigabytes;
+use crate::wal_layout::closed;
 use crate::{Outcome, exit, line};
 
 /// What is to be downloaded.
@@ -39,25 +45,16 @@ const CURL: [&str; 7] = [
 
 /// The arguments: `(from, sha256, yes, config path)`.
 fn words_of<'a>(words: &[&'a str]) -> Option<(&'a str, Option<&'a str>, bool, &'a str)> {
-    let mut from = None;
-    let mut sha = None;
-    let mut yes = false;
-    let mut path = crate::DEFAULT_CONFIG;
-    for w in words {
-        if let Some(v) = w.strip_prefix("--from=") {
-            from = Some(v);
-        } else if let Some(v) = w.strip_prefix("--sha256=") {
-            sha = Some(v);
-        } else if *w == "--yes" {
-            yes = true;
-        } else if w.starts_with("--") || path != crate::DEFAULT_CONFIG {
-            return None;
-        } else {
-            path = w;
-        }
-    }
-    let from = from.filter(|f| f.starts_with("https://") || f.starts_with("file:///"))?;
-    Some((from, sha, yes, path))
+    let args = Args::read(words, &["from", "sha256"], &["yes"])?;
+    let path = match args.rest[..] {
+        [] => crate::DEFAULT_CONFIG,
+        [path] => path,
+        _ => return None,
+    };
+    let from = args
+        .value("from")
+        .filter(|f| f.starts_with("https://") || f.starts_with("file:///"))?;
+    Some((from, args.value("sha256"), args.has("yes"), path))
 }
 
 /// The archive to fetch: from a manifest (`.json`) for this network, or an archive whose
@@ -67,7 +64,7 @@ fn wanted(
     sha: Option<&str>,
     network: &str,
     host: &dyn Host,
-) -> Result<Wanted, (&'static str, String)> {
+) -> Result<Wanted, Refusal> {
     if std::path::Path::new(from)
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("json"))
@@ -75,9 +72,13 @@ fn wanted(
         let mut args = CURL.to_vec();
         args.push(from);
         let text = host.command("curl", &args).unwrap_or_default();
-        let m = parse_manifest(&text).ok_or(("snapshot-bad-manifest", from.to_owned()))?;
+        let m = parse_manifest(&text).ok_or(Refusal::new(
+            "snapshot-bad-manifest",
+            "value",
+            from.to_owned(),
+        ))?;
         if m.network != network {
-            return Err(("snapshot-other-network", m.network));
+            return Err(Refusal::new("snapshot-other-network", "value", m.network));
         }
         return Ok(Wanted {
             url: archive_url(from, &m.archive.name),
@@ -86,12 +87,18 @@ fn wanted(
             sha256: m.archive.sha256,
         });
     }
-    let sha = sha
-        .filter(|s| is_sha256(s))
-        .ok_or(("snapshot-needs-sha256", from.to_owned()))?;
+    let sha = sha.filter(|s| is_sha256(s)).ok_or(Refusal::new(
+        "snapshot-needs-sha256",
+        "value",
+        from.to_owned(),
+    ))?;
     let name = from.rsplit('/').next().unwrap_or_default();
     if Packing::of(name).is_none() {
-        return Err(("snapshot-bad-archive", name.to_owned()));
+        return Err(Refusal::new(
+            "snapshot-bad-archive",
+            "value",
+            name.to_owned(),
+        ));
     }
     Ok(Wanted {
         url: from.to_owned(),
@@ -105,7 +112,7 @@ fn wanted(
 pub(crate) fn work_dir(ledger: &str) -> String {
     match ledger.rsplit_once('/') {
         Some((parent, _)) if !parent.is_empty() => format!("{parent}/snapshot-download"),
-        _ => "/var/lib/radixd/snapshot-download".to_owned(),
+        _ => format!("{}/snapshot-download", crate::install::STATE_DIR),
     }
 }
 
@@ -117,15 +124,13 @@ pub(crate) fn fetch(
     host: &dyn Host,
 ) -> Outcome {
     let Some((from, sha, yes, path)) = words_of(words) else {
-        return fail(exit::USAGE, catalog, "snapshot-usage", &[]);
+        return Outcome::refused(exit::USAGE, catalog, "snapshot-usage", &[]);
     };
     let t = match Target::of(path, vars.clone(), catalog, host) {
         Ok(t) => t,
         Err(o) => return o,
     };
-    let refused = |(id, value): (&str, String)| {
-        fail(exit::CRITICAL, catalog, id, &[("value", Arg::Text(&value))])
-    };
+    let refused = |refusal: Refusal| refusal.outcome(exit::CRITICAL, catalog);
     let w = match wanted(from, sha, t.network, host) {
         Ok(w) => w,
         Err(e) => return refused(e),
@@ -135,28 +140,47 @@ pub(crate) fn fetch(
     if host.free_bytes(&t.ledger).is_some_and(|f| f < w.room) {
         let gb = gigabytes(w.room);
         let args = [("path", Arg::Text(&t.ledger)), ("gb", Arg::Decimal(&gb))];
-        return fail(exit::CRITICAL, catalog, "snapshot-no-room", &args);
+        return Outcome::refused(exit::CRITICAL, catalog, "snapshot-no-room", &args);
     }
+    // Beside a ledger whose parent is the node's user's, that user downloads and unpacks: never
+    // root, since the archive could be another one after its check.
+    let parent = work.trim_end_matches("/snapshot-download");
+    let user = match unit_user(t.service, host) {
+        Ok(u) => u,
+        Err(e) => return refused(e),
+    };
+    let user = user.filter(|u| can_redirect(Some(u), parent, "snapshot-download", host));
     if sha256(host, &file).as_deref() != Some(w.sha256.as_str()) {
         let mut args = CURL.to_vec();
         args.splice(..0, ["-o", file.as_str()]);
         args.push(&w.url);
-        let fetched = host.command("mkdir", &["-p", &work]).is_some()
-            && host.command("rm", &["-f", &file]).is_some()
-            && host.command("curl", &args).is_some();
+        let run = |program: &str, args: &[&str]| match &user {
+            Some(u) => as_user(u, &[&[program], args].concat(), host).is_some(),
+            None => host.command(program, args).is_some(),
+        };
+        let made = run("mkdir", &["-p", &work]);
+        // An older radix-cli made the folder as root.
+        if let Some(u) = user
+            .as_deref()
+            .filter(|u| made && as_user(u, &["test", "-w", &work], host).is_none())
+        {
+            let args = [("path", Arg::Text(&work)), ("user", Arg::Text(u))];
+            return Outcome::refused(exit::CRITICAL, catalog, "snapshot-folder-closed", &args);
+        }
+        let fetched = made && run("rm", &["-f", &file]) && run("curl", &args);
         if !fetched {
-            return refused(("snapshot-download-failed", w.url));
+            return refused(Refusal::new("snapshot-download-failed", "value", w.url));
         }
     }
-    if let Err((id, value)) = check_archive(host, &file, &w.sha256) {
+    if let Err(refusal) = check_archive(host, &file, &w.sha256) {
         let _ = host.command("rm", &["-f", &file]);
-        return refused((id, value));
+        return refused(refusal);
     }
     if !yes {
         let args = [("path", Arg::Text(&file)), ("ledger", Arg::Text(&t.ledger))];
         return Outcome::out(exit::OK, line(catalog.text("snapshot-fetched", &args)));
     }
-    install(name, &t, &file, vars, catalog, host)
+    install(name, &t, (&file, user.as_deref()), vars, catalog, host)
 }
 
 /// The swap of the node's database, and what it needs to go back.
@@ -224,17 +248,17 @@ impl Swap<'_> {
             ("state", Arg::Text(&self.state)),
             ("old", Arg::Text(self.aside.as_deref().unwrap_or("-"))),
         ];
-        fail(exit::CRITICAL, self.catalog, id, &args)
+        Outcome::refused(exit::CRITICAL, self.catalog, id, &args)
     }
 }
 
-/// Stops the node, moves its database aside, unpacks, starts it again, and goes back when it
-/// does not come back healthy. A node that was stopped stays stopped. Nothing is removed unless
+/// Stops the node, makes sure nothing else has its database open, moves it aside, unpacks `file`
+/// (as `user` when given), starts it again, and goes back when it does not come back healthy. A node that was stopped stays stopped. Nothing is removed unless
 /// the previous database is already aside.
 fn install(
     name: &str,
     t: &Target,
-    file: &str,
+    (file, user): (&str, Option<&str>),
     vars: Vec<(OsString, OsString)>,
     catalog: &Catalog,
     host: &dyn Host,
@@ -247,7 +271,7 @@ fn install(
         vars,
         catalog,
         host,
-        was_active: t.active(host),
+        was_active: t.service.active(host),
         aside: had_state.then(|| format!("{state}.before-snapshot-{}", host.now_unix())),
         state,
     };
@@ -257,17 +281,21 @@ fn install(
     {
         return swap.refused("snapshot-not-stopped", &said, "-");
     }
+    if let Err(e) = closed(std::path::Path::new(&t.ledger)) {
+        return swap.run_again("snapshot-in-use", &e.to_string(), "-");
+    }
     if let Some(aside) = &swap.aside
         && !swap.moved(&swap.state, aside)
     {
         return swap.run_again("snapshot-not-moved", "-", "-");
     }
     let program = Packing::of(file).map_or("zstd", Packing::program);
-    let placed = unpack(host, file, program, &t.ledger)
-        && owner.is_some_and(|o| {
-            host.command("chown", &["-R", o.trim(), &swap.state])
-                .is_some()
-        });
+    let own = || {
+        let owner = owner.as_deref()?.trim();
+        host.command("chown", &["-R", owner, &swap.state])
+    };
+    let placed =
+        unpack(host, user, (file, program), &t.ledger) && (user.is_some() || own().is_some());
     if !placed {
         let cleared = host.command("rm", &["-rf", &swap.state]).is_some();
         let reason = catalog.text("snapshot-unpack-failed", &[]);

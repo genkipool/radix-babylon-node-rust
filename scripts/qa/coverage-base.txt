@@ -1,0 +1,3 @@
+# Code added or changed after this commit must be fully covered (new_code_coverage.py).
+# Move it forward only when every line since is covered or listed with a reason.
+6dde83a241be6aaaa7f6b3c50394ce8820768bf0

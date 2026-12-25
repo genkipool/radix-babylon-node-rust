@@ -46,7 +46,7 @@ fn set_key_refuses_an_unknown_key_before_touching_the_text() {
 fn an_empty_java_path_reads_as_unset() {
     let empty = format!(
         "{MINIMAL_FULL}[java]\nconfig_file = \"\"\nenvironment_file = \"\"\ndist_dir = \"\"\n\
-         working_dir = \"\"\nclass_data_archive = \"\"\n"
+         working_dir = \"\"\nclass_data_archive = \"\"\nkeystore_password_credential = \"\"\n"
     );
     let java = ok(&empty).config.java;
     let paths = [
@@ -55,8 +55,9 @@ fn an_empty_java_path_reads_as_unset() {
         java.dist_dir(),
         java.working_dir(),
         java.class_data_archive(),
+        java.keystore_password_credential(),
     ];
-    assert_eq!(paths, [None; 5]);
+    assert_eq!(paths, [None; 6]);
     let set = empty.replace("= \"\"", "= \"/p\"");
     let java = ok(&set).config.java;
     let paths = [
@@ -65,6 +66,7 @@ fn an_empty_java_path_reads_as_unset() {
         java.dist_dir(),
         java.working_dir(),
         java.class_data_archive(),
+        java.keystore_password_credential(),
     ];
-    assert_eq!(paths, [Some("/p"); 5]);
+    assert_eq!(paths, [Some("/p"); 6]);
 }

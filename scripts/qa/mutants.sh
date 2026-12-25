@@ -22,12 +22,16 @@ trap cleanup EXIT
 echo "== pure crates =="
 cargo mutants --no-shuffle -j "${MUTANTS_JOBS:-2}" -o "$out/pure" \
     -p radixd-supervisor -p radixd-admin-core -p radixd-mcp -p radixd-config
-echo "== cli: authorisation, audit, snapshot checks, launch, reload, WAL layout, admin socket, service loop =="
+echo "== cli: authorisation, audit, snapshot checks and swap, update, init, install, node user, doctor, launch, reload, WAL layout, admin socket, service loop =="
 cargo mutants --no-shuffle -j "${MUTANTS_JOBS:-2}" -o "$out/cli" -p radix-babylon-node-rust \
     -f crates/cli/src/admin_actions.rs -f crates/cli/src/snapshot_manifest.rs \
     -f crates/cli/src/launch.rs -f crates/cli/src/reload.rs -f crates/cli/src/wal_layout.rs \
     -f crates/cli/src/admin_server.rs -f crates/cli/src/shell.rs -f crates/cli/src/shell_ops.rs \
-    -f crates/cli/src/service_rules.rs -f crates/cli/src/snapshot_cmd.rs
+    -f crates/cli/src/service_rules.rs -f crates/cli/src/snapshot_cmd.rs \
+    -f crates/cli/src/snapshot_fetch.rs -f crates/cli/src/update_cmd.rs \
+    -f crates/cli/src/update_files.rs -f crates/cli/src/whole_file.rs -f crates/cli/src/safe_folder.rs \
+    -f crates/cli/src/init_cmd.rs -f crates/cli/src/doctor_cmd.rs -f crates/cli/src/doctor_env.rs \
+    -f crates/cli/src/node_user.rs -f crates/cli/src/install.rs
 for run in pure cli; do
     missed="$out/$run/mutants.out/missed.txt"
     [ -f "$out/$run/mutants.out/outcomes.json" ] || { echo "no result for $run" >&2; status=1; continue; }

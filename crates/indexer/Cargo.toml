@@ -1,0 +1,33 @@
+[package]
+name = "radixd-indexer"
+description = "Verified receipts in, one index batch out: the indexer's rules, no I/O."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+radixd-ingest.workspace = true
+radixd-index-store.workspace = true
+radixd-ledger-types.workspace = true
+radixd-ledger-source.workspace = true
+radix-common.workspace = true
+
+[features]
+# Test helpers other crates' tests use; never on in a build.
+test-support = []
+
+[dev-dependencies]
+radixd-ledger-types = { workspace = true, features = ["test-support"] }
+radixd-indexer = { path = ".", features = ["test-support"] }
+radixd-ingest = { workspace = true, features = ["test-support"] }
+radixd-testdata.workspace = true
+radix-engine-interface.workspace = true
+dhat.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

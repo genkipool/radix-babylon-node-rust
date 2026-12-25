@@ -1,0 +1,32 @@
+[package]
+name = "radixd-ledger-types"
+description = "The on-ledger receipt and the transaction identifiers as the node stores them (SBOR), and the hashes consensus agrees on."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# The Radix engine crates come at the node's own revision (workspace Cargo.toml), so every type encodes
+# byte for byte as the node's does.
+[dependencies]
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+hex.workspace = true
+sbor.workspace = true
+radix-common = { workspace = true, features = ["secp256k1_sign_and_validate"] }
+radix-engine-interface.workspace = true
+radix-transactions.workspace = true
+
+[features]
+# Test helpers other crates' tests use; never on in a build.
+test-support = []
+
+[dev-dependencies]
+radixd-testdata.workspace = true
+base64.workspace = true
+radixd-ledger-source.workspace = true
+
+[lints]
+workspace = true

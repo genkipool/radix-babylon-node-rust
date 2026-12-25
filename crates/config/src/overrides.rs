@@ -73,7 +73,11 @@ pub(crate) fn apply_env(
                 name: name.to_owned(),
             });
         }
-        if !set_path(table, &path, parse_value(raw)) {
+        if !set_path(
+            table,
+            &path,
+            literal_or_text(raw, |t| toml::Value::String(t.to_owned())),
+        ) {
             return Err(ConfigError::OverrideHitsValue {
                 name: name.to_owned(),
             });
@@ -83,14 +87,12 @@ pub(crate) fn apply_env(
     Ok(())
 }
 
-/// A TOML literal when the text is one (`true`, `3`, `["s3"]`), otherwise the text as a string,
-/// so `RADIXD_NETWORK=stokenet` needs no quotes.
-fn parse_value(raw: &str) -> toml::Value {
-    format!("v = {raw}")
-        .parse::<toml::Table>()
-        .ok()
-        .and_then(|mut t| t.remove("v"))
-        .unwrap_or_else(|| toml::Value::String(raw.to_owned()))
+/// A TOML literal when the whole text is one (`true`, `3`, `["s3"]`), otherwise the text as a
+/// string, so `RADIXD_NETWORK=stokenet` needs no quotes. The one rule for overrides and
+/// `config set`, over either TOML value type. Text with a comment or a second line is text, never
+/// a literal with its tail dropped.
+pub(crate) fn literal_or_text<V: std::str::FromStr>(raw: &str, text: impl FnOnce(&str) -> V) -> V {
+    raw.trim().parse().unwrap_or_else(|_| text(raw))
 }
 
 /// Sets `path` in `table`, creating sections. False when a section on the way is a value in the

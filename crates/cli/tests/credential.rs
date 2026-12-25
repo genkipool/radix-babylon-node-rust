@@ -6,10 +6,11 @@
 )]
 
 use std::io::Read as _;
-use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
+
+mod common;
 
 /// A dist whose `bin/core` records the password it was given, and a configuration that takes it
 /// from a credential.
@@ -19,18 +20,14 @@ fn setup(dir: &Path, env_file: &str) {
 
 /// [`setup`] with more `[java]` lines.
 fn setup_with(dir: &Path, env_file: &str, java: &str) {
-    std::fs::create_dir_all(dir.join("dist/bin")).unwrap();
-    let core = dir.join("dist/bin/core");
-    std::fs::write(
-        &core,
-        format!(
-            "#!/bin/sh\necho \"[$RADIX_NODE_KEYSTORE_PASSWORD][$RADIX_NODE_KEYSTORE_PASSWORD_FILE]\" >> {}\n\
-             exec sleep 30\n",
+    common::fake_core(
+        &dir.join("dist"),
+        &format!(
+            "echo \"[$RADIX_NODE_KEYSTORE_PASSWORD][$RADIX_NODE_KEYSTORE_PASSWORD_FILE]\" >> {}\n\
+             exec sleep 30",
             dir.join("got").display()
         ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&core, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
     std::fs::write(dir.join("environment"), env_file).unwrap();
     std::fs::write(
         dir.join("radixd.toml"),
@@ -50,9 +47,8 @@ fn setup_with(dir: &Path, env_file: &str, java: &str) {
 /// Runs radixd with `credentials` as systemd's credentials directory; stops it once the node
 /// started. Returns the exit code, what radixd said and what the node got.
 fn run(dir: &Path, credentials: Option<&Path>) -> (i32, String, String) {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_radixd"));
+    let mut cmd = common::radixd();
     cmd.args(["run", dir.join("radixd.toml").to_str().unwrap()])
-        .env("LANG", "C")
         .env_remove("RADIX_NODE_KEYSTORE_PASSWORD")
         .env_remove("CREDENTIALS_DIRECTORY")
         .stderr(Stdio::piped());

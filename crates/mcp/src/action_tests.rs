@@ -1,53 +1,11 @@
 //! The operation tools: what reaches the service, and what does not.
 
-use std::cell::RefCell;
-
 use serde_json::{Value, json};
 
 use super::*;
+use crate::test_support::FakeTools;
 
-#[derive(Default)]
-struct Recorder {
-    asked: RefCell<Vec<Operation>>,
-}
-
-impl Tools for Recorder {
-    fn config_writable(&self) -> bool {
-        true
-    }
-    fn status(&self) -> Result<Value, String> {
-        Ok(json!({}))
-    }
-    fn config(&self) -> Result<Value, String> {
-        Ok(json!({}))
-    }
-    fn storage(&self) -> Result<Value, String> {
-        Ok(json!({}))
-    }
-    fn doctor(&self) -> Result<Value, String> {
-        Ok(json!({ "worst": "warning" }))
-    }
-    fn sync(&self) -> Result<Value, String> {
-        Ok(json!({ "versions_behind": 0 }))
-    }
-    fn peers(&self) -> Result<Value, String> {
-        Ok(json!({ "peers": 3 }))
-    }
-    fn metrics(&self, prefix: &str) -> Result<Value, String> {
-        Ok(json!({ "prefix": prefix }))
-    }
-    fn act(&self, op: &Operation) -> Result<Value, String> {
-        self.asked.borrow_mut().push(op.clone());
-        match op {
-            Operation::ConfigSet { key, .. } if key == "public_http" => {
-                Err("refused: not-root".to_owned())
-            }
-            _ => Ok(json!({ "done": "yes" })),
-        }
-    }
-}
-
-fn call(tools: &Recorder, name: &str, args: &Value) -> Value {
+fn call(tools: &FakeTools, name: &str, args: &Value) -> Value {
     let line = json!({
         "jsonrpc": "2.0", "id": 9, "method": "tools/call",
         "params": { "name": name, "arguments": args },
@@ -57,7 +15,7 @@ fn call(tools: &Recorder, name: &str, args: &Value) -> Value {
 
 #[test]
 fn each_action_tool_asks_the_service_once() {
-    let r = Recorder::default();
+    let r = FakeTools::recording();
     for name in ["node_restart", "node_stop", "node_start"] {
         let answer = call(&r, name, &json!({}));
         assert_eq!(answer["result"]["isError"], false, "{name}");
@@ -67,9 +25,12 @@ fn each_action_tool_asks_the_service_once() {
         "config_set",
         &json!({ "key": "metrics.enabled", "value": "false" }),
     );
-    assert_eq!(answer["result"]["structuredContent"]["done"], "yes");
     assert_eq!(
-        *r.asked.borrow(),
+        answer["result"]["structuredContent"]["done"],
+        r#"ConfigSet { key: "metrics.enabled", value: "false" }"#
+    );
+    assert_eq!(
+        r.asked(),
         [
             Operation::Restart,
             Operation::Stop,
@@ -86,7 +47,7 @@ fn each_action_tool_asks_the_service_once() {
 
 #[test]
 fn a_refusal_from_the_service_is_a_tool_error() {
-    let r = Recorder::default();
+    let r = FakeTools::recording();
     let answer = call(
         &r,
         "config_set",
@@ -98,7 +59,7 @@ fn a_refusal_from_the_service_is_a_tool_error() {
 
 #[test]
 fn malformed_arguments_never_reach_the_service() {
-    let r = Recorder::default();
+    let r = FakeTools::recording();
     let long = "x".repeat(MAX_ARGUMENT_BYTES + 1);
     for args in [
         json!({ "key": "metrics.enabled" }),
@@ -116,12 +77,25 @@ fn malformed_arguments_never_reach_the_service() {
         let answer = call(&r, name, &json!({ "x": 1 }));
         assert_eq!(answer["result"]["isError"], true, "{name}");
     }
-    assert!(r.asked.borrow().is_empty());
+    assert_eq!(r.asked(), []);
+}
+
+#[test]
+fn only_a_recording_fake_keeps_what_it_was_asked() {
+    let (kept, not_kept) = (FakeTools::recording(), FakeTools::running());
+    for tools in [&kept, &not_kept] {
+        assert_eq!(
+            call(tools, "node_stop", &json!({}))["result"]["isError"],
+            false
+        );
+    }
+    assert_eq!(kept.asked(), [Operation::Stop]);
+    assert_eq!(not_kept.asked(), []);
 }
 
 #[test]
 fn the_read_tools_reach_the_node_and_metrics_takes_only_a_prefix() {
-    let r = Recorder::default();
+    let r = FakeTools::recording();
     let got = |name: &str, args: &Value| call(&r, name, args)["result"].clone();
     assert_eq!(
         got("sync_status", &json!({}))["structuredContent"]["versions_behind"],
@@ -153,7 +127,7 @@ fn the_read_tools_reach_the_node_and_metrics_takes_only_a_prefix() {
 
 #[test]
 fn a_service_that_can_write_its_file_is_offered_config_set() {
-    let tools = Recorder::default();
+    let tools = FakeTools::recording();
     assert!(tools.config_writable());
     let list = handle(r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#, &tools).unwrap();
     assert!(list.contains("\"config_set\""), "{list}");

@@ -8,10 +8,16 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
-serde_json = "1.0.156"
+serde_json.workspace = true
+
+[features]
+# The shared fake `Tools` for this crate's integration tests; never on in a build.
+test-support = []
 
 [dev-dependencies]
-dhat = "0.3.3"
+radixd-mcp = { path = ".", features = ["test-support"] }
+radixd-testdata.workspace = true
+dhat.workspace = true
 
 [lints]
 workspace = true

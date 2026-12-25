@@ -1,0 +1,43 @@
+# Mainnet Gateway answers
+
+What the official Babylon Gateway (C#, 1.10.7) on mainnet answered, kept for the conformance
+tests of `radixd-api-compat` to compare with. They are read when a test runs, never compiled into
+a crate (`scripts/qa/anti-stubs.sh`).
+
+- `request-answers.jsonl`: odd request bodies on every route (999; the 60 after the first 735,
+  typed lists and values and text after the end, 2026-12-15; the last 48, `key_json` bodies that
+  end inside the loaded value, odd `kind` tokens and comments, 2026-12-16) and the errors the
+  Gateway listed (in its order), or null where it read the body.
+- `key-json-found.jsonl`: real keys of each kind given as programmatic JSON and as variants of
+  it, and what the Gateway found for each.
+- `package-blueprints.jsonl.zst`, `package-codes.jsonl.zst`: `/state/package/page/blueprints` and
+  `/state/package/page/codes` for every package genesis publishes, at version 9, and pages of the
+  resource package (request, status, answer without its trace id).
+- `pool-states.json`: the `state` of one `OneResourcePool`, one `TwoResourcePool` and one
+  `MultiResourcePool` in `/state/entity/details` (2026-12-15).
+- `entity-details-genesis.jsonl.zst`: `/state/entity/details` at version 9 (end of genesis) for 47
+  global entities genesis creates (2026-12-15) and 44 internal ones (42 vaults, 2 key-value
+  stores; 2026-12-16), every opt-in on, at both aggregation levels (request, status, answer
+  without its trace id).
+- `vault-details.jsonl.zst`: the current `/state/entity/details` (aggregation `Vault`, ids
+  included) of 228 non-fungible vaults and 42 fungible ones (2026-12-16).
+- `component-royalty-configs.jsonl.zst`: the `royalty_config` (method rules, in the Gateway's
+  order) of 12 components with method royalties in the `/state/entity/details` answers recorded
+  on 5 December 2026 on mainnet and Stokenet; for the one whose rules were rewritten after
+  instantiation, every write its receipts made (`/stream/transactions`, 2026-12-16).
+- `metadata-values.jsonl.zst`: up to three distinct metadata item values of each of the 32
+  types (`raw_hex`, `programmatic_json`, `typed`) from the metadata pages recorded on 5 December
+  2026 on mainnet and, for the types mainnet pages did not show, on Stokenet (`network` says
+  which).
+- `sbor-roundtrip.jsonl.zst`: 317 real SBOR values (keys and values of key-value stores,
+  non-fungible data) with the `programmatic_json` and `raw_hex` the Gateway wrote for each
+  (2026-12-15).
+- `address-edges.jsonl.zst`: addresses the request validation lets through but that name no
+  entity (HRP of another kind or of none, mismatched entity byte, upper case, 29 or 31 bytes)
+  on every route with an address, and the Gateway's answer to each (2026-12-15).
+- `non-fungible-vault-pages.jsonl.zst`: every `/state/entity/page/non-fungible-vaults` (228) and
+  `/state/entity/page/non-fungible-vault/ids` (228) answer recorded on 5 December 2026 that fits
+  one page (route, request, answer).
+- `proposer-timestamps.txt.zst`: every distinct `proposer_round_timestamp` in the answers
+  recorded from the Gateway on 5–7 December 2026 (1 206, with 0 to 3 digits of fraction), as
+  it wrote them.

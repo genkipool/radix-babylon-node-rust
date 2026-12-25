@@ -2,6 +2,14 @@
 
 use serde::{Deserialize, Serialize};
 
+mod defaults;
+
+pub use defaults::{
+    DEFAULT_ADMIN_SOCKET, DEFAULT_AUDIT_LOG, DEFAULT_HEALTH_URL, DEFAULT_INDEX_API_BIND,
+    DEFAULT_INDEX_DIR, DEFAULT_METRICS_BIND, DEFAULT_STOP_GRACE_SECONDS,
+    MAX_INDEX_API_READ_THREADS, default_index_api_read_threads,
+};
+
 /// Which Radix network the node joins.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -24,6 +32,41 @@ impl Network {
             Self::Localnet => "localnet",
         }
     }
+
+    /// Every network, in the order the configuration documents them.
+    pub const ALL: [Self; 3] = [Self::Mainnet, Self::Stokenet, Self::Localnet];
+
+    /// Its `network.id`, as the node's own `.config` and the engine write it.
+    #[must_use]
+    pub const fn id(self) -> u8 {
+        match self {
+            Self::Mainnet => 1,
+            Self::Stokenet => 2,
+            Self::Localnet => 240,
+        }
+    }
+
+    /// The network whose `network.id` this is, if radixd knows it.
+    #[must_use]
+    pub fn from_id(id: u32) -> Option<Self> {
+        Self::ALL.into_iter().find(|n| u32::from(n.id()) == id)
+    }
+}
+
+/// A network or node type name radixd does not know.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UnknownName;
+
+impl std::str::FromStr for Network {
+    type Err = UnknownName;
+
+    /// The network a configuration file names (`mainnet`, `stokenet`, `localnet`).
+    fn from_str(name: &str) -> Result<Self, UnknownName> {
+        Self::ALL
+            .into_iter()
+            .find(|n| n.name() == name)
+            .ok_or(UnknownName)
+    }
 }
 
 /// The two node types.
@@ -36,6 +79,29 @@ pub enum NodeType {
     Full,
 }
 
+impl NodeType {
+    /// Its name, as the configuration file writes it.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Validator => "validator",
+            Self::Full => "full",
+        }
+    }
+}
+
+impl std::str::FromStr for NodeType {
+    type Err = UnknownName;
+
+    /// The node type a configuration file names (`full`, `validator`).
+    fn from_str(name: &str) -> Result<Self, UnknownName> {
+        [Self::Full, Self::Validator]
+            .into_iter()
+            .find(|t| t.name() == name)
+            .ok_or(UnknownName)
+    }
+}
+
 /// Who the node's iroh endpoint answers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -46,6 +112,18 @@ pub enum ServeMode {
     Private,
     /// Anyone, with the public per-client limits ("Servir a otros").
     Public,
+}
+
+/// How `radixd run` fills an empty index before following the node.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum IndexStart {
+    /// From the node's own database at its current version, then the tip (measured on mainnet:
+    /// 1 h 41 min, 2.2 GiB peak).
+    Seed,
+    /// Every transaction from genesis through the Core API (measured: about 2000 versions/s,
+    /// days on mainnet); needs a node that kept its whole history.
+    Genesis,
 }
 
 /// Where the Archive option uploads history and snapshots.
@@ -64,11 +142,25 @@ pub enum Destination {
 }
 
 /// `[index]`: the node's own indices and API.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct IndexSection {
     /// Unset means the node type's default (on for `full`, off for `validator`).
     pub enabled: Option<bool>,
+    /// Where the indices live. Unset means [`DEFAULT_INDEX_DIR`].
+    pub dir: Option<String>,
+    /// Where the Gateway-compatible API listens, `IP:port` on this machine only (`public_http`
+    /// is what opens it to others). Unset means [`DEFAULT_INDEX_API_BIND`].
+    pub api_bind: Option<String>,
+    /// `Host` names the API answers besides this machine's own (against DNS rebinding);
+    /// `"*"` answers any. Unset means none.
+    pub api_hosts: Option<Vec<String>>,
+    /// Threads the API reads the index on at most (1 to [`MAX_INDEX_API_READ_THREADS`]); more
+    /// requests wait their turn, so the API cannot take the node's CPU. Unset means
+    /// [`default_index_api_read_threads`], half of this machine's cores.
+    pub api_read_threads: Option<u16>,
+    /// How an empty index is filled. Unset means [`IndexStart::Seed`].
+    pub start: Option<IndexStart>,
 }
 
 /// `[iroh.relay]`: the operator's own iroh relay.
@@ -167,22 +259,10 @@ pub struct MetricsSection {
     /// `IP:port` it listens on. Only a loopback address is accepted until the endpoint can ask
     /// for a token.
     pub bind: Option<String>,
+    /// `Host` names the endpoint answers besides this machine's own (against DNS rebinding);
+    /// `"*"` answers any. Unset means none.
+    pub hosts: Option<Vec<String>>,
 }
-
-/// Default metrics address: this machine only, next to the node's own ports (3333 to 3336).
-pub const DEFAULT_METRICS_BIND: &str = "127.0.0.1:3338";
-
-/// Default administration socket.
-pub const DEFAULT_ADMIN_SOCKET: &str = "/run/radixd/admin.sock";
-
-/// Default audit record: in the unit's `StateDirectory`, which survives reboots.
-pub const DEFAULT_AUDIT_LOG: &str = "/var/lib/radixd/admin-audit.jsonl";
-
-/// Default System API health URL of a node on this machine: the node's own default System API
-/// address and port (`RadixNodeModule.java:119,125` at v1.4.0.0; 3336 is the Engine State API).
-pub const DEFAULT_HEALTH_URL: &str = "http://127.0.0.1:3334/system/health";
-/// Default stop grace.
-pub const DEFAULT_STOP_GRACE_SECONDS: u32 = 60;
 
 /// The whole file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -194,8 +274,8 @@ pub struct Config {
     pub network: Network,
     /// Which node type.
     pub node_type: NodeType,
-    /// The Gateway-compatible HTTPS port: a separate question from serving over iroh, off unless
-    /// chosen (the one exception to "no API port open by default", O9).
+    /// Opens the Gateway-compatible API to the network (no effect yet: it stays on loopback). A
+    /// separate question from serving over iroh, off unless chosen (O9).
     #[serde(default)]
     pub public_http: bool,
     /// `[index]`.
@@ -221,134 +301,9 @@ pub struct Config {
     pub metrics: MetricsSection,
 }
 
-impl Config {
-    /// Whether the node keeps its own indices, after the node type's default.
-    #[must_use]
-    pub fn index_enabled(&self) -> bool {
-        self.index
-            .enabled
-            .unwrap_or(matches!(self.node_type, NodeType::Full))
-    }
-
-    /// Who the iroh endpoint answers, after the default.
-    #[must_use]
-    pub fn serve_mode(&self) -> ServeMode {
-        self.iroh.serve.unwrap_or(ServeMode::Private)
-    }
-
-    /// Whether automatic snapshots are taken, after the default.
-    #[must_use]
-    pub fn snapshots_enabled(&self) -> bool {
-        self.snapshots.enabled.unwrap_or(self.archive.enabled)
-    }
-
-    /// The Java node's health URL, after the default.
-    #[must_use]
-    pub fn health_url(&self) -> &str {
-        self.java
-            .health_url
-            .as_deref()
-            .unwrap_or(DEFAULT_HEALTH_URL)
-    }
-
-    /// The administration socket, after the default.
-    #[must_use]
-    pub fn admin_socket(&self) -> &str {
-        self.admin.socket.as_deref().unwrap_or(DEFAULT_ADMIN_SOCKET)
-    }
-
-    /// The audit record of administration actions, after the default.
-    #[must_use]
-    pub fn audit_log(&self) -> &str {
-        self.admin.audit_log.as_deref().unwrap_or(DEFAULT_AUDIT_LOG)
-    }
-
-    /// Whether the metrics endpoint is served, after the default.
-    #[must_use]
-    pub fn metrics_enabled(&self) -> bool {
-        self.metrics.enabled.unwrap_or(true)
-    }
-
-    /// The metrics endpoint's address, after the default.
-    #[must_use]
-    pub fn metrics_bind(&self) -> &str {
-        self.metrics.bind.as_deref().unwrap_or(DEFAULT_METRICS_BIND)
-    }
-
-    /// The Java node's stop grace, after the default.
-    #[must_use]
-    pub fn stop_grace_seconds(&self) -> u32 {
-        self.java
-            .stop_grace_seconds
-            .unwrap_or(DEFAULT_STOP_GRACE_SECONDS)
-    }
-
-    /// The same configuration with every default written out, so every key has a value.
-    #[must_use]
-    pub fn resolved(&self) -> Self {
-        let mut out = self.clone();
-        out.index.enabled = Some(self.index_enabled());
-        out.iroh.serve = Some(self.serve_mode());
-        out.snapshots.enabled = Some(self.snapshots_enabled());
-        out.java.health_url = Some(self.health_url().to_owned());
-        out.java.stop_grace_seconds = Some(self.stop_grace_seconds());
-        out.admin.socket = Some(self.admin_socket().to_owned());
-        out.admin.audit_log = Some(self.audit_log().to_owned());
-        out.metrics.enabled = Some(self.metrics_enabled());
-        out.metrics.bind = Some(self.metrics_bind().to_owned());
-        out
-    }
-
-    /// A configuration with every key present. Written as a struct literal without `..`, so a new
-    /// field does not compile until it is given a value here; a test refuses an `Option` left at
-    /// `None`, which would drop its key.
-    pub(crate) fn every_key() -> Self {
-        Self {
-            schema_version: crate::SCHEMA_VERSION,
-            network: Network::Localnet,
-            node_type: NodeType::Full,
-            public_http: false,
-            index: IndexSection {
-                enabled: Some(true),
-            },
-            iroh: IrohSection {
-                serve: Some(ServeMode::Off),
-                relay: RelaySection { enabled: false },
-            },
-            archive: ArchiveSection {
-                enabled: false,
-                destinations: vec![Destination::Local],
-            },
-            snapshots: SnapshotsSection {
-                enabled: Some(false),
-            },
-            java: JavaSection {
-                dist_dir: Some(String::new()),
-                config_file: Some(String::new()),
-                environment_file: Some(String::new()),
-                health_url: Some(String::new()),
-                stop_grace_seconds: Some(0),
-                class_data_archive: Some(String::new()),
-                working_dir: Some(String::new()),
-                keystore_password_credential: Some(String::new()),
-                keystore_password_file: Some(false),
-                keystore_password_prompt: Some(false),
-            },
-            admin: AdminSection {
-                socket: Some(String::new()),
-                audit_log: Some(String::new()),
-            },
-            metrics: MetricsSection {
-                enabled: Some(true),
-                bind: Some(String::new()),
-            },
-        }
-    }
-}
-
 #[cfg(test)]
-mod network_name_tests {
-    use super::Network;
+mod name_tests {
+    use super::{Network, NodeType, UnknownName};
 
     #[test]
     fn a_network_s_name_is_how_the_file_writes_it() {
@@ -359,6 +314,25 @@ mod network_name_tests {
         ] {
             assert_eq!(n.name(), name);
             assert_eq!(toml::Value::try_from(n).unwrap().as_str(), Some(name));
+            assert_eq!(name.parse(), Ok(n));
+            assert_eq!(Network::from_id(u32::from(n.id())), Some(n));
         }
+        assert_eq!(Network::ALL.map(Network::id), [1, 2, 240]);
+        for unknown in [0, 3, 239, 241, 496] {
+            assert_eq!(Network::from_id(unknown), None, "{unknown}");
+        }
+        assert_eq!("Mainnet".parse::<Network>(), Err(UnknownName));
+        assert_eq!("".parse::<Network>(), Err(UnknownName));
+    }
+
+    #[test]
+    fn a_node_type_s_name_is_how_the_file_writes_it() {
+        for (t, name) in [(NodeType::Full, "full"), (NodeType::Validator, "validator")] {
+            assert_eq!(t.name(), name);
+            assert_eq!(toml::Value::try_from(t).unwrap().as_str(), Some(name));
+            assert_eq!(name.parse(), Ok(t));
+        }
+        assert_eq!("archive".parse::<NodeType>(), Err(UnknownName));
+        assert_eq!("Full".parse::<NodeType>(), Err(UnknownName));
     }
 }

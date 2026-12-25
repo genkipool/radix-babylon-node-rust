@@ -3,15 +3,14 @@
 use std::path::Path;
 use std::time::Duration;
 
+use radix_babylon_node_rust::export_args::ExportRun;
 use radix_babylon_node_rust::{Outcome, exit};
 use radixd_history_export::{
-    LedgerPages, Manifest, Page, PageError, SegmentOutcome, export_segment,
+    LedgerPages, Manifest, Page, PageError, SegmentOutcome, export_segment, parse_page, request,
 };
 use radixd_i18n::{Arg, Catalog};
-
-const PAGE_LIMIT: u32 = 1000;
-/// Genesis transactions are large: a page may carry hundreds of megabytes of hex.
-const MAX_PAGE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+use radixd_ledger_source::{MAX_LIMIT, MAX_PAGE_BYTES};
+use radixd_stream_client::PostError;
 
 struct HttpPages {
     retries: u32,
@@ -22,35 +21,19 @@ struct HttpPages {
 
 impl LedgerPages for HttpPages {
     fn page(&self, from: u64, limit: u32) -> Result<Page, PageError> {
-        let body = format!(
-            r#"{{"network":"{}","from_state_version":{from},"limit":{limit}}}"#,
-            self.network
-        );
-        let mut wait = Duration::from_secs(1);
-        let mut last = String::new();
-        for _ in 0..self.retries.max(1) {
-            match self
-                .agent
-                .post(&self.url)
-                .header("Content-Type", "application/json")
-                .send(&body)
-            {
-                Ok(mut response) => {
-                    let text = response
-                        .body_mut()
-                        .with_config()
-                        .limit(MAX_PAGE_BYTES)
-                        .read_to_string();
-                    return text
-                        .map_err(|e| PageError::Http(e.to_string()))
-                        .and_then(|t| Page::parse(&t));
-                }
-                Err(e) => last = e.to_string(),
-            }
-            std::thread::sleep(wait);
-            wait = (wait * 2).min(Duration::from_secs(30));
-        }
-        Err(PageError::Http(last))
+        let body = request(&self.network, from, limit).map_err(PageError::BadRequest)?;
+        let post = radixd_stream_client::Post {
+            agent: &self.agent,
+            url: &self.url,
+            attempts: self.retries,
+            max_bytes: MAX_PAGE_BYTES,
+            keep_going: &|| true,
+        };
+        let bytes = post.send(&body).map_err(|e| match e {
+            PostError::Pruned => PageError::Pruned { from },
+            PostError::Failed(why) => PageError::Http(why),
+        })?;
+        parse_page(&bytes, from, limit, MAX_PAGE_BYTES).map_err(PageError::Refused)
     }
 }
 
@@ -61,52 +44,30 @@ pub(crate) fn http_pages(core_api: &str, network: &str, retries: u32) -> impl Le
             .timeout_global(Some(Duration::from_secs(120)))
             .build()
             .into(),
-        url: format!(
-            "{}/core/stream/ledger-transactions",
-            core_api.trim_end_matches('/')
-        ),
+        url: radixd_stream_client::stream_url(core_api),
         network: network.to_owned(),
     }
 }
 
-pub(crate) struct ExportArgs<'a> {
-    pub core_api: &'a str,
-    pub network: &'a str,
-    pub out: &'a str,
-    pub max_segments: u64,
-    pub retries: u32,
-}
-
-pub(crate) fn run(args: &ExportArgs<'_>, catalog: &Catalog) -> Outcome {
-    let dir = Path::new(args.out);
+pub(crate) fn run(args: &ExportRun, catalog: &Catalog) -> Outcome {
+    let dir = Path::new(&args.out);
     let manifest_path = dir.join("manifest.json");
     let mut manifest = match std::fs::read_to_string(&manifest_path) {
         Ok(text) => match Manifest::parse(&text) {
             Ok(m) if m.network == args.network => m,
-            _ => return fail(catalog, "export-bad-manifest", args.out),
+            _ => return fail(catalog, "export-bad-manifest", &args.out),
         },
-        Err(_) => Manifest::new(args.network),
+        Err(_) => Manifest::new(&args.network),
     };
     if std::fs::create_dir_all(dir).is_err() {
-        return fail(catalog, "export-cannot-write", args.out);
+        return fail(catalog, "export-cannot-write", &args.out);
     }
-    let pages = HttpPages {
-        retries: args.retries,
-        agent: ureq::Agent::config_builder()
-            .timeout_global(Some(Duration::from_secs(120)))
-            .build()
-            .into(),
-        url: format!(
-            "{}/core/stream/ledger-transactions",
-            args.core_api.trim_end_matches('/')
-        ),
-        network: args.network.to_owned(),
-    };
+    let pages = http_pages(&args.core_api, &args.network, args.retries);
     let mut written = 0;
     while written < args.max_segments {
         let index = manifest.next_index();
         let started = std::time::Instant::now();
-        match export_segment(&pages, dir, args.network, index, PAGE_LIMIT) {
+        match export_segment(&pages, dir, &args.network, index, MAX_LIMIT) {
             Ok(SegmentOutcome::Written(entry)) => {
                 let line = catalog.text(
                     "export-segment",
@@ -121,28 +82,22 @@ pub(crate) fn run(args: &ExportArgs<'_>, catalog: &Catalog) -> Outcome {
                 if manifest.push(entry).is_err()
                     || write_manifest(&manifest_path, &manifest).is_err()
                 {
-                    return fail(catalog, "export-cannot-write", args.out);
+                    return fail(catalog, "export-cannot-write", &args.out);
                 }
                 written += 1;
             }
             Ok(SegmentOutcome::NotYetComplete) => break,
             Err(e) => {
                 eprintln!("{e:?}");
-                return fail(catalog, "export-failed", args.out);
+                return fail(catalog, "export-failed", &args.out);
             }
         }
     }
-    Outcome {
-        code: exit::OK,
-        stdout: format!(
-            "{}\n",
-            catalog.text(
-                "export-done",
-                &[("segments", Arg::Count(manifest.next_index()))]
-            )
-        ),
-        stderr: String::new(),
-    }
+    let segments = [("segments", Arg::Count(manifest.next_index()))];
+    Outcome::out(
+        exit::OK,
+        format!("{}\n", catalog.text("export-done", &segments)),
+    )
 }
 
 fn write_manifest(path: &Path, manifest: &Manifest) -> std::io::Result<()> {
@@ -150,11 +105,7 @@ fn write_manifest(path: &Path, manifest: &Manifest) -> std::io::Result<()> {
 }
 
 fn fail(catalog: &Catalog, id: &str, dir: &str) -> Outcome {
-    Outcome {
-        code: exit::CRITICAL,
-        stdout: String::new(),
-        stderr: format!("{}\n", catalog.text(id, &[("dir", Arg::Text(dir))])),
-    }
+    Outcome::refused(exit::CRITICAL, catalog, id, &[("dir", Arg::Text(dir))])
 }
 
 /// Where and for which network `export verify` may give the node permission to prune.
@@ -227,22 +178,15 @@ pub(crate) fn verify_export(
         ));
         stdout.push('\n');
     }
-    Outcome {
-        code: if findings.is_empty() {
-            exit::OK
-        } else {
-            exit::CRITICAL
-        },
-        stdout,
-        stderr: String::new(),
-    }
+    let code = if findings.is_empty() {
+        exit::OK
+    } else {
+        exit::CRITICAL
+    };
+    Outcome::out(code, stdout)
 }
 
 fn refuse_allow(catalog: &Catalog, id: &str, args: &[(&str, &str)]) -> Outcome {
     let args: Vec<(&str, Arg<'_>)> = args.iter().map(|(k, v)| (*k, Arg::Text(v))).collect();
-    Outcome {
-        code: exit::CRITICAL,
-        stdout: String::new(),
-        stderr: format!("{}\n", catalog.text(id, &args)),
-    }
+    Outcome::refused(exit::CRITICAL, catalog, id, &args)
 }

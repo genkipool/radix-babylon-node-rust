@@ -6,7 +6,7 @@ use std::ffi::OsString;
 use radixd_i18n::{Arg, Catalog};
 
 use crate::init_dist::release;
-use crate::system_url::system_route;
+use crate::system_url::{running_version, system_route};
 use crate::{Host, Outcome, exit, line, load_config};
 
 const LATEST_URL: &str = "https://api.github.com/repos/radixdlt/babylon-node/releases/latest";
@@ -15,13 +15,6 @@ const LATEST_URL: &str = "https://api.github.com/repos/radixdlt/babylon-node/rel
 pub(crate) fn version_numbers(version: &str) -> Option<Vec<u32>> {
     let base = version.strip_prefix('v')?.split('-').next()?;
     base.split('.').map(|p| p.parse().ok()).collect()
-}
-
-/// The version the running node reports, from `/system/version`.
-pub(crate) fn running_version(health_url: &str, host: &dyn Host) -> Option<String> {
-    let body = host.get(&system_route(health_url, "version"))?;
-    let v: serde_json::Value = serde_json::from_str(&body).ok()?;
-    v.get("version")?.as_str().map(str::to_owned)
 }
 
 /// The latest non-prerelease official release and its date, as GitHub lists it.

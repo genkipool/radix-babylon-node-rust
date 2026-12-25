@@ -57,22 +57,19 @@ fn listen_addresses_are_ips_with_a_port() {
     assert_eq!(l("::", 5).address(), "[::]:5");
     assert_eq!(l("127.0.0.1", 5).address(), "127.0.0.1:5");
     assert!(l("localhost", 1).is_local() && l("::1", 1).is_local() && l("127.0.0.9", 1).is_local());
+    assert!(l("[::1]", 1).is_local());
     assert!(!l("0.0.0.0", 1).is_local() && !l("::", 1).is_local() && !l("192.0.2.1", 1).is_local());
 }
 
 #[test]
 fn a_node_api_left_unset_listens_on_the_node_s_defaults() {
+    let at = |text: &str, api| read_properties(text).listen(api).unwrap().address();
+    assert_eq!(at("api.system.bind_address=\n", "system"), "127.0.0.1:3334");
     assert_eq!(
-        node_listen("api.system.bind_address=\n", "system", 3334).address(),
-        "127.0.0.1:3334"
-    );
-    assert_eq!(
-        node_listen(
+        at(
             "api.prometheus.bind_address=::\napi.prometheus.port=x\n",
-            "prometheus",
-            3335
-        )
-        .address(),
+            "prometheus"
+        ),
         "[::]:3335"
     );
 }
@@ -194,6 +191,9 @@ fn opening_a_node_api_needs_yes_and_says_what_it_exposes() {
     assert_eq!(out.code, exit::USAGE);
     assert!(out.stderr.contains(&text("api-exposes-core", &[])));
     assert_eq!(h.get("/n.config"), NODE);
+    let twice = set(&h, &["--yes", "--yes", "core", "0.0.0.0"]);
+    assert_eq!(twice.code, exit::USAGE);
+    assert_eq!(h.get("/n.config"), NODE);
     let out = set(&h, &["--yes", "core", "0.0.0.0"]);
     assert_eq!(out.code, exit::WARNING, "{}", out.stderr);
     assert!(out.stdout.contains("will listen on 0.0.0.0:3333"));
@@ -250,11 +250,37 @@ fn the_metrics_move_on_this_machine() {
 }
 
 #[test]
+fn metrics_moved_without_a_port_keep_their_own_port() {
+    let toml = format!("{TOML}[metrics]\nbind = \"127.0.0.1:9338\"\n");
+    let h = host(&toml, NODE);
+    let out = set(&h, &["metrics", "[::1]"]);
+    assert_eq!(out.code, exit::OK, "{}", out.stderr);
+    assert!(
+        h.get("/r.toml").contains("bind = \"[::1]:9338\""),
+        "{}",
+        h.get("/r.toml")
+    );
+}
+
+#[test]
 fn a_failed_write_is_reported() {
     let mut h = host(TOML, NODE);
     h.fail_writes = true;
     assert_eq!(set(&h, &["core", "127.0.0.1:4333"]).code, exit::CRITICAL);
     assert_eq!(set(&h, &["metrics", "127.0.0.1:4338"]).code, exit::CRITICAL);
+}
+
+#[test]
+fn a_section_written_inline_is_refused_and_left_as_it_was() {
+    // `[metrics]` written as an inline table is valid TOML that radixd reads, but a key cannot be
+    // added to it without rewriting the operator's line: the change is refused, nothing written.
+    let toml = TOML.replace("[java]", "metrics = { bind = \"127.0.0.1:9338\" }\n[java]");
+    let h = host(&toml, NODE);
+    let out = set(&h, &["metrics", "127.0.0.1:4338"]);
+    assert_eq!(out.code, exit::CRITICAL, "{}", out.stdout);
+    let refused = text("api-config-refused", &[("path", Arg::Text("/r.toml"))]);
+    assert!(out.stderr.contains(&refused), "{}", out.stderr);
+    assert_eq!(h.get("/r.toml"), toml);
 }
 
 #[test]

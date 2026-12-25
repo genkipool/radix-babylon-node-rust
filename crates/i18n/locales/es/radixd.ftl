@@ -25,6 +25,9 @@ usage =
       ledger snapshot create <carpeta> --yes [fichero]  empaqueta la base del nodo con un manifiesto (para el nodo mientras empaqueta)
       ledger snapshot verify <manifiesto>  comprueba un archivo con su manifiesto y que solo lleva la base
       ledger snapshot fetch --from=URL [--sha256=HEX] [--yes] [fichero]  descarga y comprueba un snapshot; con --yes, lo pone en lugar de la base
+      export run --core-api=URL --network=NOMBRE --out=DIR [--max-segments=N] [--retries=N]  escribe la historia del ledger en segmentos Parquet con un manifiesto (sigue donde se paró)
+      export verify --out=DIR [--core-api=URL --network=NOMBRE [--allow-pruning=FICHERO]] [--sample=N]  comprueba los segmentos con el manifiesto, y con el nodo si se pide
+      mcp [fichero]           servidor MCP para agentes por stdin/stdout (estado, doctor, ajustes y acciones del nodo auditadas)
 unknown-command = Orden desconocida: { $command }. Ejecuta «{ $name } help» para ver la lista.
 arg-not-text = Un argumento no es texto válido (UTF-8). No se ha hecho nada.
 env-not-text = La variable de entorno { $name } no es texto válido (UTF-8). Corrígela o quítala.
@@ -35,7 +38,7 @@ read-other = No se pudo leer { $path }.
 config-error-syntax = { $path } no es TOML válido en la línea { $line }, columna { $column }. No se ha cambiado nada; corrige el fichero y vuelve a comprobarlo.
 config-error-unknown-key = { $path } tiene una clave que esta versión no conoce: { $key }. No se ha cambiado nada; revisa cómo está escrita.
 config-error-missing-key = { $path } no fija { $key }, que no tiene valor por defecto. No se ha cambiado nada; añádela al fichero.
-config-error-bad-value = El valor de { $key } ({ $origin }) no es válido. No se ha cambiado nada; los valores aceptados están en el README.
+config-error-bad-value = El valor de { $key } ({ $origin }) no es válido. No se ha cambiado nada; los valores aceptados están en docs/CONFIGURATION.es.md.
 config-error-bad-value-unlocated = { $path } tiene un valor que no es válido. No se ha cambiado nada.
 config-error-unknown-override = La variable de entorno { $name } no corresponde a ningún ajuste. No se ha cambiado nada; corrígela o quítala.
 config-error-override-hits-value = La variable de entorno { $name } entra en un ajuste que el fichero tiene como un valor simple. No se ha cambiado nada.
@@ -50,12 +53,12 @@ config-warnings = { $count ->
 }
 warning-validator-index = Validador con índices: más disco y memoria en la máquina que no debe perder propuestas. Las consultas las atienden los nodos completos.
 warning-validator-serves-public = Validador sirviendo a otros: lecturas, vista previa y sincronización compiten con el consenso. Sírvelo desde un nodo completo.
-warning-validator-public-http = Validador con el puerto HTTPS abierto: un puerto expuesto en la máquina que no debe perder propuestas.
+warning-validator-public-http = Validador con public_http activado (aún sin efecto): cuando actúe abrirá un puerto en la máquina que no debe perder propuestas.
 warning-validator-archive = Validador con la opción Archivo: el historial completo va en un nodo completo.
 warning-validator-relay = Validador con relé: el tráfico del relé compite con el consenso.
 warning-validator-snapshots = Validador haciendo snapshots: trabajo de disco y red que compite con el consenso.
 warning-serve-without-index = Sirviendo a otros sin índices: solo se ofrecen vista previa, protocolo ligero, suscripciones y sincronización.
-warning-http-without-index = Puerto HTTPS abierto sin índices: las rutas compatibles con el Gateway no tienen qué leer.
+warning-http-without-index = public_http activado (aún sin efecto) sin índices: las rutas compatibles con el Gateway no tendrían qué leer.
 warning-destinations-unused = Hay destinos de subida, pero la opción Archivo está desactivada, así que no se sube nada.
 warning-archive-without-destination = Opción Archivo activada sin destino: el historial se queda solo en esta máquina.
 run-no-dist-dir = { $path } no dice dónde está el nodo Java: fija [java] dist_dir.
@@ -66,6 +69,7 @@ run-reason-missing = no existe él o su carpeta de trabajo
 run-reason-permission = el usuario del servicio no puede abrirlo ni su carpeta de trabajo (revisa dueños y permisos de las carpetas que lo contienen)
 run-reason-other = el sistema se negó a ejecutarlo
 run-wal-moved = Se movieron { $count } ficheros del registro de escritura de state_manager/wal a state_manager, donde todas las versiones del nodo los reproducen.
+run-wal-in-use = No se arrancó el nodo Java: otro proceso tiene abierta la base del nodo en { $path }/state_manager (su LOCK está tomado). ¿Usa otro nodo o radixd el mismo .config? Páralo o pon otro db.location.
 run-wal-conflict = No se arrancó el nodo Java: un fichero del registro de escritura está a la vez en { $path }/state_manager/wal y en { $path }/state_manager, y solo tú puedes saber cuál es el actual. Aparta el antiguo; se volverá a intentar.
 run-started = Nodo Java arrancado (proceso { $pid }).
 run-exited = El nodo Java se ha parado. Se reinicia en { $seconds } s (reinicio { $restarts }).
@@ -78,6 +82,8 @@ run-killed = El nodo Java no se paró a tiempo y se ha forzado su cierre.
 run-health = Salud del nodo Java: { $status }.
 run-no-signals = No se pueden vigilar las señales de parada; no se arranca.
 write-permission-denied = No se pudo escribir { $path }: permiso denegado. No se ha cambiado nada.
+write-redirected = { $path } no es un fichero, o en su ruta hay un enlace que no creasteis ni root ni tú: seguirlo podría cambiar otro fichero. No se ha cambiado nada.
+write-changed = { $path } cambió mientras la orden trabajaba: ya no es el fichero que se leyó. No se ha cambiado nada en él. Míralo y repite la orden.
 write-other = No se pudo escribir { $path }. No se ha cambiado nada.
 create-exists = { $path } ya existe: elige otro nombre. No se ha cambiado nada.
 config-set-done = { $path }: { $key } cambiado. El fichero anterior se guarda como { $path }.bak.
@@ -114,6 +120,23 @@ status-restarts = Reinicios: { $restarts } en { $minutes } min
 run-no-socket = No se pudo abrir el socket de administración { $socket } (otro radixd en marcha, o sin permiso); no se arranca.
 run-metrics = Métricas en http://{ $bind }/metrics (radixd y el nodo Java).
 run-no-metrics = No se pudo escuchar las métricas en { $bind } (dirección en uso, o sin permiso); el nodo sigue sin ellas.
+run-index = Índice { $dir } en la versión { $version }, siguiendo al nodo en { $core }; API compatible con el Gateway en http://{ $bind }.
+run-no-index-store = No se pudo abrir el índice { $dir }: { $reason }. El nodo sigue sin su índice ni su API.
+run-no-index-api = No se pudo escuchar la API en { $bind } (dirección en uso, o sin permiso: { $reason }); el nodo sigue sin su índice ni su API.
+run-index-sync-error = El índice dejó de seguir al nodo: { $reason }. Vuelve a empezar desde donde estaba cada 5 s; el mismo error se repite aquí como mucho una vez por hora.
+run-index-pruned = El nodo ya ha podado la versión { $version }, la siguiente que necesita el índice { $dir }, así que el índice no puede ponerse al día. Para radixd, borra { $dir } y arráncalo de nuevo: con [index] start = "seed" (lo predeterminado) el índice se llena desde el estado actual del nodo; "genesis" necesita un nodo que guarde toda su historia. Hasta entonces la API responde «no sincronizado».
+run-index-old-node = el nodo es de una compilación más antigua de la que necesita este radixd; actualiza el nodo
+run-index-no-answer = el nodo no ha dado una página ({ $detail })
+run-index-bad-page = la página del nodo no ha pasado una comprobación y no se ha usado nada de ella ({ $detail })
+run-index-own-error = el índice no ha podido tomar la página ({ $detail })
+run-index-not-built = [index] enabled está puesto, pero este radixd se compiló sin el índice (feature «index»); el nodo sigue sin su índice ni su API.
+run-index-seeding = El índice está vacío: se siembra desde la base del nodo ({ $node }), solo leyendo; en mainnet tarda unas 2 h y usa ~2,2 GiB. La API contesta «no sincronizado» hasta que acabe.
+run-index-seeded = Índice sembrado en la versión { $version } en { $minutes } min; ahora sigue al nodo.
+run-index-seed-error = No se pudo sembrar el índice desde { $node }: { $reason }. El índice no sigue al nodo; arréglalo y vuelve a arrancar (antes se borra lo que escribió esta siembra), o pon [index] start = "genesis".
+run-index-cleared-leftovers = El índice tenía filas de una siembra anterior que no terminó; se han borrado para que no quede nada de aquel estado viejo.
+run-index-clear-error = No se pudieron borrar las filas que dejó en el índice una siembra anterior que no terminó: { $reason }. El índice no sigue al nodo; arréglalo y vuelve a arrancar.
+run-index-reopen-error = La siembra terminó, pero el índice no se vuelve a abrir: { $reason }. El índice no sigue al nodo hasta el próximo arranque.
+run-index-no-node-db = El índice está vacío y [index] start = "seed", pero el .config del nodo no dice db.location: no hay de dónde sembrar. El índice no sigue al nodo; pon db.location, o [index] start = "genesis".
 systemd-absolute-path = { $path } es una ruta relativa: indica la ruta absoluta de la configuración, porque systemd arranca el servicio desde /.
 export-usage = Uso: export run --core-api=URL --network=RED --out=DIR [--max-segments=N] [--retries=N] | export verify --out=DIR [--core-api=URL --network=RED [--allow-pruning=FICHERO]] [--sample=N]
 export-segment = Segmento { $index }: { $rows } versiones, { $mb } MB, { $seconds } s.
@@ -133,7 +156,7 @@ run-class-data-off = No se usa el archivo de datos de clases { $path }: su direc
 import-header =
     radixd.toml creado por "radix-cli import" a partir de { $unit }. No se ha cambiado nada de la instalación anterior.
     Guárdalo como /etc/radixd/radixd.toml, instala la unidad y cambia de servicio. El servicio viejo se para primero, para que nunca haya dos procesos con la misma clave:
-      sudo radixd systemd unit --user={ $user } /etc/radixd/radixd.toml | sudo tee /etc/systemd/system/radixd.service
+      sudo radix-cli systemd unit --user={ $user } /etc/radixd/radixd.toml | sudo tee /etc/systemd/system/radixd.service
       sudo systemctl daemon-reload
       sudo systemctl disable --now { $old } && sudo systemctl enable --now radixd
     Para volver atrás:
@@ -141,7 +164,7 @@ import-header =
 import-header-second =
     radixd.toml de { $type } creado por "radix-cli import" a partir de { $unit }, para correr junto al nodo que ya está en /etc/radixd/radixd.toml, uno cada vez. No se ha cambiado nada de la instalación antigua.
     Guárdalo como /etc/radixd/{ $type }.toml e instala su unidad, que para radixd.service antes de arrancar (Conflicts=):
-      sudo radixd systemd unit --user={ $user } /etc/radixd/{ $type }.toml | sudo tee /etc/systemd/system/radixd-{ $type }.service
+      sudo radix-cli systemd unit --user={ $user } /etc/radixd/{ $type }.toml | sudo tee /etc/systemd/system/radixd-{ $type }.service
       sudo systemctl daemon-reload
       sudo systemctl disable --now { $old }
     { $old } sigue instalado pero ya no arranca. Para usar este nodo en lugar del primero: radix-cli systemd start --type={ $type }
@@ -156,7 +179,7 @@ import-inline-environment = { $path } fija variables con Environment=. radixd le
 import-several-environment-files = { $path } tiene más de un EnvironmentFile. radixd lee uno: júntalos y vuelve a ejecutar import.
 import-unknown-network = { $path } no tiene network.id, o tiene uno que radixd no conoce (1 mainnet, 2 stokenet, 240 localnet). No se ha hecho nada.
 run-password-twice = { $path } toma la contraseña del keystore de una credencial de systemd, pero el fichero de entorno (o el entorno de radixd) aún fija RADIX_NODE_KEYSTORE_PASSWORD. Quita esa línea, para que la contraseña esté en un solo sitio.
-run-no-credentials = { $path } toma la contraseña del keystore de una credencial de systemd, pero radixd no se arrancó con ella. Arráncalo con la unidad que imprime "radixd systemd unit" (carga la credencial), o quita [java] keystore_password_credential.
+run-no-credentials = { $path } toma la contraseña del keystore de una credencial de systemd, pero radixd no se arrancó con ella. Arráncalo con la unidad que imprime "radix-cli systemd unit" (carga la credencial), o quita [java] keystore_password_credential.
 key-info =
     Clave pública del nodo: { $key }
     Dirección del nodo:     { $address }
@@ -174,11 +197,18 @@ doctor-api-exposed = La API { $api } escucha en { $address }, fuera de esta máq
 doctor-env-private = Solo root y el nodo pueden leer { $path }.
 doctor-env-readable = Cualquiera en esta máquina puede leer { $path } (permisos { $mode }), y puede contener secretos. Arréglalo con: chmod o-rwx { $path }
 doctor-env-group = El grupo { $group }, que no es el del nodo, puede leer { $path }, y puede contener secretos. Arréglalo con: chgrp { $right } { $path }
-doctor-folder-owner = { $path } es de { $owner }, y root edita ficheros dentro: quien controle el nodo podría sustituirlos. Arréglalo con: chown root:{ $owner } { $path } && chmod 1770 { $path }
+doctor-folder-above = { $path } es de { $owner }, el usuario del nodo, y root edita ficheros en una carpeta de dentro: quien controle el nodo podría poner otra en su lugar. Arréglalo con: chown root:{ $owner } { $path } && chmod 0750 { $path }. Si es una carpeta que ese usuario necesita, como la suya personal, saca de ella los ficheros del nodo.
+doctor-folder-owner = { $path } es de { $owner }, y root edita ficheros dentro: quien controle el nodo podría sustituirlos. Arréglalo con: chown root:{ $owner } { $path } && chmod 1770 { $path }. Para añadir un segundo nodo, init pide cerrarla más (0750).
 doctor-password-in-env = { $path } guarda la contraseña del keystore en texto claro. Pásala a una credencial de systemd ([java] keystore_password_credential) y quita esa línea.
 doctor-disk-ok = { $gb } GB libres donde está el ledger ({ $path }).
 doctor-disk-low = Solo quedan { $gb } GB libres donde está el ledger ({ $path }). Libera espacio o poda.
 doctor-disk-unknown = No se pudo saber cuánto espacio libre hay en { $path }.
+doctor-index-present = Índice en { $dir }: radixd run lo sigue desde donde está. Si el nodo ya ha podado lo que le falta al índice, radixd run lo dice y explica cómo llenarlo de nuevo; esta comprobación no puede saberlo.
+doctor-index-will-seed = El índice { $dir } está vacío: radixd run lo sembrará desde la base del nodo ({ $node }), solo leyendo (en mainnet ~2 h y ~2,2 GiB; la API contesta «no sincronizado» mientras).
+doctor-index-empty-genesis = El índice { $dir } está vacío y [index] start = "genesis": radixd run lo llenará desde la génesis por la Core API, días en mainnet (~2000 versiones/s), y solo si el nodo guarda todo su historial. Quita start para sembrarlo desde la base del nodo (~2 h).
+doctor-index-no-node-db = El índice { $dir } está vacío y el .config del nodo no dice db.location: radixd run no tendrá de dónde sembrarlo y el índice no seguirá al nodo. Pon db.location, o [index] start = "genesis".
+doctor-index-node-db-missing = El índice { $dir } está vacío y no hay base del nodo en { $node } (¿el nodo no ha arrancado nunca, o db.location está mal?): la siembra fallará hasta que exista.
+doctor-index-not-built = [index] enabled está puesto, pero este radixd se compiló sin el índice (feature «index»): no habrá índice ni API.
 doctor-health-up = El nodo responde y está al día con la red.
 doctor-health-other = El nodo responde, pero su salud es { $status }.
 doctor-health-unreadable = El nodo responde a la comprobación de salud en { $url }, pero no con un estado de salud. ¿Hay otro programa en ese puerto?
@@ -226,6 +256,9 @@ init-shared-indexes = El ledger compartido tiene los índices en { $state }, y e
 init-dist-not-for-user = El usuario del nodo no puede ejecutar { $path }/bin/core ni leer su libcorerust.so: alguna carpeta por encima es privada (por ejemplo, la de otro nodo). Pon la distribución donde ese usuario llegue, o usa --version.
 init-no-dist = No hay distribución del nodo en { $path }: debe contener bin/core.
 init-no-library = Falta la librería nativa del nodo: { $path }. Pon libcorerust.so junto a bin/ en la distribución.
+init-open-folder = El usuario del nodo puede cambiar { $path }, y root escribiría los ficheros del nodo ahí o en una carpeta de dentro, así que podría poner otros en su lugar. No se escribió nada. Cierra la carpeta (chown root { $path } && chmod 0750 { $path }; lo de dentro queda como está) y repite init.
+init-shared-folder = Cualquiera puede escribir en { $path }, así que el usuario del nodo podría poner otros ficheros en lugar de los que root escribiría ahí. No se escribió nada. Elige una carpeta que solo root pueda cambiar, como --dir=/srv/radixd.
+init-planted-link = { $path } es un enlace que no creó root: seguirlo daría al usuario del nodo la carpeta a la que apunta. Mira a dónde va; después bórralo, o hazlo de root (chown -h root: { $path }) si es tuyo, y repite init.
 init-exists = { $path } ya existe: init nunca sustituye una instalación. Para un nodo que lleva babylon-nodecli, usa import.
 init-no-random = No se pudieron leer bytes aleatorios de { $path } para la contraseña del keystore.
 step-failed = Este paso falló: { $command }. Ejecútalo como root (sudo); no se hizo nada de lo que va después.
@@ -275,6 +308,7 @@ update-already = El nodo ya usa { $version } desde { $path }. No se ha cambiado 
 update-library-elsewhere = El nodo carga su librería nativa desde { $path }, no desde su distribución, así que una actualización podría dejar el código Java y la librería en versiones distintas. No se ha cambiado nada; haz que -Djava.library.path en { $env } empiece por la carpeta de la distribución.
 update-validator-needs-yes = Es un validador: la actualización lo reinicia, unos 10 segundos sin propuestas. No se ha cambiado nada; repítelo con --yes, mejor justo después de una de sus propuestas.
 update-older-needs-yes = { $version } es anterior a la versión en marcha. No se ha cambiado nada; repítelo con --yes para volver a ella.
+update-other-running = { $unit }.service está en marcha, y el servicio de este nodo lo pararía para arrancar: solo funciona uno de los dos a la vez. No se cambió nada. Actualiza el que está en marcha ({ $path }) o páralo antes.
 update-not-for-user = El usuario del nodo no puede abrir { $path }. No se ha cambiado de versión; la descarga queda ahí.
 update-done = Actualizado a { $version }; el nodo responde. La distribución anterior queda en { $old }.
 update-rolled-back = { $version } no arrancó sano, así que el nodo ha vuelto a { $old }. Lo que dijo el reinicio: { $reason }
@@ -290,8 +324,10 @@ snapshot-bad-folder = { $path } no es una carpeta existente fuera del ledger. No
 snapshot-needs-program = Hace falta { $program }, que no está instalado: sudo apt install { $program }. No se ha cambiado nada.
 snapshot-no-room = En { $path } no cabe: hacen falta unos { $gb } GB. No se ha cambiado nada.
 snapshot-no-tip = El nodo no responde en sus API Core y System, así que no se pueden anotar la versión y la raíz de estado del snapshot. Arráncalo y vuelve a probar; no se ha cambiado nada.
+snapshot-node-stopped = El nodo de { $path } no está en marcha, así que no se puede anotar su estado. Si otro nodo de esta máquina comparte su ledger y está en marcha, da la configuración de ese; si no, arranca este. No se cambió nada.
 snapshot-create-needs-yes = Una copia coherente necesita el nodo parado mientras se empaqueta (minutos con un ledger pequeño, horas en mainnet). No se ha cambiado nada; repite con --yes.
 snapshot-pack-failed = Ha fallado el empaquetado de la base (por ejemplo, disco lleno); se ha borrado el archivo a medias y el nodo ha vuelto a arrancar.
+snapshot-wal-in-use = No se ha empaquetado nada: otro proceso sigue teniendo abierta la base del nodo en { $path }/state_manager (su LOCK está tomado), así que el servicio parado no es el único que la usa. Para ese proceso y vuelve a intentarlo.
 snapshot-wal-conflict = No se ha empaquetado nada: un fichero del registro de escritura está a la vez en { $path }/state_manager/wal y en { $path }/state_manager, y solo tú puedes saber cuál es el actual. Aparta el antiguo y vuelve a intentarlo.
 snapshot-write-failed = El archivo está listo, pero su manifiesto no se ha podido escribir en { $path }.
 snapshot-created = Snapshot de la versión { $version } listo: { $path } ({ $gb } GB empaquetado). El nodo estuvo parado { $seconds } s.
@@ -303,6 +339,7 @@ snapshot-verified = { $path } coincide con su manifiesto y solo lleva la base: {
 snapshot-other-network = Ese snapshot es de { $value }, no de la red de este nodo. No se ha cambiado nada.
 snapshot-needs-sha256 = { $value } no tiene manifiesto: da su sha256 con --sha256=HEX, de quien lo publica. No se ha cambiado nada.
 snapshot-download-failed = Ha fallado la descarga de { $value }. No se ha cambiado nada.
+snapshot-folder-closed = { $path } no la creó { $user }, el usuario del nodo, que es quien descarga ahí el snapshot y no puede escribir en ella. No se ha cambiado nada. Entrégasela con: chown -R { $user } { $path } y repite.
 snapshot-fetched = { $path } está verificado. Para ponerlo en lugar de la base de { $ledger }, repite con --yes: el nodo se para mientras se desempaqueta, y su address_book y su consensus_safety_store se quedan como están.
 snapshot-install-failed = { $reason } Se ha devuelto la base anterior. No se ha cambiado nada más.
 snapshot-installed = El snapshot está en su sitio y el nodo responde. La base anterior queda en { $old }: bórrala cuando ya no la necesites.
@@ -311,6 +348,7 @@ snapshot-rolled-back = El nodo no volvió sano con el snapshot, así que se ha d
 snapshot-rollback-failed = { $reason } Ha fallado devolver la base anterior, así que el nodo no se ha vuelto a arrancar. A mano: para el nodo, aparta { $state } si está ahí, mueve { $old } a { $state } y arranca el nodo.
 snapshot-unpack-failed = Ha fallado el desempaquetado del snapshot.
 snapshot-not-stopped = No se ha podido parar el nodo, así que no se ha tocado su base de datos. No se ha cambiado nada. Lo que dijo la parada: { $reason }
+snapshot-in-use = No se tocó la base de datos de { $state }: otro proceso la tiene abierta (su LOCK está tomado), o no se pudo comprobar ({ $reason }). Puede ser el otro nodo que comparte este ledger, o uno arrancado a mano. Páralo y vuelve a intentarlo.
 snapshot-not-moved = No se ha podido apartar { $state } (¿es un punto de montaje?), así que se ha dejado donde está. No se ha cambiado nada.
 snapshot-back-not-started = El snapshot no se ha conservado y la base anterior está en { $state }, pero el nodo no ha vuelto a arrancar con ella. Lo que dijo el arranque: { $reason }
 keystore-prompt = Contraseña del keystore del nodo radixd:

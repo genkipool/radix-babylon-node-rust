@@ -47,6 +47,32 @@ fn the_unit_asks_as_root_and_leaves_the_answer_for_the_node_s_user_only() {
     assert!(!spec(None).contains("ExecStartPre"));
 }
 
+#[test]
+fn systemd_unit_asks_only_when_the_configuration_says_so() {
+    let base = "schema_version = 1\nnetwork = \"stokenet\"\nnode_type = \"full\"\n\
+        [java]\ndist_dir = \"/d\"\n";
+    let c = catalog(Lang::En);
+    let unit_of = |config: &str| {
+        let out = run(
+            crate::tests::argv(&["b", "systemd", "unit", "/f"]),
+            vec![],
+            &c,
+            &FakeHost::of(config),
+        );
+        assert_eq!(out.code, exit::OK, "{out:?}");
+        out.stdout
+    };
+    let asked = unit_of(&format!("{base}keystore_password_prompt = true\n"));
+    assert!(asked.contains("ExecStartPre=+/bin/sh"), "{asked}");
+    assert!(asked.contains("Keystore password of the radixd node:"));
+    for quiet in [
+        base.to_owned(),
+        format!("{base}keystore_password_prompt = false\n"),
+    ] {
+        assert!(!unit_of(&quiet).contains("ExecStartPre"));
+    }
+}
+
 fn source(dir: Option<&std::path::Path>) -> PasswordSource<'_> {
     PasswordSource {
         credentials: None,

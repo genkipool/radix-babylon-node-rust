@@ -1,5 +1,6 @@
 use super::*;
 use crate::exit;
+use crate::host::ReadError;
 use crate::init_cmd::init;
 use crate::tests::FakeHost;
 use radixd_i18n::{Catalog, Lang};
@@ -20,7 +21,10 @@ fn machine(first_type: &str, node_config: &str, unit: &str) -> FakeHost {
         )),
     );
     f.insert(NODE_CONFIG.to_owned(), Ok(node_config.to_owned()));
-    f.insert(FIRST_UNIT_PATH.to_owned(), Ok(unit.to_owned()));
+    f.insert(
+        "/etc/systemd/system/radixd.service".to_owned(),
+        Ok(unit.to_owned()),
+    );
     f.insert(
         "/opt/node/bin/core".to_owned(),
         Ok("#!/bin/sh\n".to_owned()),
@@ -42,7 +46,7 @@ fn full_first() -> FakeHost {
 
 #[test]
 fn the_first_node_gives_its_ledger_flags_user_and_folder() {
-    let first = first_node(InitNetwork::Mainnet, InitType::Validator, &full_first())
+    let first = first_node(Network::Mainnet, NodeType::Validator, &full_first())
         .unwrap()
         .unwrap();
     assert_eq!(
@@ -59,7 +63,7 @@ fn the_first_node_gives_its_ledger_flags_user_and_folder() {
         }
     );
     assert_eq!(
-        first_node(InitNetwork::Mainnet, InitType::Full, &FakeHost::new()),
+        first_node(Network::Mainnet, NodeType::Full, &FakeHost::new()),
         Ok(None)
     );
 }
@@ -67,23 +71,20 @@ fn the_first_node_gives_its_ledger_flags_user_and_folder() {
 #[test]
 fn a_same_type_other_network_or_unreadable_first_node_is_refused() {
     let h = full_first();
-    let refused = |net, kind, h: &FakeHost| first_node(net, kind, h).unwrap_err().0;
+    let refused = |net, kind, h: &FakeHost| first_node(net, kind, h).unwrap_err().id;
+    assert_eq!(refused(Network::Mainnet, NodeType::Full, &h), "init-exists");
     assert_eq!(
-        refused(InitNetwork::Mainnet, InitType::Full, &h),
-        "init-exists"
-    );
-    assert_eq!(
-        refused(InitNetwork::Stokenet, InitType::Validator, &h),
+        refused(Network::Stokenet, NodeType::Validator, &h),
         "init-other-network"
     );
     let no_ledger = machine("full", "network.id=1\n", "User=radixdlt\n");
     assert_eq!(
-        refused(InitNetwork::Mainnet, InitType::Validator, &no_ledger),
+        refused(Network::Mainnet, NodeType::Validator, &no_ledger),
         "init-no-ledger"
     );
     let no_user = machine("full", "db.location=/d\n", "[Service]\n");
     assert_eq!(
-        refused(InitNetwork::Mainnet, InitType::Validator, &no_user),
+        refused(Network::Mainnet, NodeType::Validator, &no_user),
         "init-no-unit-user"
     );
     let unreadable = FakeHost::new();
@@ -92,7 +93,7 @@ fn a_same_type_other_network_or_unreadable_first_node_is_refused() {
         .borrow_mut()
         .insert(DEFAULT_CONFIG.to_owned(), 0o600);
     assert_eq!(
-        refused(InitNetwork::Mainnet, InitType::Full, &unreadable),
+        refused(Network::Mainnet, NodeType::Full, &unreadable),
         "init-exists"
     );
     let broken = FakeHost::new();
@@ -101,8 +102,18 @@ fn a_same_type_other_network_or_unreadable_first_node_is_refused() {
         .borrow_mut()
         .insert(DEFAULT_CONFIG.to_owned(), Ok("not toml [".to_owned()));
     assert_eq!(
-        refused(InitNetwork::Mainnet, InitType::Full, &broken),
+        refused(Network::Mainnet, NodeType::Full, &broken),
         "init-exists"
+    ); // The first node's `.config` the operator's user may not read: that sentence, with its path.
+    let locked = full_first();
+    locked
+        .files
+        .borrow_mut()
+        .insert(NODE_CONFIG.to_owned(), Err(ReadError::PermissionDenied));
+    let err = first_node(Network::Mainnet, NodeType::Validator, &locked).unwrap_err();
+    assert_eq!(
+        (err.id, err.value.as_str()),
+        (ReadError::PermissionDenied.message_id(), NODE_CONFIG)
     );
 }
 
@@ -147,23 +158,6 @@ fn a_validator_is_added_beside_the_full_node_sharing_its_ledger() {
     );
     assert!(!ran.iter().any(|r| r.starts_with("systemctl")));
     assert!(ran.contains(&"chown root:radixdlt /etc/radixd/validator.toml".to_owned()));
-}
-
-#[test]
-fn in_a_folder_of_the_node_s_user_root_makes_nothing() {
-    let h = full_first();
-    h.commands
-        .borrow_mut()
-        .insert("stat -c %U /srv/radixdlt".into(), "radixdlt\n".into());
-    let es = Catalog::new(Lang::Es).unwrap();
-    let args = ["--network=mainnet", "--type=validator", "--dist=/opt/node"];
-    assert_eq!(init("b", &args, &es, &h).code, exit::OK);
-    let ran = h.ran.borrow();
-    let made: Vec<_> = ran.iter().filter(|r| r.contains("0750")).collect();
-    assert_eq!(
-        made,
-        ["runuser -u radixdlt -- mkdir -p -m 0750 /srv/radixdlt/work"]
-    );
 }
 
 #[test]
@@ -238,4 +232,26 @@ fn indexes_are_on_by_default_and_can_be_turned_off_but_not_against_a_shared_ledg
     assert!(h.ran.borrow().is_empty());
     let out = init("b", &[args[0], args[1], args[2], "--indexes=on"], &es, &h);
     assert_eq!(out.code, exit::OK, "{out:?}");
+}
+
+#[test]
+fn a_second_node_from_a_version_takes_the_release_in_the_first_nodes_folder() {
+    let h = full_first();
+    let dist = "/srv/radixdlt/dist/v1.4.0.0";
+    h.files
+        .borrow_mut()
+        .insert(format!("{dist}/bin/core"), Ok("#!/bin/sh\n".to_owned()));
+    h.modes
+        .borrow_mut()
+        .insert(format!("{dist}/libcorerust.so"), 0o644);
+    let es = Catalog::new(Lang::Es).unwrap();
+    let args = [
+        "--network=mainnet",
+        "--type=validator",
+        "--version=v1.4.0.0",
+    ];
+    let out = init("b", &args, &es, &h);
+    assert_eq!(out.code, exit::OK, "{out:?}");
+    let toml = h.get("/etc/radixd/validator.toml");
+    assert!(toml.contains(&format!("dist_dir = \"{dist}\"")), "{toml}");
 }

@@ -3,182 +3,28 @@
 mod admin_server;
 mod class_data_fs;
 mod export_shell;
+#[cfg(feature = "index")]
+mod index_service;
+#[cfg(not(feature = "index"))]
+#[path = "index_off.rs"]
+mod index_service;
 mod metrics_server;
+mod real_host;
 mod shell;
 
 use std::ffi::OsString;
-use std::io::{ErrorKind, Write as _};
+use std::io::Write as _;
 use std::process::ExitCode;
 
+use radix_babylon_node_rust::export_args::{export_run_args, export_verify_args};
 use radix_babylon_node_rust::{
-    AskError, CreateError, DEFAULT_CONFIG, Host, KEYSTORE_PASSWORD_FILE_VAR, KEYSTORE_PASSWORD_VAR,
-    Outcome, PasswordSource, ReadError, WriteError, exit, hand_over_password, launch_refusal,
-    load_config, plan_launch, prompted_password_file, run,
+    DEFAULT_CONFIG, KEYSTORE_PASSWORD_FILE_VAR, KEYSTORE_PASSWORD_VAR, Outcome, PasswordSource,
+    exit, hand_over_password, launch_refusal, load_config, plan_launch, prompted_password_file,
+    run,
 };
 use radixd_i18n::{Arg, Catalog, Lang};
 
-fn read_file(path: &str) -> Result<String, ReadError> {
-    std::fs::read_to_string(path)
-        .map_err(|e| radix_babylon_node_rust::service_rules::read_error_of(e.kind()))
-}
-
-/// The real file system. A replacement is atomic: the new text goes to a temporary file in the
-/// same directory with the old file's permissions, is synced, the old file is kept as `.bak`, and
-/// the temporary file is renamed over it; a crash leaves either the old or the new file.
-struct RealHost;
-
-impl Host for RealHost {
-    fn read(&self, path: &str) -> Result<String, ReadError> {
-        read_file(path)
-    }
-
-    fn ask(&self, socket: &str, request: &str) -> Result<String, AskError> {
-        ask_socket(socket, request)
-    }
-
-    fn get(&self, url: &str) -> Option<String> {
-        let agent: ureq::Agent = ureq::Agent::config_builder()
-            .timeout_global(Some(std::time::Duration::from_secs(5)))
-            .build()
-            .into();
-        agent
-            .get(url)
-            .call()
-            .ok()?
-            .body_mut()
-            .with_config()
-            .limit(4 * 1024 * 1024)
-            .read_to_string()
-            .ok()
-    }
-
-    fn mode(&self, path: &str) -> Option<u32> {
-        use std::os::unix::fs::PermissionsExt as _;
-        std::fs::metadata(path)
-            .ok()
-            .map(|m| m.permissions().mode() & 0o777)
-    }
-
-    fn free_bytes(&self, path: &str) -> Option<u64> {
-        let s = rustix::fs::statvfs(path).ok()?;
-        Some(s.f_bavail.saturating_mul(s.f_frsize))
-    }
-
-    fn create_new(&self, path: &str, text: &str) -> Result<(), CreateError> {
-        use std::io::Write as _;
-        use std::os::unix::fs::OpenOptionsExt as _;
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(path)
-            .map_err(|e| match e.kind() {
-                ErrorKind::AlreadyExists => CreateError::Exists,
-                ErrorKind::PermissionDenied => CreateError::Write(WriteError::PermissionDenied),
-                _ => CreateError::Write(WriteError::Other),
-            })?;
-        file.write_all(text.as_bytes())
-            .and_then(|()| file.sync_all())
-            .map_err(|_| CreateError::Write(WriteError::Other))
-    }
-
-    fn now_unix(&self) -> u64 {
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs())
-    }
-
-    fn command_input(&self, program: &str, args: &[&str], input: &str) -> Option<String> {
-        use std::io::Write as _;
-        let mut child = std::process::Command::new(program)
-            .args(args)
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .ok()?;
-        // Dropping the pipe after writing closes it, so the program sees the end of its input.
-        let written = child
-            .stdin
-            .take()
-            .is_some_and(|mut pipe| pipe.write_all(input.as_bytes()).is_ok());
-        let out = child.wait_with_output().ok()?;
-        (written && out.status.success()).then(|| String::from_utf8(out.stdout).ok())?
-    }
-
-    fn random_hex(&self, bytes: usize) -> Option<String> {
-        use std::io::Read as _;
-        let mut buf = vec![0_u8; bytes];
-        std::fs::File::open("/dev/urandom")
-            .and_then(|mut f| f.read_exact(&mut buf))
-            .ok()?;
-        Some(buf.iter().map(|b| format!("{b:02x}")).collect())
-    }
-
-    fn pause(&self, seconds: u64) {
-        std::thread::sleep(std::time::Duration::from_secs(seconds));
-    }
-
-    fn list(&self, dir: &str) -> Vec<String> {
-        radix_babylon_node_rust::list_dir(dir)
-    }
-
-    fn interactive(&self, program: &str, args: &[&str]) -> bool {
-        std::process::Command::new(program)
-            .args(args)
-            .status()
-            .is_ok_and(|s| s.success())
-    }
-
-    fn command(&self, program: &str, args: &[&str]) -> Option<String> {
-        let out = std::process::Command::new(program)
-            .args(args)
-            .stdin(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .output()
-            .ok()?;
-        out.status
-            .success()
-            .then(|| String::from_utf8(out.stdout).ok())?
-    }
-
-    fn replace(&self, path: &str, text: &str) -> Result<(), WriteError> {
-        radix_babylon_node_rust::replace_atomically(std::path::Path::new(path), text).map_err(|e| {
-            match e.kind() {
-                ErrorKind::PermissionDenied => WriteError::PermissionDenied,
-                _ => WriteError::Other,
-            }
-        })
-    }
-}
-
-/// One request line out, one answer line back, five seconds at most, 64 KiB at most.
-fn ask_socket(socket: &str, request: &str) -> Result<String, AskError> {
-    use std::io::{BufRead as _, Read as _, Write as _};
-    let mut stream =
-        std::os::unix::net::UnixStream::connect(socket).map_err(|e| match e.kind() {
-            ErrorKind::PermissionDenied => AskError::PermissionDenied,
-            _ => AskError::NotRunning,
-        })?;
-    let limit = Some(std::time::Duration::from_secs(5));
-    stream
-        .set_read_timeout(limit)
-        .map_err(|_| AskError::NoAnswer)?;
-    stream
-        .set_write_timeout(limit)
-        .map_err(|_| AskError::NoAnswer)?;
-    stream
-        .write_all(format!("{request}\n").as_bytes())
-        .map_err(|_| AskError::NoAnswer)?;
-    let mut answer = String::new();
-    std::io::BufReader::new(stream.take(64 * 1024))
-        .read_line(&mut answer)
-        .map_err(|_| AskError::NoAnswer)?;
-    if answer.is_empty() {
-        return Err(AskError::NoAnswer);
-    }
-    Ok(answer.trim_end().to_owned())
-}
+use real_host::{RealHost, read_file};
 
 fn locale() -> Option<String> {
     ["LC_ALL", "LC_MESSAGES", "LANG"]
@@ -187,6 +33,9 @@ fn locale() -> Option<String> {
 }
 
 fn main() -> ExitCode {
+    if let Some(code) = index_service::seed_child(std::env::args_os()) {
+        return code;
+    }
     let outcome = match Catalog::new(Lang::from_locale(locale().as_deref())) {
         Ok(catalog) => {
             let argv: Vec<OsString> = std::env::args_os().collect();
@@ -207,11 +56,7 @@ fn main() -> ExitCode {
             }
         }
         // Only reachable if a catalog compiled into the binary is broken; the tests load each.
-        Err(err) => Outcome {
-            code: exit::CRITICAL,
-            stdout: String::new(),
-            stderr: format!("{err}\n"),
-        },
+        Err(err) => Outcome::err(exit::CRITICAL, format!("{err}\n")),
     };
     // A closed pipe is not worth a panic; the exit status still says what happened.
     let _ = std::io::stdout().write_all(outcome.stdout.as_bytes());
@@ -275,11 +120,7 @@ fn serve(path: Option<&OsString>, catalog: &Catalog) -> Outcome {
 }
 
 fn refuse(text: String) -> Outcome {
-    Outcome {
-        code: exit::CRITICAL,
-        stdout: String::new(),
-        stderr: format!("{text}\n"),
-    }
+    Outcome::err(exit::CRITICAL, format!("{text}\n"))
 }
 
 /// `radix-cli mcp [config]`: the MCP server on stdin/stdout, one JSON line each way.
@@ -305,76 +146,37 @@ fn mcp(path: Option<&OsString>, catalog: &Catalog) -> Outcome {
             break;
         }
     }
-    Outcome {
-        code: exit::OK,
-        stdout: String::new(),
-        stderr: String::new(),
-    }
+    Outcome::out(exit::OK, String::new())
 }
 
-/// `export run --core-api URL --network NAME --out DIR [--max-segments N]`.
+/// `export run --core-api=URL --network=NAME --out=DIR [--max-segments=N] [--retries=N]`.
 fn export(words: &[OsString], catalog: &Catalog) -> Outcome {
-    let words: Vec<String> = words
-        .iter()
-        .map(|w| w.to_string_lossy().into_owned())
-        .collect();
-    let get = |flag: &str| {
-        words
-            .iter()
-            .find_map(|w| w.strip_prefix(&format!("--{flag}=")).map(str::to_owned))
-    };
-    let (Some(core_api), Some(network), Some(out)) = (get("core-api"), get("network"), get("out"))
-    else {
-        return refuse(catalog.text("export-usage", &[]));
-    };
-    let max_segments = get("max-segments")
-        .and_then(|m| m.parse().ok())
-        .unwrap_or(u64::MAX);
-    let retries = get("retries").and_then(|r| r.parse().ok()).unwrap_or(5);
-    export_shell::run(
-        &export_shell::ExportArgs {
-            core_api: &core_api,
-            network: &network,
-            out: &out,
-            max_segments,
-            retries,
-        },
-        catalog,
-    )
+    match export_run_args(words) {
+        Ok(args) => export_shell::run(&args, catalog),
+        Err(id) => refuse(catalog.text(id, &[])),
+    }
 }
 
 /// `export verify --out=DIR [--core-api=URL --network=NAME [--allow-pruning=FILE]] [--sample=N]`.
 fn export_verify(words: &[OsString], catalog: &Catalog) -> Outcome {
-    let words: Vec<String> = words
-        .iter()
-        .map(|w| w.to_string_lossy().into_owned())
-        .collect();
-    let get = |flag: &str| {
-        words
-            .iter()
-            .find_map(|w| w.strip_prefix(&format!("--{flag}=")).map(str::to_owned))
+    let args = match export_verify_args(words) {
+        Ok(args) => args,
+        Err(id) => return refuse(catalog.text(id, &[])),
     };
-    let Some(out) = get("out") else {
-        return refuse(catalog.text("export-usage", &[]));
-    };
-    let sample = get("sample").and_then(|s| s.parse().ok()).unwrap_or(1000);
-    let network = get("network");
-    let node = match (get("core-api"), &network) {
-        (Some(api), Some(net)) => Some(export_shell::http_pages(&api, net, 3)),
-        _ => None,
-    };
-    let allow_file = get("allow-pruning");
-    // Permission to prune needs the copy checked against the node's own rows.
-    let allow = match (&allow_file, &node, &network) {
-        (None, ..) => None,
-        (Some(file), Some(_), Some(net)) => Some(export_shell::Allow { file, network: net }),
-        (Some(_), ..) => return refuse(catalog.text("export-allow-needs-node", &[])),
-    };
+    let node = args
+        .node
+        .as_ref()
+        .map(|(api, net)| export_shell::http_pages(api, net, 3));
+    let allow = args
+        .allow_pruning
+        .as_deref()
+        .zip(args.node.as_ref())
+        .map(|(file, (_, network))| export_shell::Allow { file, network });
     export_shell::verify_export(
-        &out,
+        &args.out,
         node.as_ref()
             .map(|n| n as &dyn radixd_history_export::LedgerPages),
-        sample,
+        args.sample,
         allow.as_ref(),
         catalog,
     )

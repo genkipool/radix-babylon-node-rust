@@ -1,71 +1,89 @@
 //! The Java node's own `.config` file (Java properties), read for the few values radixd needs:
 //! the network, whether it is a validator, where the ledger is, and the System API address.
 
+use radixd_config::{Network, NodeType};
+
+use crate::api_listen::Listen;
+
 /// The values radixd reads from the node's `.config`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct NodeConfig {
+pub struct NodeConfig {
     /// `network.id`.
     pub(crate) network_id: Option<u32>,
     /// `consensus.validator_address` is set.
     pub(crate) validator: bool,
     /// `db.location`.
     pub(crate) db_location: Option<String>,
-    /// `api.system.bind_address`.
-    pub(crate) system_bind: Option<String>,
-    /// `api.system.port`.
-    pub(crate) system_port: Option<u16>,
     /// Every `api.<name>.bind_address` the file sets, as `(name, address)`.
     pub(crate) api_binds: Vec<(String, String)>,
+    /// Every valid `api.<name>.port` the file sets, as `(name, port)`.
+    pub(crate) api_ports: Vec<(String, u16)>,
     /// `network.p2p.listen_port`.
     pub(crate) p2p_port: Option<u16>,
-    /// `api.prometheus.port`.
-    pub(crate) prometheus_port: Option<u16>,
 }
 
-/// The node's default System API port (`RadixNodeModule.java` at v1.4.0.0).
-const DEFAULT_SYSTEM_PORT: u16 = 3334;
-/// The node's default Prometheus API port (`RadixNodeModule.java` at v1.4.0.0).
-const DEFAULT_PROMETHEUS_PORT: u16 = 3335;
+/// The node's APIs with their default ports (`RadixNodeModule.java:117-126` at v1.4.0.0); every
+/// one listens on [`NODE_DEFAULT_BIND`] by default.
+pub(crate) const NODE_APIS: [(&str, u16); 4] = [
+    ("core", 3333),
+    ("system", 3334),
+    ("prometheus", 3335),
+    ("engine_state", 3336),
+];
+/// Where the node's APIs listen when `api.<name>.bind_address` is not set.
+pub(crate) const NODE_DEFAULT_BIND: &str = "127.0.0.1";
 /// The node's default P2P port (`P2PConfig.java` at v1.4.0.0).
 pub(crate) const DEFAULT_P2P_PORT: u16 = 30000;
 
 /// Reads the properties. As in Java, `#` and `!` start comments, `=` or `:` separate key and
 /// value, and a later key wins.
 #[must_use]
-pub(crate) fn read_properties(text: &str) -> NodeConfig {
+pub fn read_properties(text: &str) -> NodeConfig {
     let mut out = NodeConfig::default();
-    for line in text.lines().map(str::trim) {
-        if line.is_empty() || line.starts_with('#') || line.starts_with('!') {
-            continue;
-        }
-        let Some((key, value)) = line.split_once(['=', ':']) else {
-            continue;
-        };
-        let value = value.trim();
-        if let Some(api) = key
-            .trim()
-            .strip_prefix("api.")
-            .and_then(|r| r.strip_suffix(".bind_address"))
-        {
+    for (key, value) in text.lines().filter_map(split_line) {
+        let api_key = |suffix: &str| key.strip_prefix("api.")?.strip_suffix(suffix);
+        if let Some(api) = api_key(".bind_address") {
             out.api_binds.retain(|(name, _)| name != api);
             if !value.is_empty() {
                 out.api_binds.push((api.to_owned(), value.to_owned()));
             }
         }
-        match key.trim() {
+        if let Some(api) = api_key(".port") {
+            out.api_ports.retain(|(name, _)| name != api);
+            if let Ok(port) = value.parse() {
+                out.api_ports.push((api.to_owned(), port));
+            }
+        }
+        match key {
             "network.id" => out.network_id = value.parse().ok(),
             "consensus.validator_address" => out.validator = !value.is_empty(),
             "db.location" => out.db_location = Some(value.to_owned()).filter(|v| !v.is_empty()),
-            "api.system.bind_address" => {
-                out.system_bind = Some(value.to_owned()).filter(|v| !v.is_empty());
-            }
-            "api.system.port" => out.system_port = value.parse().ok(),
             "network.p2p.listen_port" => out.p2p_port = value.parse().ok(),
-            "api.prometheus.port" => out.prometheus_port = value.parse().ok(),
             _ => {}
         }
     }
     out
+}
+
+impl NodeConfig {
+    /// The node's own database, `db.location/state_manager` (`node_rust_environment.rs` at
+    /// v1.4.0.0), if `db.location` is set.
+    #[must_use]
+    pub fn state_manager_dir(&self) -> Option<String> {
+        self.db_location
+            .as_ref()
+            .map(|db| format!("{}/state_manager", db.trim_end_matches('/')))
+    }
+}
+
+/// The host to reach an API that listens on `bind`: loopback for every address (or none set).
+fn reach(bind: Option<&str>) -> String {
+    match bind {
+        None | Some("0.0.0.0" | "localhost") => "127.0.0.1".to_owned(),
+        Some("::" | "[::]") => "[::1]".to_owned(),
+        Some(h) if h.contains(':') && !h.starts_with('[') => format!("[{h}]"),
+        Some(h) => h.to_owned(),
+    }
 }
 
 impl NodeConfig {
@@ -82,62 +100,90 @@ impl NodeConfig {
     }
 
     fn system_url(&self, path: &str) -> String {
-        let host = match self.system_bind.as_deref() {
-            None | Some("0.0.0.0" | "localhost") => "127.0.0.1".to_owned(),
-            Some("::" | "[::]") => "[::1]".to_owned(),
-            Some(h) if h.contains(':') && !h.starts_with('[') => format!("[{h}]"),
-            Some(h) => h.to_owned(),
-        };
-        let port = self.system_port.unwrap_or(DEFAULT_SYSTEM_PORT);
-        format!("http://{host}:{port}/system/{path}")
+        format!("{}/system/{path}", self.system_api())
+    }
+
+    /// `api.<api>.bind_address`, if the file sets one.
+    fn api_bind(&self, api: &str) -> Option<&str> {
+        let found = self.api_binds.iter().find(|(name, _)| name == api);
+        found.map(|(_, bind)| bind.as_str())
+    }
+
+    /// The port of `api`, one of [`NODE_APIS`]: `api.<api>.port`, else the node's default.
+    /// `None` for any other name.
+    fn api_port(&self, api: &str) -> Option<u16> {
+        let (_, default) = NODE_APIS.iter().find(|(name, _)| *name == api)?;
+        let set = self.api_ports.iter().find(|(name, _)| name == api);
+        Some(set.map_or(*default, |(_, port)| *port))
+    }
+
+    /// Where the node API `api` (one of [`NODE_APIS`]) listens.
+    #[must_use]
+    pub(crate) fn listen(&self, api: &str) -> Option<Listen> {
+        Some(Listen {
+            host: self.api_bind(api).unwrap_or(NODE_DEFAULT_BIND).to_owned(),
+            port: self.api_port(api)?,
+        })
+    }
+
+    /// The base URL (`http://host:port`) of the node API `api` (one of [`NODE_APIS`]), on
+    /// loopback when it listens on every address.
+    fn api_url(&self, api: &str) -> String {
+        let port = self.api_port(api).unwrap_or_default();
+        format!("http://{}:{port}", reach(self.api_bind(api)))
+    }
+
+    /// The System API's base URL (`http://host:port`), on loopback when it listens on every
+    /// address.
+    #[must_use]
+    pub fn system_api(&self) -> String {
+        self.api_url("system")
+    }
+
+    /// The Core API's base URL (`http://host:port`), which the index follows, on loopback when it
+    /// listens on every address.
+    #[must_use]
+    pub fn core_api(&self) -> String {
+        self.api_url("core")
     }
 
     /// The node's metrics, on loopback when the API listens on every address.
     #[must_use]
-    pub(crate) fn metrics_url(&self) -> String {
-        let bind = self
-            .api_binds
-            .iter()
-            .find(|(api, _)| api == "prometheus")
-            .map(|(_, a)| a.as_str());
-        let host = match bind {
-            None | Some("0.0.0.0" | "localhost") => "127.0.0.1".to_owned(),
-            Some("::" | "[::]") => "[::1]".to_owned(),
-            Some(h) if h.contains(':') && !h.starts_with('[') => format!("[{h}]"),
-            Some(h) => h.to_owned(),
-        };
-        let port = self.prometheus_port.unwrap_or(DEFAULT_PROMETHEUS_PORT);
-        format!("http://{host}:{port}/prometheus/metrics")
+    pub fn metrics_url(&self) -> String {
+        format!("{}/prometheus/metrics", self.api_url("prometheus"))
     }
 
-    /// The radixd network name of `network.id`.
+    /// The radixd network of `network.id`.
     #[must_use]
-    pub(crate) fn network(&self) -> Option<&'static str> {
-        match self.network_id? {
-            1 => Some("mainnet"),
-            2 => Some("stokenet"),
-            240 => Some("localnet"),
-            _ => None,
+    pub(crate) fn network(&self) -> Option<Network> {
+        Network::from_id(self.network_id?)
+    }
+
+    /// The node type its `consensus` settings make it.
+    #[must_use]
+    pub(crate) const fn node_type(&self) -> NodeType {
+        if self.validator {
+            NodeType::Validator
+        } else {
+            NodeType::Full
         }
     }
 }
 
-/// The key of a property line, or `None` for a blank line or a comment.
-fn line_key(line: &str) -> Option<&str> {
+/// A property line's key and value, trimmed, or `None` for a blank line, a comment or a line
+/// with no separator. As in Java, `#` and `!` start comments and `=` or `:` separates.
+fn split_line(line: &str) -> Option<(&str, &str)> {
     let line = line.trim();
     if line.is_empty() || line.starts_with('#') || line.starts_with('!') {
         return None;
     }
-    line.split_once(['=', ':']).map(|(k, _)| k.trim())
+    let (key, value) = line.split_once(['=', ':'])?;
+    Some((key.trim(), value.trim()))
 }
 
-/// The value of `key` (the last line that sets it wins, as in Java).
-#[must_use]
-pub(crate) fn property(text: &str, key: &str) -> Option<String> {
-    text.lines()
-        .rev()
-        .filter(|l| line_key(l) == Some(key))
-        .find_map(|l| l.split_once(['=', ':']).map(|(_, v)| v.trim().to_owned()))
+/// The key of a property line, or `None` for a blank line or a comment.
+fn line_key(line: &str) -> Option<&str> {
+    split_line(line).map(|(key, _)| key)
 }
 
 fn push_property(out: &mut String, key: &str, value: &str) {

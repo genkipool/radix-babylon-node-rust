@@ -1,13 +1,19 @@
 //! `systemd unit [file]`: the hardened unit that runs `radixd`. Printed, so the
 //! operator installs it with their own privileges (`… | sudo tee /etc/systemd/system/radixd.service`).
 
+use std::ffi::OsString;
 use std::fmt::Write as _;
 
-use crate::{Outcome, exit};
+use radixd_i18n::{Arg, Catalog};
+
+use crate::args::Args;
+use crate::{
+    DEFAULT_CONFIG, Host, Outcome, exit, init_shared, install, line, load_config, node_config,
+};
 
 /// Inputs of the unit.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UnitSpec<'a> {
+pub(crate) struct UnitSpec<'a> {
     /// The `radixd` binary.
     pub binary: &'a str,
     /// The configuration file.
@@ -59,7 +65,7 @@ pub struct UnitSpec<'a> {
 ///   when it cannot load a credential (a missing `.cred` file). systemd then leaves the service
 ///   stopped instead of retrying every few seconds forever.
 #[must_use]
-pub fn unit(spec: &UnitSpec<'_>) -> String {
+pub(crate) fn unit(spec: &UnitSpec<'_>) -> String {
     let timeout = spec.stop_grace_seconds.saturating_add(30);
     // `Conflicts=` alone does not order the two: with `After=` the other node has stopped (and
     // closed the ledger) before this one starts, whichever way the switch goes.
@@ -85,7 +91,7 @@ pub fn unit(spec: &UnitSpec<'_>) -> String {
         let _ = writeln!(
             extra,
             "{directive}={}:{cred}",
-            crate::KEYSTORE_PASSWORD_CREDENTIAL
+            crate::launch::KEYSTORE_PASSWORD_CREDENTIAL
         );
     }
     if let Some(prompt) = spec.ask_password {
@@ -101,7 +107,7 @@ pub fn unit(spec: &UnitSpec<'_>) -> String {
             "TimeoutStartSec=infinity\nExecStartPre=+/bin/sh -c 'umask 077; \
              f=\"$${{RUNTIME_DIRECTORY}}/{file}\"; systemd-ask-password --timeout=0 \
              --id=radixd:{file} \"$$1\" > \"$$f\" && chown {user}:{user} \"$$f\"' sh '{prompt}'",
-            file = crate::KEYSTORE_PASSWORD_CREDENTIAL,
+            file = crate::launch::KEYSTORE_PASSWORD_CREDENTIAL,
             user = spec.user,
         );
     }
@@ -170,8 +176,104 @@ WantedBy=multi-user.target
     )
 }
 
-pub(crate) fn print_unit(spec: &UnitSpec<'_>) -> Outcome {
-    Outcome::out(exit::OK, unit(spec))
+/// `systemd unit [--user=NAME] [--exclusive-user] [file]`.
+pub(crate) fn systemd_unit_args(
+    name: &str,
+    rest: &[&str],
+    vars: Vec<(OsString, OsString)>,
+    catalog: &Catalog,
+    host: &dyn Host,
+) -> Outcome {
+    let args = Args::read(rest, &["user"], &["exclusive-user"])
+        .filter(|a| a.rest.len() <= 1 && a.value("user") != Some(""));
+    let Some(args) = args else {
+        return Outcome::err(
+            exit::USAGE,
+            line(catalog.text("usage", &[("name", Arg::Text(name))])),
+        );
+    };
+    let user = args.value("user").unwrap_or("radixd");
+    let exclusive = args.has("exclusive-user");
+    let path = args.rest.first().copied().unwrap_or(DEFAULT_CONFIG);
+    if !path.starts_with('/') {
+        // systemd runs the unit from `/`: a relative path would name another file.
+        return Outcome::err(
+            exit::USAGE,
+            line(catalog.text("systemd-absolute-path", &[("path", Arg::Text(path))])),
+        );
+    }
+    systemd_unit(path, user, exclusive, vars, catalog, host)
+}
+
+fn systemd_unit(
+    path: &str,
+    user: &str,
+    exclusive_user: bool,
+    vars: Vec<(OsString, OsString)>,
+    catalog: &Catalog,
+    host: &dyn Host,
+) -> Outcome {
+    let checked = match load_config(path, vars, catalog, &|p| host.read(p)) {
+        Ok(c) => c,
+        Err(refused) => return refused,
+    };
+    let java = &checked.config.java;
+    let mut writable = Vec::new();
+    if let Some(node_config) = java.config_file() {
+        match host.read(node_config) {
+            Ok(text) => writable.extend(node_config::read_properties(&text).db_location),
+            Err(e) => {
+                return Outcome::err(
+                    exit::CRITICAL,
+                    line(catalog.text(e.message_id(), &[("path", Arg::Text(node_config))])),
+                );
+            }
+        }
+    }
+    writable.extend(
+        java.working_dir()
+            .or_else(|| java.dist_dir())
+            .map(str::to_owned),
+    );
+    let archive = java.class_data_archive().map(str::to_owned);
+    let state_directory = archive.as_deref().is_some_and(install::in_state_dir);
+    if let Some(dir) = archive
+        .as_deref()
+        .filter(|_| !state_directory)
+        .and_then(|a| a.rsplit_once('/'))
+        .map(|(d, _)| d.to_owned())
+        .filter(|d| !d.is_empty())
+    {
+        writable.push(dir);
+    }
+    writable.extend(data_folder(checked.config.audit_log()));
+    // The service may change its own settings where the file's owner lets it (see `config_set`).
+    writable.extend(data_folder(path));
+    writable.dedup();
+    let prompt = catalog.text("keystore-prompt", &[]);
+    Outcome::out(
+        exit::OK,
+        unit(&UnitSpec {
+            binary: install::RADIXD_BINARY,
+            config: path,
+            user,
+            stop_grace_seconds: checked.config.stop_grace_seconds(),
+            writable: &writable,
+            state_directory,
+            keystore_password_credential: java.keystore_password_credential(),
+            conflicts: init_shared::is_second_node_config(path).then_some(install::FIRST_UNIT),
+            ask_password: (java.keystore_password_prompt == Some(true)).then_some(prompt.as_str()),
+            exclusive_user,
+        }),
+    )
+}
+
+/// The folder of `file`, when it is one a unit may open for writing: absolute and at least two
+/// levels deep, so `/etc` or `/var` themselves are never reopened, only a folder of their own.
+pub(crate) fn data_folder(file: &str) -> Option<String> {
+    let (dir, _) = file.rsplit_once('/')?;
+    (dir.starts_with('/') && dir.matches('/').count() >= 2 && !dir.contains("/../"))
+        .then(|| dir.to_owned())
 }
 
 #[cfg(test)]

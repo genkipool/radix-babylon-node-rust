@@ -5,46 +5,11 @@
     reason = "a test binary: a failure is the test failing"
 )]
 
-use radixd_mcp::{MAX_LINE_BYTES, Operation, Tools, handle};
-use serde_json::{Value, json};
+use radixd_mcp::test_support::FakeTools;
+use radixd_mcp::{MAX_LINE_BYTES, handle};
 
 #[global_allocator]
 static ALLOC: dhat::Alloc = dhat::Alloc;
-
-struct Fake;
-
-impl Tools for Fake {
-    fn config_writable(&self) -> bool {
-        true
-    }
-    fn status(&self) -> Result<Value, String> {
-        Ok(json!({ "schema": 1, "phase": "running" }))
-    }
-    fn config(&self) -> Result<Value, String> {
-        Err("unreadable".to_owned())
-    }
-    fn storage(&self) -> Result<Value, String> {
-        Ok(json!({ "schema": 1 }))
-    }
-    fn doctor(&self) -> Result<Value, String> {
-        Ok(json!({ "schema": 1 }))
-    }
-    fn sync(&self) -> Result<Value, String> {
-        Ok(json!({ "versions_behind": 0 }))
-    }
-    fn peers(&self) -> Result<Value, String> {
-        Ok(json!({ "peers": 3 }))
-    }
-    fn metrics(&self, prefix: &str) -> Result<Value, String> {
-        Ok(json!({ "prefix": prefix }))
-    }
-    fn act(&self, op: &Operation) -> Result<Value, String> {
-        match op {
-            Operation::Restart => Ok(json!({ "done": "node_restart" })),
-            _ => Err("refused".to_owned()),
-        }
-    }
-}
 
 fn lines() -> Vec<String> {
     let call = |name: &str, args: &str| {
@@ -68,16 +33,17 @@ fn lines() -> Vec<String> {
 #[test]
 fn lines_leave_nothing_behind() {
     let lines = lines();
+    let fake = FakeTools::running();
     let _profiler = dhat::Profiler::builder().testing().build();
     for _ in 0..100 {
         for line in &lines {
-            let _ = handle(line, &Fake);
+            let _ = handle(line, &fake);
         }
     }
     let base = dhat::HeapStats::get();
     for _ in 0..3_000 {
         for line in &lines {
-            let _ = handle(line, &Fake);
+            let _ = handle(line, &fake);
         }
     }
     let after = dhat::HeapStats::get();

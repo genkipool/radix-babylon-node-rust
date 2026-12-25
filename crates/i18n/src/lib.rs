@@ -2,6 +2,7 @@
 //!
 //! Adding a language is adding a catalog: no code holds a sentence. The catalogs are compiled in,
 //! so a missing file can never leave an operator without messages.
+#![warn(missing_docs)]
 #![deny(clippy::pedantic)]
 
 use std::fmt;

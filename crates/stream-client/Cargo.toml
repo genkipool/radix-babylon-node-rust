@@ -1,0 +1,16 @@
+[package]
+name = "radixd-stream-client"
+description = "Fetches pages of the node's N10a stream over HTTP: one POST with retries, backoff and a body cap."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+radixd-ledger-source.workspace = true
+ureq.workspace = true
+
+[lints]
+workspace = true

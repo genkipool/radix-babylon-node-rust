@@ -60,12 +60,23 @@ fn the_library_path_s_first_folder_is_found_and_replaced() {
     );
     assert_eq!(library_dir("X=1\n"), None);
     assert_eq!(with_library("X=1\n", NEW), "X=1\n");
-    assert_eq!(release_base("/srv/radixd/dist/v1.3.0.5/"), "/srv/radixd");
-    assert_eq!(
-        release_base("/etc/radixdlt/babylon/node/core"),
-        "/var/lib/radixd"
-    );
-    assert_eq!(release_base("core"), "/var/lib/radixd");
+    let h = FakeHost::new();
+    h.open
+        .borrow_mut()
+        .insert("radixd /srv/radixd".into(), "/srv".into());
+    let base = |dist, user| release_base(dist, user, &h);
+    assert_eq!(base("/srv/radixd/dist/v1.3.0.5/", None), "/srv/radixd");
+    // Not a `dist` folder of radixd's, even where root's download would be safe.
+    assert_eq!(base("/opt/node/v1", None), "/var/lib/radixd-releases");
+    // A node that `import` brought, or one whose folder its user may change: never radixd's
+    // state folder, which is that user's too.
+    for dist in [
+        "/etc/radixdlt/babylon/node/core",
+        "core",
+        "/srv/radixd/dist/v1",
+    ] {
+        assert_eq!(base(dist, Some("radixd")), "/var/lib/radixd-releases");
+    }
 }
 
 #[test]
@@ -234,6 +245,20 @@ fn the_same_version_is_not_installed_twice() {
 }
 
 #[test]
+fn a_flag_given_twice_or_unknown_is_a_usage_error() {
+    let h = host("full", Some("v1.3.0.5"));
+    for words in [
+        &["v1.4.0.0", "--yes", "--yes"][..],
+        &["v1.4.0.0", "--force"],
+        &["--yes"],
+    ] {
+        let out = apply(&h, words);
+        assert_eq!(out.code, exit::USAGE, "{words:?}");
+        assert!(out.stderr.contains("update apply"), "{}", out.stderr);
+    }
+}
+
+#[test]
 fn a_library_loaded_from_elsewhere_is_left_alone() {
     for env in [env_text("/opt/fork"), "X=1\n".to_owned()] {
         let h = host("full", Some("v1.3.0.5"));
@@ -273,6 +298,30 @@ fn a_failed_download_switches_nothing() {
 }
 
 #[test]
+fn a_java_section_written_inline_is_refused_and_nothing_switches() {
+    // Valid TOML that radixd reads, but `dist_dir` cannot change without rewriting the
+    // operator's line: neither file is touched and the node is not restarted.
+    let inline = format!(
+        "schema_version = 1\nnetwork = \"mainnet\"\nnode_type = \"full\"\njava = {{ \
+         dist_dir = \"{OLD}\", config_file = \"/n.config\", environment_file = \"/env\" }}\n"
+    );
+    let h = host("full", Some("v1.4.0.0"));
+    h.files
+        .borrow_mut()
+        .insert(crate::DEFAULT_CONFIG.into(), Ok(inline.clone()));
+    let out = apply(&h, &["v1.4.0.0"]);
+    assert_eq!(out.code, exit::CRITICAL, "{}", out.stdout);
+    let refused = catalog(Lang::En).text(
+        "api-config-refused",
+        &[("path", Arg::Text(crate::DEFAULT_CONFIG))],
+    );
+    assert!(out.stderr.contains(&refused), "{}", out.stderr);
+    assert_eq!(h.get(crate::DEFAULT_CONFIG), inline);
+    assert_eq!(h.get("/env"), env_text(OLD));
+    assert!(!h.ran.borrow().iter().any(|r| r.contains("restart")));
+}
+
+#[test]
 fn a_variable_that_is_not_text_stops_update() {
     let h = host("full", Some("v1.3.0.5"));
     let vars = vec![(OsString::from("RADIXD_X"), OsString::from_vec(vec![0xff]))];
@@ -288,12 +337,6 @@ fn a_variable_that_is_not_text_stops_update() {
 
 #[test]
 fn the_second_node_s_unit_is_the_one_restarted() {
-    assert_eq!(
-        Service::of("/etc/radixd/validator.toml"),
-        Some(Service::Second("validator"))
-    );
-    assert_eq!(Service::of(crate::DEFAULT_CONFIG), Some(Service::First));
-    assert_eq!(Service::of("/tmp/x.toml"), None);
     let h = host("full", Some("v1.4.0.0"));
     let text = h.get(crate::DEFAULT_CONFIG);
     h.files

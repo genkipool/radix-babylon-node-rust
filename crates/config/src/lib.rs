@@ -9,6 +9,7 @@
 //!
 //! Errors and warnings are codes with their data; the words a person reads come from the
 //! catalogs (`radixd-i18n`). `Display` exists for logs only, which are English.
+#![warn(missing_docs)]
 #![deny(clippy::pedantic)]
 
 mod edit;
@@ -21,9 +22,10 @@ mod warnings;
 pub use edit::{Edited, set_key};
 pub use model::{
     AdminSection, ArchiveSection, Config, DEFAULT_ADMIN_SOCKET, DEFAULT_AUDIT_LOG,
-    DEFAULT_HEALTH_URL, DEFAULT_METRICS_BIND, DEFAULT_STOP_GRACE_SECONDS, Destination,
-    IndexSection, IrohSection, JavaSection, MetricsSection, Network, NodeType, RelaySection,
-    ServeMode, SnapshotsSection,
+    DEFAULT_HEALTH_URL, DEFAULT_INDEX_API_BIND, DEFAULT_INDEX_DIR, DEFAULT_METRICS_BIND,
+    DEFAULT_STOP_GRACE_SECONDS, Destination, IndexSection, IndexStart, IrohSection, JavaSection,
+    MAX_INDEX_API_READ_THREADS, MetricsSection, Network, NodeType, RelaySection, ServeMode,
+    SnapshotsSection, UnknownName, default_index_api_read_threads,
 };
 pub use overrides::{ENV_PREFIX, Origin, Origins};
 pub use tiers::{OPERATION_KEYS, Tier, key_tier};
@@ -153,8 +155,24 @@ fn check_with(text: &str, env: &[(&str, &str)]) -> Result<Checked, ConfigError> 
         key: Some(key.to_owned()),
         origin: origins.get(key).copied(),
     };
-    if !is_loopback_bind(config.metrics_bind()) {
-        return Err(refuse("metrics.bind"));
+    for (key, bind) in [
+        ("metrics.bind", config.metrics_bind()),
+        ("index.api_bind", config.index_api_bind()),
+    ] {
+        if !is_loopback_bind(bind) {
+            return Err(refuse(key));
+        }
+    }
+    if !(1..=MAX_INDEX_API_READ_THREADS).contains(&config.index_api_read_threads()) {
+        return Err(refuse("index.api_read_threads"));
+    }
+    for (key, hosts) in [
+        ("index.api_hosts", config.index_api_hosts()),
+        ("metrics.hosts", config.metrics_hosts()),
+    ] {
+        if !hosts.iter().all(|h| is_host_name(h)) {
+            return Err(refuse(key));
+        }
     }
     // A password kept as a credential and one typed at each start would both reach the unit.
     let java = &config.java;
@@ -172,6 +190,17 @@ fn check_with(text: &str, env: &[(&str, &str)]) -> Result<Checked, ConfigError> 
         origins,
         warnings,
     })
+}
+
+/// Whether `name` is `"*"`, or a host name or IP address as a `Host` header carries it (no
+/// port, no scheme, no path).
+fn is_host_name(name: &str) -> bool {
+    name == "*"
+        || name.parse::<std::net::IpAddr>().is_ok()
+        || (!name.is_empty()
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.'))
 }
 
 /// Whether `bind` is an `IP:port` on this machine only.

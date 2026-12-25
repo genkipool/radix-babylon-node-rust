@@ -50,9 +50,13 @@ pub(crate) struct FakeHost {
     /// Commands missing from `commands` succeed with no output instead of failing.
     pub(crate) commands_succeed: bool,
     /// Commands that fail only on one of their runs, counted from 1.
+    /// What `open_folder` answers, by user and path; root's alone unless a test says otherwise.
+    pub(crate) open: std::cell::RefCell<BTreeMap<String, String>>,
     pub(crate) fails_at: std::cell::RefCell<BTreeSet<(String, usize)>>,
     /// Seconds `pause` was asked to wait, in all.
     pub(crate) paused: std::cell::Cell<u64>,
+    /// `random_hex` fails, as when `/dev/urandom` cannot be read.
+    pub(crate) no_random: bool,
 }
 
 impl FakeHost {
@@ -75,8 +79,10 @@ impl FakeHost {
             now: 0,
             ran: std::cell::RefCell::new(Vec::new()),
             commands_succeed: false,
+            open: std::cell::RefCell::new(BTreeMap::new()),
             fails_at: std::cell::RefCell::new(BTreeSet::new()),
             paused: std::cell::Cell::new(0),
+            no_random: false,
         }
     }
 
@@ -119,16 +125,20 @@ impl Host for FakeHost {
         self.modes.borrow().get(path).copied()
     }
 
+    fn open_folder(&self, user: &str, path: &str) -> Option<String> {
+        self.open.borrow().get(&format!("{user} {path}")).cloned()
+    }
+
     fn free_bytes(&self, path: &str) -> Option<u64> {
         self.free.borrow().get(path).copied()
     }
 
-    fn create_new(&self, path: &str, text: &str) -> Result<(), crate::files::CreateError> {
+    fn create_new(&self, path: &str, text: &str) -> Result<(), crate::host::CreateError> {
         if self.files.borrow().contains_key(path) {
-            return Err(crate::files::CreateError::Exists);
+            return Err(crate::host::CreateError::Exists);
         }
-        self.replace(path, text)
-            .map_err(crate::files::CreateError::Write)
+        self.replace(path, "", text)
+            .map_err(crate::host::CreateError::Write)
     }
 
     fn now_unix(&self) -> u64 {
@@ -148,7 +158,8 @@ impl Host for FakeHost {
         match self.commands.borrow().get(&key) {
             Some(a) if a == FAILS => None,
             Some(a) => Some(a.clone()),
-            None => self.commands_succeed.then(String::new),
+            None if !self.commands_succeed => None,
+            None => Some(String::new()),
         }
     }
 
@@ -165,7 +176,7 @@ impl Host for FakeHost {
     }
 
     fn random_hex(&self, bytes: usize) -> Option<String> {
-        (bytes > 0).then(|| "ab".repeat(bytes))
+        (bytes > 0 && !self.no_random).then(|| "ab".repeat(bytes))
     }
 
     fn pause(&self, seconds: u64) {
@@ -183,7 +194,7 @@ impl Host for FakeHost {
             .collect()
     }
 
-    fn replace(&self, path: &str, text: &str) -> Result<(), WriteError> {
+    fn replace(&self, path: &str, was: &str, text: &str) -> Result<(), WriteError> {
         self.written.borrow_mut().push(path.to_owned());
         let run = self.written.borrow().iter().filter(|w| *w == path).count();
         if self.fail_writes
@@ -193,6 +204,11 @@ impl Host for FakeHost {
                 .contains(&(path.to_owned(), run))
         {
             return Err(WriteError::PermissionDenied);
+        }
+        if let Some(Ok(now)) = self.files.borrow().get(path)
+            && now != was
+        {
+            return Err(WriteError::Changed);
         }
         self.files
             .borrow_mut()
@@ -280,4 +296,95 @@ fn program_name_strips_the_directory() {
 
 pub(crate) fn argv(words: &[&str]) -> Vec<OsString> {
     words.iter().map(OsString::from).collect()
+}
+
+#[test]
+fn each_short_form_reaches_its_command() {
+    let missing = "Could not read /etc/radixd/radixd.toml";
+    let snapshot_usage = "Usage: ledger snapshot create";
+    for (argv, code, starts) in [
+        // Without a file, the commands that read the configuration read the default one.
+        (&["r", "doctor"][..], exit::CRITICAL, missing),
+        (&["r", "key", "info"], exit::CRITICAL, missing),
+        (&["r", "update", "check"], exit::CRITICAL, missing),
+        (&["r", "api"], exit::CRITICAL, missing),
+        (
+            &["r", "api", "set", "core", "127.0.0.1:3333"],
+            exit::CRITICAL,
+            missing,
+        ),
+        (
+            &["r", "systemd", "start"],
+            exit::CRITICAL,
+            "This step failed: systemctl daemon-reload",
+        ),
+        (
+            &["r", "systemd", "stop", "--type=full"],
+            exit::CRITICAL,
+            "This machine has no full node",
+        ),
+        (
+            &["r", "systemd", "stop", "full"],
+            exit::USAGE,
+            "Usage: r <command>",
+        ),
+        (&["r", "init"], exit::USAGE, "Usage: r <command>"),
+        // An import argument that is not `--unit=`, and a second path or `--json` twice.
+        (
+            &["r", "import", "full"],
+            exit::USAGE,
+            "Unknown command: import",
+        ),
+        (
+            &["r", "status", "a", "b"],
+            exit::USAGE,
+            "Unknown command: status",
+        ),
+        (
+            &["r", "doctor", "--json", "--json"],
+            exit::USAGE,
+            "Unknown command: doctor",
+        ),
+        (
+            &["r", "update", "apply"],
+            exit::USAGE,
+            "Usage: update check [file] | update apply",
+        ),
+        (
+            &["r", "ledger", "snapshot", "create"],
+            exit::USAGE,
+            snapshot_usage,
+        ),
+        (
+            &["r", "ledger", "snapshot", "fetch"],
+            exit::USAGE,
+            snapshot_usage,
+        ),
+        (
+            &["r", "ledger", "snapshot", "verify", "/m.json"],
+            exit::CRITICAL,
+            "Could not read /m.json",
+        ),
+    ] {
+        let out = invoke(Lang::En, argv, &[]);
+        assert_eq!(
+            (out.code, out.stdout.as_str()),
+            (code, ""),
+            "{argv:?}: {}",
+            out.stderr
+        );
+        assert!(out.stderr.starts_with(starts), "{argv:?}: {}", out.stderr);
+    }
+}
+
+#[test]
+fn json_and_path_takes_each_at_most_once_in_either_order() {
+    assert_eq!(json_and_path(&[]), Some((false, None)));
+    assert_eq!(json_and_path(&["--json"]), Some((true, None)));
+    assert_eq!(json_and_path(&["p"]), Some((false, Some("p"))));
+    assert_eq!(json_and_path(&["--json", "p"]), Some((true, Some("p"))));
+    assert_eq!(json_and_path(&["p", "--json"]), Some((true, Some("p"))));
+    assert_eq!(json_and_path(&["--json", "--json"]), None);
+    assert_eq!(json_and_path(&["p", "q"]), None);
+    assert_eq!(json_and_path(&["--json", "p", "q"]), None);
 }

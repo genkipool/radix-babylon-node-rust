@@ -10,6 +10,7 @@
 //! - Each file is written to a temporary name and renamed, and recorded in `manifest.json` with
 //!   its SHA-256; an interrupted run resumes at the first segment the manifest lacks.
 //! - Memory is bounded by one Parquet row group, not by the segment.
+#![warn(missing_docs)]
 
 mod manifest;
 mod page;
@@ -17,8 +18,10 @@ mod verify;
 mod writer;
 
 pub use manifest::{Manifest, SegmentEntry};
-pub use page::{LedgerPages, Page, PageError, Row, decode_page};
-pub use verify::{Finding, read_rows, verify};
+pub use page::{LedgerPages, Page, PageError, RequestError, Row, parse_page, request, rows};
+#[cfg(test)]
+pub(crate) use verify::read_rows;
+pub use verify::{Finding, verify};
 pub use writer::{SegmentWriter, WriteError};
 
 /// Versions per segment file.
@@ -82,7 +85,7 @@ pub fn export_segment(
         if page.max_ledger_state_version < last {
             return Ok(SegmentOutcome::NotYetComplete);
         }
-        let rows = decode_page(&page, next).map_err(ExportError::Page)?;
+        let rows = page::rows(page);
         let Some(last_row) = rows.last().map(|r| r.state_version) else {
             return Err(ExportError::Page(PageError::Empty { from: next }));
         };
@@ -109,5 +112,7 @@ pub fn export_segment(
     }))
 }
 
+#[cfg(test)]
+mod fuzz_tests;
 #[cfg(test)]
 mod tests;

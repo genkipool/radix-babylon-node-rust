@@ -1,0 +1,35 @@
+[package]
+name = "radixd-state-seed"
+description = "Seeds the indexer's tables from a node's state database (a read-only RocksDB secondary) instead of replaying the ledger from genesis."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+radixd-ingest.workspace = true
+radixd-indexer.workspace = true
+radixd-index-store.workspace = true
+radixd-ledger-types.workspace = true
+sbor.workspace = true
+radix-common.workspace = true
+radix-substate-store-impls.workspace = true
+radix-substate-store-interface.workspace = true
+radix-engine-interface.workspace = true
+rocksdb = { workspace = true, features = ["zstd", "bindgen-runtime"] }
+
+[dev-dependencies]
+radixd-ledger-types = { workspace = true, features = ["test-support"] }
+tempfile.workspace = true
+radixd-ledger-source.workspace = true
+radixd-testdata.workspace = true
+ureq.workspace = true
+serde_json.workspace = true
+hex.workspace = true
+aho-corasick = "1.1.5"
+radix-transactions.workspace = true
+
+[lints]
+workspace = true

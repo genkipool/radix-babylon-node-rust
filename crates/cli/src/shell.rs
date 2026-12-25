@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use radix_babylon_node_rust::{Launch, Outcome, exit};
+use radix_babylon_node_rust::{Launch, Outcome, ReadError, exit, service_rules, wal_layout};
 use radixd_i18n::{Arg, Catalog};
 use radixd_supervisor::{Action, Event, Health, Policy, Supervisor, parse_health};
 
@@ -36,43 +36,33 @@ pub(crate) fn run(
     ];
     for (signal, flag) in signals {
         if signal_hook::flag::register(signal, Arc::clone(flag)).is_err() {
-            return Outcome {
-                code: exit::CRITICAL,
-                stdout: String::new(),
-                stderr: format!("{}\n", catalog.text("run-no-signals", &[])),
-            };
+            return Outcome::refused(exit::CRITICAL, catalog, "run-no-signals", &[]);
         }
     }
     let admin = match crate::admin_server::AdminServer::bind(socket) {
         Ok(a) => a,
         Err(_) => {
-            return Outcome {
-                code: exit::CRITICAL,
-                stdout: String::new(),
-                stderr: format!(
-                    "{}\n",
-                    catalog.text("run-no-socket", &[("socket", Arg::Text(socket))])
-                ),
-            };
+            let args = [("socket", Arg::Text(socket))];
+            return Outcome::refused(exit::CRITICAL, catalog, "run-no-socket", &args);
         }
     };
+    // The node's `.config` names its API ports; unreadable, the node's defaults apply.
+    let node_config = (config.java.config_file())
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .unwrap_or_default();
     let metrics: crate::metrics_server::SharedStatus = std::sync::Arc::default();
     if config.metrics_enabled() {
-        // The node's `.config` names its metrics port; unreadable, the node's defaults apply.
-        let node_config = config
-            .java
-            .config_file()
-            .and_then(|p| std::fs::read_to_string(p).ok())
-            .unwrap_or_default();
         let bind = config.metrics_bind();
-        let url = radix_babylon_node_rust::node_metrics_url(&node_config);
-        let id = match crate::metrics_server::start(bind, url, Arc::clone(&metrics)) {
+        let url = radix_babylon_node_rust::read_properties(&node_config).metrics_url();
+        let hosts = radixd_admin_core::HostRule::new(config.metrics_hosts());
+        let id = match crate::metrics_server::start(bind, url, Arc::clone(&metrics), hosts) {
             Ok(()) => "run-metrics",
             // Not fatal: supervising the node matters more than being scraped.
             Err(_) => "run-no-metrics",
         };
         eprintln!("radixd: {}", catalog.text(id, &[("bind", Arg::Text(bind))]));
     }
+    let index = crate::index_service::start_reported(config, &node_config, catalog);
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(PROBE_TIMEOUT))
         .build()
@@ -81,9 +71,11 @@ pub(crate) fn run(
         stop_grace_ms: launch.stop_grace_ms,
         ..Policy::default()
     };
+    // Declared before the runner, so the index stops (when dropped) after the node.
     Runner {
         launch,
         catalog,
+        index: index.as_ref(),
         agent,
         supervisor: Supervisor::new(policy),
         child: None,
@@ -102,16 +94,13 @@ pub(crate) fn run(
 }
 
 fn done() -> Outcome {
-    Outcome {
-        code: exit::OK,
-        stdout: String::new(),
-        stderr: String::new(),
-    }
+    Outcome::out(exit::OK, String::new())
 }
 
 struct Runner<'a> {
     launch: &'a Launch,
     catalog: &'a Catalog,
+    index: Option<&'a crate::index_service::IndexService>,
     agent: ureq::Agent,
     supervisor: Supervisor,
     child: Option<Child>,
@@ -143,7 +132,7 @@ impl Runner<'_> {
                 .map(|h| radixd_admin_core::health_name(h).to_owned()),
             pid: self.child.as_ref().map(Child::id),
             restarts: self.supervisor.restarts(),
-            uptime_seconds: radix_babylon_node_rust::service_rules::uptime_seconds(at),
+            uptime_seconds: service_rules::uptime_seconds(at),
             pending_restart: self.pending_restart.clone(),
         }
     }
@@ -173,6 +162,7 @@ impl Runner<'_> {
                 }
             }
             self.serve_admin(at);
+            self.index.inspect(|i| i.report(self.catalog));
             *self
                 .metrics
                 .lock()
@@ -201,10 +191,7 @@ impl Runner<'_> {
     /// Reads the file again: hot settings apply now, the rest are listed as waiting for a
     /// restart. A file that no longer checks changes nothing.
     fn reload(&mut self) {
-        let read = |p: &str| {
-            std::fs::read_to_string(p)
-                .map_err(|e| radix_babylon_node_rust::service_rules::read_error_of(e.kind()))
-        };
+        let read = |p: &str| std::fs::read_to_string(p).map_err(|e| ReadError::from(e.kind()));
         let vars = std::env::vars_os().collect();
         let new = match radix_babylon_node_rust::load_config(self.path, vars, self.catalog, &read) {
             Ok(checked) => checked.config,
@@ -220,9 +207,7 @@ impl Runner<'_> {
         }
         self.health_url = new.health_url().to_owned();
         self.supervisor
-            .set_stop_grace_ms(radix_babylon_node_rust::service_rules::grace_ms(
-                new.stop_grace_seconds(),
-            ));
+            .set_stop_grace_ms(service_rules::grace_ms(new.stop_grace_seconds()));
         self.current = new;
         if !plan.pending_restart.is_empty() {
             let keys = plan.pending_restart.join(", ");
@@ -243,19 +228,12 @@ impl Runner<'_> {
             self.last_health = None;
             return Some(Event::Exited { at });
         }
-        if !radix_babylon_node_rust::service_rules::probe_due(
-            self.child.is_some(),
-            at,
-            self.next_probe,
-        ) {
+        if !service_rules::probe_due(self.child.is_some(), at, self.next_probe) {
             return None;
         }
-        self.next_probe = radix_babylon_node_rust::service_rules::next_probe_after(at);
+        self.next_probe = service_rules::next_probe_after(at);
         let health = self.probe();
-        if radix_babylon_node_rust::service_rules::health_changed(
-            self.last_health.as_ref(),
-            &health,
-        ) {
+        if service_rules::health_changed(self.last_health.as_ref(), &health) {
             self.last_health = Some(health);
             self.say(
                 "run-health",
@@ -282,12 +260,9 @@ impl Runner<'_> {
             Action::StartAt { at: when } if at >= when && self.child.is_none() => self.start(at),
             Action::StartAt { at: when } => {
                 let restarts = self.supervisor.restarts();
-                if let Some(seconds) = radix_babylon_node_rust::service_rules::restart_wait_seconds(
-                    restarts,
-                    self.child.is_some(),
-                    at,
-                    when,
-                ) {
+                if let Some(seconds) =
+                    service_rules::restart_wait_seconds(restarts, self.child.is_some(), at, when)
+                {
                     self.say(
                         "run-exited",
                         &[
@@ -334,7 +309,7 @@ impl Runner<'_> {
             Ok(child) => {
                 self.say("run-started", &[("pid", Arg::Count(u64::from(child.id())))]);
                 self.child = Some(child);
-                self.next_probe = radix_babylon_node_rust::service_rules::next_probe_after(at);
+                self.next_probe = service_rules::next_probe_after(at);
                 self.last_health = None;
                 let _ = self.supervisor.on(Event::Started { at });
             }
@@ -342,10 +317,9 @@ impl Runner<'_> {
                 // The reason, so the operator knows what to fix: a missing file or folder, or
                 // one the service user may not open (as in a distribution inside another
                 // node's private folder).
-                let reason = self.catalog.text(
-                    radix_babylon_node_rust::service_rules::start_failure_reason(e.kind()),
-                    &[],
-                );
+                let reason = self
+                    .catalog
+                    .text(service_rules::start_failure_reason(e.kind()), &[]);
                 self.say(
                     "run-cannot-start",
                     &[
@@ -362,25 +336,27 @@ impl Runner<'_> {
     }
 
     /// Moves write-ahead logs an earlier fork build left in `state_manager/wal` back to where
-    /// every build replays them (see `wal_layout`). False, said, when a log is in both places.
+    /// every build replays them (see `wal_layout`). False, said, when a log is in both places
+    /// or another process has the database open.
     fn stock_wal_layout(&self) -> bool {
         let Some(ledger) = self
             .current
             .java
             .config_file()
             .and_then(|p| std::fs::read_to_string(p).ok())
-            .and_then(|text| radix_babylon_node_rust::wal_layout::ledger_of(&text))
+            .and_then(|text| wal_layout::ledger_of(&text))
         else {
             return true; // no ledger named: the node itself will say what is missing
         };
-        match radix_babylon_node_rust::wal_layout::stock_wal_layout(std::path::Path::new(&ledger)) {
+        match wal_layout::stock_wal_layout(std::path::Path::new(&ledger)) {
             Ok(0) => true,
             Ok(n) => {
                 self.say("run-wal-moved", &[("count", Arg::Count(n as u64))]);
                 true
             }
-            Err(_) => {
-                self.say("run-wal-conflict", &[("path", Arg::Text(&ledger))]);
+            Err(e) => {
+                let id = wal_layout::refusal(&e, "run-wal-in-use", "run-wal-conflict");
+                self.say(id, &[("path", Arg::Text(&ledger))]);
                 false
             }
         }

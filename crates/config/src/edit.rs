@@ -3,7 +3,7 @@
 
 use toml_edit::{DocumentMut, Item, Table, Value};
 
-use crate::overrides::key_of_var;
+use crate::overrides::{key_of_var, literal_or_text};
 use crate::{Checked, ConfigError, check, known_keys};
 
 /// A change that was accepted: the new file text, the checked result and whether an environment
@@ -49,7 +49,7 @@ pub fn set_key(
             origin: None,
         })?;
     }
-    let mut value = parse_value(raw);
+    let mut value: Value = literal_or_text(raw, |t| Value::from(t));
     match table.get_mut(leaf).and_then(Item::as_value_mut) {
         // Replace the value only: the key, its comments and the trailing comment stay.
         Some(old) => {
@@ -72,13 +72,4 @@ pub fn set_key(
         checked,
         hidden_by,
     })
-}
-
-/// A TOML literal when the text is one, otherwise the text as a string (as for overrides).
-fn parse_value(raw: &str) -> Value {
-    format!("v = {raw}")
-        .parse::<DocumentMut>()
-        .ok()
-        .and_then(|d| d.get("v").and_then(Item::as_value).cloned())
-        .unwrap_or_else(|| Value::from(raw))
 }

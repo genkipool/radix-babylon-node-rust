@@ -161,6 +161,11 @@ fn shutdown_during_a_hang_restart_becomes_a_shutdown() {
 
 #[test]
 fn health_bodies_are_read() {
+    assert_eq!(
+        health_status(r#"{"status":"NEW","detail":"x"}"#).as_deref(),
+        Some("NEW")
+    );
+    assert_eq!(health_status(r#"{"status":1}"#), None);
     assert_eq!(parse_health(r#"{"status":"UP","detail":"x"}"#), Health::Up);
     assert_eq!(parse_health(r#"{"status":"SYNCING"}"#), Health::Syncing);
     assert_eq!(

@@ -7,8 +7,9 @@ use std::ffi::OsString;
 use radixd_i18n::{Arg, Catalog};
 use serde_json::{Value, json};
 
-use crate::files::Host;
+use crate::host::Host;
 use crate::node_config::read_properties;
+use crate::units::whole_gigabytes;
 use crate::{DEFAULT_CONFIG, Outcome, exit, line, load_config};
 
 /// The status file's name, next to the permission file (the node's `history_pruner.rs`).
@@ -97,7 +98,7 @@ pub(crate) fn render(s: &Storage, catalog: &Catalog) -> String {
             "storage-ledger",
             &[
                 ("path", Arg::Text(l)),
-                ("gb", Arg::Count(b / 1_000_000_000)),
+                ("gb", Arg::Count(whole_gigabytes(b))),
             ],
         ),
         (Some(l), None) => text("doctor-disk-unknown", &[("path", Arg::Text(l))]),

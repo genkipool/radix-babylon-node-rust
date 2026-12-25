@@ -6,6 +6,11 @@ export LC_ALL=C
 cd "$(dirname "$0")/../.." || exit 1
 LARGEST=$((5 * 1024 * 1024))
 fail=0
+tracked=$(git ls-files --cached --others --exclude-standard)
+# An entry for a file that is no longer tracked lets nothing through: drop it.
+while IFS= read -r p; do
+    grep -qxF -- "$p" <<<"$tracked" || { echo "tracked-files-allowed.txt lists a file not tracked: $p" >&2; fail=1; }
+done < <(grep -v '^#' scripts/qa/tracked-files-allowed.txt 2>/dev/null | grep .)
 while IFS= read -r -d '' p; do
     [ -f "$p" ] || continue
     grep -qxF -- "$p" scripts/qa/tracked-files-allowed.txt 2>/dev/null && continue

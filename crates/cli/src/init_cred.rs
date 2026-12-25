@@ -1,10 +1,11 @@
 //! The keystore password `init` makes: random, never on a command line or shown, kept where only
 //! systemd reads it, and sealed to the TPM2 when the node type allows (see [`Tpm2`]).
 
-use crate::files::Host;
-use crate::init_cmd::{Stop, run, step_failed};
+use crate::host::Host;
 use crate::init_files::InitSpec;
 use crate::launch::KEYSTORE_PASSWORD_CREDENTIAL;
+use crate::outcome::Refusal;
+use crate::steps::{run_step, step_failed};
 
 /// Random bytes of a new keystore password.
 const PASSWORD_BYTES: usize = 32;
@@ -30,18 +31,18 @@ pub(crate) fn keystore_credential(
     spec: &InitSpec,
     tpm2: Tpm2,
     host: &dyn Host,
-) -> Result<(String, bool), Stop> {
-    let no_tpm2 = || ("init-no-tpm2", "command", "systemd-creds".to_owned());
+) -> Result<(String, bool), Refusal> {
+    let no_tpm2 = || Refusal::new("init-no-tpm2", "command", "systemd-creds".to_owned());
     let password = host
         .random_hex(PASSWORD_BYTES)
-        .ok_or_else(|| ("init-no-random", "path", "/dev/urandom".to_owned()))?;
+        .ok_or_else(|| Refusal::new("init-no-random", "path", "/dev/urandom".to_owned()))?;
     if host.command("systemd-creds", &["--version"]).is_none() {
         if tpm2 == Tpm2::Required {
             return Err(no_tpm2());
         }
         let plain = spec.file(KEYSTORE_PASSWORD_CREDENTIAL);
         host.create_new(&plain, &password)
-            .map_err(|e| (e.message_id(), "path", plain.clone()))?;
+            .map_err(|e| Refusal::new(e.message_id(), "path", plain.clone()))?;
         return Ok((plain, false));
     }
     let cred = spec.file(&format!("{KEYSTORE_PASSWORD_CREDENTIAL}.cred"));
@@ -56,9 +57,9 @@ pub(crate) fn keystore_credential(
         if tpm2 == Tpm2::Required {
             return Err(no_tpm2());
         }
-        run(host, "rm", &["-f", &cred])?;
+        run_step(host, "rm", &["-f", &cred])?;
         encrypt("--with-key=host")?;
     }
-    run(host, "chmod", &["0600", &cred])?;
+    run_step(host, "chmod", &["0600", &cred])?;
     Ok((cred, sealed))
 }

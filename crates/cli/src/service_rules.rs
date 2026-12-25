@@ -4,8 +4,6 @@
 
 use std::io::ErrorKind;
 
-use crate::ReadError;
-
 /// How often the node's health is probed while it runs, in milliseconds.
 pub const PROBE_EVERY_MS: u64 = 10_000;
 
@@ -53,17 +51,6 @@ pub const fn grace_ms(seconds: u32) -> u64 {
 #[must_use]
 pub fn health_changed<T: PartialEq>(last: Option<&T>, now: &T) -> bool {
     last != Some(now)
-}
-
-/// How a failed read of a file is told.
-#[must_use]
-pub const fn read_error_of(kind: ErrorKind) -> ReadError {
-    match kind {
-        ErrorKind::NotFound => ReadError::NotFound,
-        ErrorKind::PermissionDenied => ReadError::PermissionDenied,
-        ErrorKind::InvalidData => ReadError::NotText,
-        _ => ReadError::Other,
-    }
 }
 
 /// The catalog id of the reason the node's program could not be started.
@@ -117,13 +104,6 @@ mod tests {
 
     #[test]
     fn errors_have_their_own_sentences() {
-        assert_eq!(read_error_of(ErrorKind::NotFound), ReadError::NotFound);
-        assert_eq!(
-            read_error_of(ErrorKind::PermissionDenied),
-            ReadError::PermissionDenied
-        );
-        assert_eq!(read_error_of(ErrorKind::InvalidData), ReadError::NotText);
-        assert_eq!(read_error_of(ErrorKind::Interrupted), ReadError::Other);
         assert_eq!(
             start_failure_reason(ErrorKind::NotFound),
             "run-reason-missing"

@@ -105,7 +105,7 @@ impl radixd_mcp::Tools for HostTools<'_> {
             .config_file()
             .and_then(|p| self.host.read(p).ok())
             .unwrap_or_default();
-        let url = crate::node_metrics_url(&node_config);
+        let url = crate::node_config::read_properties(&node_config).metrics_url();
         let text = self.host.get(&url).ok_or_else(|| self.unreachable(&url))?;
         Ok(crate::mcp_reads::metrics_summary(&text, prefix))
     }

@@ -3,17 +3,8 @@
 
 use std::net::{IpAddr, SocketAddr};
 
-use crate::node_config::{DEFAULT_P2P_PORT, property, read_properties};
+use crate::node_config::{DEFAULT_P2P_PORT, NODE_APIS, read_properties};
 
-/// The node's APIs with their default ports (`RadixNodeModule.java:117-126` at v1.4.0.0); every
-/// one listens on 127.0.0.1 by default.
-pub(crate) const NODE_APIS: [(&str, u16); 4] = [
-    ("core", 3333),
-    ("system", 3334),
-    ("prometheus", 3335),
-    ("engine_state", 3336),
-];
-const NODE_DEFAULT_BIND: &str = "127.0.0.1";
 pub(crate) const METRICS: &str = "metrics";
 
 /// Where one API listens.
@@ -35,19 +26,16 @@ impl Listen {
 
     /// Whether only this machine can reach it.
     pub(crate) fn is_local(&self) -> bool {
-        self.host == "localhost" || self.host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
+        is_local_host(&self.host)
     }
 }
 
-/// Where the node API `api` listens, from the node's `.config` text.
-pub(crate) fn node_listen(text: &str, api: &str, default_port: u16) -> Listen {
-    let host = property(text, &format!("api.{api}.bind_address"))
-        .filter(|h| !h.is_empty())
-        .unwrap_or_else(|| NODE_DEFAULT_BIND.to_owned());
-    let port = property(text, &format!("api.{api}.port"))
-        .and_then(|p| p.parse().ok())
-        .unwrap_or(default_port);
-    Listen { host, port }
+/// Whether a bind address only listens on this machine: `localhost` or a loopback IP in any
+/// spelling (`127.x.y.z`, `::1`, `0:0:0:0:0:0:0:1`, with or without brackets). The one rule for
+/// `doctor` and `api`, so they never disagree about the same `.config`.
+pub(crate) fn is_local_host(host: &str) -> bool {
+    let host = host.trim_matches(['[', ']']);
+    host == "localhost" || host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
 }
 
 /// `IP:port`, `[IPv6]:port` or a bare IP (the port then stays `port`). Names are refused: the
@@ -68,13 +56,12 @@ pub(crate) struct Ports(pub(crate) Vec<(String, u16)>);
 
 impl Ports {
     pub(crate) fn of(node_text: &str, metrics_bind: &str) -> Self {
+        let node = read_properties(node_text);
         let mut v: Vec<(String, u16)> = NODE_APIS
             .iter()
-            .map(|(api, port)| ((*api).to_owned(), node_listen(node_text, api, *port).port))
+            .filter_map(|(api, _)| Some(((*api).to_owned(), node.listen(api)?.port)))
             .collect();
-        let p2p = read_properties(node_text)
-            .p2p_port
-            .unwrap_or(DEFAULT_P2P_PORT);
+        let p2p = node.p2p_port.unwrap_or(DEFAULT_P2P_PORT);
         v.push(("p2p".to_owned(), p2p));
         if let Some(m) = parse_listen(metrics_bind, 0) {
             v.push((METRICS.to_owned(), m.port));

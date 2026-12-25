@@ -4,81 +4,30 @@
 
 use std::fmt::Write as _;
 
-use crate::import_cmd::CLASS_DATA_ARCHIVE;
+use radixd_config::{Network, NodeType};
 
-/// A network `init` can set up.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum InitNetwork {
-    Mainnet,
-    Stokenet,
+use crate::install::{CLASS_DATA_ARCHIVE, Service};
+
+/// The seed nodes, one `radix://` address per line of the network's list. `init` sets up only
+/// the public networks; a local network has none.
+fn seeds(network: Network) -> Vec<&'static str> {
+    let list = match network {
+        Network::Mainnet => include_str!("../networks/mainnet.seeds"),
+        Network::Stokenet => include_str!("../networks/stokenet.seeds"),
+        Network::Localnet => "",
+    };
+    list.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .collect()
 }
 
-impl InitNetwork {
-    pub(crate) fn from_arg(name: &str) -> Option<Self> {
-        match name {
-            "mainnet" => Some(Self::Mainnet),
-            "stokenet" => Some(Self::Stokenet),
-            _ => None,
-        }
-    }
-
-    pub(crate) const fn label(self) -> &'static str {
-        match self {
-            Self::Mainnet => "mainnet",
-            Self::Stokenet => "stokenet",
-        }
-    }
-
-    const fn id(self) -> u8 {
-        match self {
-            Self::Mainnet => 1,
-            Self::Stokenet => 2,
-        }
-    }
-
-    /// The seed nodes, one `radix://` address per line of the network's list.
-    fn seeds(self) -> Vec<&'static str> {
-        let list = match self {
-            Self::Mainnet => include_str!("../networks/mainnet.seeds"),
-            Self::Stokenet => include_str!("../networks/stokenet.seeds"),
-        };
-        list.lines()
-            .map(str::trim)
-            .filter(|l| !l.is_empty() && !l.starts_with('#'))
-            .collect()
-    }
-
-    /// The genesis the node cannot know by itself: mainnet's is built into the node, Stokenet's
-    /// is given as `network.genesis_data` (base64 of the compressed file).
-    fn genesis(self) -> Option<&'static str> {
-        match self {
-            Self::Mainnet => None,
-            Self::Stokenet => Some(include_str!("../networks/stokenet.genesis").trim()),
-        }
-    }
-}
-
-/// The node type.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum InitType {
-    Full,
-    Validator,
-}
-
-impl InitType {
-    pub(crate) fn from_arg(name: &str) -> Option<Self> {
-        match name {
-            "full" => Some(Self::Full),
-            "validator" => Some(Self::Validator),
-            _ => None,
-        }
-    }
-
-    pub(crate) const fn label(self) -> &'static str {
-        match self {
-            Self::Full => "full",
-            Self::Validator => "validator",
-        }
+/// The genesis the node cannot know by itself: mainnet's is built into the node, Stokenet's
+/// is given as `network.genesis_data` (base64 of the compressed file).
+fn genesis(network: Network) -> Option<&'static str> {
+    match network {
+        Network::Stokenet => Some(include_str!("../networks/stokenet.genesis").trim()),
+        Network::Mainnet | Network::Localnet => None,
     }
 }
 
@@ -88,8 +37,8 @@ pub(crate) const WORK_DIR: &str = "work";
 /// What `init` was asked for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct InitSpec {
-    pub(crate) network: InitNetwork,
-    pub(crate) node_type: InitType,
+    pub(crate) network: Network,
+    pub(crate) node_type: NodeType,
     /// Where everything of the node lives: root's folder, with the files root edits, and inside it
     /// the two the node writes in, `ledger` and [`WORK_DIR`].
     pub(crate) dir: String,
@@ -102,6 +51,9 @@ pub(crate) struct InitSpec {
     pub(crate) indexes: bool,
     /// The ledger of the other node type installed on this machine, when this node shares it.
     pub(crate) shared: Option<SharedLedger>,
+    /// The distribution is an official release (`--version`): it lacks the fork's history
+    /// stream, so it cannot feed the index.
+    pub(crate) official: bool,
 }
 
 /// The ledger of a node already installed on this machine, which a node of the other type shares:
@@ -123,7 +75,7 @@ impl InitSpec {
     pub(crate) fn file(&self, name: &str) -> String {
         match self.shared {
             None => self.path(name),
-            Some(_) => self.path(&format!("{}-{name}", self.node_type.label())),
+            Some(_) => self.path(&format!("{}-{name}", self.node_type.name())),
         }
     }
 
@@ -137,26 +89,15 @@ impl InitSpec {
     pub(crate) fn key(&self) -> String {
         match self.shared {
             None => self.path(&format!("{WORK_DIR}/keystore.ks")),
-            Some(_) => self.path(&format!(
-                "{WORK_DIR}/{}-keystore.ks",
-                self.node_type.label()
-            )),
+            Some(_) => self.path(&format!("{WORK_DIR}/{}-keystore.ks", self.node_type.name())),
         }
     }
 
-    /// Its `radixd.toml`.
-    pub(crate) fn toml_path(&self) -> String {
+    /// The service it installs: the first node, or a second one beside it sharing its ledger.
+    pub(crate) const fn service(&self) -> Service {
         match self.shared {
-            None => crate::DEFAULT_CONFIG.to_owned(),
-            Some(_) => format!("/etc/radixd/{}.toml", self.node_type.label()),
-        }
-    }
-
-    /// Its systemd unit, without `.service`.
-    pub(crate) fn unit_name(&self) -> String {
-        match self.shared {
-            None => "radixd".to_owned(),
-            Some(_) => format!("radixd-{}", self.node_type.label()),
+            None => Service::First,
+            Some(_) => Service::Second(self.node_type),
         }
     }
 }
@@ -176,12 +117,12 @@ pub(crate) fn node_config(spec: &InitSpec) -> String {
         "# Written by `radix-cli init` for a {kind} node on {net}.\n\
          network.id={id}\n\
          network.p2p.seed_nodes={seeds}\n",
-        kind = spec.node_type.label(),
-        net = spec.network.label(),
+        kind = spec.node_type.name(),
+        net = spec.network.name(),
         id = spec.network.id(),
-        seeds = spec.network.seeds().join(","),
+        seeds = seeds(spec.network).join(","),
     );
-    if let Some(genesis) = spec.network.genesis() {
+    if let Some(genesis) = genesis(spec.network) {
         let _ = writeln!(out, "network.genesis_data={genesis}");
     }
     if let Some(ip) = &spec.host_ip {
@@ -237,12 +178,21 @@ pub(crate) fn environment(spec: &InitSpec) -> String {
 }
 
 /// `radixd.toml` pointing at the other files and at the keystore password credential, or saying
-/// the password is typed at each start when there is none.
+/// the password is typed at each start when there is none. A full node on an official release
+/// gets its index turned off: the release cannot feed it, so the index would seed for hours and
+/// then never follow.
 pub(crate) fn radixd_toml(spec: &InitSpec, credential: Option<&str>) -> String {
     let password = credential.map_or_else(
         || "keystore_password_prompt = true\n".to_owned(),
         |c| format!("keystore_password_credential = \"{c}\"\n"),
     );
+    let index = if spec.official && spec.node_type == NodeType::Full {
+        "\n[index]\n\
+         # An official release cannot feed the index: it lacks the fork's history stream.\n\
+         enabled = false\n"
+    } else {
+        ""
+    };
     format!(
         "# Written by `radix-cli init`.\n\
          schema_version = 1\n\
@@ -255,9 +205,9 @@ pub(crate) fn radixd_toml(spec: &InitSpec, credential: Option<&str>) -> String {
          environment_file = \"{env}\"\n\
          working_dir = \"{dir}\"\n\
          class_data_archive = \"{CLASS_DATA_ARCHIVE}\"\n\
-         {password}",
-        net = spec.network.label(),
-        kind = spec.node_type.label(),
+         {password}{index}",
+        net = spec.network.name(),
+        kind = spec.node_type.name(),
         dist = spec.dist,
         config = spec.file("node.config"),
         env = spec.file("environment"),

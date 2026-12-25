@@ -44,6 +44,11 @@ fn status_json_is_the_versioned_answer() {
     let v: serde_json::Value = serde_json::from_str(&out.stdout).unwrap();
     assert_eq!(v["schema"], 1);
     assert_eq!(v["health"], "syncing");
+    // `--json` may come after the path too.
+    assert_eq!(
+        status(&host, &["b", "status", "f", "--json"]).stdout,
+        out.stdout
+    );
 }
 
 #[test]

@@ -1,0 +1,175 @@
+# Architecture
+
+[Español](ARCHITECTURE.es.md) · [Docs index](README.md)
+
+This page describes `radixd` as it is built today (Block A of the roadmap: the Java node
+still runs, and `radixd` replaces the Babylon Gateway next to it). Every port and path
+below is the default. radixd's own settings are in `radixd.toml`; the Java node's ports are in the
+node's `.config`, and `radix-cli api set` changes them.
+
+## Processes
+
+One binary has two names: `radixd` (the service) and `radix-cli` (the operator's commands).
+`radixd run` is the service under systemd. It starts the Java node as a child process, watches it,
+fills and follows the index, and serves the APIs.
+
+```mermaid
+flowchart LR
+    subgraph host["One machine, the node's user"]
+        direction LR
+        cli["radix-cli<br/>(operator commands)"]
+        mcp["radix-cli mcp<br/>(AI agent, stdio)"]
+        subgraph svc["radixd run (systemd service)"]
+            sup["supervisor"]
+            sync["sync: follow the stream"]
+            store[("index<br/>RocksDB")]
+            api["Gateway-compatible API"]
+            met["metrics"]
+            adm["admin socket"]
+        end
+        java["Java node<br/>babylon-node fork"]
+        db[("node ledger<br/>RocksDB")]
+        seed["seed<br/>(child process, once)"]
+    end
+    peers(["other Radix nodes"])
+
+    sup -- "starts, stops, health checks" --> java
+    java --- db
+    java <-- "P2P 30000" --> peers
+    sync -- "N10a stream pages<br/>Core API" --> java
+    sync -- "verified batches" --> store
+    seed -. "read-only secondary" .-> db
+    seed -. "first rows of an empty index" .-> store
+    api -- "reads" --> store
+    met -- "adds the node's metrics" --> java
+    cli -- "requests" --> adm
+    mcp -- "requests" --> adm
+```
+
+| Piece | Code | What it does |
+|---|---|---|
+| supervisor | `crates/supervisor` | Decides when to start, restart and stop the Java node. It reads the node's health from the System API. On stop it waits up to 60 s before it kills the node. |
+| sync | `crates/sync`, `crates/ledger-source`, `crates/stream-client` | Reads the node's ledger as pages of the N10a stream. Download, checks and indexing overlap. |
+| checks and decoding | `crates/ledger-types`, `crates/ingest` | Decodes each receipt (SBOR) and checks each page against the proofs signed by the validators before anything is indexed. |
+| indexer | `crates/indexer`, `crates/index-store` | Turns verified receipts into one batch of index rows. The batch and the cursor are written in one atomic RocksDB write, so a crash never leaves half a batch. |
+| seed | `crates/state-seed` | Fills an empty index from the node's own database at its current version ([time and peak measured in F2](phases/F2.md#4-measurements-before-and-after)), instead of replaying the ledger from genesis. It runs once, in a child process, and opens the node's database read-only. Why: [ADR 0005](adr/0005-seed-from-node-db.md). |
+| Gateway-compatible API | `crates/api-compat` | Answers the Gateway's read routes (`/status/*`, `/state/*`, `/transaction/construction`) from the index, in the Gateway's exact JSON. |
+| administration | `crates/admin-core`, `crates/mcp`, `crates/cli` | `radix-cli node restart\|stop\|start` and every MCP action are requests over the admin socket: the service decides and records each one in an audit log first. Commands that edit files (`config set`, `api set`, `update`, snapshots, `init`) act directly, with the file permissions of the user who runs them. |
+| configuration and text | `crates/config`, `crates/i18n` | `radixd.toml` holds every radixd setting. Every sentence an operator reads comes from a language catalog. |
+| history export (prototype) | `crates/history-export` | `radix-cli export run` writes the N10a stream to Parquet segments. It is not part of `radixd run` yet (roadmap F4). |
+
+## Ports and sockets
+
+By default nothing but the node's P2P port listens on the network. Everything else listens on
+loopback (`127.0.0.1`) or on a Unix socket.
+
+```mermaid
+flowchart TB
+    net(["network"])
+    subgraph lo["loopback 127.0.0.1 only"]
+        core["3333 Core API (Java)"]
+        sys["3334 System API (Java)"]
+        prom["3335 Prometheus (Java)"]
+        eng["3336 Engine State API (Java)"]
+        gw["5208 Gateway-compatible API (radixd)"]
+        rm["3338 metrics (radixd)"]
+    end
+    sock["/run/radixd/admin.sock<br/>Unix socket, mode 0600"]
+    p2p["30000 P2P (Java)"]
+    net <--> p2p
+```
+
+| Listener | Default | Who uses it | Can it be opened to the network? |
+|---|---|---|---|
+| P2P (Java) | `0.0.0.0:30000` | other Radix nodes | It is the only listener meant for the network. |
+| Core API (Java) | `127.0.0.1:3333` | `radixd` (stream pages) | Yes: `radix-cli api set` with `--yes`, after it says what the API exposes. `radix-cli api` shows where each API listens. |
+| System API (Java) | `127.0.0.1:3334` | `radixd` (health) | Yes, as above. |
+| Prometheus (Java) | `127.0.0.1:3335` | `radixd` adds it to its own metrics | Yes, as above. |
+| Engine State API (Java) | `127.0.0.1:3336` | nothing in radixd; tools that read the ledger's current state | Yes, as above. |
+| Gateway-compatible API | `127.0.0.1:5208` (`[index] api_bind`) | wallets, dApps and tools on this machine | Not yet: the configuration check refuses any address that is not loopback. Opening it to others needs the per-client limits of F3 ([roadmap](../ROADMAP.md)) first. |
+| metrics | `127.0.0.1:3338` (`[metrics] bind`) | Prometheus on this machine | Not yet: loopback only, until the endpoint can ask for a token. |
+| admin socket | `/run/radixd/admin.sock` | `radix-cli`, `radix-cli mcp` | No. It is a Unix socket: never on the network. Mode 0600; the caller's identity comes from the kernel (`SO_PEERCRED`). |
+
+The limits on each listener (connections, request size, read threads) and why they hold are in
+the [threat model](security/threat-model.md).
+
+## From the ledger to an API answer
+
+```mermaid
+sequenceDiagram
+    participant N as Java node
+    participant S as sync (radixd)
+    participant I as index (RocksDB)
+    participant A as API (radixd)
+    participant C as client
+    S->>N: POST /core/stream/ledger-transactions (from the cursor)
+    N-->>S: page: transactions, receipts, proofs
+    S->>S: check the page (no gaps, size cap, signed proofs) and decode SBOR
+    S->>I: one atomic batch: index rows + new cursor
+    C->>A: POST /state/entity/details
+    A->>I: read rows at the requested ledger version
+    A-->>C: JSON in the Gateway's shape
+```
+
+1. `sync` asks the node for the next page from its cursor (at most 1,000 transactions per page).
+2. A page is used only if it starts where it was asked, has no gaps, stays under the size cap, and
+   matches the proofs signed by the validators. Nothing of a refused page is kept; the refusal is
+   reported (once an hour while it repeats).
+3. The indexer writes the page's rows and the new cursor in one atomic batch.
+4. The API reads the index only. A request may name a past point of the ledger
+   (`at_ledger_state`: a state version, an epoch and round, an epoch, or a time); the index keeps
+   one row per consensus round to find the matching state version, within the last 1,000,000
+   versions ([F2 §2](phases/F2.md#2-what-was-built)); older points are refused.
+
+## Where data lives
+
+| Data | Default path | Owner | Contains secrets? |
+|---|---|---|---|
+| node ledger | set by `init` or imported from babylon-nodecli | node's user | No (public ledger). |
+| node key | `work/keystore.ks` in the node's folder made by `init` (beside `node.config` if an older `init` made it); an imported node keeps its own | node's user | Yes. Its password is read at each start (`systemd-ask-password` or a credential file) and never written to `radixd.toml`, logs or metrics. |
+| node releases | `dist` in the node's folder, or a folder of root's beside radixd's state folder ([when](security/threat-model.md#files-root-edits)) | root | No. |
+| index | `/var/lib/radixd/index` | node's user, mode 0700 under systemd | No (public ledger data). |
+| audit log | `/var/lib/radixd/admin-audit.jsonl` | node's user | No secrets; it records who asked for which action. |
+| configuration | `radixd.toml` | the operator | No: secrets go in credential files, never in the TOML. |
+
+## The Java node fork
+
+In Block A, `radixd` runs a small fork of `babylon-node` v1.4.x, kept on the branches `radixd-f1`
+and `radixd-f2` of [genkipool/babylon-node](https://github.com/genkipool/babylon-node). No
+release of the fork is published yet: build it from `radixd-f2` and give the result to
+`radix-cli init --dist=DIR`. `init --version=…` downloads the official release instead.
+
+Build it the way the fork's own `Dockerfile` does (Java 17 and Rust):
+
+```sh
+git clone -b radixd-f2 https://github.com/genkipool/babylon-node && cd babylon-node
+SKIP_NATIVE_RUST_BUILD=TRUE ./gradlew clean build -x test     # core/build/distributions/*.zip
+(cd core-rust && cargo build --release)                        # core-rust/target/release/libcorerust.so
+```
+
+Unpack the zip into `DIR` so that `DIR/bin/core` exists, copy `libcorerust.so` into `DIR` beside
+`bin/`, and pass `--dist=DIR`. `init` refuses a `DIR` without either file.
+
+| What the fork adds | Why | Without it (official release) |
+|---|---|---|
+| The N10a stream route, `/core/stream/ledger-transactions` with proofs ([ADR 0003](adr/0003-n10a-stream.md)) | The index's only source | The index cannot follow the ledger: `init --version` turns it off; after `update apply` to an official release, set `index.enabled = false` |
+| `RADIX_NODE_KEYSTORE_PASSWORD_FILE` | The node reads the key's password from the credential file, so the password itself never sits in its environment (`[java] keystore_password_file`) | Leave that key unset: `radixd` hands the password itself to the node in its environment |
+| A validated cache of protocol updates and the external IP lookup off the start path | Start-up after the first start much faster ([F1 §4](phases/F1.md#4-measurements-before-and-after)) | The node starts as slowly as before |
+| The WAL kept where the official build reads it | Either build opens the other's database | — |
+| History pruning that `radixd` turns on, with `history_pruning_status.json` | `radix-cli storage status` | No pruning progress is shown |
+
+`radix-cli update apply` installs official releases, which replace the fork until it is rebuilt
+on that release; `update check` says so.
+
+## Why it is built this way
+
+Each choice that shapes this page, with the alternatives rejected and its costs, is an
+[architecture decision record](adr/README.md).
+
+## What changes in later phases
+
+- F3–F7 (Block A): more Gateway routes, history in Parquet, iroh endpoints, and opening the APIs to
+  others with per-client limits. See the [roadmap](../ROADMAP.md).
+- F8–F13 (Block B): the Java node is replaced, piece by piece, by Rust inside the same `radixd`
+  process. The command line, the configuration and the data stay the same. F14 adds iroh/QUIC
+  between Rust nodes.

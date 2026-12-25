@@ -1,0 +1,76 @@
+{
+  "source": "mainnet Gateway /state/entity/details, 2026-12-15",
+  "state_version": 577204980,
+  "items": [
+    {
+      "address": "pool_rdx1c325zs6dz3un8ykkjavy9fkvvyzarkaehgsl408qup6f95aup3le3w",
+      "blueprint_name": "OneResourcePool",
+      "state": {
+        "vault": {
+          "is_global": false,
+          "entity_type": "InternalFungibleVault",
+          "entity_address": "internal_vault_rdx1trp4a0xpw7c678fs2axecnp59ulanfcsgqge6ggphpzqfz0u9tw8x9"
+        },
+        "pool_unit_resource_address": "resource_rdx1tkm0z9pkz0e59yf2258drzjwaq7axtcf2mupjz2ag9kwww4jvdfd6c"
+      }
+    },
+    {
+      "address": "pool_rdx1c468r885t98px6shufmez77fm6tpyc46y3ea7sy3ph3ttsuy84vlsr",
+      "blueprint_name": "TwoResourcePool",
+      "state": {
+        "vaults": [
+          {
+            "vault": {
+              "is_global": false,
+              "entity_type": "InternalFungibleVault",
+              "entity_address": "internal_vault_rdx1tpdjjx5zvz7enzjj3wwypla86dcjqrgks3r87ea8uae7dar7khe26p"
+            },
+            "resource_address": "resource_rdx1t5ljlq97xfcewcdjxsqld89443fchqg96xv8a8k8gdftdycy9haxpx"
+          },
+          {
+            "vault": {
+              "is_global": false,
+              "entity_type": "InternalFungibleVault",
+              "entity_address": "internal_vault_rdx1tq40au2qj7w8zasqrhwmaumjrvml66ztpdd6lynhdahp93armgm808"
+            },
+            "resource_address": "resource_rdx1thxj9m87sn5cc9ehgp9qxp6vzeqxtce90xm5cp33373tclyp4et4gv"
+          }
+        ],
+        "pool_unit_resource_address": "resource_rdx1t4zctfnx9nu09ays5q47j4wg2ay7ku6wyttuy525r4ndjnyl8hk86h"
+      }
+    },
+    {
+      "address": "pool_rdx1ce27f5wyzeh2ej2ccjafmtx0tl56j0mf9n3atp4gckzuqjr8lezq2x",
+      "blueprint_name": "MultiResourcePool",
+      "state": {
+        "vaults": [
+          {
+            "vault": {
+              "is_global": false,
+              "entity_type": "InternalFungibleVault",
+              "entity_address": "internal_vault_rdx1tqvnxk5vl4hu3tucce4h6p88r550a0dyf6r0tddj73r6dea6aur99s"
+            },
+            "resource_address": "resource_rdx1tknxxxxxxxxxradxrdxxxxxxxxx009923554798xxxxxxxxxradxrd"
+          },
+          {
+            "vault": {
+              "is_global": false,
+              "entity_type": "InternalFungibleVault",
+              "entity_address": "internal_vault_rdx1tphegs4fe4j4lrrhl8mkhez0efvf6xes5wve3n885hlnm2vytrlfmc"
+            },
+            "resource_address": "resource_rdx1t493qnkufdgy57p034e2rny6gn7lf8a4zh8v68fpecs7vl7lv5qajv"
+          },
+          {
+            "vault": {
+              "is_global": false,
+              "entity_type": "InternalFungibleVault",
+              "entity_address": "internal_vault_rdx1trf23h99mrvwrq33r9ghku8jpcjdqdpwjczwpdnz002u72jrrc4wu9"
+            },
+            "resource_address": "resource_rdx1tknxlx2sy23qkg6twvnu3kqcd5l4daacq0n6mdam54upqgx50f4ju8"
+          }
+        ],
+        "pool_unit_resource_address": "resource_rdx1t4m25xaasa45dxs0548fdnzf76xk6m62yzltq070plmzdr4clyctuh"
+      }
+    }
+  ]
+}

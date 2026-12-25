@@ -9,7 +9,7 @@ pub enum Warning {
     ValidatorIndex,
     /// A validator serves reads to others.
     ValidatorServesPublic,
-    /// A validator opens the HTTPS port.
+    /// A validator turns on `public_http`.
     ValidatorPublicHttp,
     /// A validator keeps and exports full history.
     ValidatorArchive,
@@ -19,7 +19,7 @@ pub enum Warning {
     ValidatorSnapshots,
     /// Serving others without indices: only preview, light protocol, subscriptions and sync.
     ServeWithoutIndex,
-    /// HTTPS port open without indices: the Gateway-compatible routes have nothing to read.
+    /// `public_http` on without indices: the Gateway-compatible routes would have nothing to read.
     HttpWithoutIndex,
     /// Upload destinations are set but the Archive option is off, so nothing is uploaded.
     DestinationsUnused,

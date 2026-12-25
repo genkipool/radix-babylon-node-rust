@@ -65,13 +65,32 @@ fn a_healthy_installation_is_all_ok() {
     h.free
         .borrow_mut()
         .insert("/srv/data".into(), 100_000_000_000);
+    // The node's database is there, so the empty index will be seeded from it.
+    h.files.borrow_mut().insert(
+        "/srv/data/state_manager/CURRENT".into(),
+        Ok("MANIFEST-000001\n".into()),
+    );
     h.http
         .borrow_mut()
         .insert(HEALTH.into(), r#"{"status":"UP"}"#.into());
     let out = run(&h, Lang::En);
-    assert_eq!(out.code, exit::OK, "{}", out.stdout);
+    // A build without the index warns that a full node's index is missing, and only that.
+    let (code, index) = if cfg!(feature = "index") {
+        (
+            exit::OK,
+            "seed it from the node's database (/srv/data/state_manager)",
+        )
+    } else {
+        (
+            exit::WARNING,
+            "[warning] [index] enabled is set, but this radixd was built",
+        )
+    };
+    assert_eq!(out.code, code, "{}", out.stdout);
     assert!(
-        out.stdout.lines().all(|l| l.starts_with("[ok] ")),
+        out.stdout
+            .lines()
+            .all(|l| l.starts_with("[ok] ") || l.starts_with(&index[..9])),
         "{}",
         out.stdout
     );
@@ -81,6 +100,7 @@ fn a_healthy_installation_is_all_ok() {
         "P2P port 30000",
         "open 65536 files",
         "15.2 GiB in all",
+        index,
     ] {
         assert!(out.stdout.contains(text), "missing {text}:\n{}", out.stdout);
     }
@@ -229,11 +249,25 @@ fn a_node_that_does_not_answer_or_a_missing_config_is_critical() {
 
 #[test]
 fn loopback_is_recognised_in_its_spellings() {
-    for a in ["127.0.0.1", "127.1.2.3", "::1", "[::1]", "localhost"] {
-        assert!(is_loopback(a), "{a}");
+    for a in [
+        "127.0.0.1",
+        "127.1.2.3",
+        "::1",
+        "[::1]",
+        "localhost",
+        "0:0:0:0:0:0:0:1",
+    ] {
+        assert!(is_local_host(a), "{a}");
     }
-    for a in ["0.0.0.0", "::", "192.0.2.1", "fd00::1"] {
-        assert!(!is_loopback(a), "{a}");
+    for a in [
+        "0.0.0.0",
+        "::",
+        "192.0.2.1",
+        "fd00::1",
+        "127.example",
+        "localhost.example",
+    ] {
+        assert!(!is_local_host(a), "{a}");
     }
     assert_eq!(disk_finding("/d", None).id, "doctor-disk-unknown");
     assert_eq!(disk_finding("/d", Some(1)).level, Level::Critical);
@@ -264,6 +298,38 @@ fn a_node_that_answers_is_never_called_unreachable() {
         assert_eq!(
             radixd_supervisor::parse_health(body),
             radixd_supervisor::Health::Unknown
+        );
+    }
+}
+
+#[test]
+fn free_space_is_judged_at_5_and_20_gb() {
+    let level = |free| disk_finding("/d", Some(free)).level;
+    assert_eq!(level(4_999_999_999), Level::Critical);
+    assert_eq!(level(5_000_000_000), Level::Warning);
+    assert_eq!(level(19_999_999_999), Level::Warning);
+    assert_eq!(level(20_000_000_000), Level::Ok);
+}
+
+/// Without inbound peers, a mainnet node is warned; a Stokenet one, where they are few, is not.
+#[test]
+fn only_a_mainnet_node_is_warned_that_no_peer_reaches_it() {
+    for (network, warned) in [(1, true), (2, false)] {
+        let h = host(&format!("network.id={network}\n"), "", 0o600);
+        let mut http = h.http.borrow_mut();
+        http.insert(HEALTH.into(), r#"{"status":"UP"}"#.into());
+        http.insert(
+            crate::node_config::read_properties("").system_peers_url(),
+            r#"{"peers":[{"channels":[{"type":"OUT"}]}]}"#.into(),
+        );
+        drop(http);
+        let out = run(&h, Lang::En);
+        let line = out.stdout.lines().find(|l| l.contains("outgoing"));
+        assert_eq!(
+            line.map(|l| l.starts_with("[warning]")),
+            Some(warned),
+            "{network}: {}",
+            out.stdout
         );
     }
 }

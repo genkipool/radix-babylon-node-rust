@@ -1,0 +1,89 @@
+//! Fuzzing of what `export run|verify` reads (threat model, `export` row): mutated
+//! `manifest.json` texts are refused with an error or read, and `verify` reports a mutated
+//! segment file, never a panic. Pages are read by `radixd-ledger-source`, which fuzzes them. Deterministic (fixed seeds); `RADIXD_FUZZ_CASES` raises the number of cases.
+
+use crate::tests::{FakeNode, segment};
+use crate::{Finding, LedgerPages, Manifest, SegmentWriter, read_rows, rows, verify};
+use radixd_testdata::fuzz::{CASES, Rng, cases};
+
+/// Flips, overwrites, drops or repeats a few bytes; text kept as bytes so any byte can appear.
+fn mutate(rng: &mut Rng, input: &[u8]) -> Vec<u8> {
+    let mut out = input.to_vec();
+    for _ in 0..=rng.below(4) {
+        let at = rng.below(out.len());
+        match rng.below(4) {
+            0 => out[at] ^= 1 << rng.below(8),
+            1 => out[at] = rng.byte(),
+            2 => {
+                let end = (at + rng.below(16)).min(out.len());
+                out.drain(at..end);
+            }
+            _ => {
+                let end = (at + rng.below(16)).min(out.len());
+                let copy = out[at..end].to_vec();
+                out.splice(at..at, copy);
+            }
+        }
+        if out.is_empty() {
+            out.push(b'{');
+        }
+    }
+    out
+}
+
+#[test]
+fn mutated_manifests_are_refused_or_read_never_a_panic() {
+    let mut manifest = Manifest::new("localnet");
+    for (index, first, last) in [(0, 1, 1_000_000), (1, 1_000_001, 2_000_000)] {
+        manifest.push(segment(index, first, last)).unwrap();
+    }
+    let text = manifest.to_json();
+    let mut rng = Rng(0x2545_f491_4f6c_dd1d);
+    for _ in 0..cases(CASES) {
+        let bytes = mutate(&mut rng, text.as_bytes());
+        let Ok(text) = std::str::from_utf8(&bytes) else {
+            continue;
+        };
+        if let Ok(m) = Manifest::parse(text) {
+            let _ = (m.next_index(), m.prunable_below(), m.to_json());
+        }
+    }
+}
+
+#[test]
+fn mutated_segments_are_reported_by_verify_never_a_panic() {
+    // A small segment: the reader's paths are the same as for a full one, and each case is a
+    // file written and read back.
+    let dir = tempfile::tempdir().unwrap();
+    let node = FakeNode::new(3);
+    let rows = rows(node.page(1, 3).unwrap());
+    let mut writer = SegmentWriter::create(dir.path(), "clean.parquet").unwrap();
+    writer.append(&rows).unwrap();
+    let (_, bytes, sha256) = writer.finish().unwrap();
+    let file = dir.path().join("clean.parquet");
+    let clean = std::fs::read(&file).unwrap();
+    assert_eq!(read_rows(&file).unwrap(), rows);
+    let mut manifest = Manifest::new("localnet");
+    manifest
+        .push(crate::SegmentEntry {
+            file: "clean.parquet".into(),
+            bytes,
+            sha256,
+            ..segment(0, 1, 3)
+        })
+        .unwrap();
+    assert_eq!(verify(dir.path(), &manifest, None, 0), []);
+    let mut rng = Rng(0x0123_4567_89ab_cdef);
+    for _ in 0..cases(CASES) / 4 {
+        let mutated = mutate(&mut rng, &clean);
+        if mutated == clean {
+            continue;
+        }
+        std::fs::write(&file, mutated).unwrap();
+        let findings = verify(dir.path(), &manifest, None, 0);
+        assert!(
+            matches!(findings.as_slice(), [Finding::HashMismatch { .. }]),
+            "{findings:?}"
+        );
+    }
+}

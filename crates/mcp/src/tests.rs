@@ -1,59 +1,10 @@
 use serde_json::{Value, json};
 
 use super::*;
-
-struct Fake {
-    running: bool,
-}
-
-impl Tools for Fake {
-    /// A stopped fake also stands for a service that cannot write its file.
-    fn config_writable(&self) -> bool {
-        self.running
-    }
-    fn status(&self) -> Result<Value, String> {
-        if self.running {
-            Ok(json!({ "schema": 1, "phase": "running", "health": "up" }))
-        } else {
-            Err("radixd is not running".to_owned())
-        }
-    }
-
-    fn config(&self) -> Result<Value, String> {
-        Ok(
-            json!({ "values": { "node_type": { "value": "full", "origin": "file" } }, "warnings": [] }),
-        )
-    }
-
-    fn storage(&self) -> Result<Value, String> {
-        Ok(json!({ "schema": 1, "pruning": { "first_kept_version": 7 } }))
-    }
-
-    fn doctor(&self) -> Result<Value, String> {
-        Ok(json!({ "schema": 1, "worst": "ok", "findings": [] }))
-    }
-
-    fn sync(&self) -> Result<Value, String> {
-        Ok(json!({ "versions_behind": 0 }))
-    }
-    fn peers(&self) -> Result<Value, String> {
-        Ok(json!({ "peers": 3 }))
-    }
-    fn metrics(&self, prefix: &str) -> Result<Value, String> {
-        Ok(json!({ "prefix": prefix }))
-    }
-    fn act(&self, op: &Operation) -> Result<Value, String> {
-        match op {
-            Operation::ConfigSet { key, .. } if key == "public_http" => {
-                Err("refused: not-root".to_owned())
-            }
-            other => Ok(json!({ "done": format!("{other:?}") })),
-        }
-    }
-}
+use crate::test_support::FakeTools;
 
 fn ask(line: &str) -> Value {
-    serde_json::from_str(&handle(line, &Fake { running: true }).unwrap()).unwrap()
+    serde_json::from_str(&handle(line, &FakeTools::running()).unwrap()).unwrap()
 }
 
 #[test]
@@ -146,7 +97,7 @@ fn tools_answer_with_structured_content_or_a_tool_error() {
     let down: Value = serde_json::from_str(
         &handle(
             r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"node_status"}}"#,
-            &Fake { running: false },
+            &FakeTools::stopped(),
         )
         .unwrap(),
     )
@@ -171,7 +122,7 @@ fn protocol_errors_and_notifications() {
         ask(r#"{"jsonrpc":"2.0","id":9,"method":"ping"}"#)["result"],
         json!({})
     );
-    let fake = Fake { running: true };
+    let fake = FakeTools::running();
     assert_eq!(
         handle(
             r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
@@ -197,13 +148,13 @@ fn protocol_errors_and_notifications() {
 fn config_set_is_listed_by_default() {
     let list = handle(
         r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#,
-        &Fake { running: true },
+        &FakeTools::running(),
     )
     .unwrap();
     assert!(list.contains("\"config_set\""), "{list}");
     let list = handle(
         r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#,
-        &Fake { running: false },
+        &FakeTools::stopped(),
     )
     .unwrap();
     assert!(!list.contains("\"config_set\""), "{list}");

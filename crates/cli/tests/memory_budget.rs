@@ -8,31 +8,19 @@
 
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::net::TcpStream;
-use std::os::unix::fs::PermissionsExt as _;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
+
+use common::Service;
+
+mod common;
 
 /// radixd's resident memory may never pass this (supervisor, admin socket and metrics only).
 const CEILING_KB: u64 = 32 * 1024;
 /// Growth allowed between the warm sample and the end: allocator noise, not a leak.
 const GROWTH_KB: u64 = 1024;
-
-struct Service(Child);
-
-impl Drop for Service {
-    /// SIGTERM, so radixd stops its node first; no process is left behind. A child already reaped
-    /// is left alone (`Child` keeps its status), so no pid the system reused is ever signalled.
-    fn drop(&mut self) {
-        if !matches!(self.0.try_wait(), Ok(None)) {
-            return;
-        }
-        let pid = rustix::process::Pid::from_child(&self.0);
-        let _ = rustix::process::kill_process(pid, rustix::process::Signal::TERM);
-        let _ = self.0.wait();
-    }
-}
 
 fn rss_kb(pid: u32) -> u64 {
     let status = std::fs::read_to_string(format!("/proc/{pid}/status")).unwrap();
@@ -45,11 +33,7 @@ fn start(dir: &Path, metrics_port: u16) -> Service {
 }
 
 fn start_probing(dir: &Path, metrics_port: u16, health_url: &str) -> Service {
-    let bin = dir.join("bin");
-    std::fs::create_dir_all(&bin).unwrap();
-    let core = bin.join("core");
-    std::fs::write(&core, "#!/bin/sh\nexec sleep 600 >/dev/null 2>&1\n").unwrap();
-    std::fs::set_permissions(&core, std::fs::Permissions::from_mode(0o755)).unwrap();
+    common::fake_core(dir, "exec sleep 600 >/dev/null 2>&1");
     std::fs::write(dir.join("node.config"), "").unwrap();
     let config = dir.join("radixd.toml");
     let text = format!(
@@ -61,12 +45,7 @@ fn start_probing(dir: &Path, metrics_port: u16, health_url: &str) -> Service {
         d = dir.display()
     );
     std::fs::write(&config, text).unwrap();
-    let child = Command::new(env!("CARGO_BIN_EXE_radixd"))
-        .args(["run", config.to_str().unwrap()])
-        .env("LANG", "C")
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
+    let child = common::run(&config, Stdio::null());
     let deadline = Instant::now() + Duration::from_secs(10);
     while !dir.join("admin.sock").exists() {
         assert!(Instant::now() < deadline, "no admin socket");

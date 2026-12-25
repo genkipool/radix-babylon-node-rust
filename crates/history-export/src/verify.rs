@@ -7,32 +7,53 @@ use std::path::Path;
 use arrow_array::{Array as _, BinaryArray, UInt64Array};
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 
-use crate::{LedgerPages, Manifest, Row, decode_page, writer::hash_file};
+use crate::{LedgerPages, Manifest, Row, page, writer::hash_file};
 
 /// A problem found in an export.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Finding {
     /// A file is missing or unreadable.
-    Unreadable { file: String },
+    Unreadable {
+        /// The segment file, as the manifest names it.
+        file: String,
+    },
     /// A file's size or SHA-256 differs from the manifest.
-    HashMismatch { file: String },
+    HashMismatch {
+        /// The segment file, as the manifest names it.
+        file: String,
+    },
     /// A file's versions are not exactly the segment's, in order.
     BadVersions {
+        /// The segment file, as the manifest names it.
         file: String,
+        /// The version due at the first wrong place, or one past the segment's last version
+        /// when the file holds too few or too many rows.
         expected: u64,
+        /// The version found at that place, or one past the file's last row.
         found: u64,
     },
     /// A row differs from what the node streams.
-    DiffersFromNode { file: String, version: u64 },
+    DiffersFromNode {
+        /// The segment file, as the manifest names it.
+        file: String,
+        /// The first sampled version whose row differs.
+        version: u64,
+    },
     /// The node could not be asked.
-    NodeUnavailable { version: u64 },
+    NodeUnavailable {
+        /// The first version of the range that was asked for.
+        version: u64,
+    },
 }
 
-/// Reads every row of a segment file.
+/// Reads every row of a segment file. Tests only: the parquet reader panics on some damaged
+/// files (parquet 60.2), so `verify` parses a segment only once its size and SHA-256 match the
+/// manifest.
 ///
 /// # Errors
 /// When the file cannot be read as a segment.
-pub fn read_rows(path: &Path) -> Result<Vec<Row>, String> {
+#[cfg(test)]
+pub(crate) fn read_rows(path: &Path) -> Result<Vec<Row>, String> {
     let mut rows = Vec::new();
     for_each_row(path, |row| rows.push(row))?;
     Ok(rows)
@@ -170,9 +191,9 @@ fn compare_with_node(
     sample: u32,
     findings: &mut Vec<Finding>,
 ) {
-    let theirs = match node.page(first, sample).map(|p| decode_page(&p, first)) {
-        Ok(Ok(rows)) => rows,
-        _ => {
+    let theirs = match node.page(first, sample) {
+        Ok(p) => page::rows(p),
+        Err(_) => {
             findings.push(Finding::NodeUnavailable { version: first });
             return;
         }

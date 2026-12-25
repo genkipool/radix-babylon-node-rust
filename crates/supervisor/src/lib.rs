@@ -14,13 +14,14 @@
 //! - Shutdown asks the child to stop, and kills it only after `stop_grace`.
 //! - The operator may stop the child and keep the supervisor (held: nothing restarts it), start
 //!   it again, or restart it; an asked restart starts at once and is not counted as a failure.
+#![warn(missing_docs)]
 #![deny(clippy::pedantic)]
 
 mod env_file;
 mod health;
 
 pub use env_file::{EnvFileError, parse_env_file};
-pub use health::{Health, parse_health};
+pub use health::{Health, health_status, parse_health};
 
 /// Tunables, all in milliseconds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,21 +54,47 @@ impl Default for Policy {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Event {
     /// The child was started.
-    Started { at: u64 },
+    Started {
+        /// When, in milliseconds since the supervisor started.
+        at: u64,
+    },
     /// A health probe answered (or did not).
-    Probe { at: u64, health: Health },
+    Probe {
+        /// When, in milliseconds since the supervisor started.
+        at: u64,
+        /// What the probe found.
+        health: Health,
+    },
     /// The child exited by itself.
-    Exited { at: u64 },
+    Exited {
+        /// When, in milliseconds since the supervisor started.
+        at: u64,
+    },
     /// The operator or systemd asked the supervisor to stop.
-    ShutdownRequested { at: u64 },
+    ShutdownRequested {
+        /// When, in milliseconds since the supervisor started.
+        at: u64,
+    },
     /// The operator asked to restart the child now.
-    RestartRequested { at: u64 },
+    RestartRequested {
+        /// When, in milliseconds since the supervisor started.
+        at: u64,
+    },
     /// The operator asked to stop the child and keep it stopped.
-    HoldRequested { at: u64 },
+    HoldRequested {
+        /// When, in milliseconds since the supervisor started.
+        at: u64,
+    },
     /// The operator asked to start a held child again.
-    ResumeRequested { at: u64 },
+    ResumeRequested {
+        /// When, in milliseconds since the supervisor started.
+        at: u64,
+    },
     /// Time passed with nothing else happening (the shell ticks).
-    Tick { at: u64 },
+    Tick {
+        /// When, in milliseconds since the supervisor started.
+        at: u64,
+    },
 }
 
 /// What the shell should do now.
@@ -76,7 +103,10 @@ pub enum Action {
     /// Nothing.
     Nothing,
     /// Start the child when `at` is reached.
-    StartAt { at: u64 },
+    StartAt {
+        /// When, in milliseconds since the supervisor started.
+        at: u64,
+    },
     /// Ask the child to stop (SIGTERM); it is being restarted because it hung.
     StopHung,
     /// Ask the child to stop (SIGTERM) for shutdown.
@@ -103,14 +133,25 @@ pub enum AfterStop {
 /// Where the child stands, as `status` shows it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Phase {
-    /// Not running; started again at the given time.
-    Waiting { start_at: u64 },
+    /// Not running; started again at `start_at`.
+    Waiting {
+        /// When it starts again, in milliseconds since the supervisor started.
+        start_at: u64,
+    },
     /// Running; never seen `UP` yet in this run.
     Booting,
-    /// Running and has been `UP` in this run; the last answer is kept.
-    Running { last: Health },
-    /// Asked to stop, since the given time; what follows its exit.
-    Stopping { since: u64, then: AfterStop },
+    /// Running and has been `UP` in this run.
+    Running {
+        /// The last health probe's answer.
+        last: Health,
+    },
+    /// Asked to stop.
+    Stopping {
+        /// When it was asked, in milliseconds since the supervisor started.
+        since: u64,
+        /// What follows once it has exited.
+        then: AfterStop,
+    },
     /// Stopped by the operator; started again only when asked.
     Held,
     /// Shut down for good.

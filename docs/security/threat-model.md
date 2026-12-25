@@ -1,50 +1,207 @@
 # Threat model
 
-[Español](threat-model.es.md) · [Security](../../SECURITY.md)
+[Español](threat-model.es.md) · [Docs](../README.md) · [Security](../../SECURITY.md)
 
-## F1 — surface today
+For security reviewers and operators: every input of `radixd`, who controls it, what stops
+misuse, and which test shows it. Inputs with many limits have a short row in the table and their
+details in a section below it.
 
-`radixd` supervises the official Java node and gives it an operator CLI, an admin socket and an
-MCP server. Each input below says who can reach it and what stops misuse.
+## F1 surface
+
+`radixd` supervises the Babylon Java node (the official release or this project's
+[fork](../ARCHITECTURE.md#the-java-node-fork)) and gives it an operator CLI, an admin socket and an
+MCP server.
 
 | Input | Who controls it | Handling | Tests |
 |---|---|---|---|
 | `radixd.toml` | the operator (or whoever can write the config directory) | parsed by `toml`, unknown keys and values refused, schema version checked; values never reach a shell; nothing executed | fuzz (`config/src/fuzz_tests.rs`) |
 | `RADIXD_<SECTION>__<KEY>` environment | the operator, systemd, containers | only known keys accepted; errors name the variable, never its value | unit |
-| command line | the local user | fixed command set; unknown commands exit 2; actions that open APIs to the network or replace data need `--yes` | unit, integration |
-| admin socket `radix/admin/1` | local processes that can open the socket | created `0600` (the node's user and root only); the caller's uid/pid come from the kernel (`SO_PEERCRED`), never from the request; each client gets one line of at most 4 KiB and 200 ms in all to send it; the socket never waits on a client (connections are non-blocking, each pass reads only what has arrived, a whole line is always answered, and at most 64 unfinished connections are kept, the oldest dropped first), so slow clients, however many, do not delay supervision: with 32 trickling clients `status` answers in 1 ms and SIGTERM stops radixd in 0.11 s (`tests/memory_budget.rs`, `bench/probes/admin_slow_clients.py`); exact shape checked; settings are dangerous unless allow-listed, and dangerous ones need root; every action is appended to a `0600` audit log **before** it runs, and refused if that write fails; the log is rotated at 8 MiB with one older file kept, so a flood of refused requests cannot fill the disk | fuzz (`admin-core/src/fuzz_tests.rs`), unit, integration (`tests/actions.rs`) |
-| MCP on stdio | the AI agent the operator started | lines capped at 64 KiB, arguments at 1 KiB; read tools return counts and summaries only (no peer addresses); action tools only *ask* the admin socket (`config_set` is offered only where radixd can write `radixd.toml`), so the service applies the same tiers and audit as for the CLI | fuzz (`mcp/src/fuzz_tests.rs`), official MCP inspector |
-| metrics listener (TCP) | local processes (loopback) | loopback only: any other bind address is refused when the config is checked; request head capped, timeouts per client; serves only counters, never configuration or secrets | unit |
+| command line | the local user | fixed command set; unknown commands exit 64 (`EX_USAGE`); `init`, `api set`, `update apply`, `ledger snapshot create`, `ledger snapshot fetch`, `systemd unit` and `export` refuse an unknown or repeated flag; actions that open APIs to the network or replace data need `--yes` | unit, integration |
+| admin socket `radix/admin/1` | local processes that can open the socket | owner-only socket, caller identified by the kernel, bounded per client, every action audited first: [details](#admin-socket) | fuzz (`admin-core/src/fuzz_tests.rs`), unit, integration (`tests/actions.rs`) |
+| MCP on stdio | the AI agent the operator started | lines capped at 64 KiB, arguments at 1 KiB; read tools return counts and summaries only (no peer addresses); action tools only *ask* the admin socket (`config_set` is offered only where radixd can write `radixd.toml`), so the service applies the same tiers and audit as for `node restart\|stop\|start` | fuzz (`mcp/src/fuzz_tests.rs`), official MCP inspector |
+| metrics listener (TCP) | local processes (loopback), and web pages through the browser | loopback only, bounded per connection, `Host` checked: [details](#metrics-listener) | unit, slow-client and connection-cap tests (`cli/src/metrics_server.rs`) |
 | HTTPS downloads (`init`, `update`, `snapshot fetch`) | the release host, or a snapshot publisher | curl limited to `--proto =https` (and `file:` for local snapshots), TLS ≥ 1.2; node releases checked against sha256 sums compiled into radix-cli; release JSON and snapshot manifests are untrusted text | fuzz (`cli/src/parser_fuzz_tests.rs`) |
 | snapshot archive | whoever published it | sha256 checked before use; listed before unpacking and refused if any entry is outside `state_manager/` (absolute paths, `..`); unpacked with `--no-same-owner`; never carries peers, the safety store, keys or settings; the previous database is kept and restored if the node does not come back healthy | fuzz, unit, VM test |
-| keystore password | the operator at each start | read through `systemd-ask-password` or a credential file; never in `radixd.toml`, logs, metrics or `status`; never an argument. By default it reaches the official node the only way that node reads it, in its environment (`RADIX_NODE_KEYSTORE_PASSWORD`), readable by the node's user and root through `/proc/<pid>/environ`; with `[java] keystore_password_file = true` and the fork's node it is passed as a path to the credential file instead (`RADIX_NODE_KEYSTORE_PASSWORD_FILE`), so it is in no environment. The service disables core dumps (`LimitCORE=0`), so a crash does not write it to disk | unit, integration |
-| the service itself (`radixd systemd unit`, `init`) | a compromised node or radixd process | runs as the node user (`init` makes one of its own; `import`, shared-ledger mode and an existing `--user` reuse one, so `RemoveIPC=true`, which deletes every System V and POSIX IPC object of the user on each stop, is set only when the user is the node's alone: made by `init`, or `systemd unit --exclusive-user`), no capabilities (`CapabilityBoundingSet=` empty), `NoNewPrivileges`, `ProtectSystem=strict` with `ReadWritePaths` only to the ledger, the node's working folder, the class data archive, the audit log and radixd.toml's own folder, private `/tmp` and devices, kernel, clock, hostname, logs and `/proc` of others hidden, native system calls of `@system-service` only, address families limited to unix, IPv4, IPv6 and netlink, `MemoryMax=90%`, no core dumps; `systemd-analyze security` rates it 1.6 (was 7.5), with or without `RemoveIPC`. `MemoryDenyWriteExecute` and `ProcSubset=pid` are left out because the JVM needs them | unit (`systemd_cmd_tests.rs`, `RemoveIPC` in `init_cmd_tests.rs` and `init_shared_tests.rs`), run on a lab node |
-| files root edits (`api set`, `config set`, `update`) and downloads root unpacks (`update`, `snapshot fetch`) | a compromised node, whose user may write beside them | `init` gives the folder that holds them to root; the node writes only in `ledger` and `work` inside it. A file is replaced through a new temporary file (`O_EXCL`, after removing whatever has its name) whose owner and permissions are set on the open file, and a file that is a link is refused, so nothing planted in the folder leads root's write elsewhere. `doctor` warns about a folder an older `init` gave to the node's user and says how to change it (root's, with the sticky bit) | unit (`whole_file_tests.rs`, `init_cmd_tests.rs`, `doctor_env_tests.rs`) |
+| keystore password | the operator at each start | never stored or logged; passed to the node by environment or, with the fork, by file path: [details](#keystore-password) | unit, integration |
+| the service itself (`radix-cli systemd unit`, `init`) | a compromised node or radixd process | unprivileged user, no capabilities, read-only system: [details](#systemd-unit) | unit (`systemd_cmd_tests.rs`, `RemoveIPC` in `init_cmd_tests.rs` and `init_shared_tests.rs`), run on a lab node |
+| files root edits and downloads root unpacks (`api set`, `config set`, `update`, `snapshot fetch`) | a compromised node, whose user may write beside them | no link of another user's followed; a release always in a folder of root's; a snapshot in one too, or downloaded and unpacked by the node's user: [details](#files-root-edits) | unit (`whole_file_tests.rs`, `safe_folder_tests.rs`, `init_cmd_tests.rs`, `doctor_env_tests.rs`, `node_user_tests.rs`) |
 | node `.config` and environment file | the operator | read for paths and ports only; `import` reads the unit babylon-nodecli wrote without executing it | unit |
-| Core API stream route (N10a, fork) | clients of the Core API (loopback by default) | page size 1–1000 and a byte cap; pruned history answers 410 with the first stored version | live diff against the official stream, fuzzed by requests |
+| Core API stream route (N10a, fork) | clients of the Core API (loopback by default) | page size 1–1,000 and a byte cap; pruned history answers 410 with the first stored version | handler tests in the fork (`stream_ledger_transactions_tests.rs`: page size 1–1,000, byte cap, 410 below the prune floor); pages compared with the official stream on mainnet |
 | ledger database (fork) | the node | write-ahead log kept where the official build replays it, so either build can open the other's database without losing writes; radixd also moves logs an earlier fork build left in `state_manager/wal` back before each start and snapshot | RocksDB interoperability tests (fork), integration (`tests/wal_layout.rs`) |
 
 Not exposed in F1: no listener on a public interface by default, no remote MCP, no iroh. Dangerous
 actions (shortening history, keys, binaries, public HTTP) are offered only to root on the local
 CLI until wallet approval exists (planned for F5).
 
-## Fuzzing: how it is done in F1
+### Admin socket
 
-The attacker-controlled parsers are fuzzed by deterministic mutation tests that run in every QA
-pass on the pinned stable toolchain: valid inputs mutated byte by byte (inserted JSON structure,
-path steps, odd numbers, non-ASCII), 20 000 cases per parser by default and more with
-`RADIXD_FUZZ_CASES`, each checking that nothing panics and that whatever is accepted keeps its
-promise. Covered: `radixd.toml` and its overrides, the MCP JSON-RPC handler, the admin request
-line, the snapshot manifest and archive listing, the Core API tip and the release JSON.
+- Created `0600`: the node's user and root only.
+- The caller's uid and pid come from the kernel (`SO_PEERCRED`), never from the request.
+- Each client gets one line of at most 4 KiB, and 200 ms in all to send it; the exact shape of the
+  request is checked.
+- The socket never waits on a client: connections are non-blocking, each pass reads only what has
+  arrived, a whole line is always answered, and at most 64 unfinished connections are kept (the
+  oldest dropped first). With 32 trickling clients `status` answers in 1 ms and SIGTERM stops
+  radixd in 0.11 s (`tests/memory_budget.rs`, `bench/probes/admin_slow_clients.py`).
+- Settings are dangerous unless allow-listed, and dangerous ones need root.
+- Every action is appended to a `0600` audit log **before** it runs, and refused if that write
+  fails. The log is rotated at 8 MiB with one older file kept, so a flood of refused requests
+  cannot fill the disk.
+
+### Metrics listener
+
+- Loopback only: any other bind address is refused when the config is checked.
+- The request head is capped at 8 KiB and given 2 s in all. Until F2 the 2 s were per read, so a
+  client sending a byte every 1.5 s held the single thread and a scrape waited 42 s.
+- Each connection has its own thread, at most 16 at once; more are closed at once.
+- The same `Host` check as the API (`[metrics] hosts`, see [Web pages](#web-pages-in-the-operators-browser)),
+  so a DNS-rebinding page cannot read it.
+- It serves only counters, never configuration or secrets.
+
+### Keystore password
+
+- Read through `systemd-ask-password` or a credential file; never in `radixd.toml`, logs, metrics
+  or `status`; never a command-line argument.
+- By default it reaches the official node the only way that node reads it, in its environment
+  (`RADIX_NODE_KEYSTORE_PASSWORD`), readable by the node's user and root through
+  `/proc/<pid>/environ`.
+- With `[java] keystore_password_file = true` and the fork's node, only the path of the credential
+  file is passed (`RADIX_NODE_KEYSTORE_PASSWORD_FILE`), so the password is in no environment.
+- The service disables core dumps (`LimitCORE=0`), so a crash does not write it to disk.
+
+### systemd unit
+
+- Runs as the node user. `init` makes one of its own; `import`, shared-ledger mode and an existing
+  `--user` reuse one. `RemoveIPC=true` deletes every System V and POSIX IPC object of the user on
+  each stop, so it is set only when the user is the node's alone: made by `init`, or
+  `systemd unit --exclusive-user`.
+- No capabilities (`CapabilityBoundingSet=` empty), `NoNewPrivileges`.
+- `ProtectSystem=strict`, with `ReadWritePaths` only to the ledger, the node's working folder, the
+  class data archive, the audit log and radixd.toml's own folder.
+- Private `/tmp` and devices; kernel, clock, hostname, logs and the `/proc` of others hidden.
+- Native system calls of `@system-service` only; address families limited to unix, IPv4, IPv6 and
+  netlink.
+- `MemoryMax=90%`, no core dumps.
+- The `systemd-analyze security` exposure score ([measured in F1 §4](../phases/F1.md#4-measurements-before-and-after))
+  is the same with or without `RemoveIPC`.
+  `MemoryDenyWriteExecute` and `ProcSubset=pid` are left out because the JVM needs them.
+
+### Files root edits
+
+- `init` gives the folder that holds `node.config`, the environment file, the releases and the
+  downloaded snapshots to root. The node writes only in `ledger` and `work` inside it, so it
+  cannot put another file in the place of one that root reads or runs.
+- A file is replaced through a new temporary file: whatever has its name is removed first and
+  never opened (`O_EXCL`), and owner and permissions are set on the open file. Its folder is
+  opened one name at a time and held open (`safe_folder.rs`). A file that is a link is refused,
+  and so is a link on the way that neither root nor whoever runs the command made. The file must
+  still hold the text the change was made from, so a folder swapped while `update` downloads
+  a release does not lead root's write, or what root read, to another file.
+- An `init` older than this rule gave the folder to the node's user. `doctor` warns about it and
+  gives the command that corrects it: the folder becomes root's, with the sticky bit. The node's
+  user can still add names to it, so root makes and downloads nothing there: the next rule.
+- Before root downloads a release or a snapshot, or writes a node's files, radix-cli looks at the
+  folder, at every folder above it and at every link on the way, for one the node's user could
+  change: it owns it, or its group or anybody can write in it (`safe_folder.rs`). Root looks by
+  itself and asks no process of that user, which could answer anything; what cannot be looked at
+  counts as open. If one is open, a release goes to a folder of root's beside radixd's state
+  folder, a snapshot is downloaded and unpacked by the node's user itself, and `init` writes
+  nothing until the folder it names is closed. `init` also refuses a folder that holds a link
+  root did not make. When systemd does not say which user a service runs as, the command stops:
+  it does not take it for root.
+- babylon-nodecli gives its whole folder in /etc to the node's user. `doctor` warns about each of
+  those folders on an imported node.
+- A snapshot that the node's user downloaded stays where that user can change it. Its sha256 then
+  protects against a damaged or altered download, not against that user, who could replace the
+  archive after the check; nothing in it is written with root's rights. A download folder that an
+  older radix-cli made as root is not written in: the command says how to hand it over.
+
+## F2 added surface
+
+F2 adds radixd's own index of the ledger and a Gateway-compatible HTTP API served from it.
+
+| Input | Who controls it | Handling | Tests |
+|---|---|---|---|
+| Gateway-compatible API (`[index] api_bind`) | local processes, and web pages through the browser | loopback only, read-only, bounded connections and timers: [details](#gateway-compatible-api) | routes compared with the mainnet Gateway (recorded answers, in the `local` group of the whole QA that closes each phase), body-reader mutation fuzz (`api-compat/src/newtonsoft/fuzz_tests.rs`), slow-head, local-connection and shutdown tests (`api-compat/src/serve_tests.rs`, `guard_tests.rs`) |
+| web pages in the operator's browser | any site the operator visits | can send but not read; `Host` checked against DNS rebinding: [details](#web-pages-in-the-operators-browser) | unit (`admin-core/src/host_tests.rs`), HTTP end to end (`cli/src/index_service_tests.rs`), config (`index.api_hosts` refused unless host names) |
+| N10a stream pages (follow) | the node's Core API, or whatever answers at its address | each page checked before use: starts where asked, no gaps, under the announced top, next page exactly when one is left, size cap; a page from an older node build (hex) is named as such; the SBOR is decoded and checked against the signed proofs; a refused page is reported (once an hour while it repeats) and nothing of it is kept | unit (`ledger-source`), receipt fuzz (`ingest/src/fuzz_tests.rs`), real mainnet pages |
+| node database, read by the seed | the node | opened as a read-only RocksDB secondary, its scratch files in a directory of radixd's that is deleted after the seed; the seed runs in a child process (`radixd index-seed`) that dies with `radixd run` (parent-death signal, and it checks its parent's pid before starting), so its memory goes back to the system when it ends | integration with the mainnet corpus (`real-data-tests.sh`), child-process tests |
+| index directory | radixd (the service user) | holds public ledger data only, no secrets; under the systemd unit it is inside `StateDirectory` with mode 0700; a seed cut short leaves no cursor, and the next start deletes its rows before seeding again | unit (`index-store`), service tests |
+| the node's write-ahead logs (moved by radixd) | radixd | nothing is moved while another process holds the database's `LOCK` (a running node); `run` and `snapshot` say so instead | unit with a lock-holding child process, integration (`tests/wal_layout.rs`) |
+
+### Gateway-compatible API
+
+- Loopback only: any other bind address is refused when the config is checked.
+- Read-only routes over public ledger data; nothing in it writes.
+- At most 1,024 connections, 64 per address other than this machine's. Local clients all share a
+  loopback address, so a per-address limit there would be one limit for all of them.
+- A connection is closed after 30 s idle, and a request head must arrive whole within 30 s, as in
+  Kestrel, the Gateway's server. Before, `axum::serve` set no timer, so hyper's limit was off and
+  a client sending a byte every 2 s stayed connected for good.
+- Every answer carries `X-Content-Type-Options: nosniff`.
+- Bodies are read by a port of the reference Gateway's JSON reader, nesting capped at 32.
+
+### Web pages in the operator's browser
+
+- A page can send a "simple" cross-site POST (`text/plain`; the reference Gateway takes it too),
+  but radixd sends no CORS headers, so the page cannot read the answer.
+- DNS rebinding: a page on a name pointed at 127.0.0.1 is same-origin and could read. So a
+  request is answered only when its `Host` is this machine (`localhost`, `*.localhost`, a loopback
+  address) or a name the operator lists in `[index] api_hosts` (`[metrics] hosts` for the metrics
+  listener; `"*"` turns the check off). Any other gets 403 before any route, also while seeding.
+- Residual: a page can still send requests that cost CPU, within the connection limits and the
+  API's read threads (`[index] api_read_threads`, half of the machine's cores by default), so it
+  cannot take the node's CPU.
+
+## F3 added surface
+
+F3 adds a prototype of the F4 history export, run by hand.
+
+| Input | Who controls it | Handling | Tests |
+|---|---|---|---|
+| `export run\|verify` (prototype): N10a pages from `--core-api` | whatever answers at that URL | body capped at 2 GiB, 120 s per request; each page goes through `ledger-source`'s checks (starts where asked, no gaps, under the announced top, next page exactly when one is left, base64), but is not yet decoded or checked against the signed proofs (F4); a refused page stops the run and nothing of it is written | page mutation and unit (`ledger-source`), fuzz of manifests and segments (`history-export/src/fuzz_tests.rs`), unit |
+| `export run\|verify`: `manifest.json` and segment files in `--out` | whoever can write that directory (the operator) | manifest parsed by `serde_json`, segments only added in order; `verify` reads a segment only after its size and SHA-256 match the manifest, because the parquet reader panics on some damaged files (parquet 60.2), so a hostile directory is out of scope until F4 | fuzz (mutated manifests; mutated segments reported as changed), unit |
+
+## Fuzzing
+
+The attacker-controlled parsers are fuzzed by deterministic mutation tests, in every QA pass and on
+the pinned stable toolchain. Valid inputs are mutated byte by byte: inserted JSON structure, path
+steps, odd numbers, non-ASCII. Each parser gets 20,000 cases by default. Each case checks that
+nothing panics and that whatever is accepted keeps its promise. `RADIXD_FUZZ_CASES` raises the
+number when you run `cargo test` directly; `scripts/qa/all.sh` clears it.
+
+They share one seeded generator (`radixd_testdata::fuzz`), so a failing input comes back
+on the next run. Covered in F1: `radixd.toml` and its overrides, the MCP JSON-RPC handler, the admin request
+line, the snapshot manifest and archive listing, the Core API tip and the release JSON. F2 adds the
+N10a pages (`ledger-source`), the receipts and the substates and events inside them (`ingest`), and
+the request bodies of the Gateway-compatible API (`api-compat`, 1,000,000 cases checked in 33 s). F3
+adds the `export` manifest and segments (`history-export`); its pages go through `ledger-source`.
 
 Coverage-guided `cargo-fuzz` (libFuzzer) needs a nightly toolchain and is not hermetic, so it is
-not a gate in F1. It is added, as a scheduled job beside the mutation tests, with the first parser
-of bytes that are larger and binary: the SBOR decoding of the N10a stream in F2 (`ingest`), where
-deterministic mutation reaches less of the input space.
+not a gate of every QA pass. It runs beside the mutation tests for the parsers of larger, binary
+input, where deterministic mutation reaches less of the input space. `fuzz/` holds three libFuzzer
+targets, run monthly in CI and by hand with
+`scripts/qa/fuzz.sh`:
+
+- `receipt`: a receipt's or identifiers' SBOR, then every fact `ingest` takes out of it and every
+  byte decoder on each substate it writes.
+- `substate`: one substate's bytes straight into those decoders.
+- `page`: a `/stream/ledger-transactions` page.
+
+Each corpus is seeded from the real
+mainnet pages in `testdata/mainnet` (18 pages, 7,329 transactions: 21,987 receipts, identifiers and
+transactions).
+First run (2026-12-17, 60 s each): 270,000 receipts, 4 million substates and 2,900 pages, no
+finding; a panic planted in `fungible_vault_amount` was found within the minute. `ingest` also
+runs under Miri (`scripts/qa/miri.sh`, no undefined behaviour in its tests that do not read the
+zstd corpus) and its balance arithmetic under Kani.
 
 ## Rules that hold from now on
 
 - Secrets never in `radixd.toml`, logs, metrics or `status`.
 - `unsafe` forbidden workspace-wide; any exception budgeted with a `SAFETY:` note.
 - Every reader of attacker-controlled bytes gets a fuzz target before it ships.
-- Every action that changes the node is decided by the service and audited before it runs.
+- Node operations and every MCP action are decided by the service and audited before they run;
+  commands that edit files act with the permissions of the user who runs them;
+  `systemd start|stop|restart` (root) and `update apply` restart through systemctl, outside the
+  audit log.

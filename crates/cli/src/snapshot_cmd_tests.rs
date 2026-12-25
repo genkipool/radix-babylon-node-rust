@@ -89,6 +89,10 @@ fn create_refuses_before_stopping_anything() {
     let usage = host();
     assert_eq!(create_with(&usage, &[]).code, exit::USAGE);
     assert_eq!(create_with(&usage, &["/out", "a", "b"]).code, exit::USAGE);
+    // A flag given twice, or one it does not know.
+    for twice in [&["/out", "--yes", "--yes"][..], &["/out", "--force"]] {
+        assert_eq!(create_with(&usage, twice).code, exit::USAGE, "{twice:?}");
+    }
     let ask = host();
     let out = create_with(&ask, &["/out"]);
     assert!(out.stderr.contains("--yes"), "{out:?}");
@@ -250,15 +254,9 @@ fn verify_checks_the_hash_and_what_the_archive_holds() {
             .contains("not a snapshot manifest")
     );
     assert_eq!(
-        check_archive(&h, "/x.zip", SHA).map_err(|e| e.0),
+        check_archive(&h, "/x.zip", SHA).map_err(|e| e.id),
         Err("snapshot-bad-archive")
     );
-}
-
-#[test]
-fn sizes_are_shown_in_gigabytes() {
-    assert_eq!(gigabytes(351_000_000_000), "351.00");
-    assert_eq!(gigabytes(0), "0.00");
 }
 
 #[test]
@@ -287,6 +285,38 @@ fn a_log_in_both_places_packs_nothing_says_why_and_starts_the_node_again() {
     );
 }
 
+/// A node that did not really stop (another process still holds the database) keeps its logs:
+/// moving them under it would break its next log.
+#[test]
+fn a_database_still_open_packs_nothing_says_why_and_starts_the_node_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let ledger = dir.path().display().to_string();
+    let db = dir.path().join("state_manager");
+    std::fs::create_dir_all(db.join("wal")).unwrap();
+    std::fs::write(db.join("wal/000001.log"), b"a").unwrap();
+    std::fs::write(db.join("LOCK"), b"").unwrap();
+    let mut holder = crate::wal_layout::tests::hold_lock(&db.join("LOCK"));
+    let h = host();
+    h.files
+        .borrow_mut()
+        .insert("/n.config".into(), Ok(format!("db.location={ledger}\n")));
+    h.commands
+        .borrow_mut()
+        .insert(format!("du -sb {ledger}/state_manager"), "3000\tx\n".into());
+    let out = create_with(&h, &["/out/", "--yes"]);
+    holder.kill().unwrap();
+    holder.wait().unwrap();
+    assert_eq!(out.code, exit::CRITICAL, "{out:?}");
+    assert!(out.stderr.contains("LOCK is held"), "{out:?}");
+    assert!(db.join("wal/000001.log").exists());
+    let ran = h.ran.borrow();
+    assert!(!ran.iter().any(|r| r.contains("tar --sort")), "{ran:?}");
+    assert!(
+        ran.iter().any(|r| r == "systemctl enable --now radixd"),
+        "{ran:?}"
+    );
+}
+
 #[test]
 fn exactly_enough_room_is_enough() {
     let just = host();
@@ -304,6 +334,11 @@ fn a_core_api_on_every_address_is_asked_on_loopback() {
         ("::", "http://[::1]:3333/core/status/network-status"),
         ("[::]", "http://[::1]:3333/core/status/network-status"),
         ("localhost", CORE),
+        ("[::1]", "http://[::1]:3333/core/status/network-status"),
+        (
+            "fd00::5",
+            "http://[fd00::5]:3333/core/status/network-status",
+        ),
         (
             "192.0.2.3",
             "http://192.0.2.3:3333/core/status/network-status",

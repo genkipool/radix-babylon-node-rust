@@ -9,6 +9,7 @@
 //! Two generations of the protocol are served, so older and newer clients both work:
 //! - up to 2025-11-25: `initialize` negotiates the version once;
 //! - 2026-07-28: `server/discover`, and each request carries its version in `_meta`.
+#![warn(missing_docs)]
 #![deny(clippy::pedantic)]
 
 use serde_json::{Value, json};
@@ -318,6 +319,10 @@ fn error(id: &Value, code: i64, message: &str, data: Option<Value>) -> String {
     }
     json!({ "jsonrpc": "2.0", "id": id, "error": err }).to_string()
 }
+
+/// Test helpers for this crate's tests and its integration tests; never on in a build.
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
 
 #[cfg(test)]
 mod tests;

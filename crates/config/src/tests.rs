@@ -1,5 +1,7 @@
 use super::*;
 
+mod set_key;
+
 pub(crate) const MINIMAL_FULL: &str =
     "schema_version = 1\nnetwork = \"stokenet\"\nnode_type = \"full\"\n";
 const MINIMAL_VALIDATOR: &str =
@@ -22,6 +24,7 @@ fn full_node_defaults_follow_the_plan() {
     let checked = ok(MINIMAL_FULL);
     let c = &checked.config;
     assert!(c.index_enabled());
+    assert_eq!(c.index_start(), crate::IndexStart::Seed);
     assert_eq!(c.serve_mode(), ServeMode::Private);
     assert!(!c.public_http);
     assert!(!c.archive.enabled);
@@ -37,6 +40,19 @@ fn validator_defaults_are_consensus_only_and_warn_about_nothing() {
     assert_eq!(checked.config.serve_mode(), ServeMode::Private);
     assert!(!checked.config.snapshots_enabled());
     assert_eq!(checked.warnings, []);
+}
+
+#[test]
+fn an_empty_index_is_seeded_unless_genesis_is_asked_for() {
+    let genesis = format!("{MINIMAL_FULL}[index]\nstart = \"genesis\"\n");
+    assert_eq!(
+        ok(&genesis).config.index_start(),
+        crate::IndexStart::Genesis
+    );
+    let seed = format!("{MINIMAL_FULL}[index]\nstart = \"seed\"\n");
+    assert_eq!(ok(&seed).config.index_start(), crate::IndexStart::Seed);
+    let bad = format!("{MINIMAL_FULL}[index]\nstart = \"snapshot\"\n");
+    assert!(crate::check(&bad, Vec::new()).is_err());
 }
 
 #[test]
@@ -254,6 +270,11 @@ fn known_keys_come_from_the_schema_and_cover_every_field() {
         "node_type",
         "public_http",
         "index.enabled",
+        "index.dir",
+        "index.api_bind",
+        "index.api_hosts",
+        "index.api_read_threads",
+        "index.start",
         "iroh.serve",
         "iroh.relay.enabled",
         "archive.enabled",
@@ -273,10 +294,11 @@ fn known_keys_come_from_the_schema_and_cover_every_field() {
         "admin.audit_log",
         "metrics.enabled",
         "metrics.bind",
+        "metrics.hosts",
     ] {
         assert!(keys.iter().any(|x| x == k), "{k} missing");
     }
-    assert_eq!(keys.len(), 24);
+    assert_eq!(keys.len(), 30);
     // Every key can be overridden from the environment.
     for k in &keys {
         let name = format!("{ENV_PREFIX}{}", k.to_ascii_uppercase().replace('.', "__"));

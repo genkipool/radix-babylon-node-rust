@@ -3,8 +3,7 @@
 
 use radixd_i18n::{Arg, Catalog};
 
-use crate::files::WriteError;
-use crate::snapshot_cmd::fail;
+use crate::host::WriteError;
 use crate::{Host, Outcome, exit};
 
 /// Where the two files are.
@@ -33,13 +32,14 @@ pub(crate) fn write_both(
     let Paths { toml, env } = paths;
     let refused = |e: WriteError, path: &str| {
         let args = [("path", Arg::Text(path))];
-        fail(exit::CRITICAL, catalog, e.message_id(), &args)
+        Outcome::refused(exit::CRITICAL, catalog, e.message_id(), &args)
     };
-    host.replace(env, new.env).map_err(|e| refused(e, env))?;
-    let Err(e) = host.replace(toml, new.toml) else {
+    host.replace(env, before.env, new.env)
+        .map_err(|e| refused(e, env))?;
+    let Err(e) = host.replace(toml, before.toml, new.toml) else {
         return Ok(());
     };
-    if host.replace(env, before.env).is_ok() {
+    if host.replace(env, new.env, before.env).is_ok() {
         return Err(refused(e, toml));
     }
     let args = [
@@ -48,5 +48,5 @@ pub(crate) fn write_both(
         ("old", Arg::Text(old_dist)),
     ];
     let id = "update-half-written";
-    Err(fail(exit::CRITICAL, catalog, id, &args))
+    Err(Outcome::refused(exit::CRITICAL, catalog, id, &args))
 }

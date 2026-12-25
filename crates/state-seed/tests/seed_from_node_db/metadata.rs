@@ -1,0 +1,288 @@
+use super::*;
+use radixd_index_store::Rows;
+
+/// The metadata substates the metadata tests seed: the account's "name" (a value) and "gone"
+/// (removed, locked), the resource's "symbol", a component's removed "old"; and a vault's
+/// partition 2 entry, which is no metadata (internal nodes have no metadata module).
+pub(crate) fn metadata_substates() -> (Vec<Substate>, [NodeId; 3]) {
+    let account = node(EntityType::GlobalAccount, 3);
+    let xrd = node(EntityType::GlobalFungibleResourceManager, 1);
+    let component = node(EntityType::GlobalGenericComponent, 11);
+    let vault = node(EntityType::InternalFungibleVault, 7);
+    let sort = |name: &str| {
+        let key = scrypto_encode(name).unwrap();
+        [&hash(&key).0[..20], &key[..]].concat()
+    };
+    let substates = vec![
+        (
+            db_key(&account, 2, &sort("name")),
+            metadata_entry_bytes(Some("Ann"), false),
+        ),
+        (
+            db_key(&account, 2, &sort("gone")),
+            metadata_entry_bytes(None, true),
+        ),
+        (
+            db_key(&xrd, 2, &sort("symbol")),
+            metadata_entry_bytes(Some("XRD"), true),
+        ),
+        (
+            db_key(&component, 2, &sort("old")),
+            metadata_entry_bytes(None, false),
+        ),
+        (
+            db_key(&vault, 2, &sort("x")),
+            metadata_entry_bytes(Some("no"), false),
+        ),
+    ];
+    (substates, [account, xrd, component])
+}
+
+/// An entity's seeded metadata rows.
+pub(crate) fn metadata_rows(store: &Store, entity: &NodeId) -> Vec<KvRow> {
+    entry_rows(store, Table::MetadataEntry, entity)
+}
+
+pub(crate) fn seed_metadata(
+    history: &History,
+) -> (Store, radixd_state_seed::SeedReport, tempfile::TempDir) {
+    let (extra, _) = metadata_substates();
+    let dir = tempfile::tempdir().unwrap();
+    let _node = write_node_full(&dir.path().join("node"), Some(3), false, &extra, history);
+    let (store, report) = seed_both_ways(dir.path(), radixd_state_seed::DEFAULT_REWRITE_SCAN);
+    let view =
+        NodeDb::open_secondary(&dir.path().join("node"), &dir.path().join("sec-view")).unwrap();
+    // Every family the view opens reports its readers' and memtables' memory.
+    let families: Vec<_> = view.reader_memory().iter().map(|f| f.0).collect();
+    assert_eq!(
+        families.len(),
+        6 + usize::from(history.account_changes.is_some())
+    );
+    (store, report, dir)
+}
+
+/// The keys one transaction (at `version`) defines are ordered by their storage hash, not by
+/// their known places (as the Gateway lists them).
+fn assert_metadata_ordered_by_hash(store: &Store, entity: &NodeId, version: u64, keys: &[Vec<u8>]) {
+    let unknown = radixd_index_store::PLACE_UNKNOWN;
+    let order: Vec<Vec<u8>> = store
+        .scan_prefix(Table::MetadataKeyOrder, entity.as_bytes())
+        .unwrap()
+        .into_iter()
+        .map(|(k, _)| k)
+        .collect();
+    let mut expected: Vec<Vec<u8>> = keys
+        .iter()
+        .map(|k| {
+            radixd_index_store::first_seen_order_key(
+                entity.as_bytes(),
+                version,
+                radixd_ingest::storage_order_place(unknown, unknown, k),
+                k,
+            )
+        })
+        .collect();
+    expected.sort();
+    assert_eq!(order, expected);
+}
+
+#[test]
+fn metadata_entries_and_counts_are_seeded_and_dated_by_their_receipts() {
+    let (_, [account, xrd, component]) = metadata_substates();
+    let key = |name: &str| scrypto_encode(name).unwrap();
+    // The receipt at 2 (the leaves' version) creates the account's two entries, "gone" first.
+    let history = History {
+        metadata_created_at: vec![(2, vec![(account, key("gone")), (account, key("name"))])],
+        ..History::default()
+    };
+    let (store, report, _dir) = seed_metadata(&history);
+    let m = &report.metadata;
+    assert_eq!((m.entries, m.counts), (4, 2));
+    // The account's two are confirmed with their places; the others have no receipt writing
+    // them: read back in vain, left at their leaf, place unknown.
+    assert_eq!(
+        (
+            m.versions_confirmed,
+            m.versions_corrected,
+            m.versions_unverifiable
+        ),
+        (2, 0, 2)
+    );
+    assert_eq!((m.first_seen_known, m.first_seen_unknown), (2, 2));
+    let value = |text: &str| {
+        Some(
+            scrypto_encode(
+                &radix_engine_interface::object_modules::metadata::MetadataValue::String(
+                    text.into(),
+                ),
+            )
+            .unwrap(),
+        )
+    };
+    let mut account_rows = vec![
+        (key("gone"), 2, None, true),
+        (key("name"), 2, value("Ann"), false),
+    ];
+    account_rows.sort();
+    assert_eq!(metadata_rows(&store, &account), account_rows);
+    assert_eq!(
+        metadata_rows(&store, &xrd),
+        [(key("symbol"), 2, value("XRD"), true)]
+    );
+    let first = |entity: &NodeId, name: &str| {
+        store
+            .lookup(
+                Table::MetadataKey,
+                &[entity.as_bytes(), &key(name)[..]].concat(),
+            )
+            .unwrap()
+            .and_then(|v| radixd_index_store::decode_first_seen(&v))
+    };
+    let unknown = radixd_index_store::PLACE_UNKNOWN;
+    assert_eq!(first(&account, "gone"), Some((2, 0)));
+    assert_eq!(first(&account, "name"), Some((2, 1)));
+    assert_eq!(first(&xrd, "symbol"), Some((2, unknown)));
+    assert_eq!(first(&component, "old"), Some((2, unknown)));
+    assert_metadata_ordered_by_hash(&store, &account, 2, &[key("gone"), key("name")]);
+    assert_eq!(m.first_seen_at_creation, 0);
+    // Counts at the tip: one value each for the account and the resource; none for the
+    // component; nothing for the vault.
+    let count = |of: &NodeId| {
+        store
+            .scan_prefix(Table::MetadataCount, of.as_bytes())
+            .unwrap()
+    };
+    let tip = report.tip.to_be_bytes();
+    assert_eq!(
+        count(&account),
+        [(
+            [account.as_bytes(), &tip[..]].concat(),
+            1u64.to_be_bytes().to_vec()
+        )]
+    );
+    assert_eq!(count(&xrd).len(), 1);
+    assert_eq!(count(&component), []);
+    let vault = node(EntityType::InternalFungibleVault, 7);
+    assert_eq!(metadata_rows(&store, &vault), []);
+    assert_eq!(report.metadata.scan_versions, report.kv_scan_versions);
+    // The account's `TypeInfo` dates it (its leaf: 2); entities without one are not known.
+    assert_eq!(report.global_entities, 1);
+    assert_eq!(
+        store.lookup(Table::GlobalEntity, account.as_bytes()),
+        Ok(Some(2u64.to_be_bytes().to_vec()))
+    );
+    assert_eq!(store.lookup(Table::GlobalEntity, xrd.as_bytes()), Ok(None));
+    assert_eq!(
+        store.lookup(Table::GlobalEntity, vault.as_bytes()),
+        Ok(None)
+    );
+}
+
+#[test]
+fn the_first_sighting_scan_has_its_own_budget() {
+    let (_, [account, _, _]) = metadata_substates();
+    let key = |name: &str| scrypto_encode(name).unwrap();
+    let history = History {
+        metadata_created_at: vec![(2, vec![(account, key("gone")), (account, key("name"))])],
+        ..History::default()
+    };
+    let (extra, _) = metadata_substates();
+    let dir = tempfile::tempdir().unwrap();
+    let _node = write_node_full(&dir.path().join("node"), Some(3), false, &extra, &history);
+    // A fresh index each time, from the same node.
+    let opened = |name: &str| {
+        let sec = dir.path().join(format!("sec-{name}"));
+        let view = NodeDb::open_secondary(&dir.path().join("node"), &sec).unwrap();
+        let store = Store::open(&dir.path().join(format!("index-{name}")), true).unwrap();
+        (view, store)
+    };
+    let scans = |rewrite: u64, first_sighting: u64| {
+        let (view, store) = opened(&format!("{rewrite}-{first_sighting}"));
+        let r = radixd_state_seed::seed_with_scans(&view, &store, 100, rewrite, first_sighting, 0)
+            .unwrap();
+        (
+            r.metadata.scan_versions,
+            r.kv_scan_versions,
+            r.metadata.first_seen_known,
+        )
+    };
+    let default = radixd_state_seed::DEFAULT_REWRITE_SCAN;
+    // Entries without a receipt at their leaf are looked for back from it: version 1 here.
+    assert_eq!(scans(default, default), (1, 1, 2));
+    // No first-sighting scan: none read, whatever the rewrite scan allows; the leaf receipts
+    // still date the account's two.
+    assert_eq!(scans(default, 0), (0, 0, 2));
+    // No rewrite scan: the first sightings are still looked for.
+    assert_eq!(scans(0, default), (1, 1, 2));
+    // By default the first sightings are looked for in every receipt, whatever the rewrite scan.
+    let (view, store) = opened("by-default");
+    let r = radixd_state_seed::seed_with(&view, &store, 100, 0).unwrap();
+    assert_eq!((r.metadata.scan_versions, r.rewrite_scan_versions), (1, 0));
+    assert_eq!(radixd_state_seed::DEFAULT_FIRST_SIGHTING_SCAN, u64::MAX);
+}
+
+#[test]
+fn metadata_whose_receipts_are_gone_is_seeded_at_its_leaf() {
+    let (_, [account, _, _]) = metadata_substates();
+    let key = |name: &str| scrypto_encode(name).unwrap();
+    // The creating receipt at 2 is pruned: nothing can date the entries.
+    let history = History {
+        metadata_created_at: vec![(2, vec![(account, key("gone")), (account, key("name"))])],
+        pruned_below: 3,
+        ..History::default()
+    };
+    let (store, report, _dir) = seed_metadata(&history);
+    let m = &report.metadata;
+    assert_eq!(m.entries, 4);
+    assert_eq!(
+        (
+            m.versions_confirmed,
+            m.versions_unverifiable,
+            m.first_seen_unknown
+        ),
+        (0, 4, 4)
+    );
+    assert_eq!(
+        store
+            .lookup(
+                Table::MetadataKey,
+                &[account.as_bytes(), &key("name")[..]].concat()
+            )
+            .unwrap()
+            .and_then(|v| radixd_index_store::decode_first_seen(&v)),
+        Some((2, radixd_index_store::PLACE_UNKNOWN))
+    );
+}
+
+#[test]
+fn a_view_with_an_index_cache_seeds_the_same_rows() {
+    let history = History {
+        metadata_created_at: vec![(2, vec![])],
+        ..History::default()
+    };
+    let (extra, _) = metadata_substates();
+    let dir = tempfile::tempdir().unwrap();
+    let _node = write_node_full(&dir.path().join("node"), Some(3), false, &extra, &history);
+    let rows = |cache: Option<usize>, name: &str| {
+        let view = NodeDb::open_secondary_with(
+            &dir.path().join("node"),
+            &dir.path().join(format!("sec-{name}")),
+            cache,
+        )
+        .unwrap();
+        let store = Store::open(&dir.path().join(format!("index-{name}")), true).unwrap();
+        let report = radixd_state_seed::seed_with(
+            &view,
+            &store,
+            100,
+            radixd_state_seed::DEFAULT_REWRITE_SCAN,
+        )
+        .unwrap();
+        let tables: Vec<_> = Table::ALL
+            .iter()
+            .map(|t| store.scan_prefix(*t, &[]).unwrap())
+            .collect();
+        (report.metadata, report.global_entities, tables)
+    };
+    assert_eq!(rows(None, "plain"), rows(Some(1 << 20), "cached"));
+}

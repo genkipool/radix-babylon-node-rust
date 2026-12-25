@@ -4,28 +4,7 @@
 //! seeds); `RADIXD_FUZZ_CASES` raises the number of cases.
 
 use super::*;
-
-/// xorshift64*: small, fast and the same on every machine.
-struct Rng(u64);
-
-impl Rng {
-    fn next(&mut self) -> u64 {
-        self.0 ^= self.0 >> 12;
-        self.0 ^= self.0 << 25;
-        self.0 ^= self.0 >> 27;
-        self.0.wrapping_mul(0x2545_f491_4f6c_dd1d)
-    }
-    fn below(&mut self, n: usize) -> usize {
-        usize::try_from(self.next() % (n.max(1) as u64)).unwrap_or(0)
-    }
-}
-
-fn cases() -> usize {
-    std::env::var("RADIXD_FUZZ_CASES")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(20_000)
-}
+use radixd_testdata::fuzz::{CASES, Rng, cases};
 
 const SEEDS: &[&str] = &[
     r#"{"method":"status"}"#,
@@ -52,7 +31,7 @@ fn mutated(rng: &mut Rng, seed: &str) -> String {
 #[test]
 fn an_accepted_request_is_exactly_a_known_one() {
     let mut rng = Rng(0x5eed_0010);
-    for _ in 0..cases() {
+    for _ in 0..cases(CASES) {
         let seed = SEEDS[rng.below(SEEDS.len())];
         let line = mutated(&mut rng, seed);
         match parse_request(&line) {

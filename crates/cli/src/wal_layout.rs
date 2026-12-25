@@ -10,35 +10,87 @@
 use std::io;
 use std::path::Path;
 
+use rustix::io::Errno;
+
 /// Moves `<ledger>/state_manager/wal/<number>.log` into `<ledger>/state_manager`, then removes
-/// the folder if it is empty. Only while nothing has the database open. Returns how many logs
-/// moved. A log present in both places is an error and nothing more is moved: which copy to
-/// replay is the operator's call.
+/// the folder if it is empty. Returns how many logs moved. Nothing moves while a process has
+/// the database open: a running node writes its log there, and would fail at its next log
+/// without the folder (seen 2026-12-17: a second `radixd run` named a running node's
+/// `.config`). A log present in both places is an error and nothing more is moved: which copy
+/// to replay is the operator's call.
 ///
 /// # Errors
-/// A log in both places, or a rename that fails.
+/// [`io::ErrorKind::ResourceBusy`] while the database is open, a log in both places
+/// ([`io::ErrorKind::AlreadyExists`]), or a rename that fails.
 pub fn stock_wal_layout(ledger: &Path) -> io::Result<usize> {
     let db = ledger.join("state_manager");
     let old = db.join("wal");
     let Ok(entries) = std::fs::read_dir(&old) else {
         return Ok(0); // no old folder: nothing to move
     };
+    let logs: Vec<_> = entries
+        .flatten()
+        .map(|e| e.file_name())
+        .filter(|name| is_wal_name(&name.to_string_lossy()))
+        .collect();
+    if logs.is_empty() {
+        let _ = std::fs::remove_dir(&old);
+        return Ok(0);
+    }
+    closed(ledger)?;
     let mut moved = 0;
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        if !is_wal_name(&name.to_string_lossy()) {
-            continue;
-        }
+    for name in logs {
         let target = db.join(&name);
         if target.exists() {
             return Err(io::Error::from(io::ErrorKind::AlreadyExists));
         }
-        std::fs::rename(entry.path(), target)?;
+        std::fs::rename(old.join(&name), target)?;
         moved += 1;
     }
     // Only an empty folder goes; anything else in it is left for the operator.
     let _ = std::fs::remove_dir(&old);
     Ok(moved)
+}
+
+/// That no process has the database of `ledger` open. A stopped service is no proof of it: a second
+/// node may share the ledger, and a node may run by hand.
+///
+/// # Errors
+/// [`io::ErrorKind::ResourceBusy`] while one has it, or why its `LOCK` could not be tried.
+pub fn closed(ledger: &Path) -> io::Result<()> {
+    if in_use(&ledger.join("state_manager"))? {
+        return Err(io::Error::from(io::ErrorKind::ResourceBusy));
+    }
+    Ok(())
+}
+
+/// Whether a process has the database at `db` open: `RocksDB` holds a `fcntl` write lock on its
+/// `LOCK` file for as long as it does (a secondary or read-only view takes none, and moving
+/// logs under one is harmless: it reads them by name when it catches up).
+fn in_use(db: &Path) -> io::Result<bool> {
+    let file = match std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(db.join("LOCK"))
+    {
+        Ok(file) => file,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e),
+    };
+    match rustix::fs::fcntl_lock(&file, rustix::fs::FlockOperation::NonBlockingLockExclusive) {
+        // Released when `file` closes; this process holds no other descriptor of it.
+        Ok(()) => Ok(false),
+        Err(e) => refused_by_another(e),
+    }
+}
+
+/// Whether a lock was refused because another process holds it (POSIX lets the system say so in
+/// two ways); any other error is not an answer.
+fn refused_by_another(error: Errno) -> io::Result<bool> {
+    if [Errno::AGAIN, Errno::ACCESS].contains(&error) {
+        return Ok(true);
+    }
+    Err(error.into())
 }
 
 /// The node's ledger folder (`db.location`) from the text of its `.config`.
@@ -53,53 +105,17 @@ fn is_wal_name(name: &str) -> bool {
         .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{is_wal_name, ledger_of, stock_wal_layout};
-
-    #[test]
-    fn names() {
-        assert_eq!(ledger_of("db.location=/srv/l\n").as_deref(), Some("/srv/l"));
-        assert_eq!(ledger_of("network.id=1\n"), None);
-        assert!(is_wal_name("000123.log"));
-        assert!(!is_wal_name(".log") && !is_wal_name("LOG") && !is_wal_name("a1.log"));
-        assert!(!is_wal_name("000123.sst"));
-    }
-
-    #[test]
-    fn moves_logs_back_and_removes_the_empty_folder() {
-        let dir = tempfile::tempdir().unwrap();
-        let wal = dir.path().join("state_manager/wal");
-        std::fs::create_dir_all(&wal).unwrap();
-        std::fs::write(wal.join("000007.log"), b"w").unwrap();
-        assert_eq!(stock_wal_layout(dir.path()).unwrap(), 1);
-        let db = dir.path().join("state_manager");
-        assert_eq!(std::fs::read(db.join("000007.log")).unwrap(), b"w");
-        assert!(!wal.exists());
-        // Idempotent, and a database without the folder needs nothing.
-        assert_eq!(stock_wal_layout(dir.path()).unwrap(), 0);
-        assert_eq!(stock_wal_layout(&dir.path().join("none")).unwrap(), 0);
-    }
-
-    #[test]
-    fn other_files_keep_the_folder() {
-        let dir = tempfile::tempdir().unwrap();
-        let wal = dir.path().join("state_manager/wal");
-        std::fs::create_dir_all(&wal).unwrap();
-        std::fs::write(wal.join("notes"), b"x").unwrap();
-        assert_eq!(stock_wal_layout(dir.path()).unwrap(), 0);
-        assert!(wal.join("notes").exists());
-    }
-
-    #[test]
-    fn a_log_in_both_places_is_refused() {
-        let dir = tempfile::tempdir().unwrap();
-        let wal = dir.path().join("state_manager/wal");
-        std::fs::create_dir_all(&wal).unwrap();
-        std::fs::write(wal.join("000001.log"), b"a").unwrap();
-        std::fs::write(dir.path().join("state_manager/000001.log"), b"b").unwrap();
-        let err = stock_wal_layout(dir.path()).unwrap_err();
-        assert_eq!(err.kind(), std::io::ErrorKind::AlreadyExists);
-        assert_eq!(std::fs::read(wal.join("000001.log")).unwrap(), b"a");
+/// Which of a caller's two messages says why [`stock_wal_layout`] moved nothing: `in_use`
+/// while another process has the database open, `conflict` otherwise.
+#[must_use]
+pub fn refusal<'a>(error: &io::Error, in_use: &'a str, conflict: &'a str) -> &'a str {
+    if error.kind() == io::ErrorKind::ResourceBusy {
+        in_use
+    } else {
+        conflict
     }
 }
+
+#[cfg(test)]
+#[path = "wal_layout_tests.rs"]
+pub(crate) mod tests;

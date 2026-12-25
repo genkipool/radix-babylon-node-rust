@@ -5,7 +5,7 @@
 use radixd_config::{Config, effective};
 
 /// Settings a reload applies at once: how radixd probes the node and how long a stop waits.
-pub const HOT_KEYS: [&str; 2] = ["java.health_url", "java.stop_grace_seconds"];
+pub(crate) const HOT_KEYS: [&str; 2] = ["java.health_url", "java.stop_grace_seconds"];
 
 /// What changed, by key.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

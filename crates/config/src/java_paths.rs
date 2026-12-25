@@ -34,6 +34,12 @@ impl JavaSection {
     pub fn class_data_archive(&self) -> Option<&str> {
         chosen(self.class_data_archive.as_ref())
     }
+
+    /// The name of the systemd credential that holds the keystore password.
+    #[must_use]
+    pub fn keystore_password_credential(&self) -> Option<&str> {
+        chosen(self.keystore_password_credential.as_ref())
+    }
 }
 
 fn chosen(path: Option<&String>) -> Option<&str> {

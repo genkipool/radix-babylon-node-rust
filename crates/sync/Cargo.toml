@@ -1,0 +1,29 @@
+[package]
+name = "radixd-sync"
+description = "Follows a node's N10a stream into the verified index: download overlapped with verify, index and commit."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+radixd-indexer.workspace = true
+radixd-index-store.workspace = true
+radixd-ledger-source.workspace = true
+radixd-stream-client.workspace = true
+serde_json.workspace = true
+ureq.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+radixd-testdata.workspace = true
+# For the soak lab, which follows the tip and serves the API from one index in one process.
+radixd-api-compat.workspace = true
+radix-common.workspace = true
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "net", "time"] }
+axum = { workspace = true, features = ["http1", "json", "tokio"] }
+
+[lints]
+workspace = true

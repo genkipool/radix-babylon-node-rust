@@ -10,11 +10,11 @@ use std::fmt::Write as _;
 use radixd_i18n::{Arg, Catalog};
 use radixd_mcp::Tools as _;
 
-use crate::files::Host;
+use crate::host::Host;
+use crate::install::Service;
 use crate::mcp_cmd::HostTools;
 use crate::node_config::read_properties;
 use crate::redact::redact;
-use crate::update_cmd::Service;
 use crate::{DEFAULT_CONFIG, Outcome, exit, line, load_config};
 
 /// Log lines kept from the end of the service's journal.
@@ -72,7 +72,7 @@ pub(crate) fn report_text(
     section(&mut out, "doctor", Ok(doctor.stdout));
     section(&mut out, "storage", json(tools.storage()));
     // A configuration no unit runs has no log of its own: the first node's is still useful.
-    let unit = Service::of(path).unwrap_or(Service::First).unit();
+    let unit = Service::of(path).unwrap_or(Service::First).unit_name();
     let logs = host.command(
         "journalctl",
         &[

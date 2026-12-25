@@ -3,8 +3,9 @@
 //! network has to be trusted. The download goes to a work folder; only a release whose two files
 //! match is moved to `DIR/dist/VERSION`, so a tree found there has been checked before.
 
-use crate::files::Host;
-use crate::init_cmd::{Stop, run, step_failed};
+use crate::host::Host;
+use crate::outcome::Refusal;
+use crate::steps::{run_step, sha256_step};
 
 /// An official release `init` can fetch: the sha256 of its Java distribution and of its native
 /// library for each processor, as GitHub publishes them.
@@ -86,7 +87,7 @@ pub(crate) fn release_dir(dir: &str, version: &str) -> String {
 }
 
 /// Downloads `url` over HTTPS only and checks its sha256; a file that does not match is removed.
-fn fetch_checked(host: &dyn Host, url: &str, file: &str, sha256: &str) -> Result<(), Stop> {
+fn fetch_checked(host: &dyn Host, url: &str, file: &str, sha256: &str) -> Result<(), Refusal> {
     let curl = [
         "--proto",
         "=https",
@@ -98,20 +99,17 @@ fn fetch_checked(host: &dyn Host, url: &str, file: &str, sha256: &str) -> Result
         file,
         url,
     ];
-    run(host, "curl", &curl)?;
-    let sum = host
-        .command("sha256sum", &[file])
-        .ok_or_else(|| step_failed("sha256sum", &[file]))?;
-    if sum.split_whitespace().next() == Some(sha256) {
+    run_step(host, "curl", &curl)?;
+    if sha256_step(host, file)?.as_deref() == Some(sha256) {
         return Ok(());
     }
-    run(host, "rm", &["-f", file])?;
-    Err(("init-bad-hash", "path", url.to_owned()))
+    run_step(host, "rm", &["-f", file])?;
+    Err(Refusal::new("init-bad-hash", "path", url.to_owned()))
 }
 
 /// Puts `release` in `DIR/dist/VERSION` with `libcorerust.so` beside `bin/`, unless an earlier
 /// run already did. Returns that folder.
-pub(crate) fn fetch(release: &Release, dir: &str, host: &dyn Host) -> Result<String, Stop> {
+pub(crate) fn fetch(release: &Release, dir: &str, host: &dyn Host) -> Result<String, Refusal> {
     fetch_for(release, MACHINE, dir, host)
 }
 
@@ -121,20 +119,20 @@ pub(crate) fn fetch_for(
     arch: &str,
     dir: &str,
     host: &dyn Host,
-) -> Result<String, Stop> {
+) -> Result<String, Refusal> {
     let version = release.version;
     let Some((_, library_sha256)) = release.library_sha256.iter().find(|(a, _)| *a == arch) else {
-        return Err(("init-no-processor", "arch", arch.to_owned()));
+        return Err(Refusal::new("init-no-processor", "arch", arch.to_owned()));
     };
     let dist = release_dir(dir, version);
     if host.read(&format!("{dist}/bin/core")).is_ok() {
         return Ok(dist);
     }
     if host.command("unzip", &["-v"]).is_none() {
-        return Err(("init-no-unzip", "command", "unzip".to_owned()));
+        return Err(Refusal::new("init-no-unzip", "command", "unzip".to_owned()));
     }
     let work = format!("{dir}/dist/.{version}.download");
-    run(host, "install", &["-d", "-m", "0755", &work])?;
+    run_step(host, "install", &["-d", "-m", "0755", &work])?;
     let dist_zip = format!("{work}/dist.zip");
     let library_zip = format!("{work}/library.zip");
     let dist_url = format!("{DOWNLOAD_BASE}/{version}/babylon-node-{version}.zip");
@@ -144,14 +142,14 @@ pub(crate) fn fetch_for(
     fetch_checked(host, &dist_url, &dist_zip, release.dist_sha256)?;
     fetch_checked(host, &library_url, &library_zip, library_sha256)?;
     let tree = format!("{work}/core-{version}");
-    run(host, "unzip", &["-o", "-q", &dist_zip, "-d", &work])?;
-    run(
+    run_step(host, "unzip", &["-o", "-q", &dist_zip, "-d", &work])?;
+    run_step(
         host,
         "unzip",
         &["-o", "-q", &library_zip, "libcorerust.so", "-d", &tree],
     )?;
-    run(host, "mv", &["-T", &tree, &dist])?;
-    run(host, "rm", &["-rf", &work])?;
+    run_step(host, "mv", &["-T", &tree, &dist])?;
+    run_step(host, "rm", &["-rf", &work])?;
     Ok(dist)
 }
 

@@ -1,0 +1,88 @@
+//! Serves the API over a [`GuardedListener`], as `axum::serve` does, plus what it lacks:
+//! hyper's limit on the time to send a request head ([`HEAD_TIME`]) needs a timer, which
+//! `axum::serve` never sets, so a client sending one byte every few seconds held its connection
+//! for ever (the guard's idle limit only sees that bytes keep coming). Every answer also says
+//! `X-Content-Type-Options: nosniff`.
+
+use std::convert::Infallible;
+use std::future::Future;
+use std::pin::pin;
+use std::time::Duration;
+
+use axum::Router;
+use axum::body::Body;
+use axum::http::{HeaderValue, Request, Response, header};
+use axum::serve::Listener as _;
+use hyper::body::Incoming;
+use hyper_util::rt::{TokioIo, TokioTimer};
+use tower::ServiceExt as _;
+
+use crate::guard::GuardedListener;
+
+/// The whole time a client has to send a request head, as Kestrel (the Gateway's server) gives.
+pub const HEAD_TIME: Duration = Duration::from_secs(30);
+
+/// Answers `app` on `listener` until `shutdown` ends, then lets open requests finish.
+pub async fn serve_guarded(
+    listener: GuardedListener,
+    app: Router,
+    shutdown: impl Future<Output = ()>,
+) {
+    serve_for(listener, app, shutdown, HEAD_TIME).await;
+}
+
+/// [`serve_guarded`], with `head_time` for a request head.
+async fn serve_for(
+    mut listener: GuardedListener,
+    app: Router,
+    shutdown: impl Future<Output = ()>,
+    head_time: Duration,
+) {
+    let (closing, closed) = tokio::sync::watch::channel(false);
+    let mut connections = tokio::task::JoinSet::new();
+    let mut shutdown = pin!(shutdown);
+    loop {
+        tokio::select! {
+            () = &mut shutdown => break,
+            (io, _) = listener.accept() => {
+                connections.spawn(connection(io, app.clone(), closed.clone(), head_time));
+            }
+            Some(_) = connections.join_next(), if !connections.is_empty() => {}
+        }
+    }
+    let _ = closing.send(true);
+    while connections.join_next().await.is_some() {}
+}
+
+async fn connection(
+    io: crate::guard::GuardedIo,
+    app: Router,
+    mut closing: tokio::sync::watch::Receiver<bool>,
+    head_time: Duration,
+) {
+    let service = hyper::service::service_fn(move |request: Request<Incoming>| {
+        let app = app.clone();
+        async move {
+            let mut answer: Response<Body> = app.oneshot(request.map(Body::new)).await?;
+            let nosniff = HeaderValue::from_static("nosniff");
+            answer
+                .headers_mut()
+                .insert(header::X_CONTENT_TYPE_OPTIONS, nosniff);
+            Ok::<_, Infallible>(answer)
+        }
+    });
+    let mut http1 = hyper::server::conn::http1::Builder::new();
+    http1
+        .timer(TokioTimer::new())
+        .header_read_timeout(head_time);
+    let mut conn = pin!(http1.serve_connection(TokioIo::new(io), service));
+    tokio::select! {
+        _ = conn.as_mut() => return,
+        _ = closing.wait_for(|closing| *closing) => conn.as_mut().graceful_shutdown(),
+    }
+    let _ = conn.await;
+}
+
+#[cfg(test)]
+#[path = "serve_tests.rs"]
+mod tests;

@@ -1,10 +1,12 @@
 //! `doctor` on the node's environment file (who can read it, and whether it holds the keystore
 //! password) and on the folders of the files root edits.
 
+use std::path::Path;
+
 use crate::doctor_cmd::{Finding, Level, finding};
-use crate::files::Host;
+use crate::host::Host;
+use crate::install::Service;
 use crate::launch::KEYSTORE_PASSWORD_VAR;
-use crate::update_cmd::Service;
 
 /// Who may read the environment file: its permission bits, its group, and the node's.
 #[derive(Debug, Default)]
@@ -25,7 +27,7 @@ impl Readers {
             Some(out.trim().to_owned()).filter(|o| !o.is_empty())
         };
         let user = Service::of(config).and_then(|s| {
-            let unit = s.unit();
+            let unit = s.unit_name();
             said("systemctl", &["show", "-p", "User", "--value", &unit])
         });
         Some(Self {
@@ -81,23 +83,35 @@ pub(crate) fn environment_findings(
     out
 }
 
-/// The check on the folders of `files`, which root edits: whoever owns a folder can put another
-/// file in the place of any inside, whatever its own permissions. `init` gives them to root; an
-/// older radix-cli gave them to the node's user.
-pub(crate) fn folder_findings(files: &[Option<&str>], host: &dyn Host) -> Vec<Finding> {
-    let mut folders: Vec<&str> = files
-        .iter()
-        .filter_map(|f| f.and_then(|f| f.rsplit_once('/')).map(|(d, _)| d))
-        .filter(|d| !d.is_empty())
-        .collect();
-    folders.dedup();
+/// The check on the folders of `files`, which root edits, and on those above them: whoever owns a
+/// folder can put another in the place of any inside, whatever its own permissions. `init` gives
+/// them to root; babylon-nodecli and an older radix-cli gave them to the node's user.
+pub(crate) fn folder_findings(
+    files: &[Option<&str>],
+    user: Option<&str>,
+    host: &dyn Host,
+) -> Vec<Finding> {
+    let mut folders = std::collections::BTreeMap::new();
+    for file in files.iter().flatten() {
+        let above = Path::new(file).ancestors().skip(1).filter_map(Path::to_str);
+        for (at, folder) in above.enumerate() {
+            let holds_it = folders.entry(folder).or_insert(false);
+            *holds_it |= at == 0;
+        }
+    }
     folders
-        .iter()
-        .filter_map(|d| {
-            let owner = host.command("stat", &["-c", "%U", d])?;
+        .into_iter()
+        .filter(|(folder, _)| !["", "/"].contains(folder))
+        .filter_map(|(folder, holds_it)| {
+            let owner = host.command("stat", &["-L", "-c", "%U", folder])?;
             let owner = Some(owner.trim()).filter(|o| !o.is_empty() && *o != "root")?;
-            let args = [("path", *d), ("owner", owner)];
-            Some(finding(Level::Warning, "doctor-folder-owner", &args))
+            let id = match holds_it {
+                true => "doctor-folder-owner",
+                false if Some(owner) == user => "doctor-folder-above",
+                false => return None,
+            };
+            let args = [("path", folder), ("owner", owner)];
+            Some(finding(Level::Warning, id, &args))
         })
         .collect()
 }

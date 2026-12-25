@@ -9,9 +9,16 @@ mapfile -d '' -t files < <(git ls-files -z --cached --others --exclude-standard)
 fail=0
 # Published seed lists are checked by everything but the IP and e-mail checks.
 mapfile -t public < <(grep -v '^#' scripts/qa/public-network-data.txt 2>/dev/null | grep .)
+listed=$(printf '%s\n' "${files[@]}")
+for p in "${public[@]}"; do
+    grep -qxF -- "$p" <<<"$listed" || { echo "public-network-data.txt lists a file not tracked: $p" >&2; fail=1; }
+done
 private=()
+# Here-strings, not printf | grep -q: grep stopping early would kill printf (SIGPIPE) and, under
+# pipefail, count a listed file as not listed.
+exempt=$(printf '%s\n' "${public[@]}")
 for f in "${files[@]}"; do
-    printf '%s\n' "${public[@]}" | grep -qxF -- "$f" || private+=("$f")
+    grep -qxF -- "$f" <<<"$exempt" || private+=("$f")
 done
 hits=$(printf '%s\0' "${files[@]}" | xargs -0r grep -nIHE '/home/[a-z_][a-z0-9_-]*/' -- 2>/dev/null | grep -v '/home/<')
 [ -n "$hits" ] && { echo "home directory:" >&2; echo "$hits" >&2; fail=1; }

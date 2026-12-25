@@ -1,0 +1,19 @@
+# New or changed lines allowed to stay uncovered: path<TAB>source line (trimmed)<TAB>reason.
+# Only for what a test cannot reach honestly (an operating-system failure, a check a later step
+# repeats); every entry needs its reason, and one that no longer matches fails the check.
+crates/cli/src/index_seed.rs	Some(Err(e)) => Err(Some(e.to_string())),	waitpid on our own child failing: an operating-system failure
+crates/cli/src/index_seed.rs	Err(e) => return Some(Err(e)),	waitpid on our own child failing: an operating-system failure
+crates/cli/src/index_seed.rs	.map_err(|e| e.to_string())?;	prctl(PR_SET_PDEATHSIG) refused: an operating-system failure
+crates/cli/src/index_seed.rs	Ok(()) => ExitCode::SUCCESS,	a real seed that succeeds needs a whole consistent node database; seed() is tested on one in state-seed/tests/seed_from_node_db, and this child ran end to end on mainnet (P-1, 2026-12-17)
+crates/cli/src/index_seed.rs	Ok(())	the same successful real seed as above
+crates/cli/src/index_serve.rs	return;	tokio failing to build its runtime or to adopt a bound socket: an operating-system failure
+crates/cli/src/index_service.rs	Err(e) => Event::ClearError(format!("{e:?}")),	RocksDB failing to delete rows of an index it opened: a disk failure
+crates/state-seed/src/supply_seed.rs	.map_err(|e| SeedError::Supply(version, e))?;	totals overflowing U256: each mint or burn is at most a Decimal (< 2^192 attos) and a ledger holds fewer than 2^64 events, so their sum fits; kept as a guard, unreachable with any ledger
+crates/state-seed/src/chunked.rs	Err(e) => Some(Err(e.into())),	RocksDB failing to iterate a table of an index it opened: a disk failure
+crates/api-compat/src/location.rs	fn from(_: StoreError) -> Self {	locations only look rows up, so the only StoreError is RocksDB failing to read: a disk failure
+crates/api-compat/src/location.rs	Self::Store	the same RocksDB read failure as above
+crates/cli/src/shell.rs	return Outcome::refused(exit::CRITICAL, catalog, "run-no-signals", &[]);	signal-hook refuses only SIGKILL, SIGSTOP and the fault signals; SIGTERM, SIGINT and SIGHUP always register: an operating-system failure
+crates/cli/src/real_host.rs	.map_err(|_| CreateError::Write(WriteError::Other))	writing or syncing a file just created with O_EXCL failing: a disk failure (full disk, I/O error)
+crates/api-compat/src/location.rs	Err(DataError::Store(_)) => Err(LocationError::Store),	RocksDB failing to read a row of an index it opened: a disk failure (a malformed row is tested apart)
+crates/api-compat/src/nf_data.rs	RowError::Store(e) => Self::Store(e),	RocksDB failing to read a row of an index it opened: a disk failure (a malformed row is tested apart)
+crates/state-seed/src/verify_versions.rs	Err(RowError::Store(e)) => Err(e.into()),	RocksDB failing to read a row of an index it opened: a disk failure (a malformed row is tested apart)

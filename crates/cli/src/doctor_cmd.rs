@@ -7,12 +7,16 @@ use std::ffi::OsString;
 use radixd_admin_core::{Request, encode, parse_status};
 use radixd_i18n::{Arg, Catalog};
 
+use crate::api_listen::is_local_host;
 use crate::doctor_env::{Readers, environment_findings, folder_findings};
 use crate::doctor_system::{
     clock_finding, memory_findings, open_files_finding, p2p_finding, peers_finding,
 };
-use crate::files::Host;
+use crate::host::Host;
+use crate::install::Service;
 use crate::node_config::{self, NodeConfig};
+use crate::node_user::unit_user;
+use crate::units::whole_gigabytes;
 use crate::{DEFAULT_CONFIG, Outcome, exit, line, load_config};
 
 /// Below this much free space where the ledger lives, a warning; below the second, critical.
@@ -96,18 +100,12 @@ pub(crate) fn finding(level: Level, id: &'static str, args: &[(&'static str, &st
     }
 }
 
-/// Whether an address only listens on this machine.
-fn is_loopback(address: &str) -> bool {
-    let a = address.trim_matches(['[', ']']);
-    a == "localhost" || a == "::1" || a.starts_with("127.")
-}
-
 /// The checks on the node's own `.config`: where its APIs listen.
 pub(crate) fn api_findings(node: &NodeConfig) -> Vec<Finding> {
     let exposed: Vec<Finding> = node
         .api_binds
         .iter()
-        .filter(|(_, address)| !is_loopback(address))
+        .filter(|(_, address)| !is_local_host(address))
         .map(|(api, address)| {
             finding(
                 Level::Warning,
@@ -125,7 +123,7 @@ pub(crate) fn api_findings(node: &NodeConfig) -> Vec<Finding> {
 
 /// The check on free space where the ledger lives.
 pub(crate) fn disk_finding(path: &str, free: Option<u64>) -> Finding {
-    let gb = |b: u64| (b / 1_000_000_000).to_string();
+    let gb = |b: u64| whole_gigabytes(b).to_string();
     match free {
         None => finding(Level::Warning, "doctor-disk-unknown", &[("path", path)]),
         Some(b) if b < FREE_CRITICAL_BYTES => finding(
@@ -159,9 +157,7 @@ pub(crate) fn health_finding(url: &str, body: Option<&str>) -> Finding {
     if radixd_supervisor::parse_health(body) == radixd_supervisor::Health::Up {
         return finding(Level::Ok, "doctor-health-up", &[]);
     }
-    let status = serde_json::from_str::<serde_json::Value>(body)
-        .ok()
-        .and_then(|v| v.get("status")?.as_str().map(str::to_owned));
+    let status = radixd_supervisor::health_status(body);
     match status {
         Some(other) => finding(Level::Warning, "doctor-health-other", &[("status", &other)]),
         None => finding(Level::Warning, "doctor-health-unreadable", &[("url", url)]),
@@ -183,6 +179,7 @@ pub(crate) fn doctor(
     let java = &checked.config.java;
     let mut p2p_port = node_config::DEFAULT_P2P_PORT;
     let mut peers: Option<(String, bool)> = None;
+    let mut node_db: Option<String> = None;
     let mut findings = vec![if checked.warnings.is_empty() {
         finding(Level::Ok, "doctor-config-ok", &[("path", path)])
     } else {
@@ -207,7 +204,11 @@ pub(crate) fn doctor(
                     findings.push(disk_finding(db, host.free_bytes(db)));
                 }
                 p2p_port = node.p2p_port.unwrap_or(node_config::DEFAULT_P2P_PORT);
-                peers = Some((node.system_peers_url(), node.network() == Some("mainnet")));
+                node_db = node.state_manager_dir();
+                peers = Some((
+                    node.system_peers_url(),
+                    node.network() == Some(radixd_config::Network::Mainnet),
+                ));
             }
         },
     }
@@ -224,8 +225,15 @@ pub(crate) fn doctor(
             }),
         }
     }
+    findings.extend(crate::doctor_index::index_findings(
+        &checked.config,
+        node_db.as_deref(),
+        host,
+    ));
+    let user = Service::of(path).and_then(|s| unit_user(s, host).ok().flatten());
     findings.extend(folder_findings(
         &[java.config_file(), java.environment_file()],
+        user.as_deref(),
         host,
     ));
     findings.extend(memory_findings(host.read("/proc/meminfo").ok().as_deref()));

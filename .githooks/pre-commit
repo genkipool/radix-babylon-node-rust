@@ -1,10 +1,33 @@
 #!/usr/bin/env bash
-# Fast checks on what is being committed; the full gate list is scripts/qa/all.sh.
+# Fast checks on what is being committed (well under a minute once built); the full gate list is
+# scripts/qa/all.sh, and `QA_GROUP=lint scripts/qa/all.sh` is the next step up.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
-mapfile -d '' -t staged < <(git diff --cached --name-only -z --diff-filter=ACM)
+mapfile -d '' -t staged < <(git diff --cached --name-only -z --diff-filter=ACMR)
 [ "${#staged[@]}" -eq 0 ] && exit 0
 gitleaks git --pre-commit --staged --redact --no-banner --log-level error .
 ./scripts/qa/no-personal-data.sh
 ./scripts/qa/tracked-files.sh
+python3 -I ./scripts/qa/doc-links.py
+python3 -I ./scripts/qa/config-docs.py
 cargo fmt --all --check
+
+# Rust or Cargo changes: the code gates that need no tests. They read the working tree, as
+# cargo fmt does.
+rust=false
+for f in "${staged[@]}"; do
+    case "$f" in *.rs|*Cargo.toml|Cargo.lock|scripts/qa/*) rust=true ;; esac
+done
+$rust || exit 0
+./scripts/qa/lints-inherit.sh
+python3 -I ./scripts/qa/architecture.py
+./scripts/qa/metrics.sh
+python3 -I ./scripts/qa/clones.py
+./scripts/qa/i18n-budget.sh
+./scripts/qa/anti-stubs.sh
+json=$(mktemp); trap 'rm -f "$json"' EXIT
+status=0
+cargo clippy --workspace --all-targets --all-features --message-format=json >"$json" 2>/dev/null || status=$?
+jq -rR 'fromjson? | select(.reason == "compiler-message" and .message.level == "error") | .message.rendered' "$json"
+[ "$status" = 0 ] || { echo "pre-commit: clippy failed" >&2; exit 1; }
+CLIPPY_JSON="$json" ./scripts/qa/lint-budget.sh

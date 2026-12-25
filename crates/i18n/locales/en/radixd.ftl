@@ -25,6 +25,9 @@ usage =
       ledger snapshot create <folder> --yes [file]  pack the node's database with a manifest (stops the node while packing)
       ledger snapshot verify <manifest>  check an archive against its manifest and that it holds only the database
       ledger snapshot fetch --from=URL [--sha256=HEX] [--yes] [file]  download and check a snapshot; with --yes, put it in place of the database
+      export run --core-api=URL --network=NAME --out=DIR [--max-segments=N] [--retries=N]  write the ledger history as Parquet segments with a manifest (resumes where it stopped)
+      export verify --out=DIR [--core-api=URL --network=NAME [--allow-pruning=FILE]] [--sample=N]  check the segments against the manifest, and against the node if asked
+      mcp [file]              MCP server for agents on stdin/stdout (status, doctor, settings and audited node actions)
 unknown-command = Unknown command: { $command }. Run "{ $name } help" for the list.
 arg-not-text = An argument is not valid text (UTF-8). Nothing was done.
 env-not-text = The environment variable { $name } is not valid text (UTF-8). Fix or unset it.
@@ -35,7 +38,7 @@ read-other = Could not read { $path }.
 config-error-syntax = { $path } is not valid TOML at line { $line }, column { $column }. Nothing was changed; fix the file and check it again.
 config-error-unknown-key = { $path } has a key this version does not know: { $key }. Nothing was changed; check its spelling.
 config-error-missing-key = { $path } does not set { $key }, which has no default. Nothing was changed; add it to the file.
-config-error-bad-value = The value of { $key } ({ $origin }) is not valid. Nothing was changed; the accepted values are listed in the README.
+config-error-bad-value = The value of { $key } ({ $origin }) is not valid. Nothing was changed; the accepted values are in docs/CONFIGURATION.md.
 config-error-bad-value-unlocated = { $path } has a value that is not valid. Nothing was changed.
 config-error-unknown-override = The environment variable { $name } names no setting. Nothing was changed; fix or unset it.
 config-error-override-hits-value = The environment variable { $name } reaches into a setting the file holds as a single value. Nothing was changed.
@@ -50,12 +53,12 @@ config-warnings = { $count ->
 }
 warning-validator-index = Validator with indices on: more disk and memory on the machine that must not miss proposals. Full nodes answer queries.
 warning-validator-serves-public = Validator serving others: reads, preview and sync compete with consensus. Serve from a full node.
-warning-validator-public-http = Validator with the HTTPS port open: an exposed port on the machine that must not miss proposals.
+warning-validator-public-http = Validator with public_http on (no effect yet): when it acts it opens a port on the machine that must not miss proposals.
 warning-validator-archive = Validator with the Archive option: full history belongs on a full node.
 warning-validator-relay = Validator running a relay: relay traffic competes with consensus.
 warning-validator-snapshots = Validator taking snapshots: disk and network work that competes with consensus.
 warning-serve-without-index = Serving others without indices: only preview, the light protocol, subscriptions and sync are offered.
-warning-http-without-index = HTTPS port open without indices: the Gateway-compatible routes have nothing to read.
+warning-http-without-index = public_http on (no effect yet) without indices: the Gateway-compatible routes would have nothing to read.
 warning-destinations-unused = Upload destinations are set but the Archive option is off, so nothing is uploaded.
 warning-archive-without-destination = Archive option on with no destination: history stays on this machine only.
 run-no-dist-dir = { $path } does not say where the Java node is: set [java] dist_dir.
@@ -66,6 +69,7 @@ run-reason-missing = it or its working folder does not exist
 run-reason-permission = the service user may not open it or its working folder (check the owners and modes of the folders above it)
 run-reason-other = the system refused to run it
 run-wal-moved = Moved { $count } write-ahead log files from state_manager/wal back into state_manager, where every node build replays them.
+run-wal-in-use = The Java node was not started: another process has the node database in { $path }/state_manager open (its LOCK is held). Is another node or radixd using the same .config? Stop it, or name another db.location.
 run-wal-conflict = The Java node was not started: a write-ahead log is both in { $path }/state_manager/wal and in { $path }/state_manager, and only you can tell which copy is current. Move the stale one away; it will be tried again.
 run-started = Java node started (process { $pid }).
 run-exited = The Java node stopped. Restarting in { $seconds } s (restart { $restarts }).
@@ -78,6 +82,8 @@ run-killed = The Java node did not stop in time and was killed.
 run-health = Java node health: { $status }.
 run-no-signals = Could not watch for stop signals; not starting.
 write-permission-denied = Could not write { $path }: permission denied. Nothing was changed.
+write-redirected = { $path } is not a file, or a link that neither root nor you made is on the way to it: following it could change another file. Nothing was changed.
+write-changed = { $path } changed while the command was working: it is no longer the file that was read. Nothing was changed in it. Look at it and run the command again.
 write-other = Could not write { $path }. Nothing was changed.
 create-exists = { $path } already exists: choose another name. Nothing was changed.
 config-set-done = { $path }: { $key } changed. The previous file is kept as { $path }.bak.
@@ -114,6 +120,23 @@ status-restarts = Restarts: { $restarts } in { $minutes } min
 run-no-socket = Could not open the administration socket { $socket } (another radixd running, or no permission); not starting.
 run-metrics = Metrics at http://{ $bind }/metrics (radixd and the Java node).
 run-no-metrics = Could not listen for metrics on { $bind } (address in use, or no permission); the node runs without them.
+run-index = Index { $dir } at version { $version }, following the node at { $core }; Gateway-compatible API at http://{ $bind }.
+run-no-index-store = Could not open the index { $dir }: { $reason }. The node runs without its index and API.
+run-no-index-api = Could not listen for the API on { $bind } (address in use, or no permission: { $reason }); the node runs without its index and API.
+run-index-sync-error = The index stopped following the node: { $reason }. It starts again from where it stood every 5 s; the same error is told again at most once an hour.
+run-index-pruned = The node has already pruned version { $version }, the next one the index { $dir } needs, so the index cannot catch up. Stop radixd, delete { $dir } and start it again: with [index] start = "seed" (the default) the index is filled from the node's present state; "genesis" needs a node that keeps its whole history. Until then the API answers "not synced".
+run-index-old-node = the node is an older build than this radixd needs; update the node
+run-index-no-answer = the node did not give a page ({ $detail })
+run-index-bad-page = the node's page failed a check and nothing of it was used ({ $detail })
+run-index-own-error = the index could not take the page ({ $detail })
+run-index-not-built = [index] enabled is set, but this radixd was built without the index (feature "index"); the node runs without its index and API.
+run-index-seeding = The index is empty: it is being seeded from the node's database ({ $node }), read-only; on mainnet this takes about 2 h and ~2.2 GiB. The API answers "not synced" until it is done.
+run-index-seeded = Index seeded at version { $version } in { $minutes } min; now following the node.
+run-index-seed-error = Could not seed the index from { $node }: { $reason }. The index does not follow the node; fix it and start again (whatever this seed wrote is deleted first), or set [index] start = "genesis".
+run-index-cleared-leftovers = The index held rows from an earlier seed that did not finish; they were deleted so that nothing from that older state stays.
+run-index-clear-error = Could not delete the rows an earlier seed that did not finish left in the index: { $reason }. The index does not follow the node; fix it and start again.
+run-index-reopen-error = The seed is in, but the index does not open again: { $reason }. The index does not follow the node until the next start.
+run-index-no-node-db = The index is empty and [index] start = "seed", but the node's .config sets no db.location: there is nothing to seed from. The index does not follow the node; set db.location, or [index] start = "genesis".
 systemd-absolute-path = { $path } is relative: give the configuration's absolute path, because systemd starts the service from /.
 export-usage = Usage: export run --core-api=URL --network=NAME --out=DIR [--max-segments=N] [--retries=N] | export verify --out=DIR [--core-api=URL --network=NAME [--allow-pruning=FILE]] [--sample=N]
 export-segment = Segment { $index }: { $rows } versions, { $mb } MB, { $seconds } s.
@@ -133,7 +156,7 @@ run-class-data-off = The class data archive { $path } is not used: its directory
 import-header =
     radixd.toml made by "radix-cli import" from { $unit }. Nothing of the old installation was changed.
     Save it as /etc/radixd/radixd.toml, then install the unit and switch services. The old service stops first, so two processes never run the same key:
-      sudo radixd systemd unit --user={ $user } /etc/radixd/radixd.toml | sudo tee /etc/systemd/system/radixd.service
+      sudo radix-cli systemd unit --user={ $user } /etc/radixd/radixd.toml | sudo tee /etc/systemd/system/radixd.service
       sudo systemctl daemon-reload
       sudo systemctl disable --now { $old } && sudo systemctl enable --now radixd
     To go back:
@@ -141,7 +164,7 @@ import-header =
 import-header-second =
     { $type } radixd.toml made by "radix-cli import" from { $unit }, to run beside the node already in /etc/radixd/radixd.toml, one at a time. Nothing of the old installation was changed.
     Save it as /etc/radixd/{ $type }.toml and install its unit, which stops radixd.service before it starts (Conflicts=):
-      sudo radixd systemd unit --user={ $user } /etc/radixd/{ $type }.toml | sudo tee /etc/systemd/system/radixd-{ $type }.service
+      sudo radix-cli systemd unit --user={ $user } /etc/radixd/{ $type }.toml | sudo tee /etc/systemd/system/radixd-{ $type }.service
       sudo systemctl daemon-reload
       sudo systemctl disable --now { $old }
     { $old } stays installed but no longer starts. To run this node instead of the first: radix-cli systemd start --type={ $type }
@@ -156,7 +179,7 @@ import-inline-environment = { $path } sets variables with Environment=. radixd r
 import-several-environment-files = { $path } has more than one EnvironmentFile. radixd reads one: merge them and run import again.
 import-unknown-network = { $path } has no network.id, or one radixd does not know (1 mainnet, 2 stokenet, 240 localnet). Nothing was done.
 run-password-twice = { $path } takes the keystore password from a systemd credential, but the environment file (or radixd's own environment) still sets RADIX_NODE_KEYSTORE_PASSWORD. Remove that line, so the password is kept in one place only.
-run-no-credentials = { $path } takes the keystore password from a systemd credential, but radixd was not started with it. Start it from the unit "radixd systemd unit" prints (it loads the credential), or unset [java] keystore_password_credential.
+run-no-credentials = { $path } takes the keystore password from a systemd credential, but radixd was not started with it. Start it from the unit "radix-cli systemd unit" prints (it loads the credential), or unset [java] keystore_password_credential.
 key-info =
     Node public key: { $key }
     Node address:    { $address }
@@ -174,11 +197,18 @@ doctor-api-exposed = The { $api } API listens on { $address }, outside this mach
 doctor-env-private = Only root and the node can read { $path }.
 doctor-env-readable = Anyone on this machine can read { $path } (permissions { $mode }), and it may hold secrets. Fix it with: chmod o-rwx { $path }
 doctor-env-group = The group { $group }, which is not the node's, can read { $path }, and it may hold secrets. Fix it with: chgrp { $right } { $path }
-doctor-folder-owner = { $path } belongs to { $owner }, and root edits files in it: whoever controls the node could replace them. Fix it with: chown root:{ $owner } { $path } && chmod 1770 { $path }
+doctor-folder-above = { $path } belongs to { $owner }, the node's user, and root edits files in a folder inside: whoever controls the node could put another folder in its place. Fix it with: chown root:{ $owner } { $path } && chmod 0750 { $path }. If it is a folder that user needs, such as its home, move the node's files out of it instead.
+doctor-folder-owner = { $path } belongs to { $owner }, and root edits files in it: whoever controls the node could replace them. Fix it with: chown root:{ $owner } { $path } && chmod 1770 { $path }. Before adding a second node, init asks to close it further (0750).
 doctor-password-in-env = { $path } holds the keystore password in plain text. Move it to a systemd credential ([java] keystore_password_credential) and remove that line.
 doctor-disk-ok = { $gb } GB free where the ledger lives ({ $path }).
 doctor-disk-low = Only { $gb } GB free where the ledger lives ({ $path }). Free space, or prune.
 doctor-disk-unknown = Could not tell how much space is free at { $path }.
+doctor-index-present = Index at { $dir }: radixd run follows it from where it stands. If the node has already pruned what the index is missing, radixd run says so and how to fill it again; this check cannot tell.
+doctor-index-will-seed = The index { $dir } is empty: radixd run will seed it from the node's database ({ $node }), read-only (on mainnet ~2 h and ~2.2 GiB; meanwhile the API answers "not synced").
+doctor-index-empty-genesis = The index { $dir } is empty and [index] start = "genesis": radixd run will fill it from genesis through the Core API, days on mainnet (~2000 versions/s), and only if the node keeps its whole history. Remove start to seed it from the node's database (~2 h).
+doctor-index-no-node-db = The index { $dir } is empty and the node's .config sets no db.location: radixd run will have nothing to seed it from and the index will not follow the node. Set db.location, or [index] start = "genesis".
+doctor-index-node-db-missing = The index { $dir } is empty and there is no node database at { $node } (has the node never started, or is db.location wrong?): the seed will fail until it exists.
+doctor-index-not-built = [index] enabled is set, but this radixd was built without the index (feature "index"): there will be no index and no API.
 doctor-health-up = The node answers and is up to date with the network.
 doctor-health-other = The node answers, but its health is { $status }.
 doctor-health-unreadable = The node answers its health check at { $url }, but with something that is not a health status. Is another program on that port?
@@ -226,6 +256,9 @@ init-shared-indexes = The shared ledger has its indexes { $state }, and the node
 init-dist-not-for-user = The node's user cannot run { $path }/bin/core or read its libcorerust.so: a folder above it is private (for example another node's). Put the distribution where that user can reach it, or use --version.
 init-no-dist = No node distribution at { $path }: it must hold bin/core.
 init-no-library = The node's native library is missing: { $path }. Put libcorerust.so beside bin/ in the distribution.
+init-open-folder = The node's user can change { $path }, and root would write the node's files there or in a folder inside, so that user could put others in their place. Nothing was written. Close the folder (chown root { $path } && chmod 0750 { $path }; what is inside stays as it is) and run init again.
+init-shared-folder = Anybody can write in { $path }, so the node's user could put other files in the place of those root would write there. Nothing was written. Choose a folder that only root can change, such as --dir=/srv/radixd.
+init-planted-link = { $path } is a link that root did not make: following it would give the node's user the folder it points to. Look at where it goes; then remove it, or make it root's (chown -h root: { $path }) if it is yours, and run init again.
 init-exists = { $path } already exists: init never replaces an installation. For a node that babylon-nodecli runs, use import.
 init-no-random = Could not read random bytes from { $path } for the keystore password.
 step-failed = This step failed: { $command }. Run it as root (sudo); nothing after it was done.
@@ -275,6 +308,7 @@ update-already = The node already runs { $version } from { $path }. Nothing was 
 update-library-elsewhere = The node loads its native library from { $path }, not from its distribution, so an update could leave the Java code and the library at different versions. Nothing was changed; make -Djava.library.path in { $env } start with the distribution's folder first.
 update-validator-needs-yes = This is a validator: the update restarts it, about 10 seconds without proposals. Nothing was changed; repeat with --yes, best right after one of its proposals.
 update-older-needs-yes = { $version } is older than the running version. Nothing was changed; repeat with --yes to go back to it.
+update-other-running = { $unit }.service is running, and this node's service would stop it to start: only one of the two runs at a time. Nothing was changed. Update the running one ({ $path }), or stop it first.
 update-not-for-user = The node's user cannot open { $path }. Nothing was switched; the release stays downloaded there.
 update-done = Updated to { $version }; the node answers. The previous distribution stays in { $old }.
 update-rolled-back = { $version } did not come back healthy, so the node is back on { $old }. What the restart said: { $reason }
@@ -290,8 +324,10 @@ snapshot-bad-folder = { $path } is not an existing folder outside the ledger. No
 snapshot-needs-program = This needs { $program }, which is not installed: sudo apt install { $program }. Nothing was changed.
 snapshot-no-room = { $path } has no room for it: about { $gb } GB are needed. Nothing was changed.
 snapshot-no-tip = The node does not answer on its Core and System APIs, so the snapshot's version and state root cannot be recorded. Start it and try again; nothing was changed.
+snapshot-node-stopped = The node of { $path } is not running, so its state cannot be recorded. If another node of this machine shares its ledger and is running, give that one's configuration; otherwise start this one. Nothing was changed.
 snapshot-create-needs-yes = A coherent copy needs the node stopped while it is packed (minutes on a small ledger, hours on mainnet). Nothing was changed; repeat with --yes.
 snapshot-pack-failed = Packing the database failed (a full disk, say); the partial archive was removed and the node started again.
+snapshot-wal-in-use = Nothing was packed: another process still has the node database in { $path }/state_manager open (its LOCK is held), so the stopped service is not the only user of it. Stop that process and try again.
 snapshot-wal-conflict = Nothing was packed: a write-ahead log is both in { $path }/state_manager/wal and in { $path }/state_manager, and only you can tell which copy is current. Move the stale one away and try again.
 snapshot-write-failed = The archive is ready, but its manifest could not be written to { $path }.
 snapshot-created = Snapshot of version { $version } ready: { $path } ({ $gb } GB packed). The node was stopped { $seconds } s.
@@ -303,6 +339,7 @@ snapshot-verified = { $path } matches its manifest and holds only the database: 
 snapshot-other-network = That snapshot is for { $value }, not for this node's network. Nothing was changed.
 snapshot-needs-sha256 = { $value } has no manifest: give its sha256 with --sha256=HEX, from whoever publishes it. Nothing was changed.
 snapshot-download-failed = Downloading { $value } failed. Nothing was changed.
+snapshot-folder-closed = { $path } was not made by { $user }, the node's user, who downloads the snapshot there and cannot write in it. Nothing was changed. Hand it over with: chown -R { $user } { $path } and repeat.
 snapshot-fetched = { $path } is verified. To put it in place of the database in { $ledger }, repeat with --yes: the node stops while it is unpacked, and its address_book and consensus_safety_store stay as they are.
 snapshot-install-failed = { $reason } The previous database was put back. Nothing else was changed.
 snapshot-installed = The snapshot is in place and the node answers. The previous database stays in { $old }: remove it when you no longer need it.
@@ -311,6 +348,7 @@ snapshot-rolled-back = The node did not come back healthy on the snapshot, so th
 snapshot-rollback-failed = { $reason } Putting the previous database back failed, so the node was not started again. By hand: stop the node, move { $state } away if it is there, move { $old } to { $state }, and start the node.
 snapshot-unpack-failed = Unpacking the snapshot failed.
 snapshot-not-stopped = The node could not be stopped, so its database was not touched. Nothing was changed. What the stop said: { $reason }
+snapshot-in-use = The database in { $state } was not touched: another process has it open (its LOCK is held), or that could not be checked ({ $reason }). It may be the other node that shares this ledger, or one started by hand. Stop it and try again.
 snapshot-not-moved = { $state } could not be moved aside (is it a mount point?), so it was left where it is. Nothing was changed.
 snapshot-back-not-started = The snapshot was not kept and the previous database is in { $state }, but the node did not start again on it. What the start said: { $reason }
 keystore-prompt = Keystore password of the radixd node:

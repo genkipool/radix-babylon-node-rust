@@ -1,0 +1,43 @@
+# libFuzzer targets for what radixd decodes from the node (plan SEC-2): `cargo +nightly fuzz run
+# <target>`, or scripts/qa/fuzz.sh, which seeds each corpus from testdata/mainnet first.
+[package]
+name = "radixd-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license-file = "../LICENSE"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4.10"
+radixd-ingest = { path = "../crates/ingest" }
+radixd-ledger-types = { path = "../crates/ledger-types" }
+radixd-ledger-source = { path = "../crates/ledger-source" }
+radix-common = { version = "=1.4.0", git = "https://github.com/radixdlt/radixdlt-scrypto", rev = "25e5fff46a7037d460f4f135647a8233e2360195" }
+
+# Not a member of the radixd workspace: built only by cargo-fuzz, with its own sanitizer flags.
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "receipt"
+path = "fuzz_targets/receipt.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "substate"
+path = "fuzz_targets/substate.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "page"
+path = "fuzz_targets/page.rs"
+test = false
+doc = false
+bench = false

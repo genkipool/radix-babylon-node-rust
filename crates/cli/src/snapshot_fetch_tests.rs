@@ -51,7 +51,7 @@ fn a_verified_snapshot_waits_for_yes() {
     let ran = h.ran.borrow();
     assert!(
         !ran.iter()
-            .any(|r| r.starts_with("systemctl") || r.starts_with("mv"))
+            .any(|r| r.starts_with("systemctl st") || r.starts_with("mv"))
     );
     assert!(
         !ran.iter().any(|r| r.contains(" -o ")),
@@ -307,4 +307,85 @@ fn an_archive_with_its_sha256_is_fetched_as_is() {
 fn the_download_folder_sits_beside_the_ledger() {
     assert_eq!(work_dir(LEDGER), WORK);
     assert_eq!(work_dir("/ledger"), "/var/lib/radixd/snapshot-download");
+}
+
+#[test]
+fn a_flag_given_twice_or_a_second_file_is_refused() {
+    let from = "--from=https://a/s.json";
+    assert_eq!(
+        words_of(&[from, "--yes", "/f"]),
+        Some(("https://a/s.json", None, true, "/f"))
+    );
+    assert_eq!(
+        words_of(&[from]),
+        Some(("https://a/s.json", None, false, crate::DEFAULT_CONFIG))
+    );
+    for words in [
+        &[from, "--from=https://b/s.json"][..],
+        &[from, "--sha256=aa", "--sha256=bb"],
+        &[from, "/f", "/g"],
+        &[from, "--no"],
+        &["--from=http://a/s.json"],
+        &["--yes"],
+    ] {
+        assert_eq!(words_of(words), None, "{words:?}");
+    }
+}
+
+/// An archive in a folder the node's user can change may be another one after its check: that
+/// user unpacks it, so nothing in it is ever written with root's rights.
+#[test]
+fn what_the_node_s_user_could_change_is_unpacked_by_that_user() {
+    let h = fetching();
+    let mut c = h.commands.borrow_mut();
+    c.insert(
+        "systemctl show -p User --value radixd".into(),
+        "radixd\n".into(),
+    );
+    h.open
+        .borrow_mut()
+        .insert(format!("radixd {WORK}"), "/srv/radixd".into());
+    drop(c);
+    let out = run(&h, &[&format!("--from={URL}"), "--yes"]);
+    assert_eq!(out.code, exit::OK, "{out:?}");
+    let ran = h.ran.borrow();
+    let unpacked = bash(UNPACK, &[FILE, "zstd", LEDGER]);
+    let as_user = format!("runuser -u radixd -- {unpacked}");
+    assert!(ran.contains(&as_user), "{ran:?}");
+    assert!(!ran.contains(&unpacked), "{ran:?}");
+    assert!(!ran.iter().any(|r| r.starts_with("chown")), "{ran:?}");
+}
+
+/// A download folder that an older radix-cli made as root: said, with its correction, instead of a
+/// download that fails.
+#[test]
+fn a_download_folder_the_node_s_user_cannot_write_in_is_told() {
+    let h = fetching();
+    let mut c = h.commands.borrow_mut();
+    c.insert(format!("sha256sum {FILE}"), FAILS.into());
+    c.insert(
+        "systemctl show -p User --value radixd".into(),
+        "radixd\n".into(),
+    );
+    h.open
+        .borrow_mut()
+        .insert(format!("radixd {WORK}"), "/srv/radixd".into());
+    c.insert(format!("runuser -u radixd -- test -w {WORK}"), FAILS.into());
+    drop(c);
+    let out = run(&h, &[&format!("--from={URL}")]);
+    assert_eq!(out.code, exit::CRITICAL, "{out:?}");
+    let correction = format!("chown -R radixd {WORK}");
+    assert!(out.stderr.contains(&correction), "{out:?}");
+    assert!(!h.ran.borrow().iter().any(|r| r.contains("curl -o")));
+}
+
+/// The archive (20 bytes) and what it unpacks to (30) fit in exactly 50.
+#[test]
+fn just_enough_room_is_enough() {
+    for (free, refused) in [(49, true), (50, false)] {
+        let h = fetching();
+        h.free.borrow_mut().insert(LEDGER.into(), free);
+        let out = run(&h, &[&format!("--from={URL}")]);
+        assert_eq!(out.stderr.contains("no room"), refused, "{free}: {out:?}");
+    }
 }

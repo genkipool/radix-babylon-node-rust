@@ -9,16 +9,34 @@ publish.workspace = true
 
 [dependencies]
 radixd-admin-core = { version = "0.0.1", path = "../admin-core" }
+radixd-api-compat = { workspace = true, optional = true }
 radixd-config = { version = "0.0.1", path = "../config" }
 radixd-history-export = { version = "0.0.1", path = "../history-export" }
 radixd-i18n = { version = "0.0.1", path = "../i18n" }
+radixd-ledger-source.workspace = true
+radixd-index-store = { workspace = true, optional = true }
+radixd-indexer = { workspace = true, optional = true }
 radixd-mcp = { version = "0.0.1", path = "../mcp" }
-radixd-supervisor = { version = "0.0.1", path = "../supervisor" }
+radixd-supervisor.workspace = true
+radixd-state-seed = { workspace = true, optional = true }
+radixd-stream-client.workspace = true
+radixd-sync = { version = "0.0.1", path = "../sync", optional = true }
+radix-common = { workspace = true, optional = true }
+axum = { workspace = true, features = ["http1", "json", "tokio"], optional = true }
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "net", "time"], optional = true }
+tower = { workspace = true, features = ["util"], optional = true }
 rustix = { version = "1.1.6", features = ["event", "fs", "net", "process"] }
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.156"
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
 signal-hook = "0.4.6"
-ureq = { version = "3.6.0", default-features = false }
+ureq.workspace = true
+
+[features]
+# The index and its Gateway-compatible API (RocksDB and the Radix engine: about 11.5 MB of the
+# binary). A validator does only consensus, so it can be built without them
+# (`--no-default-features`); `radixd run` then says so if `[index] enabled` asks for it.
+default = ["index"]
+index = ["dep:axum", "dep:tokio", "dep:radix-common", "dep:radixd-api-compat", "dep:radixd-index-store", "dep:radixd-indexer", "dep:radixd-state-seed", "dep:radixd-sync", "dep:tower"]
 
 [lints]
 workspace = true
@@ -30,6 +48,9 @@ name = "radixd"
 path = "src/main.rs"
 
 [dev-dependencies]
-serde_json = "1.0.156"
-sha2 = "0.11.3"
-tempfile = "3.27.0"
+radixd-testdata.workspace = true
+base64.workspace = true
+rocksdb = { workspace = true, features = ["zstd", "bindgen-runtime"] }
+serde_json.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
