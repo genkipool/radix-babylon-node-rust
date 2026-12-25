@@ -89,3 +89,48 @@ fn account_changes_are_read_newest_first_below_a_version_and_bad_keys_refused() 
         "{refused:?}"
     );
 }
+
+/// The official node writes every family with RocksDB's default compression, Snappy; the fork
+/// writes Zstd over it, so a database may hold both.
+#[test]
+fn a_database_written_by_the_official_node_or_by_the_fork_is_read() {
+    use rocksdb::{ColumnFamilyDescriptor, DBCompressionType};
+    for written in [DBCompressionType::Snappy, DBCompressionType::Zstd] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut options = Options::default();
+        options.create_if_missing(true);
+        options.create_missing_column_families(true);
+        let families = [
+            SUBSTATES,
+            ANCESTRY,
+            IDENTIFIERS,
+            RECEIPTS,
+            TREE,
+            RAW_TRANSACTIONS,
+            ACCOUNT_CHANGES,
+        ]
+        .map(|name| {
+            let mut family = Options::default();
+            family.set_compression_type(written);
+            ColumnFamilyDescriptor::new(name, family)
+        });
+        let node = DB::open_cf_descriptors(&options, dir.path().join("node"), families).unwrap();
+        // Rows alike enough that their blocks are kept compressed.
+        let account = [3u8; 30];
+        let changes = node.cf_handle(ACCOUNT_CHANGES).unwrap();
+        for version in 1..=2_000u64 {
+            let key = [&account[..], &version.to_be_bytes()].concat();
+            node.put_cf(changes, key, []).unwrap();
+        }
+        node.flush_cf(changes).unwrap();
+        let view = NodeDb::open_secondary(&dir.path().join("node"), &dir.path().join("sec"));
+        let mut seen = 0;
+        view.unwrap()
+            .account_changes_before(&account, 3_000, |_| {
+                seen += 1;
+                Ok(false)
+            })
+            .unwrap();
+        assert_eq!(seen, 2_000);
+    }
+}
