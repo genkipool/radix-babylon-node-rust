@@ -51,7 +51,7 @@ fn a_verified_snapshot_waits_for_yes() {
     let ran = h.ran.borrow();
     assert!(
         !ran.iter()
-            .any(|r| r.starts_with("systemctl") || r.starts_with("mv"))
+            .any(|r| r.starts_with("systemctl st") || r.starts_with("mv"))
     );
     assert!(
         !ran.iter().any(|r| r.contains(" -o ")),
@@ -330,4 +330,30 @@ fn a_flag_given_twice_or_a_second_file_is_refused() {
     ] {
         assert_eq!(words_of(words), None, "{words:?}");
     }
+}
+
+/// An archive in a folder the node's user can change may be another one after its check: that
+/// user unpacks it, so nothing in it is ever written with root's rights.
+#[test]
+fn what_the_node_s_user_could_change_is_unpacked_by_that_user() {
+    let h = fetching();
+    let changes = crate::node_user::CHANGES;
+    let mut c = h.commands.borrow_mut();
+    c.insert(
+        "systemctl show -p User --value radixd".into(),
+        "radixd\n".into(),
+    );
+    c.insert(
+        format!("runuser -u radixd -- sh -c {changes} sh {WORK} /srv/radixd -- /srv /"),
+        "yes\n".into(),
+    );
+    drop(c);
+    let out = run(&h, &[&format!("--from={URL}"), "--yes"]);
+    assert_eq!(out.code, exit::OK, "{out:?}");
+    let ran = h.ran.borrow();
+    let unpacked = bash(UNPACK, &[FILE, "zstd", LEDGER]);
+    let as_user = format!("runuser -u radixd -- {unpacked}");
+    assert!(ran.contains(&as_user), "{ran:?}");
+    assert!(!ran.contains(&unpacked), "{ran:?}");
+    assert!(!ran.iter().any(|r| r.starts_with("chown")), "{ran:?}");
 }

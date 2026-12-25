@@ -24,7 +24,7 @@ operación, un socket de administración y un servidor MCP.
 | archivo de snapshot | quien lo haya publicado | sha256 verificado antes de usarlo; listado antes de descomprimir y rechazado si alguna entrada sale de `state_manager/` (rutas absolutas, `..`); descomprimido con `--no-same-owner`; nunca incluye pares, `safety_store`, claves ni ajustes; la base anterior se conserva y se restaura si el nodo no vuelve sano | fuzz, unitarias, prueba en VM |
 | contraseña del keystore | el operador en cada arranque | nunca se guarda ni se anota; llega al nodo por el entorno o, con el fork, como ruta de fichero: [detalle](#contraseña-del-keystore) | unitarias, integración |
 | el propio servicio (`radix-cli systemd unit`, `init`) | un nodo o proceso `radixd` comprometido | usuario sin privilegios, sin capacidades, sistema de solo lectura: [detalle](#unidad-de-systemd) | unitarias (`systemd_cmd_tests.rs`, `RemoveIPC` en `init_cmd_tests.rs` e `init_shared_tests.rs`), probado en nodo de laboratorio |
-| ficheros que edita root y descargas que desempaqueta root (`api set`, `config set`, `update`, `snapshot fetch`) | un nodo comprometido, cuyo usuario puede escribir junto a ellos | en una carpeta de root, sin seguir enlaces: [detalle](#ficheros-que-edita-root) | unitarias (`whole_file_tests.rs`, `init_cmd_tests.rs`, `doctor_env_tests.rs`, `node_user_tests.rs`) |
+| ficheros que edita root y descargas que desempaqueta root (`api set`, `config set`, `update`, `snapshot fetch`) | un nodo comprometido, cuyo usuario puede escribir junto a ellos | sin seguir enlaces; una *release*, siempre en una carpeta de root; un snapshot, también, o lo descarga y desempaqueta el usuario del nodo: [detalle](#ficheros-que-edita-root) | unitarias (`whole_file_tests.rs`, `init_cmd_tests.rs`, `doctor_env_tests.rs`, `node_user_tests.rs`) |
 | `.config` y fichero de entorno del nodo | el operador | leídos solo para rutas y puertos; `import` lee la unidad creada por `babylon-nodecli` sin ejecutarla | unitarias |
 | ruta de *stream* de la Core API (N10a, fork) | clientes de la Core API (loopback por defecto) | tamaño de página 1–1000 y tope de bytes; historial podado responde 410 con la primera versión almacenada | pruebas del *handler* en el fork (`stream_ledger_transactions_tests.rs`: página 1–1000, tope de bytes, 410 bajo el suelo de poda); páginas comparadas con el *stream* oficial en mainnet |
 | base de datos del ledger (fork) | el nodo | el *write-ahead log* se mantiene donde la compilación oficial lo reproduce, de modo que cualquiera de las dos compilaciones puede abrir la base de la otra sin perder escrituras; `radixd` también devuelve a su sitio antes de cada arranque y snapshot los logs que una compilación anterior del fork dejó en `state_manager/wal` | pruebas de interoperabilidad de RocksDB (fork), integración (`tests/wal_layout.rs`) |
@@ -103,11 +103,14 @@ la CLI local hasta que exista aprobación con billetera (prevista para F5).
 - Un `init` anterior a esta regla dejaba la carpeta al usuario del nodo. `doctor` avisa y da la
   orden que lo corrige: la carpeta pasa a ser de root, con el *sticky bit*. El usuario del nodo
   aún puede añadir nombres, así que root no crea ni descarga nada ahí: es la regla siguiente.
-- Antes de que root cree una carpeta o descargue un fichero, radix-cli pregunta, como el usuario
-  del nodo, si ese usuario puede cambiar la carpeta (`node_user.rs`); si no hay respuesta, cuenta
+- Antes de que root descargue una *release* o un snapshot, o escriba los ficheros de un segundo
+  nodo, radix-cli pregunta, como el usuario del nodo, si ese usuario puede cambiar la carpeta (`node_user.rs`); si no hay respuesta, cuenta
   como que sí. Si puede, una *release* va a una carpeta de root junto a la de estado de radixd, un
-  snapshot lo descarga el propio usuario del nodo, e `init` no añade un segundo nodo hasta que la
+  snapshot lo descarga y desempaqueta el propio usuario del nodo, e `init` no añade un segundo nodo hasta que la
   carpeta se cierre. `init` rechaza además una carpeta con un enlace que no creó root.
+- Un snapshot que descargó el usuario del nodo queda donde ese usuario puede cambiarlo. Su sha256
+  protege entonces frente a una descarga dañada o alterada, no frente a ese usuario, que podría
+  cambiar el archivo tras la comprobación; nada de él se escribe con los permisos de root.
 
 ## Superficie añadida en F2
 

@@ -127,6 +127,7 @@ sequenceDiagram
 |---|---|---|---|
 | node ledger | set by `init` or imported from babylon-nodecli | node's user | No (public ledger). |
 | node key | `work/keystore.ks` in the node's folder made by `init` (beside `node.config` if an older `init` made it); an imported node keeps its own | node's user | Yes. Its password is read at each start (`systemd-ask-password` or a credential file) and never written to `radixd.toml`, logs or metrics. |
+| node releases | `dist` in the node's folder, or a folder of root's beside radixd's state folder ([when](security/threat-model.md#files-root-edits)) | root | No. |
 | index | `/var/lib/radixd/index` | node's user, mode 0700 under systemd | No (public ledger data). |
 | audit log | `/var/lib/radixd/admin-audit.jsonl` | node's user | No secrets; it records who asked for which action. |
 | configuration | `radixd.toml` | the operator | No: secrets go in credential files, never in the TOML. |

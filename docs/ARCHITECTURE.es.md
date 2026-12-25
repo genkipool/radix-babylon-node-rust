@@ -130,6 +130,7 @@ sequenceDiagram
 |---|---|---|---|
 | ledger del nodo | la fija `init` o se importa de babylon-nodecli | usuario del nodo | No (ledger público). |
 | clave del nodo | `work/keystore.ks` en la carpeta del nodo que crea `init` (junto a `node.config` si la creó un `init` anterior); un nodo importado conserva la suya | usuario del nodo | Sí. Su contraseña se lee en cada arranque (`systemd-ask-password` o un fichero de credenciales) y nunca se escribe en `radixd.toml`, en los registros ni en las métricas. |
+| *releases* del nodo | `dist` en la carpeta del nodo, o una carpeta de root junto a la de estado de radixd ([cuándo](security/threat-model.es.md#ficheros-que-edita-root)) | root | No. |
 | índice | `/var/lib/radixd/index` | usuario del nodo, modo 0700 bajo systemd | No (datos públicos del ledger). |
 | registro de auditoría | `/var/lib/radixd/admin-audit.jsonl` | usuario del nodo | Sin secretos; anota quién pidió cada acción. |
 | configuración | `radixd.toml` | el operador | No: los secretos van en ficheros de credenciales, nunca en el TOML. |

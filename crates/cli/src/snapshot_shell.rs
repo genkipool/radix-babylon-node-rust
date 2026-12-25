@@ -3,6 +3,7 @@
 //! arguments (`bash -c SCRIPT bash ARG…`), never inside the script text.
 
 use crate::host::Host;
+use crate::node_user::as_user;
 
 /// `$1` ledger directory, `$2` archive to write. Prints the archive's sha256, then its size.
 pub(crate) const PACK: &str = r#"set -euo pipefail
@@ -15,7 +16,7 @@ pub(crate) const LIST: &str = r#"set -euo pipefail
 "$2" -dc "$1" | tar -tf -"#;
 
 /// `$1` archive, `$2` decompressor, `$3` ledger directory: unpacks there, owned by whoever runs
-/// it (the caller then hands the folder to the node's user).
+/// it (after root, the caller hands the folder to the node's user).
 pub(crate) const UNPACK: &str = r#"set -euo pipefail
 "$2" -dc "$1" | tar -xf - --no-same-owner -C "$3""#;
 
@@ -39,9 +40,19 @@ pub(crate) fn list(host: &dyn Host, archive: &str, program: &str) -> Option<Stri
     bash(host, LIST, &[archive, program])
 }
 
-/// Unpacks `archive` into `ledger`.
-pub(crate) fn unpack(host: &dyn Host, archive: &str, program: &str, ledger: &str) -> bool {
-    bash(host, UNPACK, &[archive, program, ledger]).is_some()
+/// Unpacks `archive`, decompressed with `program`, into `ledger`: as `user`, or as whoever runs
+/// radix-cli when there is none.
+pub(crate) fn unpack(
+    host: &dyn Host,
+    user: Option<&str>,
+    (archive, program): (&str, &str),
+    ledger: &str,
+) -> bool {
+    let command = ["bash", "-c", UNPACK, "bash", archive, program, ledger];
+    match user {
+        Some(user) => as_user(user, &command, host).is_some(),
+        None => bash(host, UNPACK, &[archive, program, ledger]).is_some(),
+    }
 }
 
 /// The size of a file, or of a folder with everything in it.

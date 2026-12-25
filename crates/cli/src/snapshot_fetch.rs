@@ -142,14 +142,15 @@ pub(crate) fn fetch(
         let args = [("path", Arg::Text(&t.ledger)), ("gb", Arg::Decimal(&gb))];
         return Outcome::refused(exit::CRITICAL, catalog, "snapshot-no-room", &args);
     }
+    // Beside a ledger whose parent is the node's user's, that user downloads and unpacks: never
+    // root, since the archive could be another one after its check.
+    let parent = work.trim_end_matches("/snapshot-download");
+    let user = unit_user(t.service, host)
+        .filter(|u| can_redirect(Some(u), parent, "snapshot-download", host));
     if sha256(host, &file).as_deref() != Some(w.sha256.as_str()) {
         let mut args = CURL.to_vec();
         args.splice(..0, ["-o", file.as_str()]);
         args.push(&w.url);
-        // Beside a ledger whose parent is the node's user's, that user downloads: never root.
-        let user = unit_user(t.service, host);
-        let parent = work.trim_end_matches("/snapshot-download");
-        let user = user.filter(|u| can_redirect(Some(u), parent, "snapshot-download", host));
         let run = |program: &str, args: &[&str]| match &user {
             Some(u) => as_user(u, &[&[program], args].concat(), host).is_some(),
             None => host.command(program, args).is_some(),
@@ -168,7 +169,7 @@ pub(crate) fn fetch(
         let args = [("path", Arg::Text(&file)), ("ledger", Arg::Text(&t.ledger))];
         return Outcome::out(exit::OK, line(catalog.text("snapshot-fetched", &args)));
     }
-    install(name, &t, &file, vars, catalog, host)
+    install(name, &t, (&file, user.as_deref()), vars, catalog, host)
 }
 
 /// The swap of the node's database, and what it needs to go back.
@@ -240,14 +241,13 @@ impl Swap<'_> {
     }
 }
 
-/// Stops the node, makes sure nothing else has its database open, moves it aside, unpacks,
-/// starts it again, and goes back when it
-/// does not come back healthy. A node that was stopped stays stopped. Nothing is removed unless
+/// Stops the node, makes sure nothing else has its database open, moves it aside, unpacks `file`
+/// (as `user` when given), starts it again, and goes back when it does not come back healthy. A node that was stopped stays stopped. Nothing is removed unless
 /// the previous database is already aside.
 fn install(
     name: &str,
     t: &Target,
-    file: &str,
+    (file, user): (&str, Option<&str>),
     vars: Vec<(OsString, OsString)>,
     catalog: &Catalog,
     host: &dyn Host,
@@ -279,11 +279,12 @@ fn install(
         return swap.run_again("snapshot-not-moved", "-", "-");
     }
     let program = Packing::of(file).map_or("zstd", Packing::program);
-    let placed = unpack(host, file, program, &t.ledger)
-        && owner.is_some_and(|o| {
-            host.command("chown", &["-R", o.trim(), &swap.state])
-                .is_some()
-        });
+    let own = || {
+        let owner = owner.as_deref()?.trim();
+        host.command("chown", &["-R", owner, &swap.state])
+    };
+    let placed =
+        unpack(host, user, (file, program), &t.ledger) && (user.is_some() || own().is_some());
     if !placed {
         let cleared = host.command("rm", &["-rf", &swap.state]).is_some();
         let reason = catalog.text("snapshot-unpack-failed", &[]);
