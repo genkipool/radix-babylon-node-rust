@@ -106,14 +106,15 @@ la CLI local hasta que exista aprobación con billetera (prevista para F5).
 - Un `init` anterior a esta regla dejaba la carpeta al usuario del nodo. `doctor` avisa y da la
   orden que lo corrige: la carpeta pasa a ser de root, con el *sticky bit*. El usuario del nodo
   aún puede añadir nombres, así que root no crea ni descarga nada ahí: es la regla siguiente.
-- Antes de que root descargue una *release* o un snapshot, o escriba los ficheros de un segundo
-  nodo, radix-cli pregunta, como el usuario del nodo, si ese usuario puede cambiar la carpeta,
-  alguna de las de encima o algún enlace del camino (`node_user.rs`). Si no hay respuesta, cuenta
-  como que sí. Si puede, una *release* va a una carpeta de root junto a la de estado de radixd, un
-  snapshot lo descarga y desempaqueta el propio usuario del nodo, e `init` no añade un segundo nodo
-  hasta que se cierre la carpeta que indica. `init` rechaza además una carpeta con un enlace que no
-  creó root. Si systemd no dice con qué usuario corre un servicio, la orden se detiene: no lo toma
-  por root.
+- Antes de que root descargue una *release* o un snapshot, o escriba los ficheros de un nodo,
+  radix-cli mira la carpeta, todas las de encima y cada enlace del camino, por si el usuario del
+  nodo puede cambiar alguno: es suyo, o su grupo o cualquiera puede escribir en él
+  (`safe_folder.rs`). Root lo mira por sí mismo y no pregunta a ningún proceso de ese usuario, que
+  podría contestar cualquier cosa; lo que no se puede mirar cuenta como abierto. Si hay alguno
+  abierto, una *release* va a una carpeta de root junto a la de estado de radixd, un snapshot lo
+  descarga y desempaqueta el propio usuario del nodo, e `init` no escribe nada hasta que se cierre
+  la carpeta que indica. `init` rechaza además una carpeta con un enlace que no creó root. Si
+  systemd no dice con qué usuario corre un servicio, la orden se detiene: no lo toma por root.
 - babylon-nodecli deja toda su carpeta de /etc al usuario del nodo. `doctor` avisa de cada una de esas
   carpetas en un nodo importado.
 - Un snapshot que descargó el usuario del nodo queda donde ese usuario puede cambiarlo. Su sha256

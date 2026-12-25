@@ -14,7 +14,6 @@ crates/api-compat/src/location.rs	fn from(_: StoreError) -> Self {	locations onl
 crates/api-compat/src/location.rs	Self::Store	the same RocksDB read failure as above
 crates/cli/src/shell.rs	return Outcome::refused(exit::CRITICAL, catalog, "run-no-signals", &[]);	signal-hook refuses only SIGKILL, SIGSTOP and the fault signals; SIGTERM, SIGINT and SIGHUP always register: an operating-system failure
 crates/cli/src/real_host.rs	.map_err(|_| CreateError::Write(WriteError::Other))	writing or syncing a file just created with O_EXCL failing: a disk failure (full disk, I/O error)
-crates/cli/src/real_host.rs	ErrorKind::PermissionDenied => AskError::PermissionDenied,	tested by what_the_user_may_not_touch_is_told_as_permission_denied, which the coverage run skips: it runs as root in its user namespace (unshare -r), where every permission check passes
 crates/api-compat/src/location.rs	Err(DataError::Store(_)) => Err(LocationError::Store),	RocksDB failing to read a row of an index it opened: a disk failure (a malformed row is tested apart)
 crates/api-compat/src/nf_data.rs	RowError::Store(e) => Self::Store(e),	RocksDB failing to read a row of an index it opened: a disk failure (a malformed row is tested apart)
 crates/state-seed/src/verify_versions.rs	Err(RowError::Store(e)) => Err(e.into()),	RocksDB failing to read a row of an index it opened: a disk failure (a malformed row is tested apart)

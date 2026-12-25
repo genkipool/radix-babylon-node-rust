@@ -13,7 +13,9 @@ use crate::doctor_system::{
     clock_finding, memory_findings, open_files_finding, p2p_finding, peers_finding,
 };
 use crate::host::Host;
+use crate::install::Service;
 use crate::node_config::{self, NodeConfig};
+use crate::node_user::unit_user;
 use crate::units::whole_gigabytes;
 use crate::{DEFAULT_CONFIG, Outcome, exit, line, load_config};
 
@@ -228,8 +230,10 @@ pub(crate) fn doctor(
         node_db.as_deref(),
         host,
     ));
+    let user = Service::of(path).and_then(|s| unit_user(s, host).ok().flatten());
     findings.extend(folder_findings(
         &[java.config_file(), java.environment_file()],
+        user.as_deref(),
         host,
     ));
     findings.extend(memory_findings(host.read("/proc/meminfo").ok().as_deref()));

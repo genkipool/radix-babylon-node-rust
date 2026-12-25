@@ -337,16 +337,14 @@ fn a_flag_given_twice_or_a_second_file_is_refused() {
 #[test]
 fn what_the_node_s_user_could_change_is_unpacked_by_that_user() {
     let h = fetching();
-    let changes = crate::node_user::CHANGES;
     let mut c = h.commands.borrow_mut();
     c.insert(
         "systemctl show -p User --value radixd".into(),
         "radixd\n".into(),
     );
-    c.insert(
-        format!("runuser -u radixd -- sh -c {changes} sh {WORK} /srv/radixd"),
-        "/srv/radixd\n".into(),
-    );
+    h.open
+        .borrow_mut()
+        .insert(format!("radixd {WORK}"), "/srv/radixd".into());
     drop(c);
     let out = run(&h, &[&format!("--from={URL}"), "--yes"]);
     assert_eq!(out.code, exit::OK, "{out:?}");
@@ -363,15 +361,15 @@ fn what_the_node_s_user_could_change_is_unpacked_by_that_user() {
 #[test]
 fn a_download_folder_the_node_s_user_cannot_write_in_is_told() {
     let h = fetching();
-    let changes = crate::node_user::CHANGES;
-    let ask = format!("runuser -u radixd -- sh -c {changes} sh {WORK}");
     let mut c = h.commands.borrow_mut();
     c.insert(format!("sha256sum {FILE}"), FAILS.into());
     c.insert(
         "systemctl show -p User --value radixd".into(),
         "radixd\n".into(),
     );
-    c.insert(format!("{ask} /srv/radixd"), "/srv/radixd\n".into());
+    h.open
+        .borrow_mut()
+        .insert(format!("radixd {WORK}"), "/srv/radixd".into());
     c.insert(format!("runuser -u radixd -- test -w {WORK}"), FAILS.into());
     drop(c);
     let out = run(&h, &[&format!("--from={URL}")]);

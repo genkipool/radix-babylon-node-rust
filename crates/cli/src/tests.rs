@@ -50,6 +50,8 @@ pub(crate) struct FakeHost {
     /// Commands missing from `commands` succeed with no output instead of failing.
     pub(crate) commands_succeed: bool,
     /// Commands that fail only on one of their runs, counted from 1.
+    /// What `open_folder` answers, by user and path; root's alone unless a test says otherwise.
+    pub(crate) open: std::cell::RefCell<BTreeMap<String, String>>,
     pub(crate) fails_at: std::cell::RefCell<BTreeSet<(String, usize)>>,
     /// Seconds `pause` was asked to wait, in all.
     pub(crate) paused: std::cell::Cell<u64>,
@@ -77,6 +79,7 @@ impl FakeHost {
             now: 0,
             ran: std::cell::RefCell::new(Vec::new()),
             commands_succeed: false,
+            open: std::cell::RefCell::new(BTreeMap::new()),
             fails_at: std::cell::RefCell::new(BTreeSet::new()),
             paused: std::cell::Cell::new(0),
             no_random: false,
@@ -122,6 +125,10 @@ impl Host for FakeHost {
         self.modes.borrow().get(path).copied()
     }
 
+    fn open_folder(&self, user: &str, path: &str) -> Option<String> {
+        self.open.borrow().get(&format!("{user} {path}")).cloned()
+    }
+
     fn free_bytes(&self, path: &str) -> Option<u64> {
         self.free.borrow().get(path).copied()
     }
@@ -152,8 +159,6 @@ impl Host for FakeHost {
             Some(a) if a == FAILS => None,
             Some(a) => Some(a.clone()),
             None if !self.commands_succeed => None,
-            // Folders are root's alone, unless a test says otherwise.
-            None if key.contains(crate::node_user::CHANGES) => Some("no\n".to_owned()),
             None => Some(String::new()),
         }
     }

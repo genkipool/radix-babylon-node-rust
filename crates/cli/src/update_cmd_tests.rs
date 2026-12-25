@@ -60,7 +60,11 @@ fn the_library_path_s_first_folder_is_found_and_replaced() {
     );
     assert_eq!(library_dir("X=1\n"), None);
     assert_eq!(with_library("X=1\n", NEW), "X=1\n");
-    let base = |dist, user| release_base(dist, user, &FakeHost::new());
+    let h = FakeHost::new();
+    h.open
+        .borrow_mut()
+        .insert("radixd /srv/radixd".into(), "/srv".into());
+    let base = |dist, user| release_base(dist, user, &h);
     assert_eq!(base("/srv/radixd/dist/v1.3.0.5/", None), "/srv/radixd");
     // Not a `dist` folder of radixd's, even where root's download would be safe.
     assert_eq!(base("/opt/node/v1", None), "/var/lib/radixd-releases");
@@ -276,12 +280,6 @@ fn a_release_the_node_s_user_cannot_open_is_not_switched_to() {
     h.commands.borrow_mut().insert(
         "systemctl show -p User --value radixd".into(),
         "radixd\n".into(),
-    );
-    let changes = crate::node_user::CHANGES;
-    let folders = "/srv/radixd/dist /srv/radixd";
-    h.commands.borrow_mut().insert(
-        format!("runuser -u radixd -- sh -c {changes} sh {folders}"),
-        "no\n".into(),
     );
     let out = apply(&h, &["v1.4.0.0"]);
     assert_eq!(out.code, exit::CRITICAL);

@@ -79,9 +79,10 @@ fn a_folder_of_the_node_s_user_that_holds_root_s_files_is_a_warning() {
     let mut c = h.commands.borrow_mut();
     c.insert("stat -L -c %U /srv/radixd".into(), "radixd\n".into());
     c.insert("stat -L -c %U /etc/node".into(), "root\n".into());
+    c.insert("stat -L -c %U /opt/ana".into(), "ana\n".into());
     c.insert("stat -L -c %U /opt/nodecli".into(), "radixd\n".into());
     drop(c);
-    let of = |config, env| folder_findings(&[config, env], &h);
+    let of = |config, env| folder_findings(&[config, env], Some("radixd"), &h);
     let config = Some("/srv/radixd/node.config");
     let args = [("path", "/srv/radixd"), ("owner", "radixd")];
     let warned = [finding(Level::Warning, "doctor-folder-owner", &args)];
@@ -91,10 +92,12 @@ fn a_folder_of_the_node_s_user_that_holds_root_s_files_is_a_warning() {
     // The folder may be root's: the one above it is not.
     let above = finding(
         Level::Warning,
-        "doctor-folder-owner",
+        "doctor-folder-above",
         &[("path", "/opt/nodecli"), ("owner", "radixd")],
     );
     assert_eq!(of(Some("/opt/nodecli/node/node.config"), None), [above]);
+    // Another person's folder is no way in for the node's user.
+    assert_eq!(of(Some("/opt/ana/node/node.config"), None), []);
     assert_eq!(of(Some("node.config"), Some("/environment")), []);
 }
 

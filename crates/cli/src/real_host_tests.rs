@@ -133,3 +133,14 @@ fn what_the_user_may_not_touch_is_told_as_permission_denied() {
     assert_eq!(h.ask(&socket, "x"), Err(AskError::PermissionDenied));
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o700)).unwrap();
 }
+
+#[test]
+fn a_folder_is_open_to_its_owner_and_to_a_user_nobody_knows() {
+    let dir = tempfile::tempdir().unwrap();
+    let mine = std::fs::canonicalize(dir.path()).unwrap();
+    let mine = mine.to_str().unwrap();
+    let me = RealHost.command("id", &["-un"]).unwrap();
+    assert_eq!(RealHost.open_folder(me.trim(), mine).as_deref(), Some(mine));
+    let nobody = RealHost.open_folder("no-such-user-here", "/proc");
+    assert_eq!(nobody.as_deref(), Some("/proc"));
+}

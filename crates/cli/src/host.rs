@@ -80,6 +80,9 @@ pub trait Host {
     fn free_bytes(&self, path: &str) -> Option<u64>;
     /// The standard output of a short command, when it ran and succeeded.
     fn command(&self, program: &str, args: &[&str]) -> Option<String>;
+    /// The first folder on the way to `path`, or `path` itself, that `user` could change
+    /// ([`crate::first_open_folder`]); `path` when the user is not known.
+    fn open_folder(&self, user: &str, path: &str) -> Option<String>;
     /// Writes a new file only its owner may read (mode 0600); never replaces one.
     ///
     /// # Errors
@@ -152,6 +155,16 @@ pub fn list_dir(dir: &str) -> Vec<String> {
         .collect();
     names.sort();
     names
+}
+
+/// Why connecting to the socket failed.
+impl From<std::io::ErrorKind> for AskError {
+    fn from(kind: std::io::ErrorKind) -> Self {
+        match kind {
+            std::io::ErrorKind::PermissionDenied => Self::PermissionDenied,
+            _ => Self::NotRunning,
+        }
+    }
 }
 
 impl From<std::io::ErrorKind> for ReadError {

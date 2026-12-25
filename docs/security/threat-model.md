@@ -100,13 +100,15 @@ CLI until wallet approval exists (planned for F5).
 - An `init` older than this rule gave the folder to the node's user. `doctor` warns about it and
   gives the command that corrects it: the folder becomes root's, with the sticky bit. The node's
   user can still add names to it, so root makes and downloads nothing there: the next rule.
-- Before root downloads a release or a snapshot, or writes a second node's files, radix-cli asks,
-  as the node's user, whether that user can change the folder, any folder above it, or any link on
-  the way (`node_user.rs`). No answer counts as yes. If it can, a release goes to a folder of
-  root's beside radixd's state folder, a snapshot is downloaded and unpacked by the node's user
-  itself, and `init` adds no second node until the folder it names is closed. `init` also refuses
-  a folder that holds a link root did not make. When systemd does not say which user a service
-  runs as, the command stops: it does not take it for root.
+- Before root downloads a release or a snapshot, or writes a node's files, radix-cli looks at the
+  folder, at every folder above it and at every link on the way, for one the node's user could
+  change: it owns it, or its group or anybody can write in it (`safe_folder.rs`). Root looks by
+  itself and asks no process of that user, which could answer anything; what cannot be looked at
+  counts as open. If one is open, a release goes to a folder of root's beside radixd's state
+  folder, a snapshot is downloaded and unpacked by the node's user itself, and `init` writes
+  nothing until the folder it names is closed. `init` also refuses a folder that holds a link
+  root did not make. When systemd does not say which user a service runs as, the command stops:
+  it does not take it for root.
 - babylon-nodecli gives its whole folder in /etc to the node's user. `doctor` warns about each of
   those folders on an imported node.
 - A snapshot that the node's user downloaded stays where that user can change it. Its sha256 then

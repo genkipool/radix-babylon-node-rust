@@ -131,11 +131,22 @@ fn folders(spec: &InitSpec, user: &str, host: &dyn Host) -> Result<(), Refusal> 
         run_step(host, "install", &[&mode[..], dirs].concat())
     };
     // A node sharing a ledger leaves the first node's folder and ledger as they are.
-    if spec.shared.is_none() {
-        make("root", &[&spec.dir])?;
-    } else if let Some(open) = open_folder(user, &[&spec.dir], host) {
+    // A first node's own folder becomes root's here; those above it are as they were.
+    let asked = match &spec.shared {
+        None => spec
+            .dir
+            .trim_end_matches('/')
+            .rsplit_once('/')
+            .map_or("/", |(above, _)| above),
+        Some(_) => &spec.dir,
+    };
+    let asked = if asked.is_empty() { "/" } else { asked };
+    if let Some(open) = open_folder(user, &[asked], host) {
         // There or in a folder above, that user could swap what root is about to write there, whatever root checks first.
         return Err(Refusal::new("init-open-folder", "path", open));
+    }
+    if spec.shared.is_none() {
+        make("root", &[&spec.dir])?;
     }
     if let Some(link) = planted_link(&spec.dir, host)? {
         return Err(Refusal::new("init-planted-link", "path", link));

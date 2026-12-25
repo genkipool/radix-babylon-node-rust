@@ -1,7 +1,5 @@
 //! The real machine behind [`Host`]: files, HTTP, the administration socket, programs, time.
 
-use std::io::ErrorKind;
-
 use radix_babylon_node_rust::{AskError, CreateError, Host, ReadError, WriteError};
 
 pub(crate) fn read_file(path: &str) -> Result<String, ReadError> {
@@ -123,6 +121,17 @@ impl Host for RealHost {
             .then(|| String::from_utf8(out.stdout).ok())?
     }
 
+    fn open_folder(&self, user: &str, path: &str) -> Option<String> {
+        let uid = self
+            .command("id", &["-u", user])
+            .and_then(|said| said.trim().parse().ok());
+        let Some(uid) = uid else {
+            return Some(path.to_owned());
+        };
+        radix_babylon_node_rust::first_open_folder(uid, std::path::Path::new(path))
+            .map(|open| open.to_string_lossy().into_owned())
+    }
+
     fn replace(&self, path: &str, was: &str, text: &str) -> Result<(), WriteError> {
         radix_babylon_node_rust::replace_atomically(std::path::Path::new(path), was, text)
             .map_err(|e| WriteError::from(e.kind()))
@@ -133,10 +142,7 @@ impl Host for RealHost {
 fn ask_socket(socket: &str, request: &str) -> Result<String, AskError> {
     use std::io::{BufRead as _, Read as _, Write as _};
     let mut stream =
-        std::os::unix::net::UnixStream::connect(socket).map_err(|e| match e.kind() {
-            ErrorKind::PermissionDenied => AskError::PermissionDenied,
-            _ => AskError::NotRunning,
-        })?;
+        std::os::unix::net::UnixStream::connect(socket).map_err(|e| AskError::from(e.kind()))?;
     let limit = Some(std::time::Duration::from_secs(5));
     // Any failure once connected (a timeout, a closed connection, an answer that is not UTF-8)
     // is the same to the operator: the service did not answer.

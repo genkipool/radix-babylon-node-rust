@@ -77,6 +77,7 @@ pub use metrics_http::{
 pub use node_config::{NodeConfig, read_properties};
 pub use outcome::Outcome;
 pub use reload::{Reload, plan_reload};
+pub use safe_folder::first_open_folder;
 pub use whole_file::{replace_atomically, write_whole};
 
 /// Exit statuses fixed for scripts.

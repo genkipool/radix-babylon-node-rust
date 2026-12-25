@@ -1,4 +1,4 @@
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _, symlink};
 
 use super::*;
 
@@ -41,10 +41,13 @@ fn a_link_another_user_made_is_refused_wherever_it_is() {
     let nobody = |_| false;
     for name in ["absolute", "relative", "twice", "up", "relative/in"] {
         let path = dir.path().join(name);
-        let refused = kind(Folder::walk(&path, &nobody));
+        let refused = kind(Folder::open_trusting(&path, &nobody));
         assert_eq!(refused, Some(ErrorKind::InvalidInput), "{name}");
     }
-    assert_eq!(kind(Folder::walk(&dir.path().join("real"), &nobody)), None);
+    assert_eq!(
+        kind(Folder::open_trusting(&dir.path().join("real"), &nobody)),
+        None
+    );
 }
 
 #[test]
@@ -92,4 +95,59 @@ fn a_path_of_too_many_links_is_refused() {
     assert_eq!(kind(Folder::open(&at(MOST_LINKS))), None);
     let refused = kind(Folder::open(&at(MOST_LINKS + 1)));
     assert_eq!(refused, Some(ErrorKind::InvalidInput));
+}
+
+/// A tree with these permissions, asked about for a user that owns nothing in it.
+#[test]
+fn a_folder_its_group_or_anybody_can_write_in_is_open() {
+    let dir = tree();
+    let top = std::fs::canonicalize(dir.path()).unwrap();
+    let at = |name: &str| top.join(name);
+    std::fs::create_dir(at("real/in")).unwrap();
+    let mode = |name: &str, bits: u32| {
+        std::fs::set_permissions(at(name), std::fs::Permissions::from_mode(bits)).unwrap();
+    };
+    let another = std::fs::metadata(&top).unwrap().uid() + 1;
+    let asked = |name: &str| first_open_folder(another, &at(name));
+    for (above, itself, open) in [
+        (0o755, 0o750, None),
+        (0o775, 0o750, Some("real")),
+        (0o757, 0o750, Some("real")),
+        (0o1777, 0o750, None),
+        (0o755, 0o1770, Some("real/in")),
+        (0o755, 0o702, Some("real/in")),
+    ] {
+        mode("real", above);
+        mode("real/in", itself);
+        let open = open.map(&at);
+        assert_eq!(asked("real/in"), open, "{above:o} {itself:o}");
+        assert_eq!(asked("twice/in"), open, "through links");
+    }
+    mode("real/in", 0o750);
+    assert_eq!(asked("real/not/yet"), None);
+    assert_eq!(asked("loop"), Some(at("loop")));
+    assert_eq!(asked("real/f/x"), Some(at("real/f/x")));
+    let relative = Path::new("real");
+    assert_eq!(first_open_folder(another, relative), Some(relative.into()));
+}
+
+/// Owning is enough whatever the permissions, of a folder or of a link in root's or anybody's.
+#[test]
+fn what_that_user_owns_is_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let mine = std::fs::canonicalize(dir.path()).unwrap();
+    std::fs::set_permissions(&mine, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let me = std::fs::metadata(&mine).unwrap().uid();
+    let open = first_open_folder(me, &mine.join("not/yet"));
+    assert!(open.is_some_and(|o| mine.starts_with(o)));
+    let shm = Path::new("/dev/shm");
+    let bits = std::fs::metadata(shm).map_or(0, |m| m.permissions().mode());
+    if bits & 0o1002 == 0o1002 && std::fs::metadata(shm).unwrap().uid() != me {
+        let link = shm.join(format!("radixd-link-{}", std::process::id()));
+        let _ = std::fs::remove_file(&link);
+        symlink("/proc", &link).unwrap();
+        let asked = first_open_folder(me, &link.join("sys"));
+        std::fs::remove_file(&link).unwrap();
+        assert_eq!(asked, Some(link));
+    }
 }
