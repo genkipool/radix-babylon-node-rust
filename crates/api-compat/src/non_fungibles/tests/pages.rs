@@ -143,6 +143,6 @@ fn held_ids_stop_at_the_read_limit_and_go_on_from_the_cursor() {
 
 #[test]
 fn the_vaults_of_an_answer_share_the_entries_read_and_each_has_one() {
-    let shares = [0, 1, 2, 3, 50_000, 200_000].map(ids_share);
+    let shares = [0, 1, 2, 3, 50_000, 200_000].map(read_share);
     assert_eq!(shares, [50_000, 50_000, 25_000, 16_666, 1, 1]);
 }

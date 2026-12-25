@@ -26,7 +26,7 @@ use radix_engine_interface::object_modules::metadata::MetadataValue;
 use radixd_index_store::{Rows, Table, View, decode_u64_value};
 use radixd_ingest::metadata_key_name;
 
-use crate::kv::{DEFINITIONS_READ_LIMIT, count_in, definitions_page};
+use crate::kv::{count_in, definitions_page};
 use crate::metadata_value::metadata_item_value;
 use crate::model::EntityMetadataItem;
 use crate::nf_data::DataError;
@@ -82,22 +82,12 @@ pub(crate) fn lookup(store: &View<'_>, entity: &NodeId, at: u64) -> Result<Looku
     })
 }
 
-/// A page of the entity's metadata at `at`: (`total_count`, items, next cursor).
+/// A page of the entity's metadata at `at`, reading at most `read_limit` key definitions:
+/// (`total_count`, items, next cursor).
 ///
 /// # Errors
 /// [`DataError`] (a stored value that is not a metadata value among them).
 pub(crate) fn metadata_page(
-    store: &View<'_>,
-    enc: &AddressBech32Encoder,
-    entity: &NodeId,
-    at: u64,
-    paging: (Option<&str>, usize),
-) -> Result<MetadataPage, DataError> {
-    metadata_page_reading(store, enc, entity, at, paging, DEFINITIONS_READ_LIMIT)
-}
-
-/// [`metadata_page`], reading at most `read_limit` key definitions.
-fn metadata_page_reading(
     store: &View<'_>,
     enc: &AddressBech32Encoder,
     entity: &NodeId,

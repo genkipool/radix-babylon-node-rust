@@ -208,6 +208,10 @@ pub fn decode_kv_entry(bytes: &[u8]) -> Option<(Option<&[u8]>, bool)> {
 /// be wrong) and entity details read the supply from the resource's own state.
 pub const SUPPLY_FROM_GENESIS: &[u8] = b"supply_from_genesis";
 
+/// The `checkpoint` key that holds the version (8 bytes, big-endian) a seed took the state at.
+/// The round row before it may start earlier, but what those earlier versions held is not known.
+pub const SEEDED_AT: &[u8] = b"seeded_at";
+
 /// A first sighting whose receipt is not there to tell its place among that transaction's.
 pub const PLACE_UNKNOWN: u32 = u32::MAX;
 

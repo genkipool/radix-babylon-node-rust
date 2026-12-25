@@ -122,6 +122,7 @@ fn an_earlier_version_of_a_changed_entity_reads_from_history_or_is_refused() {
         30u64.to_be_bytes().to_vec(),
         early.to_bytes().to_vec(),
     );
+    rows.delete(Table::Checkpoint, b"seeded_at".to_vec());
     // The second account's vault: created at 35 holding 3, deleted at 51 (its row stays, its
     // balance goes, its history ends with nothing).
     let other = node(EntityType::GlobalAccount, 9);

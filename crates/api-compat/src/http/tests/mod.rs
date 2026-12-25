@@ -37,7 +37,7 @@ mod while_following;
 
 pub(super) use radixd_ledger_types::test_support::test_node_be as node;
 
-/// An index at version 50 in epoch 9, round 4 (its round update at 47, the first it has), with
+/// An index at version 50 in epoch 9, round 4 (seeded at 47, its round's start), with
 /// one account holding 1.5 of one resource (vault created at 12, written at 40) and a
 /// transaction at 45 that changed the balances of a second account.
 /// The global entities' `global_entity` rows: created at `at`.
@@ -56,7 +56,7 @@ pub(super) fn index(dir: &std::path::Path) -> (Store, String) {
     let account = node(EntityType::GlobalAccount, 1);
     let resource = node(EntityType::GlobalFungibleResourceManager, 2);
     let vault = node(EntityType::InternalFungibleVault, 3);
-    let mut rows = Batch::new(1, 49);
+    let mut rows = Batch::new(1, 46);
     // As in a real index, the global entities have their creation (before the first round).
     let nft = node(EntityType::GlobalNonFungibleResourceManager, 5);
     created_at(&mut rows, &[account, resource, nft], 1);
@@ -120,8 +120,9 @@ pub(super) fn index(dir: &std::path::Path) -> (Store, String) {
         proposer_timestamp_ms: 1_765_234_567_890,
     };
     store
-        .commit(&seed_end(50, 48, &roots, (47, &round)).unwrap())
+        .commit(&seed_end(47, 45, &roots, (47, &round)).unwrap())
         .unwrap();
+    store.commit(&Batch::new(48, 50)).unwrap();
     let address = radix_common::address::AddressBech32Encoder::new(&NetworkDefinition::stokenet())
         .encode(account.as_bytes())
         .unwrap();

@@ -12,6 +12,7 @@ use crate::http::entity_routes::parse_limit;
 use crate::http::errors::{entity_not_found, internal, unread};
 use crate::http::parse::{ADDRESS, parse_address, parse_body, parse_paging};
 use crate::http::reads::{Answer, blocking, ok_page};
+use crate::kv::DEFINITIONS_READ_LIMIT;
 use crate::metadata::{Lookup, lookup, metadata_page, pre_allocated_page};
 use crate::model::EntityMetadataPageResponse;
 use crate::shapes;
@@ -32,6 +33,7 @@ pub(super) async fn metadata(State(api): State<Arc<ApiState>>, body: Bytes) -> A
                 &entity,
                 state.state_version,
                 (cursor.as_deref(), limit),
+                DEFINITIONS_READ_LIMIT,
             ),
             Ok(Lookup::PreAllocated) => match pre_allocated_page(&entity, &enc) {
                 Some(page) => Ok(page),

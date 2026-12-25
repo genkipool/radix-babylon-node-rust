@@ -329,6 +329,8 @@ fn a_round() {
         (FUNGIBLES, body)
     };
     let message = "the ledger state does not read";
+    let seeded_at = (Table::Checkpoint, b"seeded_at".to_vec(), vec![1]);
+    stumbles(vec![seeded_at], vec![ask(Some(49))], message);
     // The top's, then an earlier version's.
     stumbles(vec![round(51, vec![1])], vec![ask(None)], message);
     let rows = vec![round(49, vec![1]), round(51, good.to_bytes().to_vec())];

@@ -9,7 +9,7 @@
 //! - a vault's ids come newest first by when the id first entered that vault (an id that
 //!   left and came back keeps its first place), 100 of them, with a cursor when there are
 //!   more;
-//! - an answer reads at most [`DEFINITIONS_READ_LIMIT`] id entries, left ones included, shared
+//! - an answer reads at most [`DEFINITIONS_READ_LIMIT`](crate::kv::DEFINITIONS_READ_LIMIT) id entries, left ones included, shared
 //!   evenly by the vaults it lists the ids of; a vault's page that ends there, full or not,
 //!   has a cursor that goes on.
 //!
@@ -28,7 +28,7 @@ use crate::fungibles::{
     FungiblesError, PAGE_SIZE, VaultRow, encode, encode_cursor, resource_vaults_page,
     resources_page,
 };
-use crate::kv::DEFINITIONS_READ_LIMIT;
+use crate::kv::read_share;
 use crate::model::{
     LedgerState, NonFungibleIdsPage, NonFungibleItem, NonFungibleVaultItem, NonFungibleVaultsPage,
     NonFungiblesPage, ResourceVaultsPage,
@@ -105,7 +105,7 @@ pub(crate) fn ids_page(
     let held = rows.iter().find(|r| r.vault == *vault);
     let (total_count, items, next_cursor) = match held {
         Some(row) => {
-            let (ids, next) = held_ids(store, vault, from, (limit, ids_share(1)))?;
+            let (ids, next) = held_ids(store, vault, from, (limit, read_share(1)))?;
             (count(row.amount)?, ids, next)
         }
         None => (0, Vec::new(), None),
@@ -189,13 +189,8 @@ pub(crate) fn listed_vaults(
     })
 }
 
-/// The id entries an answer may read of each of the `vaults` it lists ids of; one at least.
-pub(crate) fn ids_share(vaults: usize) -> usize {
-    (DEFINITIONS_READ_LIMIT / vaults.max(1)).max(1)
-}
-
 /// Gives each vault its first page of ids, reading at most `share` entries of each (see
-/// [`ids_share`]).
+/// [`read_share`]).
 ///
 /// # Errors
 /// As [`held_ids`].

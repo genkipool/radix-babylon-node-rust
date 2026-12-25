@@ -33,6 +33,12 @@ use crate::sbor_json::programmatic_json;
 /// The most key definitions one page reads (the Gateway's `MaxDefinitionsLookupLimit`).
 pub(crate) const DEFINITIONS_READ_LIMIT: usize = 50_000;
 
+/// What an answer may read for each of the `parts` (entities, vaults) that share
+/// [`DEFINITIONS_READ_LIMIT`]; one at least.
+pub(crate) fn read_share(parts: usize) -> usize {
+    (DEFINITIONS_READ_LIMIT / parts.max(1)).max(1)
+}
+
 /// Rows read from the index at a time while filling a page.
 const READ_BATCH: usize = 256;
 

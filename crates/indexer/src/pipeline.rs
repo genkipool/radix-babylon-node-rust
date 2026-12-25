@@ -6,7 +6,8 @@ use std::sync::Arc;
 
 use radix_common::prelude::*;
 use radixd_index_store::{
-    Applied, Batch, Rows, Store, StoreError, Table, decode_version_key, version_key,
+    Applied, Batch, Rows, SEEDED_AT, Store, StoreError, Table, decode_u64_value,
+    decode_version_key, u64_value, version_key,
 };
 use radixd_ingest::Ancestry;
 use radixd_ledger_source::Transaction;
@@ -65,6 +66,20 @@ pub fn rounds_known_from(store: &Store) -> Result<Option<u64>, PipelineError> {
     Ok(first_round(store)?.map(|(start, _)| start))
 }
 
+/// The version the index was seeded at, the first one it can answer for: 0 when it was filled
+/// from genesis.
+///
+/// # Errors
+/// The store's, or a malformed row.
+pub fn seeded_at(store: &impl Rows) -> Result<u64, PipelineError> {
+    store
+        .lookup(Table::Checkpoint, SEEDED_AT)
+        .map_err(PipelineError::Store)?
+        .map_or(Ok(0), |row| {
+            decode_u64_value(&row).ok_or(PipelineError::BadCheckpoint)
+        })
+}
+
 /// The round the index stands in: the round at its cursor.
 ///
 /// # Errors
@@ -93,7 +108,7 @@ pub enum PipelineError {
     Verify(VerifyError),
     Index(IndexError),
     Store(StoreError),
-    /// The checkpoint row is not a version and three roots.
+    /// A checkpoint row is not a version and three roots, or not the version of a seed.
     BadCheckpoint,
     /// A `history_by_version` key that is not a version and a vault.
     BadHistoryEntry,
@@ -164,7 +179,8 @@ fn decode_checkpoint(row: &[u8]) -> Option<(u64, LedgerHashes)> {
 /// `version`, and stream verification restarts at the epoch start `epoch_start`, whose roots are
 /// `roots` (the transactions after it up to `version` are then verified again, not re-indexed).
 /// `None` when `epoch_start` is after `version`.
-/// `round` is the last round update at or before `version`, taken at `round_version`.
+/// `round` is the last round update at or before `version`, taken at `round_version`; the versions
+/// from there to `version` stay unreadable ([`seeded_at`]).
 #[must_use]
 pub fn seed_end(
     version: u64,
@@ -184,6 +200,7 @@ pub fn seed_end(
         EPOCH_START.to_vec(),
         encode_checkpoint(epoch_start, roots),
     );
+    batch.put(Table::Checkpoint, SEEDED_AT.to_vec(), u64_value(version));
     let (key, value) = round_row(round_version, round);
     batch.put(Table::Round, key, value);
     Some(batch)

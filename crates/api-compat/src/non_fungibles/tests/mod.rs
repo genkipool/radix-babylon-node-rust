@@ -16,10 +16,11 @@ use radix_common::types::{EntityType, NodeId};
 use radixd_index_store::{Batch, Store, Table, nf_order_key, nf_order_value};
 
 use super::{
-    NonFungiblesRequest, fill_ids, held_ids, id_cursor_key, ids_page, ids_share, listed_vaults,
+    NonFungiblesRequest, fill_ids, held_ids, id_cursor_key, ids_page, listed_vaults,
     non_fungible_vaults_page, non_fungibles_page,
 };
 use crate::fungibles::VaultRow;
+use crate::kv::read_share;
 use crate::model::{LedgerState, NonFungibleItem};
 use crate::support_tests::each_recorded;
 

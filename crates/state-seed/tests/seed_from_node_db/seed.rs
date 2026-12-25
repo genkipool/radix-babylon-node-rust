@@ -67,6 +67,7 @@ fn a_seed_reads_a_fixed_view_and_the_pipeline_resumes_at_the_epoch_start() {
     );
 
     assert_eq!(store.cursor(), Ok(Some(5)));
+    assert_seeded_inside_its_round(&store);
     // The tree's leaf says 4, but no receipt after the vault's creation at 2 changes its
     // balance (no account change index here): read back from 4, the last real change is 2.
     // The vault was created at version 2, second there.
@@ -229,4 +230,11 @@ fn a_pruned_receipt_or_transaction_ends_the_search_back_before_any_cursor() {
             searched: 1
         }
     ));
+}
+
+/// The round of the seed began at 4, but nothing before the seed's own version, 5, can be
+/// answered.
+fn assert_seeded_inside_its_round(store: &Store) {
+    assert_eq!(radixd_indexer::rounds_known_from(store).unwrap(), Some(4));
+    assert_eq!(radixd_indexer::seeded_at(store).unwrap(), 5);
 }

@@ -1,4 +1,5 @@
 use super::*;
+use radixd_index_store::Rows as _;
 
 #[test]
 fn behind_the_clock_reads_at_the_top_and_construction_are_refused_as_not_synced() {
@@ -197,6 +198,52 @@ fn a_timestamp_an_epoch_or_a_round_names_a_version_from_the_index_s_rounds() {
                 assert_eq!(error["errors"][0], message, "{selector}");
                 assert_eq!(body["message"], "One or more errors occurred");
             }
+        }
+    });
+}
+
+/// Seeded at 50, inside the round that began at 47: what 47 to 49 held is not known.
+#[test]
+fn an_index_seeded_inside_a_round_refuses_the_versions_of_that_round_before_the_seed() {
+    let dir = tempfile::tempdir().unwrap();
+    let (first, address) = index(&dir.path().join("from-47"));
+    let store = Store::open(&dir.path().join("from-50"), false).unwrap();
+    let mut rows = Batch::new(1, 49);
+    for (key, value) in first.scan_prefix(Table::GlobalEntity, &[]).unwrap() {
+        rows.put(Table::GlobalEntity, key, value);
+    }
+    store.commit(&rows).unwrap();
+    let hash = Hash([1; 32]);
+    let roots = LedgerHashes {
+        state_root: hash,
+        transaction_root: hash,
+        receipt_root: hash,
+    };
+    let round = RoundInfo {
+        epoch: 9,
+        round: 4,
+        proposer_timestamp_ms: 1_765_234_567_890,
+    };
+    store
+        .commit(&seed_end(50, 45, &roots, (47, &round)).unwrap())
+        .unwrap();
+    store.commit(&Batch::new(51, 52)).unwrap();
+    with_server(store, move |base| {
+        for (selector, status) in [
+            (json!({"state_version": 46}), 400),
+            (json!({"state_version": 47}), 400),
+            (json!({"state_version": 49}), 400),
+            // The round's first transaction is 47, not the seed's version.
+            (json!({"epoch": 9, "round": 4}), 400),
+            (json!({"state_version": 50}), 200),
+            (json!({"state_version": 51}), 200),
+            (json!({"timestamp": "2025-12-08T22:56:08Z"}), 200),
+        ] {
+            let (got, body) = post(
+                base,
+                &json!({"address": address, "at_ledger_state": selector}),
+            );
+            assert_eq!(got, status, "{selector}: {body}");
         }
     });
 }

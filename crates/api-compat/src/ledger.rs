@@ -1,7 +1,7 @@
 //! The `ledger_state` every answer carries: the index's cursor and the round it stands in.
 
 use radixd_index_store::{Rows, StoreError, View};
-use radixd_indexer::{PipelineError, round_at};
+use radixd_indexer::{PipelineError, round_at, seeded_at};
 
 use crate::model::LedgerState;
 
@@ -74,7 +74,7 @@ pub fn human_duration(ms: i64) -> String {
 }
 
 /// The ledger state at `state_version`, when the index can tell it: at or before its cursor and
-/// at or after its first round update. `None` otherwise.
+/// at or after its first round update and the version it was seeded at. `None` otherwise.
 ///
 /// # Errors
 /// [`LedgerStateError`].
@@ -87,6 +87,9 @@ pub fn ledger_state_at(
         return Ok(None);
     };
     if state_version > cursor {
+        return Ok(None);
+    }
+    if state_version < seeded_at(store).map_err(LedgerStateError::Round)? {
         return Ok(None);
     }
     let Some((_, round)) = round_at(store, state_version).map_err(LedgerStateError::Round)? else {

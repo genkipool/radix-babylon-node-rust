@@ -29,14 +29,13 @@ use crate::http::ApiState;
 use crate::http::errors::{internal, unread};
 use crate::http::parse::{parse_at_version, parse_body, parse_level};
 use crate::http::reads::{Answer, Reading, blocking, ok_page, rows_at};
+use crate::kv::read_share;
 use crate::metadata::{Lookup, lookup, metadata_page, pre_allocated_page};
 use crate::model::{
     AncestorIdentities, EntityMetadataCollection, LedgerState, NonFungiblesPage,
     ResourcesCollection, StateEntityDetailsItem, StateEntityDetailsResponse,
 };
-use crate::non_fungibles::{
-    NonFungiblesRequest, fill_ids, ids_share, listed_vaults, non_fungibles_page,
-};
+use crate::non_fungibles::{NonFungiblesRequest, fill_ids, listed_vaults, non_fungibles_page};
 use crate::shapes;
 use crate::vault_details::{VaultDetailsError, vault_details};
 
@@ -167,7 +166,7 @@ fn non_fungibles(
         .filter(|e| e.node.entity_type() == Some(EntityType::InternalNonFungibleVault))
         .count();
     let listed = pages.iter_mut().flatten().flat_map(listed_vaults).count();
-    let share = ids_share(asked_vaults + listed);
+    let share = read_share(asked_vaults + listed);
     let vaults = pages.iter_mut().flatten().flat_map(listed_vaults);
     fill_ids(&api.store, vaults, share).map_err(unread)?;
     Ok((pages, Some(share)))
@@ -239,6 +238,7 @@ fn item(
     (state, current): (&LedgerState, &LedgerState),
     asked: &Asked,
     (non_fungibles, ids_share): (Option<NonFungiblesPage>, Option<usize>),
+    metadata_share: usize,
 ) -> Result<StateEntityDetailsItem, Response> {
     let (enc, _) = codec;
     let at = state.state_version;
@@ -251,7 +251,8 @@ fn item(
         pre_allocated_page(node, enc)
             .ok_or_else(|| internal("the pre-allocated entity's metadata does not encode"))?
     } else {
-        metadata_page(&api.store, enc, node, at, (None, PAGE_SIZE)).map_err(unread)?
+        metadata_page(&api.store, enc, node, at, (None, PAGE_SIZE), metadata_share)
+            .map_err(unread)?
     };
     let explicit = match &asked.explicit {
         None => None,
@@ -341,10 +342,20 @@ pub(super) async fn details(State(api): State<Arc<ApiState>>, body: Bytes) -> An
         let found = entities(api, &enc, &nodes, state.state_version)?;
         let versions = (&state, &current);
         let (pages, share) = non_fungibles(api, &enc, &found, versions, &asked)?;
+        // As in the Gateway, the entities whose metadata is read share the limit.
+        let metadata_share = read_share(found.iter().filter(|e| !e.pre_allocated).count());
         let mut items = Vec::with_capacity(found.len());
         for (entity, held) in found.into_iter().zip(pages) {
             let read = (held, share);
-            items.push(item(api, (&enc, &dec), entity, versions, &asked, read)?);
+            items.push(item(
+                api,
+                (&enc, &dec),
+                entity,
+                versions,
+                &asked,
+                read,
+                metadata_share,
+            )?);
         }
         let page = StateEntityDetailsResponse {
             ledger_state: state,

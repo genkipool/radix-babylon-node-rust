@@ -343,3 +343,47 @@ fn ids_at_51(swap: bool, count: bool, now: &Value, answered: bool) {
         assert_eq!(balance["last_updated_at_state_version"], 30);
     });
 }
+
+/// 30 000 removed keys before the two an account has: alone it may read 50 000 of them and gets
+/// to both; with another entity, half as many, and the page ends before them with a cursor.
+#[test]
+fn the_entities_of_an_answer_share_the_metadata_keys_it_may_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let account = node(EntityType::GlobalAccount, 7);
+    let removed = |rows: &mut Batch| {
+        for place in 0..30_000u32 {
+            let key = radix_common::prelude::scrypto_encode(&format!("k{place}")).unwrap();
+            rows.put(
+                Table::MetadataKeyOrder,
+                radixd_index_store::first_seen_order_key(account.as_bytes(), 23, place, &key),
+                Vec::new(),
+            );
+            rows.put(
+                Table::MetadataEntry,
+                [account.as_bytes(), &key[..], &23u64.to_be_bytes()[..]].concat(),
+                radixd_index_store::kv_entry_value(None, false),
+            );
+        }
+    };
+    let (store, [named, _, _, pre_allocated]) = metadata_index_with(dir.path(), removed);
+    let holder = radix_common::address::AddressBech32Encoder::new(&NetworkDefinition::stokenet())
+        .encode(node(EntityType::GlobalAccount, 1).as_bytes())
+        .unwrap();
+    with_server(store, move |base| {
+        for (asked, keys) in [
+            (json!([named]), 2),
+            // One off the ledger reads none of them.
+            (json!([named, pre_allocated]), 2),
+            (json!([named, holder]), 0),
+        ] {
+            let (status, body) =
+                post_to(base, "/state/entity/details", &json!({"addresses": asked}));
+            assert_eq!(status, 200, "{body}");
+            let items = body["items"].as_array().unwrap();
+            let item = items.iter().find(|i| i["address"] == named).unwrap();
+            let metadata = &item["metadata"];
+            assert_eq!(metadata["items"].as_array().unwrap().len(), keys, "{asked}");
+            assert_eq!(metadata["next_cursor"].is_null(), keys == 2, "{asked}");
+        }
+    });
+}

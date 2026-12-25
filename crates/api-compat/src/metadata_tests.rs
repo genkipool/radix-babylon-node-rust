@@ -9,7 +9,7 @@ use radixd_index_store::{
 };
 use serde_json::json;
 
-use super::{Lookup, lookup, metadata_page, metadata_page_reading, pre_allocated_page};
+use super::{Lookup, lookup, metadata_page, pre_allocated_page};
 
 use radixd_ledger_types::test_support::test_node as node;
 
@@ -91,7 +91,7 @@ type Page = (u64, Vec<(String, u64)>, Option<String>);
 
 fn page(store: &Store, entity: &NodeId, at: u64, cursor: Option<&str>, limit: usize) -> Page {
     let (total, items, next) =
-        metadata_page(&store.view(), &enc(), entity, at, (cursor, limit)).unwrap();
+        metadata_page(&store.view(), &enc(), entity, at, (cursor, limit), 50_000).unwrap();
     let items = items
         .into_iter()
         .map(|i| (i.key, i.last_updated_at_state_version))
@@ -127,7 +127,8 @@ fn keys_come_newest_first_without_emptied_ones_with_the_count_then() {
 fn an_item_holds_the_value_its_lock_and_its_last_write() {
     let dir = tempfile::tempdir().unwrap();
     let (store, entity) = store(dir.path());
-    let (_, items, _) = metadata_page(&store.view(), &enc(), &entity, 40, (None, 100)).unwrap();
+    let (_, items, _) =
+        metadata_page(&store.view(), &enc(), &entity, 40, (None, 100), 50_000).unwrap();
     let tags = items.iter().find(|i| i.key == "tags").unwrap();
     assert!(tags.is_locked);
     assert_eq!(
@@ -175,8 +176,7 @@ fn the_read_limit_ends_a_page_with_a_cursor_past_the_last_key_read() {
     let (store, entity) = store(dir.path());
     let read = |cursor: Option<&str>, limit| {
         let (_, items, next) =
-            metadata_page_reading(&store.view(), &enc(), &entity, 20, (cursor, 100), limit)
-                .unwrap();
+            metadata_page(&store.view(), &enc(), &entity, 20, (cursor, 100), limit).unwrap();
         let items: Vec<String> = items.into_iter().map(|i| i.key).collect();
         (items, next)
     };
