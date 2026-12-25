@@ -82,11 +82,11 @@ impl Known {
 
     /// Forgets the oldest past the limits.
     fn trim(&mut self, (most, most_bytes): (usize, usize)) {
-        while self.order.len() > most {
-            if let Some(oldest) = self.order.pop_front() {
-                self.stop(&oldest);
-                self.by_hash.remove(&oldest);
-            }
+        while self.order.len() > most
+            && let Some(oldest) = self.order.pop_front()
+        {
+            self.stop(&oldest);
+            self.by_hash.remove(&oldest);
         }
         let mut oldest = 0;
         while self.bytes > most_bytes

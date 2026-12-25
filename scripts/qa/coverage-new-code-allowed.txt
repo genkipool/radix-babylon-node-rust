@@ -17,3 +17,9 @@ crates/cli/src/real_host.rs	.map_err(|_| CreateError::Write(WriteError::Other))	
 crates/api-compat/src/location.rs	Err(DataError::Store(_)) => Err(LocationError::Store),	RocksDB failing to read a row of an index it opened: a disk failure (a malformed row is tested apart)
 crates/api-compat/src/nf_data.rs	RowError::Store(e) => Self::Store(e),	RocksDB failing to read a row of an index it opened: a disk failure (a malformed row is tested apart)
 crates/state-seed/src/verify_versions.rs	Err(RowError::Store(e)) => Err(e.into()),	RocksDB failing to read a row of an index it opened: a disk failure (a malformed row is tested apart)
+crates/api-compat/src/http/node.rs	.ok()?;	the operating system refusing a new thread: a machine out of threads or memory
+crates/api-compat/src/http/submit.rs	let stopped = |_| internal("the submission stopped");	the reading task ends in no other way than its answer; only a panic would come here
+crates/api-compat/src/http/submit.rs	.map_err(|_| internal("a transaction's hex does not read"))?;	parse_body refuses a text that is not hex before this line
+crates/api-compat/src/http/submit.rs	.map_err(|_| internal("the submission stopped"))?;	the first attempt always says that it ended; only a panic would come here
+crates/api-compat/src/newtonsoft/bind.rs	Self::Int => "System.Int32".into(),	the reader refuses any token but an integer before a type is named (recorded from mainnet: tip_object, tip_array, tip_bool)
+crates/api-compat/src/newtonsoft/bind.rs	Self::Json => "System.Object".into(),	any value fits an object, so no error names it

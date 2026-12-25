@@ -3,32 +3,28 @@
 use super::*;
 use crate::newtonsoft::{Family, Names};
 
-const fn flag(name: &'static str) -> Field {
-    field(name, Ty::Bool)
-}
-
 const FLAGS: Class = Class {
     name: "PreviewFlags",
     creator: true,
     fields: &[
-        flag("use_free_credit"),
-        flag("assume_all_signature_proofs"),
-        flag("skip_epoch_check"),
-        flag("disable_auth_checks"),
+        field("use_free_credit", Ty::Bool),
+        field("assume_all_signature_proofs", Ty::Bool),
+        field("skip_epoch_check", Ty::Bool),
+        field("disable_auth_checks", Ty::Bool),
     ],
 };
 const PREVIEW_OPT_INS: Class = Class {
     name: "TransactionPreviewOptIns",
     creator: true,
-    fields: &[flag("radix_engine_toolkit_receipt")],
+    fields: &[field("radix_engine_toolkit_receipt", Ty::Bool)],
 };
 const PREVIEW_V2_OPT_INS: Class = Class {
     name: "TransactionPreviewV2OptIns",
     creator: true,
     fields: &[
-        flag("core_api_receipt"),
-        flag("radix_engine_toolkit_receipt"),
-        flag("logs"),
+        field("core_api_receipt", Ty::Bool),
+        field("radix_engine_toolkit_receipt", Ty::Bool),
+        field("logs", Ty::Bool),
     ],
 };
 

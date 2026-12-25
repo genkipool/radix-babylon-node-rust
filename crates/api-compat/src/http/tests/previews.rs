@@ -116,6 +116,19 @@ fn the_node_is_asked_for_what_the_request_says_with_nothing_left_out() {
     assert_eq!(asked, [("/core/transaction/preview".to_owned(), want)]);
 }
 
+/// As the mainnet Gateway does (2026-12-25: it ran the preview).
+#[test]
+fn a_message_that_is_no_object_is_left_out() {
+    for message in [r#""x""#, "[1,null]", "5", "null"] {
+        let request = format!(
+            r#"{{"manifest":"x","nonce":1,"signer_public_keys":[],"flags":{{}},"message":{message}}}"#
+        );
+        let (status, body, asked) = ask("/transaction/preview", &request, Some((200, json!({}))));
+        assert_eq!((status, body), (200, json!({})), "{message}");
+        assert_eq!(asked[0].1.get("message"), None, "{message}");
+    }
+}
+
 /// Nor does a `null` the node gave, or a member not asked for, pass to the answer.
 #[test]
 fn a_v2_preview_answers_with_the_version_it_ran_at() {
@@ -137,6 +150,20 @@ fn a_v2_preview_answers_with_the_version_it_ran_at() {
         "options": {"core_api_receipt": false, "radix_engine_toolkit_receipt": false, "logs": true},
     });
     assert_eq!(asked, [("/core/transaction/preview-v2".to_owned(), want)]);
+}
+
+/// A node of another version may not say it.
+#[test]
+fn a_v2_preview_without_a_version_says_the_rest() {
+    let request =
+        r#"{"preview_transaction":{"type":"Compiled","preview_transaction_hex":"4d"},"flags":{}}"#;
+    let said = json!({"receipt": {"status": "Succeeded"}});
+    let (status, body, _) = ask(
+        "/transaction/preview-v2",
+        request,
+        Some((200, said.clone())),
+    );
+    assert_eq!((status, body), (200, said));
 }
 
 #[test]

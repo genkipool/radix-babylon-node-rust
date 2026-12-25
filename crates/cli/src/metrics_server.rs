@@ -301,4 +301,14 @@ mod tests {
         let addr = held.local_addr().unwrap().to_string();
         assert!(start(&addr, String::new(), Arc::new(Mutex::new(None)), open()).is_err());
     }
+
+    #[test]
+    fn a_head_is_not_read_past_its_deadline() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        client.write_all(b"GET / HTTP/1.1\r\n\r\n").unwrap();
+        let (mut stream, _) = listener.accept().unwrap();
+        let ended = read_head(&mut stream, Instant::now()).unwrap_err();
+        assert_eq!(ended.kind(), std::io::ErrorKind::TimedOut);
+    }
 }
