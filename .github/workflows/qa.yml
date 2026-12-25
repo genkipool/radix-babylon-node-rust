@@ -81,6 +81,9 @@ jobs:
           key: qa-cargo-${{ matrix.group }}-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
           restore-keys: |
             qa-cargo-${{ matrix.group }}-${{ runner.os }}-
+      # The tests build with --offline: a cold cache has no sources until something fetches them.
+      - name: Fetch dependencies
+        run: cargo fetch --locked
       - name: gitleaks
         if: matrix.group == 'lint'
         run: |
