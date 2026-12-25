@@ -22,6 +22,11 @@ for var in $(compgen -e | grep '^RADIXD_'); do
     unset "$var"
 done
 real_data_tests() {
+    # Its data lives outside the repository: the full QA before a release runs it, GitHub cannot.
+    if [ "${GITHUB_ACTIONS:-}" = true ] && [ -z "$real_data" ]; then
+        echo "NOT YET APPLICABLE: the data of real nodes is not on this machine"
+        return 0
+    fi
     RADIXD_REAL_DATA=${real_data:-../radixd-lab/real-data} \
         RADIXD_RECORDINGS=${recordings:-../gateway-recordings} ./scripts/qa/real-data-tests.sh
 }
