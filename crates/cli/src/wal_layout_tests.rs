@@ -1,6 +1,8 @@
 use std::path::Path;
 
-use super::{is_wal_name, ledger_of, stock_wal_layout};
+use rustix::io::Errno;
+
+use super::{is_wal_name, ledger_of, refused_by_another, stock_wal_layout};
 
 #[test]
 fn names() {
@@ -117,4 +119,12 @@ fn a_lock_file_that_does_not_open_stops_the_move() {
     std::fs::create_dir(db.join("LOCK")).unwrap();
     assert!(stock_wal_layout(dir.path()).is_err());
     assert!(db.join("wal/000009.log").exists());
+}
+
+/// A lock that could not be tried says nothing about who has the database.
+#[test]
+fn only_a_refused_lock_means_another_process_has_it() {
+    assert!(refused_by_another(Errno::AGAIN).unwrap());
+    assert!(refused_by_another(Errno::ACCESS).unwrap());
+    assert!(refused_by_another(Errno::NOLCK).is_err());
 }

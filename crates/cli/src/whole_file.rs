@@ -22,7 +22,7 @@ pub fn replace_atomically(path: &Path, text: &str) -> Result<()> {
         .file_name()
         .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
     // Not blocking: a pipe left under this name must not hold the command.
-    let flags = OFlags::NOFOLLOW | OFlags::NONBLOCK;
+    let flags = OFlags::NOFOLLOW.union(OFlags::NONBLOCK);
     let mut now = OpenOptions::new()
         .read(true)
         .custom_flags(flags.bits().cast_signed())

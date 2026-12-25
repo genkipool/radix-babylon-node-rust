@@ -10,6 +10,8 @@
 use std::io;
 use std::path::Path;
 
+use rustix::io::Errno;
+
 /// Moves `<ledger>/state_manager/wal/<number>.log` into `<ledger>/state_manager`, then removes
 /// the folder if it is empty. Returns how many logs moved. Nothing moves while a process has
 /// the database open: a running node writes its log there, and would fail at its next log
@@ -78,9 +80,17 @@ fn in_use(db: &Path) -> io::Result<bool> {
     match rustix::fs::fcntl_lock(&file, rustix::fs::FlockOperation::NonBlockingLockExclusive) {
         // Released when `file` closes; this process holds no other descriptor of it.
         Ok(()) => Ok(false),
-        Err(e) if e == rustix::io::Errno::AGAIN || e == rustix::io::Errno::ACCESS => Ok(true),
-        Err(e) => Err(e.into()),
+        Err(e) => refused_by_another(e),
     }
+}
+
+/// Whether a lock was refused because another process holds it (POSIX lets the system say so in
+/// two ways); any other error is not an answer.
+fn refused_by_another(error: Errno) -> io::Result<bool> {
+    if [Errno::AGAIN, Errno::ACCESS].contains(&error) {
+        return Ok(true);
+    }
+    Err(error.into())
 }
 
 /// The node's ledger folder (`db.location`) from the text of its `.config`.

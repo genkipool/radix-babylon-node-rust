@@ -144,3 +144,16 @@ fn a_link_left_in_the_folder_never_leads_a_write_elsewhere() {
     assert!(path.is_symlink());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// A folder under the temporary file's name cannot be removed as a file: that is the reason
+/// given, not that the name is taken.
+#[test]
+fn why_the_temporary_name_could_not_be_freed_is_told() {
+    let dir = scratch("folder-in-the-way");
+    let path = dir.join("stamp");
+    std::fs::create_dir(dir.join("stamp.tmp")).unwrap();
+    let error = write_whole(&path, "1\n", 0o644).unwrap_err();
+    assert_ne!(error.kind(), ErrorKind::AlreadyExists, "{error}");
+    assert!(!path.exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
