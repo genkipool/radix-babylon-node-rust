@@ -55,7 +55,7 @@ través de un nombre que apunte a esta máquina.
 | `java.dist_dir` | Directorio de la distribución del nodo (contiene `bin/core`). | lo escribe `init` |
 | `java.config_file` | El fichero `.config` del nodo, que se pasa como `-config=`. | lo escribe `init` |
 | `java.environment_file` | Se lee como el `EnvironmentFile=` de systemd: opciones de la JVM, ajustes de RocksDB. | lo escribe `init` |
-| `java.health_url` | URL de salud de la System API del nodo. | `http://127.0.0.1:3334/system/health` |
+| `java.health_url` | URL de salud de la System API del nodo. Déjala en la dirección local de la máquina: `radixd` reinicia un nodo al que no llega, y una dirección de red puede desaparecer con el nodo en marcha. | `http://127.0.0.1:3334/system/health` |
 | `java.stop_grace_seconds` | Segundos que tiene el nodo al pararse antes de matarlo. | `60` |
 | `java.class_data_archive` | Archivo de clases de la JVM (AppCDS): se crea en un arranque y acelera los siguientes. | sin poner: ninguno; `init` escribe `/var/lib/radixd/classes.jsa` |
 | `java.working_dir` | Dónde empiezan las rutas relativas del nodo (como `logs/`). | sin poner: `java.dist_dir` |

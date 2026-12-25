@@ -54,7 +54,7 @@ at this machine.
 | `java.dist_dir` | The node's distribution directory (holds `bin/core`). | written by `init` |
 | `java.config_file` | The node's own `.config` file, passed as `-config=`. | written by `init` |
 | `java.environment_file` | Read like systemd's `EnvironmentFile=`: JVM options, RocksDB tuning. | written by `init` |
-| `java.health_url` | The node's System API health URL. | `http://127.0.0.1:3334/system/health` |
+| `java.health_url` | The node's System API health URL. Keep it on this machine's loopback address: `radixd` restarts a node it cannot reach, and a network address can go away while the node runs. | `http://127.0.0.1:3334/system/health` |
 | `java.stop_grace_seconds` | Seconds a stopping node gets before it is killed. | `60` |
 | `java.class_data_archive` | JVM class data archive (AppCDS): made on one run, used on the next to start faster. | unset: none; `init` writes `/var/lib/radixd/classes.jsa` |
 | `java.working_dir` | Where the node's relative paths (such as `logs/`) start. | unset: `java.dist_dir` |
