@@ -4,7 +4,9 @@
 //! failures come back as the Gateway lists them (ModelState keys and messages, in its order).
 
 use crate::newtonsoft::{self, Class, Field, ModelErrors, Ty};
-use crate::validation::{Context, Failures, MAX_DETAILS_ADDRESSES, MAX_PAGE_SIZE};
+use crate::validation::{
+    Context, Failures, MAX_DEPOSIT_RESOURCES, MAX_DETAILS_ADDRESSES, MAX_PAGE_SIZE,
+};
 use serde_json::Value;
 
 /// A route's request: its model class and its validator.
@@ -157,8 +159,9 @@ pub(crate) use non_fungibles::{
     StateNonFungibleLocationRequest,
 };
 pub(crate) use transactions::{
-    TransactionCommittedDetailsRequest, TransactionPreviewRequest, TransactionPreviewV2Request,
-    TransactionStatusRequest, TransactionSubintentStatusRequest, TransactionSubmitRequest,
+    AccountDepositPreValidationRequest, TransactionCommittedDetailsRequest,
+    TransactionPreviewRequest, TransactionPreviewV2Request, TransactionStatusRequest,
+    TransactionSubintentStatusRequest, TransactionSubmitRequest,
 };
 
 request!(
@@ -251,18 +254,24 @@ request!(
             r,
             ("addresses", "Addresses", "Addresses"),
             MAX_DETAILS_ADDRESSES,
-            |f, path, address| f.address_item(path, address, cx),
+            |f, path, address| f.address_item((path, "Addresses"), address, cx),
         );
         f.explicit_metadata(r);
     }
 );
 
-/// The account rule pages' rules: the address has no `NotEmpty` (the Gateway answers a null
-/// one with a 500; radixd refuses it later, as empty).
+/// The rules of a request's account: `RadixAddressValidator`, and not null, which the Gateway's
+/// validators leave out (it answers a null one with a 500: docs/OFFICIAL-ISSUES.md, G2).
+fn account(r: &Value, cx: &Context<'_>, f: &mut Failures) {
+    f.not_null(r, "account_address", "AccountAddress", "Account Address");
+    f.address_only(r, "account_address", "AccountAddress", cx);
+}
+
+/// The account rule pages' rules.
 fn account_page(r: &Value, cx: &Context<'_>, f: &mut Failures) {
     f.ledger_state(r, cx);
     paging(r, f);
-    f.address_only(r, "account_address", "AccountAddress", cx);
+    account(r, cx, f);
 }
 
 request!(

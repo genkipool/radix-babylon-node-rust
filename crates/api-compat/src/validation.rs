@@ -15,6 +15,8 @@ use serde_json::Value;
 pub(crate) const MAX_PAGE_SIZE: usize = 100;
 /// `StateEntityDetailsMaxPageSize`.
 pub(crate) const MAX_DETAILS_ADDRESSES: usize = 20;
+/// `TransactionAccountDepositPreValidationMaxResourceItems`.
+pub(crate) const MAX_DEPOSIT_RESOURCES: usize = 20;
 /// `ExplicitMetadataMaxItems`.
 pub(crate) const MAX_EXPLICIT_METADATA: usize = 20;
 
@@ -343,10 +345,16 @@ impl Failures {
         }
     }
 
-    /// One `addresses` item: `NotNull`, then `RadixAddressValidator`.
-    pub(crate) fn address_item(&mut self, path: &str, value: &Value, cx: &Context<'_>) {
+    /// One item of a list of addresses (`words` its display name): `NotNull`, then
+    /// `RadixAddressValidator`.
+    pub(crate) fn address_item(
+        &mut self,
+        (path, words): (&str, &str),
+        value: &Value,
+        cx: &Context<'_>,
+    ) {
         match value.as_str() {
-            None => self.add(path, "'Addresses' must not be empty."),
+            None => self.add(path, format!("'{words}' must not be empty.")),
             Some(address) => self.radix_address(path, address, cx),
         }
     }

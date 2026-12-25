@@ -199,6 +199,12 @@ fn the_account_rules_routes_refuse_as_the_gateway() {
                 ),
                 (json!({}), 400, Some("account_address"), ""),
                 (
+                    json!({"account_address": null}),
+                    400,
+                    Some("AccountAddress"),
+                    "'Account Address' must not be empty.",
+                ),
+                (
                     json!({"account_address": account, "limit_per_page": 0}),
                     400,
                     Some("LimitPerPage"),

@@ -25,6 +25,7 @@ use crate::model::LedgerState;
 
 mod account_rules;
 mod at_state;
+mod deposit_check;
 mod details;
 mod kv;
 mod lockers;
@@ -295,6 +296,10 @@ pub fn router(state: Arc<ApiState>) -> Router {
         .route(
             "/transaction/subintent-status",
             post(subintent_status::subintent_status),
+        )
+        .route(
+            "/transaction/account-deposit-pre-validation",
+            post(deposit_check::pre_validation),
         )
         .route("/status/gateway-status", post(status))
         .route("/status/network-configuration", post(configuration))

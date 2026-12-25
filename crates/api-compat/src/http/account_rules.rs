@@ -8,7 +8,9 @@ use std::sync::Arc;
 
 use axum::body::Bytes;
 use axum::extract::State;
+use axum::response::Response;
 use radix_common::address::AddressBech32Encoder;
+use radix_common::types::NodeId;
 use radixd_ingest::is_account;
 use serde::Serialize;
 
@@ -18,13 +20,34 @@ use crate::http::ApiState;
 use crate::http::entity_routes::parse_limit;
 use crate::http::errors::{entity_not_found, invalid_entity, unread};
 use crate::http::parse::{AddressField, parse_address, parse_body, parse_paging};
-use crate::http::reads::{Answer, bad_cursor, blocking, ok_page};
+use crate::http::reads::{Answer, Reading, bad_cursor, blocking, ok_page};
 use crate::metadata::{Lookup, lookup};
 use crate::nf_data::DataError;
 use crate::paging::read_offset;
 use crate::shapes;
 
-const ACCOUNT_ADDRESS: AddressField = ("account_address", "AccountAddress", "Account Address");
+pub(super) const ACCOUNT_ADDRESS: AddressField =
+    ("account_address", "AccountAddress", "Account Address");
+
+/// The account at `at` as `GetEntity<GlobalAccountEntity>` finds it: `None` for a pre-allocated
+/// one that is not on the ledger.
+pub(super) fn held_account<'a>(
+    api: &Reading<'_>,
+    (account, address): (&'a NodeId, &str),
+    at: u64,
+) -> Result<Option<&'a NodeId>, Response> {
+    let held = match lookup(&api.store, account, at) {
+        Ok(Lookup::Exists) => Some(account),
+        Ok(Lookup::PreAllocated) => None,
+        Ok(Lookup::NotFound) => return Err(entity_not_found(address)),
+        Err(e) => return Err(unread(e)),
+    };
+    // Found, but not an account (a pre-allocated identity among them).
+    if !is_account(account) {
+        return Err(invalid_entity(address));
+    }
+    Ok(held)
+}
 
 /// An account's resource preferences, last written first, a page at a time.
 pub(super) async fn resource_preferences(State(api): State<Arc<ApiState>>, body: Bytes) -> Answer {
@@ -54,16 +77,7 @@ async fn rules_route<T: Serialize + Send + 'static>(
     };
     blocking(api, move |api| -> Answer {
         let state = pinned(api, at_version, &[(&account, &address)])?.state;
-        let held = match lookup(&api.store, &account, state.state_version) {
-            Ok(Lookup::Exists) => Some(&account),
-            Ok(Lookup::PreAllocated) => None,
-            Ok(Lookup::NotFound) => return Err(entity_not_found(&address)),
-            Err(e) => return Err(unread(e)),
-        };
-        // Found, but not an account (a pre-allocated identity among them).
-        if !is_account(&account) {
-            return Err(invalid_entity(&address));
-        }
+        let held = held_account(api, (&account, &address), state.state_version)?;
         let enc = api.encoder();
         let page = rules_page(
             &api.store,

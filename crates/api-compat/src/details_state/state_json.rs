@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use super::validator::{ValidatorState, validator_json};
 use super::vaults::vault_reference;
 use super::{BLUEPRINT_DEFINITIONS, encode};
+use crate::account_rules::{default_rule, default_rule_name};
 use crate::nf_data::{DataError, substitution_schema};
 use crate::sbor_json::programmatic_json_named;
 use crate::substates::{decode_value, field_payload, substate_at};
@@ -97,22 +98,8 @@ pub(super) fn native_state(
     };
     Ok(match (package, name) {
         (ACCOUNT_PACKAGE, "Account") => {
-            let ScryptoValue::Tuple { fields } = value()? else {
-                return Err(DataError::Malformed);
-            };
-            let rule = match fields.first() {
-                Some(ScryptoValue::Enum {
-                    discriminator: 0, ..
-                }) => "Accept",
-                Some(ScryptoValue::Enum {
-                    discriminator: 1, ..
-                }) => "Reject",
-                Some(ScryptoValue::Enum {
-                    discriminator: 2, ..
-                }) => "AllowExisting",
-                _ => return Err(DataError::Malformed),
-            };
-            Some(json!({"default_deposit_rule": rule}))
+            let rule = default_rule(row)?;
+            Some(json!({"default_deposit_rule": default_rule_name(rule)}))
         }
         (CONSENSUS_MANAGER_PACKAGE, "Validator") => {
             let state: ValidatorState = decode_value(&value()?).ok_or(DataError::Malformed)?;

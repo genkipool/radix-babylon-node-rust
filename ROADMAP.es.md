@@ -92,6 +92,7 @@ Límites: [F1 §5](docs/phases/F1.es.md#5-limitaciones).
   - `transaction/subintent-status` (del índice, que conserva cada subintent confirmado; un índice
     sembrado desde un nodo que poda no conoce los anteriores a lo que ese nodo conserva, y responde
     `Unknown`)
+  - `transaction/account-deposit-pre-validation` (del índice)
   - lecturas en versiones anteriores del ledger (`at_ledger_state`).
 - Prototipo de la exportación del historial de F4, a mano (`radix-cli export run|verify`): páginas
   N10a a segmentos Parquet con manifiesto; aún no forma parte de `radixd run`

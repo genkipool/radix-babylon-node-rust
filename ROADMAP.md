@@ -90,6 +90,7 @@ Limits: [F1 §5](docs/phases/F1.md#5-limitations).
   - `transaction/subintent-status` (from the index, which keeps each committed subintent; an index
     seeded from a node that prunes does not know those older than what that node keeps, and
     answers `Unknown`)
+  - `transaction/account-deposit-pre-validation` (from the index)
   - reads at past ledger versions (`at_ledger_state`).
 - Prototype of the F4 history export, run by hand (`radix-cli export run|verify`): N10a pages to
   Parquet segments with a manifest; not part of `radixd run` yet

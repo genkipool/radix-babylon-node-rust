@@ -23,6 +23,7 @@ use super::{ApiState, router};
 mod address_edges;
 mod bad_rows;
 mod committed_details;
+mod deposit_check;
 mod details;
 mod ids;
 mod kv;

@@ -17,13 +17,14 @@ that turned out *not* to be a fault is in the last section, so nobody reports it
 | # | Component | Fault | Status in `radixd` / fork |
 |---|---|---|---|
 | [G1](#g1--gateway-at_ledger_state-by-epoch-and-round-only-finds-round-1) | Gateway | `at_ledger_state` by `epoch` + `round` refuses every round except the first of the epoch | Answers every round in its history window |
-| [G2](#g2--gateway-account_address-null-is-a-server-error) | Gateway | `account_address: null` gives 500 instead of 400 | 400, as for a missing field |
+| [G2](#g2--gateway-account_address-null-is-a-server-error) | Gateway | `account_address: null` gives 500 instead of 400 | 400 `'Account Address' must not be empty.` |
 | [G3](#g3--gateway-the-package-package-at-state_version-1-is-a-server-error) | Gateway | The Package package at `state_version` 1 gives 500 | Not imitated (see entry) |
 | [G4](#g4--gateway-an-account-address-of-the-wrong-length-is-a-server-error) | Gateway | An `account_` address whose data is not 30 bytes gives 500 (by the code, an `identity_` one too) | 404 `EntityNotFoundError`, as any address that names nothing |
 | [G5](#g5--gateway-deeply-nested-json-is-a-server-error) | Gateway | JSON nested 32 levels deep (or an error that deep) gives 500 unless another, shallower error comes with it | 400 with every error |
 | [G6](#g6--gateway-key-value-store-total_count-is-wrong-after-a-transaction-writes-several-keys) | Gateway | `/state/key-value-store/keys` `total_count` is wrong (higher or lower) for stores where one transaction wrote several keys | The number of keys the pages hold |
 | [G7](#g7--gateway-a-refused-transactions-error-carries-its-message-as-the-type) | Gateway | The error of a refused transaction has the message where its `type` goes | `InvalidTransactionError`, as the API defines |
 | [G8](#g8--gateway-a-transaction-of-two-bytes-is-a-server-error) | Gateway | `/transaction/submit` with fewer than 3 bytes gives 500 | 400, as for an unknown prefix |
+| [G9](#g9--gateway-a-deposit-pre-validation-of-an-unknown-resource-is-a-server-error) | Gateway | `/transaction/account-deposit-pre-validation` with a resource or badge that is not on the ledger gives 500 | 404 `EntityNotFoundError`, with the address |
 | [N1](#n1--node-memoryleakdetector-crashes-with-any-collector-but-g1) | Node | `MemoryLeakDetector` throws `NullPointerException` on every GC with any collector other than G1 | Fixed in the node fork |
 
 ---
@@ -67,7 +68,11 @@ and `/state/account/page/authorized-depositors`.
 A malformed request is a client error (400), as the first two rows show; the null case escapes
 validation and becomes an internal error.
 
-**`radixd`:** 400 `InvalidRequestError` with the missing-property message, like `{}`.
+`/transaction/account-deposit-pre-validation` does the same (seen 2026-12-26), and so does a null
+`resource_address` in its `badge`.
+
+**`radixd`:** 400 `'Account Address' must not be empty.` (`'Resource Address' must not be empty.`
+for the badge), which is what the public Stokenet Gateway answers to that route.
 
 ## G3 · Gateway: the Package package at `state_version` 1 is a server error
 
@@ -214,6 +219,25 @@ looking at the length first.
 
 **`radixd`:** 400 `Invalid transaction: Unable to decode transaction. Unexpected payload prefix.`,
 which is what the public Stokenet Gateway answers.
+
+## G9 · Gateway: a deposit pre-validation of an unknown resource is a server error
+
+**Seen:** 2026-12-26, public mainnet Gateway (v1.10.7),
+`/transaction/account-deposit-pre-validation` for an account on the ledger.
+
+| Request | Answer |
+|---|---|
+| `resource_addresses` with a well-formed address that is not on the ledger | **500** `UnknownException` |
+| the same address as the resource of the `badge` | **500** `UnknownException` |
+
+**Cause (in the code):** `DepositPreValidationQuerier.cs` resolves the addresses with
+`ResolveEntityIds`, which leaves the unknown ones out, and then reads each one from the
+dictionary by its address.
+
+**Fix:** refuse the address that was not found.
+
+**`radixd`:** 404 `EntityNotFoundError` with the address. (The public Stokenet Gateway refuses it
+with a 400.)
 
 ## N1 · Node: `MemoryLeakDetector` crashes with any collector but G1
 

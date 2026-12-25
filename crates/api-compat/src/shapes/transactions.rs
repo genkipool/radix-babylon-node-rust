@@ -1,4 +1,4 @@
-//! The request types of the transaction previews and of the submission.
+//! The request types of the transaction routes.
 
 use super::*;
 use crate::newtonsoft::{Family, Names};
@@ -224,5 +224,60 @@ request!(
         f.not_null(r, "intent_hash", "IntentHash", "Intent Hash");
         f.address_only(r, "intent_hash", "IntentHash", cx);
         f.ledger_state(r, cx);
+    }
+);
+
+static BADGE_TYPES: Names = Names {
+    name: "AccountAuthorizedDepositorBadgeType",
+    values: &[("ResourceBadge", 1), ("NonFungibleBadge", 2)],
+};
+const BADGE_TYPE: Field = required("badge_type", Ty::Enum(&BADGE_TYPES));
+const RESOURCE_BADGE: Class = Class {
+    name: "AccountDepositPreValidationResourceBadge",
+    creator: false,
+    fields: &[required("resource_address", STR), BADGE_TYPE],
+};
+const NON_FUNGIBLE_BADGE: Class = Class {
+    name: "AccountDepositPreValidationNonFungibleBadge",
+    creator: false,
+    fields: &[
+        required("resource_address", STR),
+        required("non_fungible_id", STR),
+        BADGE_TYPE,
+    ],
+};
+static BADGE: Family = Family {
+    key: "badge_type",
+    base: &Class {
+        name: "TransactionAccountDepositPreValidationAuthorizedDepositorBadge",
+        creator: false,
+        fields: &[BADGE_TYPE],
+    },
+    subtypes: &[
+        (RESOURCE_BADGE.name, RESOURCE_BADGE),
+        (NON_FUNGIBLE_BADGE.name, NON_FUNGIBLE_BADGE),
+        ("ResourceBadge", RESOURCE_BADGE),
+        ("NonFungibleBadge", NON_FUNGIBLE_BADGE),
+    ],
+};
+
+request!(
+    /// `/transaction/account-deposit-pre-validation`.
+    AccountDepositPreValidationRequest,
+    &[
+        required("account_address", STR),
+        required("resource_addresses", STRINGS),
+        field("badge", Ty::Sub(&BADGE)),
+    ],
+    |r, cx, f| {
+        account(r, cx, f);
+        let words = "Resource Addresses";
+        f.list(
+            r,
+            ("resource_addresses", "ResourceAddresses", words),
+            MAX_DEPOSIT_RESOURCES,
+            |f, path, address| f.address_item((path, words), address, cx),
+        );
+        f.deposit_badge(r.get("badge"), cx);
     }
 );

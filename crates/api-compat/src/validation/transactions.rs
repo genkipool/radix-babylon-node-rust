@@ -2,7 +2,7 @@
 
 use serde_json::Value;
 
-use super::Failures;
+use super::{Context, Failures};
 use crate::newtonsoft::BASE_MARK;
 
 /// Whether `text` is the hex of whole bytes (`HexValidator`).
@@ -81,6 +81,26 @@ impl Failures {
             return;
         }
         self.hex_text(key, "key_hex", &format!("{path}.KeyHex"), "Key Hex");
+    }
+
+    /// The validator of a depositor's badge's subtype. One whose type is given as a number, as null
+    /// or in another case is read as the base type, which has no rules (and is no badge then).
+    /// The Gateway fails with a 500 on a null resource; radixd says what is wrong.
+    pub(crate) fn deposit_badge(&mut self, badge: Option<&Value>, cx: &Context<'_>) {
+        let Some(badge) = badge.filter(|b| !b.is_null() && b.get(BASE_MARK).is_none()) else {
+            return;
+        };
+        let path = "Badge.ResourceAddress";
+        self.not_null(badge, "resource_address", path, "Resource Address");
+        self.address_only(badge, "resource_address", path, cx);
+        if badge["badge_type"] == "NonFungibleBadge" {
+            self.not_empty(
+                badge,
+                "non_fungible_id",
+                "Badge.NonFungibleId",
+                "Non Fungible Id",
+            );
+        }
     }
 
     /// `CompiledPreviewTransactionValidator`; a type given as a number, as in [`Self::public_key`].

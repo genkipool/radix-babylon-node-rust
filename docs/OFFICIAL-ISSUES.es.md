@@ -17,13 +17,14 @@ un fallo está en la última sección, para que nadie lo vuelva a informar.
 | # | Componente | Fallo | Estado en `radixd` / fork |
 |---|---|---|---|
 | [G1](#g1--gateway-at_ledger_state-por-época-y-ronda-solo-encuentra-la-ronda-1) | Gateway | `at_ledger_state` por `epoch` + `round` rechaza todas las rondas salvo la primera de la época | Responde cualquier ronda de su ventana de historial |
-| [G2](#g2--gateway-account_address-null-es-un-error-del-servidor) | Gateway | `account_address: null` da 500 en vez de 400 | 400, como si faltara el campo |
+| [G2](#g2--gateway-account_address-null-es-un-error-del-servidor) | Gateway | `account_address: null` da 500 en vez de 400 | 400 `'Account Address' must not be empty.` |
 | [G3](#g3--gateway-el-paquete-package-en-state_version-1-es-un-error-del-servidor) | Gateway | El paquete Package en `state_version` 1 da 500 | No se imita (ver entrada) |
 | [G4](#g4--gateway-una-dirección-de-cuenta-de-longitud-errónea-es-un-error-del-servidor) | Gateway | Una dirección `account_` cuyos datos no miden 30 bytes da 500 (según el código, también una `identity_`) | 404 `EntityNotFoundError`, como cualquier dirección que no nombra nada |
 | [G5](#g5--gateway-un-json-muy-anidado-es-un-error-del-servidor) | Gateway | Un JSON anidado 32 niveles (o un error a esa profundidad) da 500 salvo que venga otro error menos profundo | 400 con todos los errores |
 | [G6](#g6--gateway-el-total_count-de-un-almacén-clave-valor-sale-mal-tras-una-transacción-que-escribe-varias-claves) | Gateway | El `total_count` de `/state/key-value-store/keys` sale mal (de más o de menos) en los almacenes donde una transacción escribió varias claves | El número de claves que dan las páginas |
 | [G7](#g7--gateway-el-error-de-una-transacción-rechazada-lleva-el-mensaje-como-type) | Gateway | El error de una transacción rechazada lleva el mensaje donde va su `type` | `InvalidTransactionError`, como define la API |
 | [G8](#g8--gateway-una-transacción-de-dos-bytes-es-un-error-del-servidor) | Gateway | `/transaction/submit` con menos de 3 bytes da 500 | 400, como con un prefijo desconocido |
+| [G9](#g9--gateway-prevalidar-un-depósito-de-un-recurso-desconocido-es-un-error-del-servidor) | Gateway | `/transaction/account-deposit-pre-validation` con un recurso o una insignia que no está en el ledger da 500 | 404 `EntityNotFoundError`, con la dirección |
 | [N1](#n1--nodo-memoryleakdetector-falla-con-cualquier-recolector-que-no-sea-g1) | Nodo | `MemoryLeakDetector` lanza `NullPointerException` en cada recolección con cualquier recolector que no sea G1 | Corregido en el fork del nodo |
 
 ---
@@ -67,7 +68,11 @@ y `/state/account/page/authorized-depositors`.
 Una petición mal formada es un error del cliente (400), como muestran las dos primeras filas;
 el caso nulo se salta la validación y acaba en error interno.
 
-**`radixd`:** 400 `InvalidRequestError` con el mensaje de propiedad ausente, igual que `{}`.
+`/transaction/account-deposit-pre-validation` hace lo mismo (visto el 26-12-2026), y también con un
+`resource_address` nulo en su `badge`.
+
+**`radixd`:** 400 `'Account Address' must not be empty.` (`'Resource Address' must not be empty.`
+para la insignia), que es lo que responde el Gateway público de Stokenet en esa ruta.
 
 ## G3 · Gateway: el paquete Package en `state_version` 1 es un error del servidor
 
@@ -218,6 +223,25 @@ la longitud.
 
 **`radixd`:** 400 `Invalid transaction: Unable to decode transaction. Unexpected payload prefix.`,
 que es lo que responde el Gateway público de Stokenet.
+
+## G9 · Gateway: prevalidar un depósito de un recurso desconocido es un error del servidor
+
+**Visto:** 26-12-2026, Gateway público de mainnet (v1.10.7),
+`/transaction/account-deposit-pre-validation` con una cuenta que está en el ledger.
+
+| Petición | Respuesta |
+|---|---|
+| `resource_addresses` con una dirección bien formada que no está en el ledger | **500** `UnknownException` |
+| la misma dirección como recurso de la insignia (`badge`) | **500** `UnknownException` |
+
+**Causa (en el código):** `DepositPreValidationQuerier.cs` resuelve las direcciones con
+`ResolveEntityIds`, que deja fuera las desconocidas, y después lee cada una del diccionario por su
+dirección.
+
+**Arreglo:** rechazar la dirección que no se ha encontrado.
+
+**`radixd`:** 404 `EntityNotFoundError` con la dirección. (El Gateway público de Stokenet la rechaza
+con un 400.)
 
 ## N1 · Nodo: `MemoryLeakDetector` falla con cualquier recolector que no sea G1
 

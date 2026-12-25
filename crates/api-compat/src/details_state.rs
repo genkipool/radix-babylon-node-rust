@@ -81,6 +81,18 @@ pub(crate) fn entity_info(
     Ok(substate_at(store, node, TYPE_INFO, &[0], at)?.and_then(|row| object_info(&row)))
 }
 
+/// An account's own substate at `at`.
+///
+/// # Errors
+/// [`DataError`].
+pub(crate) fn account_substate(
+    store: &View<'_>,
+    account: &NodeId,
+    at: u64,
+) -> Result<Option<Vec<u8>>, DataError> {
+    substate_at(store, account, MAIN_FIELDS, &[0], at)
+}
+
 /// The details of a global entity at `at`: `None` when the index does not hold its `TypeInfo`
 /// then (the consensus manager and transaction tracker, whose substates it does not keep).
 ///

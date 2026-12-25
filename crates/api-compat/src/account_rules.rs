@@ -16,12 +16,13 @@
 use std::collections::HashSet;
 
 use radix_common::address::AddressBech32Encoder;
-use radix_common::data::scrypto::scrypto_decode;
+use radix_common::data::scrypto::{scrypto_decode, scrypto_encode};
 use radix_common::prelude::{NodeId, ResourceAddress};
-use radix_engine_interface::blueprints::account::ResourcePreference;
+use radix_engine_interface::blueprints::account::{DefaultDepositRule, ResourcePreference};
 use radix_engine_interface::blueprints::resource::ResourceOrNonFungible;
 use radixd_index_store::{
-    Rows, View, decode_first_seen_order_key, decode_kv_entry, first_seen_order_key, map_entry_key,
+    Rows, View, decode_first_seen, decode_first_seen_order_key, decode_kv_entry,
+    first_seen_order_key, map_entry_key, node_entry_key,
 };
 use radixd_indexer::{AUTHORIZED_DEPOSITORS_MAP, MapTables, RESOURCE_PREFERENCES_MAP};
 use serde::Serialize;
@@ -29,6 +30,7 @@ use serde::Serialize;
 use crate::model::LedgerState;
 use crate::nf_data::DataError;
 use crate::paging::page_bounds;
+use crate::substates::field;
 
 /// Rows of an account's order read at a time.
 const CHUNK: usize = 4096;
@@ -115,6 +117,80 @@ pub(crate) fn rules_at(
     }
 }
 
+/// The value `account` holds now for `key` (its SBOR) in one of its collections: `None` where
+/// it holds none, or no longer does.
+fn rule_now(
+    store: &View<'_>,
+    rules: Rules,
+    account: &NodeId,
+    key: &[u8],
+) -> Result<Option<Vec<u8>>, DataError> {
+    let map = rules.map();
+    let Some(last) = store.lookup(map.key, &node_entry_key(account.as_bytes(), key))? else {
+        return Ok(None);
+    };
+    let (version, _) = decode_first_seen(&last).ok_or(DataError::Malformed)?;
+    let entry = store
+        .lookup(map.entry, &map_entry_key(account.as_bytes(), key, version))?
+        .ok_or(DataError::Malformed)?;
+    let (value, _) = decode_kv_entry(&entry).ok_or(DataError::Malformed)?;
+    Ok(value.map(<[u8]>::to_vec))
+}
+
+/// `account`'s own rule for `resource` now, if it has one.
+///
+/// # Errors
+/// The store's, or a malformed row.
+pub(crate) fn preference_now(
+    store: &View<'_>,
+    account: &NodeId,
+    resource: ResourceAddress,
+) -> Result<Option<ResourcePreference>, DataError> {
+    let key = scrypto_encode(&resource).map_err(|_| DataError::Malformed)?;
+    rule_now(store, Rules::ResourcePreferences, account, &key)?
+        .map(|value| scrypto_decode(&value).map_err(|_| DataError::Malformed))
+        .transpose()
+}
+
+/// Whether `badge` is one of `account`'s authorized depositors now.
+///
+/// # Errors
+/// The store's, or a malformed row.
+pub(crate) fn is_depositor_now(
+    store: &View<'_>,
+    account: &NodeId,
+    badge: &ResourceOrNonFungible,
+) -> Result<bool, DataError> {
+    let key = scrypto_encode(badge).map_err(|_| DataError::Malformed)?;
+    Ok(rule_now(store, Rules::AuthorizedDepositors, account, &key)?.is_some())
+}
+
+/// The default deposit rule in an account's own substate (`AccountSubstate`, its one field).
+///
+/// # Errors
+/// [`DataError::Malformed`] for a substate that is not an account's.
+pub(crate) fn default_rule(substate: &[u8]) -> Result<DefaultDepositRule, DataError> {
+    let (rule,) = field(substate).ok_or(DataError::Malformed)?;
+    Ok(rule)
+}
+
+/// `AccountDefaultDepositRule`.
+pub(crate) const fn default_rule_name(rule: DefaultDepositRule) -> &'static str {
+    match rule {
+        DefaultDepositRule::Accept => "Accept",
+        DefaultDepositRule::Reject => "Reject",
+        DefaultDepositRule::AllowExisting => "AllowExisting",
+    }
+}
+
+/// `AccountResourcePreferenceRule`.
+pub(crate) const fn preference_name(preference: ResourcePreference) -> &'static str {
+    match preference {
+        ResourcePreference::Allowed => "Allowed",
+        ResourcePreference::Disallowed => "Disallowed",
+    }
+}
+
 /// `AccountResourcePreferencesResponseItem`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct ResourcePreferenceItem {
@@ -152,10 +228,7 @@ pub(crate) fn preference_item(
         scrypto_decode::<ResourcePreference>(&rule.value).map_err(|_| DataError::Malformed)?;
     Ok(ResourcePreferenceItem {
         resource_address: encode(enc, &resource)?,
-        resource_preference_rule: match preference {
-            ResourcePreference::Allowed => "Allowed",
-            ResourcePreference::Disallowed => "Disallowed",
-        },
+        resource_preference_rule: preference_name(preference),
         last_updated_at_state_version: rule.last_updated,
     })
 }
