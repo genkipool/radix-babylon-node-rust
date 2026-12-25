@@ -11,7 +11,7 @@ use radixd_index_store::Store;
 use std::sync::Arc;
 
 use axum::Router;
-use axum::extract::{DefaultBodyLimit, State};
+use axum::extract::{DefaultBodyLimit, Extension, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
@@ -39,6 +39,7 @@ mod parse;
 mod previews;
 mod reads;
 mod submit;
+mod tx_status;
 
 use crate::http::at_state::current_state;
 use crate::http::entity_routes::{
@@ -48,6 +49,7 @@ use crate::http::errors::{internal, not_synced, trace_id};
 use crate::http::nf_routes::{minted_ids, non_fungible_data, non_fungible_location};
 use crate::http::reads::{Answer, Reading, blocking, ok_page};
 use crate::status::{gateway_status, network_configuration};
+use crate::submissions::Submissions;
 
 pub use crate::http::node::CoreApi;
 
@@ -232,6 +234,7 @@ pub fn waiting_for_index() -> Response {
 
 /// The routes this adapter serves.
 pub fn router(state: Arc<ApiState>) -> Router {
+    let submissions = Arc::<Submissions>::default();
     Router::new()
         .route("/state/entity/page/fungibles", post(fungibles))
         .route("/transaction/construction", post(construction))
@@ -277,7 +280,11 @@ pub fn router(state: Arc<ApiState>) -> Router {
         )
         .route(
             "/transaction/submit",
-            post(submit::submit).layer(submit::layer()),
+            post(submit::submit).layer(submit::layer(Arc::clone(&submissions))),
+        )
+        .route(
+            "/transaction/status",
+            post(tx_status::status).layer(Extension(submissions)),
         )
         .route("/status/gateway-status", post(status))
         .route("/status/network-configuration", post(configuration))

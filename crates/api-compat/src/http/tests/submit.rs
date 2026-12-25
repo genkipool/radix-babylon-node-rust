@@ -6,7 +6,9 @@ use std::time::Duration;
 use radix_common::crypto::Ed25519PrivateKey;
 use radix_common::types::Epoch;
 use radix_transactions::builder::{ManifestBuilder, TransactionBuilder};
-use radix_transactions::model::{TransactionHeaderV1, TransactionPayload as _};
+use radix_transactions::model::{
+    NotarizedTransactionV1, TransactionHeaderV1, TransactionPayload as _,
+};
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
@@ -34,15 +36,24 @@ impl CoreApi for FakeNode {
     }
 }
 
-struct Api {
+pub(super) struct Api {
     app: axum::Router,
-    asked: mpsc::UnboundedReceiver<(String, Value, Duration)>,
+    pub(super) asked: mpsc::UnboundedReceiver<(String, Value, Duration)>,
     _dir: tempfile::TempDir,
 }
 
 impl Api {
     /// On `network` in `epoch`, with a node that gives `answers`.
     fn new(network: NetworkDefinition, epoch: u64, answers: &[Option<(u16, Value)>]) -> Self {
+        Self::at((47, epoch), network, answers)
+    }
+
+    /// The same with the index at `version`.
+    pub(super) fn at(
+        (version, epoch): (u64, u64),
+        network: NetworkDefinition,
+        answers: &[Option<(u16, Value)>],
+    ) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(dir.path(), false).unwrap();
         let roots = LedgerHashes {
@@ -55,7 +66,7 @@ impl Api {
             round: 4,
             proposer_timestamp_ms: ROUND_MS,
         };
-        let end = seed_end(47, 45, &roots, (47, &round)).unwrap();
+        let end = seed_end(version, version - 2, &roots, (version, &round)).unwrap();
         store.commit(&end).unwrap();
         let (tell, asked) = mpsc::unbounded_channel();
         let app = router(Arc::new(ApiState {
@@ -76,9 +87,13 @@ impl Api {
         }
     }
 
-    async fn submit(&self, hex: &str) -> (u16, Value) {
+    pub(super) async fn submit(&self, hex: &str) -> (u16, Value) {
         let body = json!({"notarized_transaction_hex": hex}).to_string();
-        let request = axum::http::Request::post("/transaction/submit")
+        self.post("/transaction/submit", body).await
+    }
+
+    pub(super) async fn post(&self, route: &str, body: String) -> (u16, Value) {
+        let request = axum::http::Request::post(route)
             .body(axum::body::Body::from(body))
             .unwrap();
         let answer = tower::ServiceExt::oneshot(self.app.clone(), request)
@@ -92,12 +107,16 @@ impl Api {
     }
 }
 
-const EPOCH: u64 = 1000;
+pub(super) const EPOCH: u64 = 1000;
 
 /// A transaction Stokenet would take in the epochs from `start` to before `end`.
 fn transaction(start: u64, end: u64) -> String {
+    hex::encode(notarized(start, end).to_raw().unwrap())
+}
+
+pub(super) fn notarized(start: u64, end: u64) -> NotarizedTransactionV1 {
     let key = Ed25519PrivateKey::from_u64(7).unwrap();
-    let transaction = TransactionBuilder::new()
+    TransactionBuilder::new()
         .header(TransactionHeaderV1 {
             network_id: NetworkDefinition::stokenet().id,
             start_epoch_inclusive: Epoch::of(start),
@@ -109,15 +128,14 @@ fn transaction(start: u64, end: u64) -> String {
         })
         .manifest(ManifestBuilder::new().drop_all_proofs().build())
         .notarize(&key)
-        .build();
-    hex::encode(transaction.to_raw().unwrap())
+        .build()
 }
 
-fn accepted() -> Option<(u16, Value)> {
+pub(super) fn accepted() -> Option<(u16, Value)> {
     Some((200, json!({"duplicate": false})))
 }
 
-fn refused(permanent: bool) -> Option<(u16, Value)> {
+pub(super) fn refused(permanent: bool) -> Option<(u16, Value)> {
     let details = json!({
         "type": "Rejected", "error_message": "no fee", "is_fresh": true,
         "is_payload_rejection_permanent": permanent, "is_intent_rejection_permanent": false,

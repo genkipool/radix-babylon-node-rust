@@ -172,3 +172,13 @@ request!(
         );
     }
 );
+
+request!(
+    /// `/transaction/status`.
+    TransactionStatusRequest,
+    &[required("intent_hash", STR)],
+    |r, cx, f| {
+        f.not_null(r, "intent_hash", "IntentHash", "Intent Hash");
+        f.address_only(r, "intent_hash", "IntentHash", cx);
+    }
+);

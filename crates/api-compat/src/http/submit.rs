@@ -12,8 +12,8 @@ use radix_common::crypto::Hash;
 use radix_common::network::NetworkDefinition;
 use radix_common::types::Epoch;
 use radix_transactions::model::{
-    HasNotarizedTransactionHash as _, NotarizedTransactionV1, NotarizedTransactionV2,
-    RawNotarizedTransaction, TransactionPayload as _,
+    HasNotarizedTransactionHash as _, HasTransactionIntentHash as _, NotarizedTransactionV1,
+    NotarizedTransactionV2, RawNotarizedTransaction, TransactionPayload as _,
 };
 use radix_transactions::validation::TransactionValidator;
 use serde_json::json;
@@ -28,8 +28,9 @@ use crate::http::node::on_its_own_thread;
 use crate::http::parse::parse_body;
 use crate::http::reads::{Answer, Reading, ok_page};
 use crate::http::{ApiState, check_lag, previews};
+use crate::node_said::Said;
 use crate::shapes;
-use crate::submissions::{Said, Submissions};
+use crate::submissions::{Submissions, Submitted};
 
 /// The Gateway's `SubmitTransactionNodeRequestTimeoutMilliseconds`.
 const WITHIN: Duration = Duration::from_secs(4);
@@ -41,16 +42,17 @@ static SUBMISSIONS: Semaphore = Semaphore::const_new(AT_ONCE);
 type Layers = ServiceBuilder<Stack<Extension<Arc<Submissions>>, Stack<DefaultBodyLimit, Identity>>>;
 
 /// What the route needs besides the API's state: its body limit and what was submitted.
-pub(super) fn layer() -> Layers {
+pub(super) fn layer(submissions: Arc<Submissions>) -> Layers {
     ServiceBuilder::new()
         .layer(DefaultBodyLimit::max(previews::MAX_BODY))
-        .layer(Extension(Arc::default()))
+        .layer(Extension(submissions))
 }
 
 /// What a notarized transaction says of itself, once it is known to be well made.
 #[derive(Debug)]
 struct Notarized {
     hash: Hash,
+    intent: Hash,
     start: Epoch,
     end: Epoch,
 }
@@ -61,7 +63,7 @@ fn notarized(payload: &[u8], network: &NetworkDefinition) -> Result<Notarized, S
     let raw = RawNotarizedTransaction::from_slice(payload);
     let unread = |_| "Expected notarized transaction".to_owned();
     // The error's `Debug` is what the Gateway's toolkit gives as its text.
-    let (hash, start, end) = match payload.get(2) {
+    let (hash, intent, start, end) = match payload.get(2) {
         Some(3) => {
             let transaction = NotarizedTransactionV1::from_raw(&raw).map_err(unread)?;
             let checked = transaction
@@ -70,6 +72,7 @@ fn notarized(payload: &[u8], network: &NetworkDefinition) -> Result<Notarized, S
             let header = &transaction.signed_intent.intent.header;
             (
                 checked.prepared.notarized_transaction_hash(),
+                checked.prepared.transaction_intent_hash(),
                 header.start_epoch_inclusive,
                 header.end_epoch_exclusive,
             )
@@ -83,6 +86,7 @@ fn notarized(payload: &[u8], network: &NetworkDefinition) -> Result<Notarized, S
             let header = &intent.root_intent_core.header;
             (
                 checked.prepared.notarized_transaction_hash(),
+                checked.prepared.transaction_intent_hash(),
                 header.start_epoch_inclusive,
                 header.end_epoch_exclusive,
             )
@@ -96,6 +100,7 @@ fn notarized(payload: &[u8], network: &NetworkDefinition) -> Result<Notarized, S
     };
     Ok(Notarized {
         hash: hash.0,
+        intent: intent.0,
         start,
         end,
     })
@@ -146,7 +151,9 @@ fn attempt(
             WITHIN,
         )
     });
-    submissions.said(hash, Said::of(answer.as_ref()), asked)
+    let timed_out = (asked.elapsed() >= WITHIN).then_some(WITHIN);
+    let said = Said::of(answer.as_ref(), timed_out);
+    submissions.said(hash, said, asked, epoch)
 }
 
 /// Gives the transaction to the node until it is not to be given to it any more; says on
@@ -193,8 +200,13 @@ pub(super) async fn submit(
     })
     .await
     .map_err(stopped)??;
-    let Notarized { hash, end, .. } = transaction;
-    let new = submissions.add(hash, &payload, end.number(), Instant::now());
+    let hash = transaction.hash;
+    let submitted = Submitted {
+        hash,
+        intent: transaction.intent,
+        end_epoch: transaction.end.number(),
+    };
+    let new = submissions.add(submitted, &payload, Instant::now());
     if new {
         let (first, ended) = oneshot::channel();
         // On its own, so that it goes on when the client leaves.

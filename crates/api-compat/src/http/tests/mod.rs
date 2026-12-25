@@ -33,6 +33,7 @@ mod previews;
 mod reads;
 mod resources;
 mod rules;
+mod status;
 mod submit;
 mod tip;
 mod while_following;

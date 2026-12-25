@@ -81,6 +81,9 @@ Límites: [F1 §5](docs/phases/F1.es.md#5-limitaciones).
     `state/account-locker/page/vaults`, `state/account-lockers/touched-at`
   - `transaction/preview`, `transaction/preview-v2` (se piden al nodo; no se envía nada a la red)
   - `transaction/submit` (se entrega al nodo, y otra vez mientras aún pueda confirmarse)
+  - `transaction/status` (la confirmación se pregunta al nodo, que la guarda por intent; de lo no
+    confirmado solo se conocen las transacciones enviadas por este `radixd` desde que arrancó; en un nodo
+    que poda, un intent más antiguo que lo que conserva sale como `Unknown`)
   - lecturas en versiones anteriores del ledger (`at_ledger_state`).
 - Prototipo de la exportación del historial de F4, a mano (`radix-cli export run|verify`): páginas
   N10a a segmentos Parquet con manifiesto; aún no forma parte de `radixd run`

@@ -27,6 +27,7 @@ pub(crate) mod minted;
 pub(crate) mod model;
 pub(crate) mod newtonsoft;
 pub(crate) mod nf_data;
+pub(crate) mod node_said;
 pub(crate) mod non_fungibles;
 pub(crate) mod package_touches;
 pub(crate) mod paging;
@@ -39,6 +40,7 @@ pub(crate) mod substates;
 pub(crate) mod supply;
 #[cfg(test)]
 mod support_tests;
+pub(crate) mod tx_status;
 pub(crate) mod validation;
 pub(crate) mod vault_details;
 
