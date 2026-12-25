@@ -186,7 +186,7 @@ pub fn decode_nf_data(value: &[u8]) -> Option<Option<&[u8]>> {
 /// A `kv_entry` value: a flags byte (1: holds a value, 2: locked), then the value.
 #[must_use]
 pub fn kv_entry_value(value: Option<&[u8]>, locked: bool) -> Vec<u8> {
-    let flags = u8::from(value.is_some()) | (u8::from(locked) << 1);
+    let flags = u8::from(value.is_some()) + 2 * u8::from(locked);
     [&[flags][..], value.unwrap_or_default()].concat()
 }
 

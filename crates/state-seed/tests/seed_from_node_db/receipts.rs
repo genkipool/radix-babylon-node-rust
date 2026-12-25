@@ -40,12 +40,15 @@ fn a_rewrite_without_change_moves_back_to_the_last_real_change() {
         ..History::default()
     });
     assert_eq!(version, 2);
+    // Through the account's change index: no receipts are read back.
     assert_eq!(
         (
             report.balance_versions_corrected,
-            report.balance_versions_unverifiable
+            report.balance_versions_unverifiable,
+            report.balance_versions_found_by_scan,
+            report.rewrite_scan_versions
         ),
-        (1, 0)
+        (1, 0, 0, 0)
     );
 }
 
@@ -169,6 +172,8 @@ fn a_pruned_creating_receipt_leaves_the_place_unknown_and_counted() {
         ),
         (2, 0, 2)
     );
+    // Nor can what put them in the vault be checked.
+    assert_eq!(report.location_versions_unverifiable, 2);
     assert_eq!(
         store
             .scan_prefix_rev(Table::NfOrder, w.nf_vault.as_bytes(), None, 10)

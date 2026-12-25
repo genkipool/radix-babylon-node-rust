@@ -54,7 +54,15 @@ fn an_earlier_version_reads_non_fungible_counts_from_history_but_not_ids() {
             count(n).to_vec(),
         );
     }
+    // Its fungible vault's balance is kept since then too.
+    let vault = node(EntityType::InternalFungibleVault, 3);
+    rows.put(
+        Table::VaultHistory,
+        versioned_key(vault.as_bytes(), 40),
+        count(1).to_vec(),
+    );
     store.commit(&rows).unwrap();
+    let entity = address.clone();
     let at = move |version: u64, extra: Value| {
         let mut body = json!({"address": address, "at_ledger_state": {"state_version": version}});
         body.as_object_mut()
@@ -96,6 +104,18 @@ fn an_earlier_version_reads_non_fungible_counts_from_history_but_not_ids() {
         assert_eq!(status, 200);
         let (status, _) = post_to(base, route, &at(51, ids));
         assert_eq!(status, 200);
+        // The details route too: only an answer that lists the ids is refused.
+        for (level, ids, expected) in [
+            ("Vault", false, 200),
+            ("Global", true, 200),
+            ("Vault", true, 400),
+        ] {
+            let ask = json!({"addresses": [entity], "aggregation_level": level,
+                             "at_ledger_state": {"state_version": 50},
+                             "opt_ins": {"non_fungible_include_nfids": ids}});
+            let (status, body) = post_to(base, "/state/entity/details", &ask);
+            assert_eq!(status, expected, "{level} {ids}: {body}");
+        }
     });
 }
 

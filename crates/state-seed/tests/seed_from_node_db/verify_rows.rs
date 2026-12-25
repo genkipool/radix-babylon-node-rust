@@ -146,6 +146,26 @@ fn an_id_withdrawn_below_its_location_does_not_date_it() {
 }
 
 #[test]
+fn the_location_scan_ends_once_every_id_is_dated() {
+    // #7 enters the vault at 3: found there, nothing below is read.
+    let create = SubstateChangeAction::Create { new: unit() };
+    let (_dir, store, report) = seed_left(
+        &[id_seven_left_at(4)],
+        nf_vault_id(SubstateKey::Map(id_key(7)), create),
+    );
+    let report = report.unwrap();
+    let (_, key, value) = id_seven_left_at(3);
+    assert_eq!(store.lookup(Table::NfLocation, &key), Ok(Some(value)));
+    assert_eq!(
+        (
+            report.location_versions_corrected,
+            report.location_scan_versions
+        ),
+        (1, 1)
+    );
+}
+
+#[test]
 fn an_id_key_a_receipt_cannot_read_stops_the_location_scan() {
     let create = SubstateChangeAction::Create { new: unit() };
     let (_dir, _, report) = seed_left(

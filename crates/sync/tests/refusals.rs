@@ -166,6 +166,7 @@ fn a_sync_already_at_its_end_asks_nothing_and_tells_where_it_stands() {
     let source = source(&node.url);
     let first = follow_stream(&mut pipeline, &source, 9, |_| {}).unwrap();
     assert_eq!((first.pages, first.last_version), (1, 9));
+    assert_eq!((first.verified, first.written), (9, 9));
     assert_eq!((store.cursor().unwrap(), node.asked()), (Some(9), 1));
     let again = follow_stream(&mut pipeline, &source, 9, |_| {}).unwrap();
     assert_eq!((again.pages, again.last_version), (0, 9));

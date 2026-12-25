@@ -113,7 +113,7 @@ pub(crate) fn definitions(
     let (last, place) = (top, i64::MAX).min(bound);
     let from = match (u64::try_from(last), u32::try_from(place)) {
         (Ok(last), Ok(place)) => locker_vault_key(pair, last, place),
-        (Ok(last), Err(_)) if place > 0 => locker_vault_key(pair, last, u32::MAX),
+        (Ok(last), Err(_)) if place.is_positive() => locker_vault_key(pair, last, u32::MAX),
         (Ok(last @ 1..), Err(_)) => locker_vault_key(pair, last - 1, u32::MAX),
         _ => return Ok(Vec::new()),
     };

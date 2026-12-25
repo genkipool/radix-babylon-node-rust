@@ -31,6 +31,8 @@ fn details_substates_are_seeded_as_stored_at_their_leaf() {
     let package = node(EntityType::GlobalPackage, 14);
     let bp = |n: &str| scrypto_encode(n).unwrap();
     let mut extra = extra;
+    // Its fields are not a blueprint.
+    extra.push((db_key(&package, 64, &[0]), v(9)));
     for (partition, name) in [(65, "B"), (65, "A"), (68, "B")] {
         let k = bp(name);
         extra.push((
@@ -44,6 +46,11 @@ fn details_substates_are_seeded_as_stored_at_their_leaf() {
     let code_sort = [&hash(&code_key).0[..20], &code_key[..]].concat();
     extra.push((db_key(&package, 69, &code_sort), v(8)));
     extra.push((db_key(&package, 70, &code_sort), code_entry(&code)));
+    // Another package's code, whose original the node does not have.
+    let bare = node(EntityType::GlobalPackage, 15);
+    let bare_key = scrypto_encode(&hash([1])).unwrap();
+    let bare_sort = [&hash(&bare_key).0[..20], &bare_key[..]].concat();
+    extra.push((db_key(&bare, 69, &bare_sort), v(8)));
     let (_dir, store, report) = seeded_with(&extra);
     assert_eq!(
         store
@@ -66,7 +73,7 @@ fn details_substates_are_seeded_as_stored_at_their_leaf() {
             report.code_bytes,
             report.codes_missing
         ),
-        (1, 1, 1, 2, 0)
+        (2, 2, 1, 2, 1)
     );
     let at = |p: u8, k: &[u8]| radixd_index_store::substate_key(component.as_bytes(), p, k, 2);
     assert_eq!(

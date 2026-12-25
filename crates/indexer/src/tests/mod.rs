@@ -5,6 +5,7 @@ mod ids;
 mod kv;
 mod malformed_rows;
 mod mints_data;
+mod seeded_at;
 mod supply;
 
 use radixd_ledger_types::test_support::{

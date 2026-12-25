@@ -62,6 +62,7 @@ mod receipts;
 mod receipts_scan;
 mod seed;
 mod supply;
+mod vault_ids;
 mod verify_rows;
 
 use builder::*;
