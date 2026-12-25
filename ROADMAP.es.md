@@ -4,7 +4,7 @@
 
 Para quien quiera saber qué está hecho y qué viene después.
 
-Estado a 2026-12-19. Leyenda: ✅ hecho · 🔄 en curso · ⏳ sin empezar.
+Estado a 2026-12-25. Leyenda: ✅ hecho · 🔄 en curso · ⏳ sin empezar.
 
 ## Fases
 
@@ -22,7 +22,7 @@ Una fase solo se cierra con la QA completa (`scripts/qa/all.sh`) en verde .
 | Fase | Qué entrega | Estado |
 |---|---|---|
 | F0 | Mediciones de partida de nodos reales, grabaciones de respuestas del Gateway, andamiaje | ✅ |
-| F1 | `radixd` como binario único que instala, configura y supervisa un nodo Java más ligero, con la memoria controlada | ✅ código terminado; 🔄 pruebas de resistencia de 7 días |
+| F1 | `radixd` como binario único que instala, configura y supervisa un nodo Java más ligero, con la memoria controlada | ✅ (en `main`) |
 | F2 | Ingesta y el índice: leer y verificar el *stream* del ledger, derivar saldos, bóvedas y NFT, sembrar el índice desde el estado de un nodo | ✅ (etiqueta `f2-closed`) |
 | F3 | API compatible con el Gateway (las apps funcionan cambiando solo la URL), envío de transacciones, modo público con límites por cliente | 🔄 |
 | F4 | Exportación del historial a Parquet con índices, subida automática al almacenamiento que elija cada operador y una API sobre ella | ⏳ |
@@ -58,8 +58,7 @@ Una fase solo se cierra con la QA completa (`scripts/qa/all.sh`) en verde .
   primero, es mucho más rápido. Cifras y método:
   [F1 §4](docs/phases/F1.es.md#4-mediciones-antes-y-después).
 
-Pendiente de F1: confirmar que el límite de memoria de 4,5 GB estaba en vigor durante la prueba
-de 7 días, que acabó el 2026-12-22 sin reinicios y sin que se encontrara una fuga.
+Límites y trabajo pendiente: [F1 §5](docs/phases/F1.es.md#5-limitaciones).
 
 ### F2 (etiqueta `f2-closed`)
 - Lector del *stream* del ledger con verificación de hashes y firmas; comisiones, propinas y saldos

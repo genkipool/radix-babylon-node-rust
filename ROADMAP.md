@@ -4,7 +4,7 @@
 
 For anyone who wants to know what is done and what comes next.
 
-Status as of 2026-12-19. Legend: ✅ done · 🔄 in progress · ⏳ not started.
+Status as of 2026-12-25. Legend: ✅ done · 🔄 in progress · ⏳ not started.
 
 ## Phases
 
@@ -21,7 +21,7 @@ Every phase closes only when the full QA (`scripts/qa/all.sh`) is green.
 | Phase | What it delivers | Status |
 |---|---|---|
 | F0 | Baseline measurements of real nodes, recordings of Gateway answers, project scaffolding | ✅ |
-| F1 | `radixd` as a single binary that installs, configures and supervises a lighter Java node, with memory under control | ✅ code done; 🔄 7-day endurance runs |
+| F1 | `radixd` as a single binary that installs, configures and supervises a lighter Java node, with memory under control | ✅ (on `main`) |
 | F2 | Ingestion and the index: read and verify the ledger stream, derive balances, vaults and NFTs, seed the index from a node's state | ✅ (tag `f2-closed`) |
 | F3 | Gateway-compatible API (existing apps work by changing only the URL), transaction submission, public mode with per-client limits | 🔄 |
 | F4 | Export of the ledger history to Parquet with indexes, automatic upload to the operator's chosen storage, and an API over it | ⏳ |
@@ -56,8 +56,7 @@ Every phase closes only when the full QA (`scripts/qa/all.sh`) is green.
 - The Java node's memory falls by about two thirds with a lighter profile; start-up after the
   first start is much faster. Figures and method: [F1 §4](docs/phases/F1.md#4-measurements-before-and-after).
 
-Still open in F1: confirming that the 4.5 GB memory limit was in force during the 7-day run,
-which ended on 2026-12-22 with no restart and no leak found.
+Limits and open work: [F1 §5](docs/phases/F1.md#5-limitations).
 
 ### F2 (tag `f2-closed`)
 - Ledger stream reader with verification of hashes and signatures; fees, tips, fungible and
