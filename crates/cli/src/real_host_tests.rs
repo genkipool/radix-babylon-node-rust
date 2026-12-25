@@ -140,7 +140,9 @@ fn a_folder_is_open_to_its_owner_and_to_a_user_nobody_knows() {
     let mine = std::fs::canonicalize(dir.path()).unwrap();
     let mine = mine.to_str().unwrap();
     let me = RealHost.command("id", &["-un"]).unwrap();
-    assert_eq!(RealHost.open_folder(me.trim(), mine).as_deref(), Some(mine));
+    // The first one of its owner's: the folder itself, or one above when that is its home.
+    let open = RealHost.open_folder(me.trim(), mine);
+    assert!(open.is_some_and(|o| mine.starts_with(&o)));
     let nobody = RealHost.open_folder("no-such-user-here", "/proc");
     assert_eq!(nobody.as_deref(), Some("/proc"));
 }
