@@ -14,8 +14,7 @@ administración.
 primeras rutas compatibles con el Gateway) está cerrada en la rama
 [`f2`](../../tree/f2); ya sirve las rutas de estado del Gateway desde su propio índice junto a un
 nodo completo de mainnet. F3 (el resto de la API compatible con el Gateway) está en curso en la rama
-[`f3`](../../tree/f3). Cada fase tiene su propia rama ([docs/BRANCHES.es.md](docs/BRANCHES.es.md));
-la [hoja de ruta](ROADMAP.es.md) detalla las rutas, las mediciones y lo que falta.
+[`f3`](../../tree/f3). La [hoja de ruta](ROADMAP.es.md) detalla las rutas, las mediciones y lo que falta.
 
 ## Qué da F1
 
@@ -88,13 +87,6 @@ Cualquier clave se puede sobrescribir con `RADIXD_<SECCIÓN>__<CLAVE>`, por ejem
 `RADIXD_IROH__SERVE=public`; `config check` muestra de dónde procede cada valor. Las combinaciones
 contrarias al propósito de un nodo (por ejemplo, un validador sirviendo a terceros) producen un
 aviso, pero nunca se rechazan.
-
-## Desarrollo
-
-```sh
-git config core.hooksPath .githooks   # pre-commit: secretos, datos personales, ficheros rastreados, formato
-                                      # commit-msg: nada de trabajo en una fase cerrada (docs/BRANCHES.es.md)
-```
 
 ## Licencia
 

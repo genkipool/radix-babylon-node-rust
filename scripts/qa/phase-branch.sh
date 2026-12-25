@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Each phase has its own branch (docs/BRANCHES.md). Once phase N is closed (annotated tag
+# Each phase has its own branch. Once phase N is closed (annotated tag
 # fN-closed), branch fN takes no more work: it goes to f(N+1). A deliberate fix to a closed phase
 # is allowed only with a "Phase-fix: <reason>" trailer in the commit message.
 #
@@ -20,7 +20,7 @@ branch_name() {
 refuse() {
   local n=$1
   echo "Phase F$n is closed (tag f$n-closed): commit on branch f$((n + 1)) instead." >&2
-  echo "For a deliberate fix to F$n, add a trailer: Phase-fix: <reason>  (docs/BRANCHES.md)" >&2
+  echo "For a deliberate fix to F$n, add a trailer: Phase-fix: <reason>" >&2
   exit 1
 }
 
