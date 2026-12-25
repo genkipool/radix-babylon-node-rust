@@ -226,3 +226,21 @@ fn a_node_entry_key_and_a_versioned_key_come_apart_where_they_were_joined() {
     assert_eq!(decode_version_key(&[0; 7]), None);
     assert_eq!(decode_version_key(&[0; 9]), None);
 }
+
+#[test]
+fn balances_and_id_data_match_their_hand_written_bytes_and_decode_back() {
+    let balance = vault_balance_value([7; 24], 0x0102);
+    assert_eq!(balance, [&[7; 24][..], &[0, 0, 0, 0, 0, 0, 1, 2]].concat());
+    assert_eq!(decode_vault_balance(&balance), Some(([7; 24], 0x0102)));
+    assert_eq!(decode_vault_balance(&balance[..31]), None);
+    assert_eq!(decode_vault_balance(&[&balance[..], &[0]].concat()), None);
+
+    assert_eq!(nf_data_value(Some(&[9, 8])), [1, 9, 8]);
+    assert_eq!(nf_data_value(None), [0]);
+    assert_eq!(decode_nf_data(&[1, 9, 8]), Some(Some(&[9, 8][..])));
+    assert_eq!(decode_nf_data(&[1]), Some(Some(&[][..])));
+    assert_eq!(decode_nf_data(&[0]), Some(None));
+    for malformed in [&[][..], &[0, 9], &[2, 9]] {
+        assert_eq!(decode_nf_data(malformed), None);
+    }
+}
