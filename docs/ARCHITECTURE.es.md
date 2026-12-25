@@ -171,7 +171,7 @@ Cada elección que da forma a esta página, con las alternativas descartadas y l
 
 ## Qué cambia en las fases siguientes
 
-- F3–F7 (Bloque A): más rutas del Gateway, historial en Parquet, extremos iroh y abrir las APIs a
+- F3–F7 (Bloque A): más rutas del Gateway, historial en Parquet, conexiones iroh y abrir las APIs a
   otros con límites por cliente. Ver la [hoja de ruta](../ROADMAP.es.md).
 - F8–F13 (Bloque B): el nodo Java se sustituye, pieza a pieza, por Rust dentro del mismo proceso
   `radixd`. La línea de órdenes, la configuración y los datos no cambian. F14 añade iroh/QUIC

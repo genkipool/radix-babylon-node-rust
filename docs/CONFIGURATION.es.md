@@ -85,7 +85,7 @@ tampoco tiene efecto aún: la API sigue en loopback diga lo que diga.
 
 | Clave | Qué hará | Por defecto |
 |---|---|---|
-| `iroh.serve` | A quién responde el punto iroh: `off`, `private` o `public`. | `private` |
+| `iroh.serve` | A quién atiende la conexión iroh: `off`, `private` o `public`. | `private` |
 | `iroh.relay.enabled` | Ejecuta el relé iroh propio del operador. | `false` |
 | `archive.enabled` | Guarda, exporta y sirve el historial completo. | `false` |
 | `archive.destinations` | Adónde van el historial y los snapshots: `local`, `archive.org`, `huggingface`, `s3`. | `[]` |

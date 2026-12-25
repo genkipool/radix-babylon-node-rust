@@ -69,7 +69,7 @@ Limits: [F1 §5](docs/phases/F1.md#5-limitations).
 ### F3 (in progress)
 - Gateway-compatible API on loopback, identical to the Gateway on the recorded answers; live, every
   remaining difference has a named cause, see
-  [F2 §6](docs/phases/F2.md#6-gateway-compatible-routes-completed-in-f3).
+  [F2 §6](docs/phases/F2.md#6-gateway-compatible-routes-to-be-completed-in-f3).
   Routes served today:
   - `status/gateway-status`, `status/network-configuration`, `transaction/construction`
   - `state/entity/details` (accounts, identities, components, pools, validators, account lockers

@@ -31,7 +31,7 @@ cerrada. El corpus de pruebas (`testdata`) solo puede ser una dependencia de pru
 - El código que decide se prueba con valores simples, rápido y sin nodo; los mismos crates se
   pueden llamar desde el nodo Rust del Bloque B.
 - Un crate nuevo tiene que colocarse antes en una capa, lo que deja claro para qué sirve.
-- Mover código entre capas es un cambio visible en `architecture.txt`, revisado como código.
+- Mover código entre capas es un cambio visible en `architecture.txt`.
 - `stream` (F3) contiene solo `ledger-source`, bajo `parts`: la exportación del historial, que es
   una pieza de `parts`, lee el ledger a través de él, con las mismas comprobaciones de página que
   el seguidor en vez de una copia.

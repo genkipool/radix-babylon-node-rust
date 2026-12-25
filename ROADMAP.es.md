@@ -71,7 +71,7 @@ Límites: [F1 §5](docs/phases/F1.es.md#5-limitaciones).
 ### F3 (en curso)
 - API compatible con el Gateway en loopback, idéntica a él en las respuestas grabadas; en vivo, cada
   diferencia que queda tiene una causa con nombre, ver
-  [F2 §6](docs/phases/F2.es.md#6-rutas-compatibles-con-el-gateway-que-se-completan-en-f3). Rutas que sirve hoy:
+  [F2 §6](docs/phases/F2.es.md#6-rutas-compatibles-con-el-gateway-que-se-completarán-en-f3). Rutas que sirve hoy:
   - `status/gateway-status`, `status/network-configuration`, `transaction/construction`
   - `state/entity/details` (cuentas, identidades, componentes, pools, validadores, account lockers
     y recursos), `state/entity/page/{fungibles,fungible-vaults,non-fungibles,non-fungible-vaults,non-fungible-vault/ids,metadata}`
