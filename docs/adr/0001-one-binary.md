@@ -37,6 +37,6 @@ through systemctl, outside the audit log.
 
 ## How it is checked
 
-Gate **Architecture**: `cli` is the only crate of the `app` layer. The socket's mode 0600 is
+`cli` is the only crate of the `app` layer. The socket's mode 0600 is
 tested in `crates/cli/tests/run/service.rs`; which caller may ask for what, and the audit log,
 in `crates/cli/src/admin_actions_tests.rs`.

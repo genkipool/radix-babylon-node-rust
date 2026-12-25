@@ -21,8 +21,8 @@ test dependency.
 
 ## Rejected
 
-- **A rule written only in a document**: it is broken the first time nobody looks; here a gate
-  fails the QA.
+- **A rule written only in a document**: it is broken the first time nobody looks; here a script
+  checks it.
 - **One crate per directory with no order**: cycles are refused by Cargo only once they exist,
   and nothing stops a pure crate from starting to read files.
 
@@ -39,5 +39,4 @@ test dependency.
 
 ## How it is checked
 
-Gate **Architecture** (`scripts/qa/architecture.py`) reads the real dependency graph from
-`cargo metadata`. Its self-test feeds it graphs that break each rule, and must see each one fail.
+`scripts/qa/architecture.py` reads the real dependency graph from `cargo metadata`.

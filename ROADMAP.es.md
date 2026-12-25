@@ -21,7 +21,7 @@ y 100 % Rust) seguirán disponibles.
 |---|---|---|
 | F0 | Mediciones de partida de nodos reales, grabaciones de respuestas del Gateway, andamiaje | ✅ |
 | F1 | `radixd` como binario único que instala, configura y supervisa un nodo Java más ligero, con la memoria controlada | ✅ |
-| F2 | Ingesta y el índice: leer y verificar el *stream* del ledger, derivar saldos, bóvedas y NFT, sembrar el índice desde el estado de un nodo | ✅ (etiqueta `f2-closed`) |
+| F2 | Ingesta y el índice: leer y verificar el *stream* del ledger, derivar saldos, bóvedas y NFT, sembrar el índice desde el estado de un nodo | ✅ |
 | F3 | API compatible con el Gateway (las apps funcionan cambiando solo la URL), envío de transacciones, modo público con límites por cliente | 🔄 |
 | F4 | Exportación del historial a Parquet con índices, subida automática al almacenamiento que elija cada operador y una API sobre ella | ⏳ |
 | F5 | iroh: acceso sin certificados ni puertos abiertos, distribución P2P de segmentos del historial, relés propios, aprobación de las acciones peligrosas del nodo en la Radix Wallet del operador | ⏳ |
@@ -51,14 +51,14 @@ y 100 % Rust) seguirán disponibles.
 ### F1
 - Binario único `radixd` que instala, configura, vigila y actualiza el nodo Java, con snapshots,
   una unidad systemd endurecida, un socket de administración, un servidor MCP y mensajes en
-  español e inglés. Los comandos los lista `radix-cli help`.
+  español e inglés. Las órdenes las lista `radix-cli help`.
 - La memoria del nodo Java baja unos dos tercios con un perfil más ligero; el arranque, después del
   primero, es mucho más rápido. Cifras y método:
   [F1 §4](docs/phases/F1.es.md#4-mediciones-antes-y-después).
 
-Límites y trabajo pendiente: [F1 §5](docs/phases/F1.es.md#5-limitaciones).
+Límites: [F1 §5](docs/phases/F1.es.md#5-limitaciones).
 
-### F2 (etiqueta `f2-closed`)
+### F2
 - Lector del *stream* del ledger con verificación de hashes y firmas; comisiones, propinas y saldos
   fungibles y no fungibles idénticos a los del nodo desde la génesis.
 - Almacén del índice, indexador y *pipeline* de sincronización; un índice vacío se siembra desde la
@@ -71,7 +71,7 @@ Límites y trabajo pendiente: [F1 §5](docs/phases/F1.es.md#5-limitaciones).
 ### F3 (en curso)
 - API compatible con el Gateway en loopback, idéntica a él en las respuestas grabadas; en vivo, cada
   diferencia que queda tiene una causa con nombre, ver
-  [F2 §6](docs/phases/F2.es.md#6-trabajo-de-f3-adelantado-en-esta-rama). Rutas que sirve hoy:
+  [F2 §6](docs/phases/F2.es.md#6-rutas-compatibles-con-el-gateway-que-se-completan-en-f3). Rutas que sirve hoy:
   - `status/gateway-status`, `status/network-configuration`, `transaction/construction`
   - `state/entity/details` (cuentas, identidades, componentes, pools, validadores, account lockers
     y recursos), `state/entity/page/{fungibles,fungible-vaults,non-fungibles,non-fungible-vaults,non-fungible-vault/ids,metadata}`

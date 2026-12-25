@@ -21,8 +21,8 @@ cerrada. El corpus de pruebas (`testdata`) solo puede ser una dependencia de pru
 
 ## Descartado
 
-- **Una regla escrita solo en un documento**: se rompe la primera vez que nadie mira; aquí una
-  puerta hace fallar la QA.
+- **Una regla escrita solo en un documento**: se rompe la primera vez que nadie mira; aquí lo
+  comprueba un script.
 - **Un crate por directorio sin orden**: Cargo rechaza los ciclos solo cuando ya existen, y
   nada impide que un crate puro empiece a leer ficheros.
 
@@ -41,6 +41,4 @@ cerrada. El corpus de pruebas (`testdata`) solo puede ser una dependencia de pru
 
 ## Cómo se comprueba
 
-La puerta **Architecture** (`scripts/qa/architecture.py`) lee el grafo real de dependencias con
-`cargo metadata`. Su autoprueba le da grafos que rompen cada regla y tiene que ver fallar cada
-uno.
+`scripts/qa/architecture.py` lee el grafo real de dependencias con `cargo metadata`.

@@ -24,7 +24,7 @@ datos.
 - **Reescribir antes el nodo entero**: nada útil hasta el final, y un código de consenso que
   nunca ha corrido en mainnet.
 - **Mantener el Gateway y solo añadir herramientas alrededor**: deja la base PostgreSQL y el
-  segundo servicio que el proyecto existe para quitar.
+  segundo servicio que el proyecto viene a eliminar.
 - **Dos servicios de systemd independientes**: radixd no podría decidir cuándo arranca y para
   el nodo, y el operador tendría que mantener dos unidades a la par.
 

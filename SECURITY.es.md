@@ -6,7 +6,7 @@ Para quien encuentre una vulnerabilidad.
 
 Informa de una vulnerabilidad en privado mediante "Report a vulnerability" de GitHub en este
 repositorio, nunca en una issue pública. Incluye la versión (`radixd --version`), qué envía el
-atacante y qué ocurre. Recibirás respuesta en 7 días.
+atacante y qué ocurre. Recibirás respuesta en un plazo máximo de 7 días.
 
 ## Alcance
 

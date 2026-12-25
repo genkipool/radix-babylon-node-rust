@@ -41,6 +41,6 @@ systemctl, fuera del registro de auditoría.
 
 ## Cómo se comprueba
 
-Puerta **Architecture**: `cli` es el único crate de la capa `app`. El modo 0600 del socket se
+`cli` es el único crate de la capa `app`. El modo 0600 del socket se
 prueba en `crates/cli/tests/run/service.rs`; quién puede pedir qué, y el registro de auditoría,
 en `crates/cli/src/admin_actions_tests.rs`.

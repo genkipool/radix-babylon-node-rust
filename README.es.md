@@ -24,7 +24,7 @@ administración.
 |---|---|
 | Instalación | `radix-cli init` crea un nodo desde cero; `import` lee uno que ya gestiona `babylon-nodecli` |
 | Operación | `status`, `doctor`, `node restart\|stop\|start`, `config get\|set`, `api`, `storage status` (mensajes en español con `LANG=es_ES.UTF-8`) |
-| Actualización | `update check\|apply`, con vuelta atrás automática a la versión anterior si el nodo no arranca sano |
+| Actualización | `update check\|apply`, con vuelta atrás automática a la versión anterior si el nodo no arranca correctamente |
 | Snapshots | `ledger snapshot create\|verify\|fetch` con manifiesto y sumas de comprobación |
 | Agentes | `radix-cli mcp`: 11 herramientas; las lecturas son libres, las acciones quedan auditadas y se rechazan para ajustes peligrosos |
 | Índice y API | El ledger del nodo, verificado e indexado por `radixd`; rutas de lectura del Gateway en `127.0.0.1:5208` ([lista](ROADMAP.es.md#f3-en-curso)) |
@@ -43,12 +43,8 @@ Para informar de vulnerabilidades, consulta [`SECURITY.es.md`](SECURITY.es.md).
 ```sh
 cargo build --release          # target/release/radixd
 ln -s radixd target/release/radix-cli
-QA_GROUP=lint ./scripts/qa/all.sh   # puertas rápidas; también tests, coverage; informe en target/qa/report.json
+cargo test --workspace
 ```
-
-La QA completa (`./scripts/qa/all.sh`) ejecuta además el grupo `local`, que necesita un conjunto
-de datos de nodos reales que no es público (`RADIXD_REAL_DATA`, `RADIXD_RECORDINGS`); la ejecutan
-los mantenedores.
 
 La versión de la toolchain está fijada en `rust-toolchain.toml`.
 

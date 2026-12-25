@@ -24,7 +24,7 @@ MCP server.
 | snapshot archive | whoever published it | sha256 checked before use; listed before unpacking and refused if any entry is outside `state_manager/` (absolute paths, `..`); unpacked with `--no-same-owner`; never carries peers, the safety store, keys or settings; the previous database is kept and restored if the node does not come back healthy | fuzz, unit, VM test |
 | keystore password | the operator at each start | never stored or logged; passed to the node by environment or, with the fork, by file path: [details](#keystore-password) | unit, integration |
 | the service itself (`radix-cli systemd unit`, `init`) | a compromised node or radixd process | unprivileged user, no capabilities, read-only system: [details](#systemd-unit) | unit (`systemd_cmd_tests.rs`, `RemoveIPC` in `init_cmd_tests.rs` and `init_shared_tests.rs`), run on a lab node |
-| files root edits and downloads root unpacks (`api set`, `config set`, `update`, `snapshot fetch`) | a compromised node, whose user may write beside them | no link of another user's followed; a release always in a folder of root's; a snapshot in one too, or downloaded and unpacked by the node's user: [details](#files-root-edits) | unit (`whole_file_tests.rs`, `safe_folder_tests.rs`, `init_cmd_tests.rs`, `doctor_env_tests.rs`, `node_user_tests.rs`) |
+| files root edits and downloads root unpacks (`api set`, `config set`, `update`, `snapshot fetch`) | a compromised node, whose user may write beside them | links made by another user are not followed; a release always in a folder of root's; a snapshot in one too, or downloaded and unpacked by the node's user: [details](#files-root-edits) | unit (`whole_file_tests.rs`, `safe_folder_tests.rs`, `init_cmd_tests.rs`, `doctor_env_tests.rs`, `node_user_tests.rs`) |
 | node `.config` and environment file | the operator | read for paths and ports only; `import` reads the unit babylon-nodecli wrote without executing it | unit |
 | Core API stream route (N10a, fork) | clients of the Core API (loopback by default) | page size 1–1,000 and a byte cap; pruned history answers 410 with the first stored version | handler tests in the fork (`stream_ledger_transactions_tests.rs`: page size 1–1,000, byte cap, 410 below the prune floor); pages compared with the official stream on mainnet |
 | ledger database (fork) | the node | write-ahead log kept where the official build replays it, so either build can open the other's database without losing writes; radixd also moves logs an earlier fork build left in `state_manager/wal` back before each start and snapshot | RocksDB interoperability tests (fork), integration (`tests/wal_layout.rs`) |
@@ -122,7 +122,7 @@ F2 adds radixd's own index of the ledger and a Gateway-compatible HTTP API serve
 
 | Input | Who controls it | Handling | Tests |
 |---|---|---|---|
-| Gateway-compatible API (`[index] api_bind`) | local processes, and web pages through the browser | loopback only, read-only, bounded connections and timers: [details](#gateway-compatible-api) | routes compared with the mainnet Gateway (recorded answers, in the `local` group of the whole QA that closes each phase), body-reader mutation fuzz (`api-compat/src/newtonsoft/fuzz_tests.rs`), slow-head, local-connection and shutdown tests (`api-compat/src/serve_tests.rs`, `guard_tests.rs`) |
+| Gateway-compatible API (`[index] api_bind`) | local processes, and web pages through the browser | loopback only, read-only, bounded connections and timers: [details](#gateway-compatible-api) | routes compared with the mainnet Gateway (recorded answers), body-reader mutation fuzz (`api-compat/src/newtonsoft/fuzz_tests.rs`), slow-head, local-connection and shutdown tests (`api-compat/src/serve_tests.rs`, `guard_tests.rs`) |
 | web pages in the operator's browser | any site the operator visits | can send but not read; `Host` checked against DNS rebinding: [details](#web-pages-in-the-operators-browser) | unit (`admin-core/src/host_tests.rs`), HTTP end to end (`cli/src/index_service_tests.rs`), config (`index.api_hosts` refused unless host names) |
 | N10a stream pages (follow) | the node's Core API, or whatever answers at its address | each page checked before use: starts where asked, no gaps, under the announced top, next page exactly when one is left, size cap; a page from an older node build (hex) is named as such; the SBOR is decoded and checked against the signed proofs; a refused page is reported (once an hour while it repeats) and nothing of it is kept | unit (`ledger-source`), receipt fuzz (`ingest/src/fuzz_tests.rs`), real mainnet pages |
 | node database, read by the seed | the node | opened as a read-only RocksDB secondary, its scratch files in a directory of radixd's that is deleted after the seed; the seed runs in a child process (`radixd index-seed`) that dies with `radixd run` (parent-death signal, and it checks its parent's pid before starting), so its memory goes back to the system when it ends | integration with the mainnet corpus (`real-data-tests.sh`), child-process tests |
@@ -164,11 +164,11 @@ F3 adds a prototype of the F4 history export, run by hand.
 
 ## Fuzzing
 
-The attacker-controlled parsers are fuzzed by deterministic mutation tests, in every QA pass and on
-the pinned stable toolchain. Valid inputs are mutated byte by byte: inserted JSON structure, path
+The attacker-controlled parsers are fuzzed by deterministic mutation tests, on every test run and
+on the pinned stable toolchain. Valid inputs are mutated byte by byte: inserted JSON structure, path
 steps, odd numbers, non-ASCII. Each parser gets 20,000 cases by default. Each case checks that
 nothing panics and that whatever is accepted keeps its promise. `RADIXD_FUZZ_CASES` raises the
-number when you run `cargo test` directly; `scripts/qa/all.sh` clears it.
+number of cases.
 
 They share one seeded generator (`radixd_testdata::fuzz`), so a failing input comes back
 on the next run. Covered in F1: `radixd.toml` and its overrides, the MCP JSON-RPC handler, the admin request
@@ -177,8 +177,8 @@ N10a pages (`ledger-source`), the receipts and the substates and events inside t
 the request bodies of the Gateway-compatible API (`api-compat`, 1,000,000 cases checked in 33 s). F3
 adds the `export` manifest and segments (`history-export`); its pages go through `ledger-source`.
 
-Coverage-guided `cargo-fuzz` (libFuzzer) needs a nightly toolchain and is not hermetic, so it is
-not a gate of every QA pass. It runs beside the mutation tests for the parsers of larger, binary
+Coverage-guided `cargo-fuzz` (libFuzzer) needs a nightly toolchain and is not hermetic, so it runs
+apart. It complements the mutation tests for the parsers of larger, binary
 input, where deterministic mutation reaches less of the input space. `fuzz/` holds three libFuzzer
 targets, run monthly in CI and by hand with
 `scripts/qa/fuzz.sh`:
@@ -199,8 +199,6 @@ zstd corpus) and its balance arithmetic under Kani.
 ## Rules that hold from now on
 
 - Secrets never in `radixd.toml`, logs, metrics or `status`.
-- `unsafe` forbidden workspace-wide; any exception budgeted with a `SAFETY:` note.
-- Every reader of attacker-controlled bytes gets a fuzz target before it ships.
 - Node operations and every MCP action are decided by the service and audited before they run;
   commands that edit files act with the permissions of the user who runs them;
   `systemd start|stop|restart` (root) and `update apply` restart through systemctl, outside the
