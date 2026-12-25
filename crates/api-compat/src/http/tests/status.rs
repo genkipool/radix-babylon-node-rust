@@ -112,6 +112,7 @@ async fn a_hash_that_is_not_of_an_intent_is_refused_or_unknown_as_by_the_gateway
         "notarizedtransaction_rdx1dfwz5jt3zqzm8rwzztv3gk4ygm4en04c7hwfveeys74vnw4qrl7qsm8gd8",
         "subtxid_rdx1qurswpc8qurswpc8qurswpc8qurswpc8qurswpc8qurswpc8qursf55szu",
         "txid_rdx1qurswpc8qurswpc8qurswpc8qurswpc8qurswpc8qurswpc8qu5q9gll",
+        "TXID_RDX1ES8WLQJ7HWYLA08DW353PE42V46HG6WFS0RSUN9USPTCN9P6A08QAC0WVR",
     ] {
         assert_eq!(status(&api, other).await, (200, unknown()), "{other}");
     }

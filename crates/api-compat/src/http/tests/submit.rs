@@ -36,6 +36,9 @@ impl CoreApi for FakeNode {
     }
 }
 
+/// A row of the index.
+pub(super) type TableRow = (Table, Vec<u8>, Vec<u8>);
+
 pub(super) struct Api {
     app: axum::Router,
     pub(super) asked: mpsc::UnboundedReceiver<(String, Value, Duration)>,
@@ -50,6 +53,16 @@ impl Api {
 
     /// The same with the index at `version`.
     pub(super) fn at(
+        ledger: (u64, u64),
+        network: NetworkDefinition,
+        answers: &[Option<(u16, Value)>],
+    ) -> Self {
+        Self::over(&[], ledger, network, answers)
+    }
+
+    /// The same with `rows` in the index.
+    pub(super) fn over(
+        rows: &[TableRow],
         (version, epoch): (u64, u64),
         network: NetworkDefinition,
         answers: &[Option<(u16, Value)>],
@@ -66,7 +79,10 @@ impl Api {
             round: 4,
             proposer_timestamp_ms: ROUND_MS,
         };
-        let end = seed_end(version, version - 2, &roots, (version, &round)).unwrap();
+        let mut end = seed_end(version, version - 2, &roots, (version, &round)).unwrap();
+        for (table, key, value) in rows {
+            end.put(*table, key.clone(), value.clone());
+        }
         store.commit(&end).unwrap();
         let (tell, asked) = mpsc::unbounded_channel();
         let app = router(Arc::new(ApiState {

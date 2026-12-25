@@ -2,8 +2,12 @@
 
 use axum::response::Response;
 use radix_common::address::{AddressBech32Decoder, AddressBech32Encoder};
+use radix_common::crypto::Hash;
 use radix_common::network::NetworkDefinition;
 use radix_common::types::{EntityType, NodeId};
+use radix_transactions::prelude::{
+    TransactionHashBech32Decoder, TransactionHashBech32Encoder, TransactionIntentHash,
+};
 use radixd_index_store::Rows;
 use serde_json::Value;
 
@@ -87,6 +91,18 @@ pub(super) fn decode_address(address: &str, network: &NetworkDefinition) -> Opti
         .encode(node.as_bytes())
         .ok()?;
     (canonical == address).then_some(node)
+}
+
+/// The intent a request's `intent_hash` names. The Gateway finds it by its hash's exact text too:
+/// another address of the network, or the hash in upper case, names none.
+pub(super) fn decode_intent(asked: &str, network: &NetworkDefinition) -> Option<Hash> {
+    let intent: TransactionIntentHash = TransactionHashBech32Decoder::new(network)
+        .validate_and_decode(asked)
+        .ok()?;
+    let canonical = TransactionHashBech32Encoder::new(network)
+        .encode(&intent)
+        .ok()?;
+    (canonical == asked).then_some(intent.0)
 }
 
 /// `at_ledger_state` as the request validation (see [`shapes`]) let it through: absent or null

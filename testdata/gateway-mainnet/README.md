@@ -41,3 +41,9 @@ a crate (`scripts/qa/anti-stubs.sh`).
 - `proposer-timestamps.txt.zst`: every distinct `proposer_round_timestamp` in the answers
   recorded from the Gateway on 5–7 December 2026 (1 206, with 0 to 3 digits of fraction), as
   it wrote them.
+- `committed-details.json.zst`: eight `/transaction/committed-details` answers (every opt-in the
+  request says; 5 and 25 December 2026), with what a mainnet node said of each transaction
+  (`/core/transaction/status`, `/core/stream/transactions`; of the eight transactions before it,
+  only the round updates) and the index rows about the entities they touched.
+- `manifest-classes.jsonl.zst`: 124 transactions of every manifest class and age
+  (`raw_hex`, `manifest_classes`) from `/stream/transactions` (2026-12-25).

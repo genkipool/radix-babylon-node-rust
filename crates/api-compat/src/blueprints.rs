@@ -90,6 +90,27 @@ fn entry_at<T: ScryptoDecode>(
     Ok(Some((value, locked)))
 }
 
+/// The definitions of the package's blueprints at `at`, with their names.
+///
+/// # Errors
+/// The store's, or a malformed row or substate.
+pub(crate) fn definitions(
+    store: &View<'_>,
+    package: &NodeId,
+    at: u64,
+) -> Result<Vec<(String, BlueprintDefinition)>, DataError> {
+    let mut out = Vec::new();
+    for key in blueprint_order(store, package, at)? {
+        let name: BlueprintVersionKey = scrypto_decode(&key).map_err(|_| DataError::Malformed)?;
+        if let Some((definition, _)) =
+            entry_at(store, package, BLUEPRINT_DEFINITIONS_PARTITION, &key, at)?
+        {
+            out.push((name.blueprint, definition));
+        }
+    }
+    Ok(out)
+}
+
 /// One blueprint's item at `at`; `None` when its definition is not there then.
 ///
 /// # Errors

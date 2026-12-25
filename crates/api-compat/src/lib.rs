@@ -21,6 +21,7 @@ pub(crate) mod kv;
 pub mod ledger;
 pub(crate) mod location;
 pub(crate) mod lockers;
+pub(crate) mod manifest_classes;
 pub(crate) mod metadata;
 pub(crate) mod metadata_value;
 pub(crate) mod minted;
@@ -40,6 +41,7 @@ pub(crate) mod substates;
 pub(crate) mod supply;
 #[cfg(test)]
 mod support_tests;
+pub(crate) mod tx_details;
 pub(crate) mod tx_status;
 pub(crate) mod validation;
 pub(crate) mod vault_details;

@@ -136,6 +136,17 @@ pub(super) fn entity_not_found(address: &str) -> Response {
     )
 }
 
+/// The Gateway's `TransactionNotFoundException`.
+pub(super) fn transaction_not_found(intent_hash: &str) -> Response {
+    let body = serde_json::json!({
+        "message": "Transaction not found",
+        "code": 404,
+        "details": {"type": "TransactionNotFoundError", "intent_hash": intent_hash},
+        "trace_id": trace_id(),
+    });
+    (StatusCode::NOT_FOUND, axum::Json(body)).into_response()
+}
+
 fn entity_refusal(
     status: StatusCode,
     message: &'static str,

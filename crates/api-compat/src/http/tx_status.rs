@@ -8,17 +8,14 @@ use axum::body::Bytes;
 use axum::extract::{Extension, State};
 use axum::response::Response;
 use radix_common::crypto::Hash;
-use radix_transactions::prelude::{
-    NotarizedTransactionHash, TransactionHashBech32Decoder, TransactionHashBech32Encoder,
-    TransactionIntentHash,
-};
+use radix_transactions::prelude::{NotarizedTransactionHash, TransactionHashBech32Encoder};
 use serde_json::{Value, json};
 use tokio::sync::Semaphore;
 
 use crate::http::at_state::current_state;
 use crate::http::errors::internal;
 use crate::http::node::{CoreApi, on_its_own_thread};
-use crate::http::parse::parse_body;
+use crate::http::parse::{decode_intent, parse_body};
 use crate::http::reads::{Answer, Reading, ok_page};
 use crate::http::{ApiState, check_lag};
 use crate::shapes;
@@ -57,7 +54,8 @@ fn committed_in(answer: &(u16, Vec<u8>)) -> Result<Option<Committed>, ()> {
     }))
 }
 
-async fn committed(api: &ApiState, intent: Hash) -> Result<Option<Committed>, Response> {
+/// Where the node has `intent` committed, and as what.
+pub(super) async fn committed(api: &ApiState, intent: Hash) -> Result<Option<Committed>, Response> {
     let silent = || internal("the node did not answer about the transaction");
     let node: Arc<dyn CoreApi> = api.node.clone().ok_or_else(silent)?;
     let request = json!({
@@ -88,18 +86,15 @@ pub(super) async fn status(
     .await
     .map_err(|_| internal("the read stopped"))??;
     let asked = request["intent_hash"].as_str().unwrap_or_default();
-    let decoder = TransactionHashBech32Decoder::new(&api.network);
-    // Any other address of the network passes the request's rules; no intent has it.
-    let intent = decoder.validate_and_decode::<TransactionIntentHash>(asked);
-    let (committed, submitted) = match intent {
-        Ok(intent) => (
+    let (committed, submitted) = match decode_intent(asked, &api.network) {
+        Some(intent) => (
             // The node may be ahead of the index: what it committed later is not yet so here.
-            committed(&api, intent.0)
+            committed(&api, intent)
                 .await?
                 .filter(|c| c.version <= state.state_version),
-            submissions.of_intent(&intent.0),
+            submissions.of_intent(&intent),
         ),
-        Err(_) => (None, Vec::new()),
+        None => (None, Vec::new()),
     };
     let encoder = TransactionHashBech32Encoder::new(&api.network);
     ok_page(status_answer(

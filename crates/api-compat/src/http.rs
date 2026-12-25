@@ -39,6 +39,7 @@ mod parse;
 mod previews;
 mod reads;
 mod submit;
+mod tx_details;
 mod tx_status;
 
 use crate::http::at_state::current_state;
@@ -281,6 +282,10 @@ pub fn router(state: Arc<ApiState>) -> Router {
         .route(
             "/transaction/submit",
             post(submit::submit).layer(submit::layer(Arc::clone(&submissions))),
+        )
+        .route(
+            "/transaction/committed-details",
+            post(tx_details::committed_details),
         )
         .route(
             "/transaction/status",

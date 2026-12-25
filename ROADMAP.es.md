@@ -84,6 +84,11 @@ Límites: [F1 §5](docs/phases/F1.es.md#5-limitaciones).
   - `transaction/status` (la confirmación se pregunta al nodo, que la guarda por intent; de lo no
     confirmado solo se conocen las transacciones enviadas por este `radixd` desde que arrancó; en un nodo
     que poda, un intent más antiguo que lo que conserva sale como `Unknown`)
+  - `transaction/committed-details` (se pide al nodo, con todas las opciones `opt_ins`; en un nodo que
+    poda, una transacción más antigua que lo que conserva no se encuentra. `previous_value` se da en
+    las dos redes, como hace el Gateway de mainnet y no el de Stokenet. Hasta la versión 344465 de
+    mainnet el Gateway conserva las `manifest_classes` que daban unas reglas anteriores; aquí todas
+    salen de las actuales)
   - lecturas en versiones anteriores del ledger (`at_ledger_state`).
 - Prototipo de la exportación del historial de F4, a mano (`radix-cli export run|verify`): páginas
   N10a a segmentos Parquet con manifiesto; aún no forma parte de `radixd run`

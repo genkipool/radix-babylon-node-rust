@@ -83,6 +83,10 @@ Limits: [F1 §5](docs/phases/F1.md#5-limitations).
   - `transaction/status` (the commit asked of the node, which keeps it by intent; of what is not
     committed, only the transactions submitted through this `radixd` since it started are known; on a node
     that prunes, an intent older than what it keeps is `Unknown`)
+  - `transaction/committed-details` (asked of the node, with every opt-in; on a node that prunes, a
+    transaction older than what it keeps is not found. `previous_value` is told on both networks, as
+    the mainnet Gateway does and the Stokenet one does not. Up to mainnet version 344465 the
+    Gateway keeps the `manifest_classes` older rules gave; here today's rules give them all)
   - reads at past ledger versions (`at_ledger_state`).
 - Prototype of the F4 history export, run by hand (`radix-cli export run|verify`): N10a pages to
   Parquet segments with a manifest; not part of `radixd run` yet

@@ -157,8 +157,8 @@ pub(crate) use non_fungibles::{
     StateNonFungibleLocationRequest,
 };
 pub(crate) use transactions::{
-    TransactionPreviewRequest, TransactionPreviewV2Request, TransactionStatusRequest,
-    TransactionSubmitRequest,
+    TransactionCommittedDetailsRequest, TransactionPreviewRequest, TransactionPreviewV2Request,
+    TransactionStatusRequest, TransactionSubmitRequest,
 };
 
 request!(

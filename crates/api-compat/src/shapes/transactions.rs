@@ -182,3 +182,37 @@ request!(
         f.address_only(r, "intent_hash", "IntentHash", cx);
     }
 );
+
+const DETAILS_OPT_INS: Class = Class {
+    name: "TransactionDetailsOptIns",
+    creator: true,
+    fields: &[
+        field("raw_hex", Ty::Bool),
+        field("receipt_state_changes", Ty::Bool),
+        field("receipt_fee_summary", Ty::Bool),
+        field("receipt_fee_source", Ty::Bool),
+        field("receipt_fee_destination", Ty::Bool),
+        field("receipt_costing_parameters", Ty::Bool),
+        field("receipt_events", Ty::Bool),
+        field("detailed_events", Ty::Bool),
+        field("receipt_output", Ty::Bool),
+        field("affected_global_entities", Ty::Bool),
+        field("manifest_instructions", Ty::Bool),
+        field("balance_changes", Ty::Bool),
+    ],
+};
+
+request!(
+    /// `/transaction/committed-details`.
+    TransactionCommittedDetailsRequest,
+    &[
+        AT,
+        required("intent_hash", STR),
+        field("opt_ins", Ty::Obj(&DETAILS_OPT_INS)),
+    ],
+    |r, cx, f| {
+        f.not_null(r, "intent_hash", "IntentHash", "Intent Hash");
+        f.address_only(r, "intent_hash", "IntentHash", cx);
+        f.ledger_state(r, cx);
+    }
+);
