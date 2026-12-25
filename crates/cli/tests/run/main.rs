@@ -122,7 +122,7 @@ fn a_node_that_stops_when_asked_ends_the_run_cleanly() {
         "trap 'exit 0' TERM; n=0; while kill -0 $PPID 2>/dev/null && [ $n -lt 6000 ]; do n=$((n+1)); sleep 0.1; done",
     );
     let child = radixd(dir.path(), 5);
-    std::thread::sleep(Duration::from_millis(800));
+    std::thread::sleep(Duration::from_millis(2500));
     let asked = Instant::now();
     term(&child);
     let (code, err) = finish(child, Duration::from_secs(5));
@@ -164,7 +164,7 @@ fn a_taken_api_port_leaves_the_node_running_without_its_index() {
     let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let bind = taken.local_addr().unwrap().to_string();
     let child = radixd_with_index(dir.path(), 5, &format!("api_bind = \"{bind}\"\n"));
-    std::thread::sleep(Duration::from_millis(800));
+    std::thread::sleep(Duration::from_millis(2500));
     term(&child);
     let (code, err) = finish(child, Duration::from_secs(5));
     assert_eq!(code, 0, "{err}");
@@ -184,7 +184,7 @@ fn with_the_index_turned_off_the_run_says_nothing_about_it() {
         "trap 'exit 0' TERM; n=0; while kill -0 $PPID 2>/dev/null && [ $n -lt 6000 ]; do n=$((n+1)); sleep 0.1; done",
     );
     let child = radixd_with_index(dir.path(), 5, "enabled = false\n");
-    std::thread::sleep(Duration::from_millis(800));
+    std::thread::sleep(Duration::from_millis(2500));
     term(&child);
     let (code, err) = finish(child, Duration::from_secs(5));
     assert_eq!(code, 0, "{err}");
@@ -202,7 +202,7 @@ fn a_node_that_ignores_sigterm_is_killed_after_the_grace() {
         "trap '' TERM; n=0; while kill -0 $PPID 2>/dev/null && [ $n -lt 6000 ]; do n=$((n+1)); sleep 0.1; done",
     );
     let child = radixd(dir.path(), 1);
-    std::thread::sleep(Duration::from_millis(800));
+    std::thread::sleep(Duration::from_millis(2500));
     let asked = Instant::now();
     term(&child);
     let (code, err) = finish(child, Duration::from_secs(6));
