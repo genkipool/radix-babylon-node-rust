@@ -380,3 +380,14 @@ fn a_download_folder_the_node_s_user_cannot_write_in_is_told() {
     assert!(out.stderr.contains(&correction), "{out:?}");
     assert!(!h.ran.borrow().iter().any(|r| r.contains("curl -o")));
 }
+
+/// The archive (20 bytes) and what it unpacks to (30) fit in exactly 50.
+#[test]
+fn just_enough_room_is_enough() {
+    for (free, refused) in [(49, true), (50, false)] {
+        let h = fetching();
+        h.free.borrow_mut().insert(LEDGER.into(), free);
+        let out = run(&h, &[&format!("--from={URL}")]);
+        assert_eq!(out.stderr.contains("no room"), refused, "{free}: {out:?}");
+    }
+}

@@ -62,6 +62,8 @@ fn the_library_path_s_first_folder_is_found_and_replaced() {
     assert_eq!(with_library("X=1\n", NEW), "X=1\n");
     let base = |dist, user| release_base(dist, user, &FakeHost::new());
     assert_eq!(base("/srv/radixd/dist/v1.3.0.5/", None), "/srv/radixd");
+    // Not a `dist` folder of radixd's, even where root's download would be safe.
+    assert_eq!(base("/opt/node/v1", None), "/var/lib/radixd-releases");
     // A node that `import` brought, or one whose folder its user may change: never radixd's
     // state folder, which is that user's too.
     for dist in [
