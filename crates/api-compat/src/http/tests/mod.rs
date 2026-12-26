@@ -33,6 +33,7 @@ mod metadata;
 mod odd_requests;
 mod previews;
 mod reads;
+mod resource_holders;
 mod resources;
 mod role_requirements;
 mod rules;
@@ -45,9 +46,6 @@ mod uptime;
 mod while_following;
 pub(super) use radixd_ledger_types::test_support::test_node_be as node;
 
-/// An index at version 50 in epoch 9, round 4 (seeded at 47, its round's start), with
-/// one account holding 1.5 of one resource (vault created at 12, written at 40) and a
-/// transaction at 45 that changed the balances of a second account.
 /// The global entities' `global_entity` rows: created at `at`.
 fn created_at(rows: &mut Batch, entities: &[NodeId], at: u64) {
     for entity in entities {
@@ -59,6 +57,9 @@ fn created_at(rows: &mut Batch, entities: &[NodeId], at: u64) {
     }
 }
 
+/// An index at version 50 in epoch 9, round 4 (seeded at 47, its round's start), with
+/// one account holding 1.5 of one resource (vault created at 12, written at 40) and a
+/// transaction at 45 that changed the balances of a second account.
 pub(super) fn index(dir: &std::path::Path) -> (Store, String) {
     let store = Store::open(dir, false).unwrap();
     let account = node(EntityType::GlobalAccount, 1);
@@ -332,9 +333,7 @@ fn with_account(client: impl FnOnce(&str, &str) + Send + 'static) {
 const FUNGIBLES: &str = "/state/entity/page/fungibles";
 
 fn with_field(address: &str, field: &str, v: Value) -> Value {
-    let mut body = json!({ "address": address });
-    body[field] = v;
-    body
+    json!({"address": address, field: v})
 }
 
 /// An index (see [`index`]) holding an account created at 21 with metadata `name` "N" since 21

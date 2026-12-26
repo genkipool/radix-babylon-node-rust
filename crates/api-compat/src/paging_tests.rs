@@ -42,11 +42,17 @@ fn cursors_are_read_as_the_gateway_reads_its_offset_cursor() {
         "not json",
         r#"{"o":4294967296}"#,
         r#"{"o":1.5}"#,
+        r#"{"o":1.0}"#,
+        r#"{"o":true}"#,
+        r#"{"o":"1.5"}"#,
+        r#"{"o":1,"O":0}"#,
     ] {
         assert_eq!(read_offset(Some(&b64(odd))), Some(0), "{odd}");
     }
     assert_eq!(read_offset(Some(&b64(r#"{"o":"7"}"#))), Some(7));
     assert_eq!(read_offset(Some(&b64(r#"{"o":-3}"#))), Some(-3));
+    // As the mainnet Gateway read them (2026-12-26).
+    assert_eq!(read_offset(Some(&b64(r#"{"O":0,"o":" +1 "}"#))), Some(1));
     // .NET leaves whitespace out of base64; it wants the padding.
     let spaced = format!(" {} ", b64(r#"{"o":5}"#));
     assert_eq!(read_offset(Some(&spaced)), Some(5));

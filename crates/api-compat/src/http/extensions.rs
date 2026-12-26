@@ -1,5 +1,5 @@
 //! The `/extensions` routes' handlers: requests checked as the Gateway's validators check them,
-//! then read with [`crate::role_badges`].
+//! then read with [`crate::role_badges`] and [`crate::holders`].
 
 use std::sync::Arc;
 
@@ -7,21 +7,26 @@ use axum::body::Bytes;
 use axum::extract::State;
 use axum::response::Response;
 use radix_common::types::NodeId;
+use radixd_index_store::{BADGES_FROM_GENESIS, HOLDERS_KNOWN, Rows, Table};
 use serde::Serialize;
 use serde_json::Value;
 
 use crate::fungibles::PAGE_SIZE;
+use crate::holders::{self, holders_page};
 use crate::http::ApiState;
 use crate::http::at_state::pinned;
-use crate::http::errors::{entity_not_found, invalid_entity, other_error, unread};
+use crate::http::errors::{entity_not_found, invalid, invalid_entity, one, other_error, unread};
 use crate::http::parse::{RESOURCE_ADDRESS, parse_address, parse_body};
 use crate::http::reads::{Answer, Reading, blocking, ok_page};
 use crate::metadata::{Lookup, lookup};
-use crate::role_badges::{AskingPage, asked_badge, asking_page, badges_known, read_start};
+use crate::role_badges::{AskingPage, asked_badge, asking_page, read_start};
 use crate::shapes;
 
 /// The Gateway's `MaxHeavyCollectionsPageSize`: the entities told of each requirement looked up.
 const LOOKUP_ENTITIES: usize = 20;
+
+/// The most holders a page has (`ResourceHoldersMaxPageSize`).
+const MAX_HOLDERS: usize = 1000;
 
 /// `EntitiesByRoleRequirementLookupCollection`.
 #[derive(Serialize)]
@@ -65,29 +70,41 @@ fn parse_requirement(value: &Value, api: &ApiState) -> Result<(NodeId, Requireme
     Ok((entity, requirement))
 }
 
-/// That the index is up to date and holds every rule's badges, and that `asked` are all entities
-/// on the ledger (the Gateway's 404 for the first that is not).
+/// What an index may lack: the mark it has when it does not, and what it says when it does.
+type Kept = (&'static [u8], &'static str);
+
+const BADGES: Kept = (
+    BADGES_FROM_GENESIS,
+    "this index does not hold the badges that access rules asked for from genesis: it was made \
+     from a node's state, or before it kept them",
+);
+
+const HOLDERS: Kept = (
+    HOLDERS_KNOWN,
+    "this index does not hold who holds each resource: it was made before it kept them",
+);
+
+/// That the index is up to date and holds what is `kept`, and that `asked` are all entities on the
+/// ledger (the Gateway's 404 for the first that is not).
 fn ready_for<'a>(
     index: &Reading<'_>,
-    asked: impl IntoIterator<Item = &'a (NodeId, Requirement)>,
+    (mark, lacking): Kept,
+    asked: impl IntoIterator<Item = (&'a NodeId, &'a str)>,
 ) -> Result<(), Response> {
     let at = pinned(index, None, &[])?.state.state_version;
-    for (entity, requirement) in asked {
+    for (entity, address) in asked {
         if !matches!(
             lookup(&index.store, entity, at).map_err(unread)?,
             Lookup::Exists
         ) {
-            return Err(entity_not_found(&requirement.resource_address));
+            return Err(entity_not_found(address));
         }
     }
-    if badges_known(&index.store).map_err(unread)? {
-        return Ok(());
+    let marked = index.store.lookup(Table::Checkpoint, mark);
+    match marked.map_err(unread)? {
+        Some(_) => Ok(()),
+        None => Err(other_error(lacking.into())),
     }
-    Err(other_error(
-        "this index does not hold the badges that access rules asked for from genesis: it was made \
-         from a node's state, or before it kept them"
-            .into(),
-    ))
 }
 
 /// The entities whose access rules ever asked for a badge, a page at a time.
@@ -97,8 +114,8 @@ pub(super) async fn role_requirement_page(State(api): State<Arc<ApiState>>, body
     let start = read_start(value.get("cursor").and_then(Value::as_str));
     let limit = unchecked_limit(&value);
     blocking(api, move |index| -> Answer {
-        ready_for(index, [&asked])?;
         let (resource, requirement) = asked;
+        ready_for(index, BADGES, [(&resource, &*requirement.resource_address)])?;
         if !resource.is_global_resource_manager() {
             return Err(invalid_entity(&requirement.resource_address));
         }
@@ -123,7 +140,10 @@ pub(super) async fn role_requirement_lookup(
         .map(|requirement| parse_requirement(requirement, &api))
         .collect::<Result<Vec<_>, _>>()?;
     blocking(api, move |index| -> Answer {
-        ready_for(index, &asked)?;
+        let entities = asked
+            .iter()
+            .map(|(entity, r)| (entity, &*r.resource_address));
+        ready_for(index, BADGES, entities)?;
         let encoder = index.encoder();
         let items = asked
             .into_iter()
@@ -136,6 +156,33 @@ pub(super) async fn role_requirement_lookup(
             .collect::<Result<_, crate::nf_data::DataError>>()
             .map_err(unread)?;
         ok_page(Items { items })
+    })
+    .await
+}
+
+/// Who holds a resource, the largest amount first, a page at a time.
+pub(super) async fn resource_holders(State(api): State<Arc<ApiState>>, body: Bytes) -> Answer {
+    let value = parse_body::<shapes::ResourceHoldersRequest>(&body, &api.network)?;
+    let asked = parse_address(&value, RESOURCE_ADDRESS, &api.network)?;
+    let cursor = value.get("cursor").and_then(Value::as_str);
+    let Some(start) = holders::read_start(cursor, &api.network) else {
+        return Err(invalid(one(
+            "Cursor",
+            "'Cursor' holds no number under 'b'.",
+        )));
+    };
+    let limit = value.get("limit_per_page").and_then(Value::as_u64);
+    let limit = limit.map_or(PAGE_SIZE, |n| {
+        usize::try_from(n).map_or(MAX_HOLDERS, |n| n.min(MAX_HOLDERS))
+    });
+    blocking(api, move |index| -> Answer {
+        let (resource, address) = asked;
+        ready_for(index, HOLDERS, [(&resource, &*address)])?;
+        if !resource.is_global_resource_manager() {
+            return Err(invalid_entity(&address));
+        }
+        let page = holders_page(&index.store, &index.encoder(), &resource, (&start, limit));
+        ok_page(page.map_err(unread)?)
     })
     .await
 }

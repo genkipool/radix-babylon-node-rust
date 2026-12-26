@@ -16,6 +16,7 @@ pub(crate) mod details_state;
 pub(crate) mod entity_schemas;
 pub mod fungibles;
 pub mod guard;
+pub(crate) mod holders;
 pub mod host;
 pub mod http;
 pub(crate) mod kv;

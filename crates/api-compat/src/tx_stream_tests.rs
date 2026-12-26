@@ -255,7 +255,11 @@ fn a_cursor_is_read_as_the_gateway_reads_it() {
         ("{\"v\":5.5}", Some(6)),
         ("{\"v\":4.5}", Some(4)),
         ("{\"v\":null}", None),
-        ("{\"V\":5}", None),
+        ("{\"V\":5}", Some(5)),
+        ("{\"v\":true}", Some(1)),
+        ("{\"v\":\"5.5\"}", None),
+        ("{\"v\":1e30}", None),
+        ("{\"v\":5} x", None),
         ("{}", None),
         ("abc", None),
     ] {

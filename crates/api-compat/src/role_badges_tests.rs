@@ -3,8 +3,8 @@
 use super::{read_start, start_json};
 use crate::paging::cursor_text;
 
-/// As the mainnet Gateway read them (asked 2026-12-26), but for four it was not asked: decimals, an
-/// array, an `id` below 0 and one past 32 bits, where no place is.
+/// As the mainnet Gateway read them (asked 2026-12-26), but for three it was not asked: an array, an
+/// `id` below 0 and one past 32 bits, where no place is.
 #[test]
 fn a_cursor_is_read_as_the_gateway_reads_it() {
     let start = |json: &str| read_start(Some(&cursor_text(json.as_bytes())));
@@ -15,7 +15,10 @@ fn a_cursor_is_read_as_the_gateway_reads_it() {
         (r#"{"sv":2.0}"#, (2, 0)),
         (r#"{"sv":2,"id":"x"}"#, (0, 0)),
         (r#"{"sv":2,"id":null}"#, (0, 0)),
-        (r#"{"sv":2.5}"#, (0, 0)),
+        (r#"{"sv":2.5}"#, (2, 0)),
+        (r#"{"sv":3.5}"#, (4, 0)),
+        (r#"{"sv":"2.5"}"#, (0, 0)),
+        (r#"{"sv":null}"#, (0, 0)),
         (r#"{"sv":-5,"id":3}"#, (0, 0)),
         ("{}", (0, 0)),
         ("[]", (0, 0)),

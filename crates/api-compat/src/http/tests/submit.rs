@@ -287,8 +287,9 @@ async fn it_goes_on_when_the_client_leaves() {
     let hex = transaction(EPOCH, EPOCH + 5);
     tokio::select! {
         biased;
-        _ = api.submit(&hex) => panic!("the client was to leave before the answer"),
+        // First, so that a slow thread cannot show the answer before the question.
         () = async { while api.asked.is_empty() { tokio::task::yield_now().await } } => {}
+        _ = api.submit(&hex) => panic!("the client was to leave before the answer"),
     }
     for _ in 0..5 {
         assert!(api.asked.recv().await.is_some());

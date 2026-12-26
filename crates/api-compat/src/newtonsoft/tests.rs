@@ -1,3 +1,4 @@
+use super::dotnet::double_to_int64;
 use super::*;
 use crate::shapes::{self, Shape};
 use crate::validation::Context;
@@ -240,3 +241,83 @@ fn nesting_past_max_depth_is_a_400_with_every_error() {
 
 #[path = "fuzz_tests.rs"]
 mod fuzz;
+
+#[test]
+fn doubles_round_as_convert_to_int64_does() {
+    assert_eq!(double_to_int64(2.5), Some(2));
+    assert_eq!(double_to_int64(3.5), Some(4));
+    assert_eq!(double_to_int64(-2.5), Some(-2));
+    // -2^63 is the lowest long; 2^63 is one past the highest, which no double below it reaches
+    // closer than 1024.
+    assert_eq!(
+        double_to_int64(-9_223_372_036_854_775_808.0),
+        Some(i64::MIN)
+    );
+    assert_eq!(double_to_int64(9_223_372_036_854_775_808.0), None);
+    assert_eq!(
+        double_to_int64(9_223_372_036_854_774_784.0),
+        Some(9_223_372_036_854_774_784)
+    );
+    assert_eq!(double_to_int64(-9_223_372_036_854_777_856.0), None);
+    assert_eq!(double_to_int64(f64::NAN), None);
+    assert_eq!(double_to_int64(f64::INFINITY), None);
+    assert_eq!(double_to_int64(f64::NEG_INFINITY), None);
+}
+
+#[test]
+fn a_text_holds_one_object_and_nothing_after_it() {
+    const ONE: Class = Class {
+        name: "One",
+        creator: true,
+        fields: &[shapes::field("n", Ty::Int64)],
+    };
+    let read = |text: &str| bind_whole(text.as_bytes(), &ONE);
+    for good in [
+        r#"{"n":1}"#,
+        " {\"n\":1} \r\n\t",
+        "{'N':1}/* a */ // b",
+        r#"{"n":2,"n":1,"m":[3]}"#,
+    ] {
+        assert_eq!(read(good), Some(json!({"n": 1})), "{good}");
+    }
+    assert_eq!(read("{}"), Some(json!({})));
+    for bad in [
+        "",
+        "null",
+        "1",
+        "[]",
+        r#"{"n":1"#,
+        r#"{"n":1} x"#,
+        r#"{"n":1}{}"#,
+        r#"{"n":1}/"#,
+        r#"{"n":"x"}"#,
+        r#"{"n":1}/* a"#,
+    ] {
+        assert_eq!(read(bad), None, "{bad}");
+    }
+}
+
+/// A class with no required property stops at its first error, as the mainnet Gateway did
+/// (2026-12-26); one with a required property goes on.
+#[test]
+fn a_request_without_required_properties_stops_at_its_first_error() {
+    fn failed<T: Shape>(body: &str) -> Vec<String> {
+        let errors = bind(body.as_bytes(), T::CLASS).unwrap_err();
+        errors.into_iter().map(|(key, _)| key).collect()
+    }
+    let two = r#"{"limit_per_page": "x","cursor":[1]}"#;
+    let at = r#"{"cursor":[1],"at_ledger_state":5}"#;
+    assert_eq!(
+        failed::<shapes::ResourceHoldersRequest>(two),
+        ["limit_per_page"]
+    );
+    assert_eq!(
+        failed::<shapes::StreamTransactionsRequest>(two),
+        ["limit_per_page"]
+    );
+    assert_eq!(failed::<shapes::StateValidatorsListRequest>(at), ["cursor"]);
+    let uptime = r#"{"validator_addresses":5,"at_ledger_state":5}"#;
+    let uptime = failed::<shapes::ValidatorsUptimeRequest>(uptime);
+    assert_eq!(uptime, ["validator_addresses"]);
+    assert!(failed::<shapes::EntitiesByRoleRequirementPageRequest>(two).len() > 1);
+}

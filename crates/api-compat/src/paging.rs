@@ -4,6 +4,10 @@
 use base64::alphabet;
 use base64::engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig, STANDARD};
 use base64::engine::{DecodePaddingMode, Engine};
+use serde_json::Value;
+
+use crate::newtonsoft::{Class, Ty, bind_whole};
+use crate::shapes::field;
 
 /// A cursor of this index's: its bytes in base64, a text the Gateway's `Base64` rule takes.
 pub(crate) fn cursor_text(bytes: &[u8]) -> String {
@@ -31,6 +35,18 @@ pub(crate) fn dotnet_base64(text: &str) -> Option<Vec<u8>> {
     LENIENT.decode(compact).ok()
 }
 
+/// A cursor's fields, as the Gateway's `FromBase64JsonOrDefault` reads them into `class`: `None` for
+/// no cursor, a blank one, and one that is not base64 of a JSON object whose every field reads.
+pub(crate) fn read_cursor(cursor: Option<&str>, class: &'static Class) -> Option<Value> {
+    bind_whole(&dotnet_base64(cursor?)?, class)
+}
+
+const OFFSET: Class = Class {
+    name: "OffsetCursor",
+    creator: true,
+    fields: &[field("o", Ty::Int32)],
+};
+
 /// The offset a cursor gives, as the Gateway reads its `OffsetCursor`
 /// (`FromBase64JsonOrDefault`): 0 for no cursor, a blank one, or one whose JSON is not an
 /// object with `"o"` a 32-bit number (or a string holding one); `None` when it is not base64
@@ -40,20 +56,10 @@ pub(crate) fn read_offset(cursor: Option<&str>) -> Option<i32> {
     let Some(cursor) = cursor else {
         return Some(0);
     };
-    let bytes = dotnet_base64(cursor)?;
-    if cursor.trim().is_empty() {
-        return Some(0);
-    }
-    let offset = serde_json::from_slice::<serde_json::Value>(&bytes)
-        .ok()
-        .and_then(|v| match v.get("o") {
-            Some(serde_json::Value::Number(n)) => n.as_i64(),
-            Some(serde_json::Value::String(s)) => s.trim().parse::<i64>().ok(),
-            _ => None,
-        })
-        .and_then(|o| i32::try_from(o).ok())
-        .unwrap_or(0);
-    Some(offset)
+    dotnet_base64(cursor)?;
+    let read = read_cursor(Some(cursor), &OFFSET);
+    let offset = read.and_then(|read| i32::try_from(read.get("o")?.as_i64()?).ok());
+    Some(offset.unwrap_or(0))
 }
 
 /// The Gateway's `OffsetCursor` for `offset`: base64 of `{"o":offset}`.

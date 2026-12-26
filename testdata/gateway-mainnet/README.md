@@ -14,6 +14,8 @@ a crate (`scripts/qa/anti-stubs.sh`).
 - `role-badges.jsonl.zst`: `/extensions/entities-by-role-requirement/lookup` for 270 of the badges
   the access rules of `genesis-1`, `schemas-0` and `schemas-1` ask for (recorded 2026-12-26), with
   the entities first seen at those pages' versions.
+- `genesis-holders.jsonl.zst`: what each holder of a resource had at version 9, the end of genesis,
+  from `/state/entity/details` (recorded 2026-12-26): its amount and the version last written.
 - `package-blueprints.jsonl.zst`, `package-codes.jsonl.zst`: `/state/package/page/blueprints` and
   `/state/package/page/codes` for every package genesis publishes, at version 9, and pages of the
   resource package (request, status, answer without its trace id).

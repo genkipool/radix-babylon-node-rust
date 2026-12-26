@@ -8,7 +8,7 @@ use radixd_index_store::{Batch, Store, Table, vault_balance_value, versioned_key
 
 use super::{
     VaultDefinition, balance_at, bound_cursor, definition_order, definitions, entry_defined,
-    last_touch, pair, read_bound, round_to_long,
+    last_touch, pair, read_bound,
 };
 
 use radixd_ledger_types::test_support::test_node as node;
@@ -43,7 +43,12 @@ fn cursors_read_as_from_base64_json_or_default() {
         Some((2, 4))
     );
     // A field that does not read makes the whole cursor the default.
-    assert_eq!(read_bound(Some(&b64(r#"{"sv":10,"id":true}"#))), Some(open));
+    assert_eq!(read_bound(Some(&b64(r#"{"sv":10,"id":[]}"#))), Some(open));
+    // As it reads any `long?` (measured with the transaction stream's cursor).
+    assert_eq!(
+        read_bound(Some(&b64(r#"{"SV":10,"id":true}"#))),
+        Some((10, 1))
+    );
     assert_eq!(read_bound(Some(&b64(r#"{"sv":"x"}"#))), Some(open));
     assert_eq!(read_bound(Some(&b64("[1]"))), Some(open));
     assert_eq!(read_bound(Some(&b64("not json"))), Some(open));
@@ -198,23 +203,4 @@ fn definition_order_follows_the_claim_keys_within_a_transaction() {
         definition_order(95_239_901, &locker, &id(asked[1]))
             < definition_order(95_239_902, &locker, &id(asked[2]))
     );
-}
-
-#[test]
-fn doubles_round_to_long_as_convert_to_int64_does() {
-    assert_eq!(round_to_long(2.5), Some(2));
-    assert_eq!(round_to_long(3.5), Some(4));
-    assert_eq!(round_to_long(-2.5), Some(-2));
-    // -2^63 is the lowest long; 2^63 is one past the highest, which no double below it reaches
-    // closer than 1024.
-    assert_eq!(round_to_long(-9_223_372_036_854_775_808.0), Some(i64::MIN));
-    assert_eq!(round_to_long(9_223_372_036_854_775_808.0), None);
-    assert_eq!(
-        round_to_long(9_223_372_036_854_774_784.0),
-        Some(9_223_372_036_854_774_784)
-    );
-    assert_eq!(round_to_long(-9_223_372_036_854_777_856.0), None);
-    assert_eq!(round_to_long(f64::NAN), None);
-    assert_eq!(round_to_long(f64::INFINITY), None);
-    assert_eq!(round_to_long(f64::NEG_INFINITY), None);
 }

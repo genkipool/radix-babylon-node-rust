@@ -26,7 +26,9 @@ use serde_json::Value;
 use crate::nf_data::DataError;
 
 use crate::model::LedgerState;
-use crate::paging::dotnet_base64;
+use crate::newtonsoft::{Class, Ty};
+use crate::paging::{dotnet_base64, read_cursor};
+use crate::shapes::field;
 
 /// A locker entry's key: locker ‖ account, as the indexer writes it.
 pub(crate) use radixd_indexer::locker_pair as pair;
@@ -166,6 +168,12 @@ pub(crate) fn balance_at(
     Ok(Some((decimal(attos), written)))
 }
 
+const BOUND: Class = Class {
+    name: "StateAccountLockerAccountResourcesCursor",
+    creator: true,
+    fields: &[field("sv", Ty::Int64), field("id", Ty::Int64)],
+};
+
 /// The bound a cursor gives, as `StateAccountLockerAccountResourcesCursor.FromCursorString`
 /// reads it (`FromBase64JsonOrDefault`): none for no cursor, a blank one, or one whose JSON
 /// does not read as `{"sv": long?, "id": long?}`; `None` when it is not base64 at all (the
@@ -176,36 +184,12 @@ pub(crate) fn read_bound(cursor: Option<&str>) -> Option<Bound> {
     let Some(cursor) = cursor else {
         return Some(OPEN);
     };
-    let bytes = dotnet_base64(cursor)?;
-    let Ok(Value::Object(fields)) = serde_json::from_slice::<Value>(&bytes) else {
+    dotnet_base64(cursor)?;
+    let Some(read) = read_cursor(Some(cursor), &BOUND) else {
         return Some(OPEN);
     };
-    let read = |name: &str| -> Result<i64, ()> {
-        match fields.get(name) {
-            None | Some(Value::Null) => Ok(i64::MAX),
-            Some(Value::Number(n)) => n
-                .as_i64()
-                .or_else(|| n.as_f64().and_then(round_to_long))
-                .ok_or(()),
-            Some(Value::String(s)) => s.trim().parse::<i64>().map_err(|_| ()),
-            Some(_) => Err(()),
-        }
-    };
-    Some(match (read("sv"), read("id")) {
-        (Ok(sv), Ok(id)) => (sv, id),
-        _ => OPEN,
-    })
-}
-
-/// `Convert.ToInt64(double)`: to the nearest, halves to even; `None` out of range.
-fn round_to_long(x: f64) -> Option<i64> {
-    let r = x.round_ties_even();
-    // i64's bounds as exact doubles: -2^63 is i64::MIN, and 2^63 is one past i64::MAX. NaN fails both.
-    const LOWEST: f64 = -9_223_372_036_854_775_808.0;
-    const PAST_HIGHEST: f64 = 9_223_372_036_854_775_808.0;
-    let in_range = (LOWEST..PAST_HIGHEST).contains(&r);
-    #[allow(clippy::cast_possible_truncation, reason = "checked in range")]
-    in_range.then_some(r as i64)
+    let bound = |name: &str| read.get(name).and_then(Value::as_i64).unwrap_or(i64::MAX);
+    Some((bound("sv"), bound("id")))
 }
 
 /// The cursor after a page whose next item is `next`: base64 of `{"sv":…,"id":…}`, as the

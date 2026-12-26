@@ -33,6 +33,16 @@ impl Reader {
         }
     }
 
+    /// `CheckAdditionalContent`: whether only whitespace and comments follow.
+    pub(in crate::newtonsoft) fn nothing_left(&mut self) -> R<bool> {
+        self.eat_whitespace();
+        while self.ch(self.pos) == u16::from(b'/') {
+            self.parse_comment(false)?;
+            self.eat_whitespace();
+        }
+        Ok(self.at_end(self.pos))
+    }
+
     pub(super) fn parse_comment(&mut self, set_token: bool) -> R<()> {
         self.pos += 1;
         if !self.ensure(1) {

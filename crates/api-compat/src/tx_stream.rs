@@ -12,7 +12,9 @@ use radixd_index_store::{Marker, Rows, Seeker, StoreError, Table, VaultEvent};
 use radixd_manifest::ManifestClass;
 use serde_json::Value;
 
-use crate::paging::{cursor_text, dotnet_base64};
+use crate::newtonsoft::{Class, Ty};
+use crate::paging::{cursor_text, read_cursor};
+use crate::shapes::field;
 
 /// What a request looks for.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -152,20 +154,16 @@ fn items<'v>(request: &'v Value, field: &str) -> impl Iterator<Item = &'v Value>
     request[field].as_array().into_iter().flatten()
 }
 
+const VERSION: Class = Class {
+    name: "LedgerTransactionsCursor",
+    creator: true,
+    fields: &[field("v", Ty::Int64)],
+};
+
 /// The version a cursor starts its page at, as the Gateway reads it: `None` for no cursor, a
 /// blank one, or one whose JSON holds no number under `v` (a fraction is rounded).
 pub(crate) fn cursor_version(cursor: Option<&str>) -> Option<i64> {
-    let bytes = dotnet_base64(cursor?)?;
-    match serde_json::from_slice::<Value>(&bytes).ok()?.get("v")? {
-        Value::Number(n) => n.as_i64().or_else(|| rounded(n.as_f64()?)),
-        Value::String(s) => s.trim().parse().ok(),
-        _ => None,
-    }
-}
-
-/// To the nearest whole number, a half to the even one, as .NET's `Convert.ToInt64`.
-fn rounded(number: f64) -> Option<i64> {
-    format!("{:.0}", number.round_ties_even()).parse().ok()
+    read_cursor(cursor, &VERSION)?.get("v")?.as_i64()
 }
 
 /// The cursor of the page that starts at `version`: base64 of `{"v":version}`.

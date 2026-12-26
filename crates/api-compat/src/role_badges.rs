@@ -15,14 +15,15 @@ use radix_common::prelude::{
 };
 use radix_engine_interface::prelude::ResourceOrNonFungible;
 use radixd_index_store::{
-    BADGES_FROM_GENESIS, Rows, Table, View, decode_role_badge_order_key, decode_u64_value,
-    first_seen_order_key,
+    Rows, Table, View, decode_role_badge_order_key, decode_u64_value, first_seen_order_key,
 };
 use serde::Serialize;
 use serde_json::Value;
 
+use crate::newtonsoft::{Class, Ty};
 use crate::nf_data::DataError;
-use crate::paging::{cursor_text, dotnet_base64};
+use crate::paging::{cursor_text, read_cursor};
+use crate::shapes::field;
 
 /// `EntitiesByRoleRequirementItem`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -43,47 +44,27 @@ pub(crate) struct AskingPage {
 /// Where a page starts: a version, and a place in its transaction.
 pub(crate) type Start = (u64, u32);
 
-/// The Gateway's `IdBoundaryCoursor`, read as its `FromBase64JsonOrDefault` does: the beginning
-/// for no cursor and for one that is not base64 of a JSON object with whole numbers (or strings
-/// holding them) in `sv` and `id`, whatever their case, each 0 when absent.
+const START: Class = Class {
+    name: "IdBoundaryCoursor",
+    creator: true,
+    fields: &[field("sv", Ty::Long), field("id", Ty::Long)],
+};
+
+/// The Gateway's `IdBoundaryCoursor`: the beginning for no cursor and for one that does not read
+/// (see [`read_cursor`]), each field 0 when absent.
 pub(crate) fn read_start(cursor: Option<&str>) -> Start {
-    let read = || {
-        let bytes = dotnet_base64(cursor?)?;
-        let json: Value = serde_json::from_slice(&bytes).ok()?;
-        let fields = json.as_object()?;
-        let whole = |name: &str| {
-            let exact = fields.get(name);
-            let value = exact.or_else(|| {
-                let mut any = fields.iter();
-                any.find(|(k, _)| k.eq_ignore_ascii_case(name))
-                    .map(|(_, v)| v)
-            });
-            value.map_or(Some(0), whole_number)
-        };
-        Some((whole("sv")?, whole("id")?))
+    let Some(read) = read_cursor(cursor, &START) else {
+        return (0, 0);
     };
-    let (version, place) = read().unwrap_or_default();
-    match u64::try_from(version) {
+    let whole = |name: &str| read.get(name).and_then(Value::as_i64).unwrap_or(0);
+    match u64::try_from(whole("sv")) {
         // Before every version: whatever the place, the beginning.
         Err(_) => (0, 0),
-        Ok(version) => match u32::try_from(place.max(0)) {
+        Ok(version) => match u32::try_from(whole("id").max(0)) {
             Ok(place) => (version, place),
             // Past every place of that version.
             Err(_) => (version.saturating_add(1), 0),
         },
-    }
-}
-
-/// A JSON value as Newtonsoft reads an `Int64`: a number without decimals (`2.0` is one), or a
-/// string holding one.
-fn whole_number(value: &Value) -> Option<i64> {
-    match value {
-        Value::Number(n) => n.as_i64().or_else(|| {
-            let decimal = n.as_f64().filter(|f| f.fract() == 0.0)?;
-            format!("{decimal:.0}").parse().ok()
-        }),
-        Value::String(s) => s.trim().parse().ok(),
-        _ => None,
     }
 }
 
@@ -100,15 +81,6 @@ pub(crate) fn asked_badge(resource: &NodeId, id: Option<&str>) -> Option<Resourc
         let global = NonFungibleGlobalId::new(resource, local);
         ResourceOrNonFungible::NonFungible(global)
     })
-}
-
-/// Whether the index holds every entity that ever asked for a badge.
-///
-/// # Errors
-/// The store's.
-pub(crate) fn badges_known(store: &View<'_>) -> Result<bool, DataError> {
-    let mark = store.lookup(Table::Checkpoint, BADGES_FROM_GENESIS)?;
-    Ok(mark.is_some())
 }
 
 /// At most `limit` of the entities that asked for `badge`, from `start`. As the Gateway, the total

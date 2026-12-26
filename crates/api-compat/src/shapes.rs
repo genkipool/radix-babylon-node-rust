@@ -31,7 +31,7 @@ pub(crate) fn read<T: Shape>(body: &[u8], cx: &Context<'_>) -> Result<Value, Mod
     }
 }
 
-const fn field(name: &'static str, ty: Ty) -> Field {
+pub(crate) const fn field(name: &'static str, ty: Ty) -> Field {
     Field {
         name,
         ty,
@@ -45,6 +45,18 @@ const fn required(name: &'static str, ty: Ty) -> Field {
         ty,
         required: true,
     }
+}
+
+/// Whether a request's class is built by its constructor with parameters: the SDK's generator adds
+/// a `[JsonConstructor]` without them only to a class with a required property.
+const fn none_required(mut fields: &[Field]) -> bool {
+    while let Some((first, rest)) = fields.split_first() {
+        if first.required {
+            return false;
+        }
+        fields = rest;
+    }
+    true
 }
 
 const STR: Ty = Ty::Str;
@@ -148,7 +160,7 @@ macro_rules! request {
         impl Shape for $name {
             const CLASS: &'static Class = &Class {
                 name: stringify!($name),
-                creator: false,
+                creator: none_required($fields),
                 fields: $fields,
             };
             fn validate($r: &Value, $cx: &Context<'_>, $f: &mut Failures) $body
@@ -163,6 +175,7 @@ mod transactions;
 mod validators;
 pub(crate) use extensions::{
     EntitiesByRoleRequirementLookupRequest, EntitiesByRoleRequirementPageRequest,
+    ResourceHoldersRequest,
 };
 pub(crate) use non_fungibles::{
     StateEntityNonFungibleIdsPageRequest, StateEntityNonFungibleResourceVaultsPageRequest,

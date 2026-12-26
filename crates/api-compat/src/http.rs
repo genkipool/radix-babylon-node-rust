@@ -311,6 +311,10 @@ pub fn router(state: Arc<ApiState>) -> Router {
             post(extensions::role_requirement_lookup),
         )
         .route(
+            "/extensions/resource-holders/page",
+            post(extensions::resource_holders),
+        )
+        .route(
             "/transaction/status",
             post(tx_status::status).layer(Extension(submissions)),
         )

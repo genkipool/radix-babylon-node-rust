@@ -140,6 +140,18 @@ pub(crate) fn bind(body: &[u8], class: &'static Class) -> Result<Value, Vec<(Str
     }
 }
 
+/// `JsonConvert.DeserializeObject` of a text that holds `class` and nothing after it: the model as
+/// [`bind`] gives it, `None` when there is none or anything in it does not read.
+pub(crate) fn bind_whole(text: &[u8], class: &'static Class) -> Option<Value> {
+    let mut binder = Binder {
+        reader: Reader::new(&String::from_utf8_lossy(text)),
+        errors: Vec::new(),
+    };
+    let model = binder.deserialize(class)?;
+    let alone = binder.reader.nothing_left().ok()?;
+    (binder.errors.is_empty() && alone && model.is_object()).then_some(model)
+}
+
 struct Binder {
     reader: Reader,
     errors: Vec<(String, String)>,

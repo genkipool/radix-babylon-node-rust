@@ -44,3 +44,16 @@ request!(
         );
     }
 );
+
+request!(
+    /// `/extensions/resource-holders/page` (`ResourceHoldersRequestValidator`).
+    ResourceHoldersRequest,
+    &[CURSOR, LIMIT, field("resource_address", STR)],
+    |r, cx, f| {
+        let (json, path, words) = RESOURCE;
+        f.not_null(r, json, path, words);
+        f.address_only(r, json, path, cx);
+        f.cursor(r);
+        f.limit(r);
+    }
+);
