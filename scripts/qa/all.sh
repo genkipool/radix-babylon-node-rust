@@ -48,22 +48,13 @@ step() {
     return $status
 }
 
-export CLIPPY_JSON="$PWD/target/qa/clippy.json"
 mkdir -p target/qa
-clippy_once() {
-    cargo clippy --all-targets --all-features --message-format=json >"$CLIPPY_JSON"
-    local status=$?
-    jq -rR 'fromjson? | select(.reason == "compiler-message") | .message.rendered' "$CLIPPY_JSON"
-    return $status
-}
-
 fail=0
 part lint     && { step "Formatting"        cargo fmt --all --check || fail=1; }
 part lint     && { step "Lints inherited"   ./scripts/qa/lints-inherit.sh || fail=1; }
-part lint     && { step "Clippy"            clippy_once || fail=1; }
-# The validator's build, without the index: it must stay warning-free too.
+# Every warning fails, in both builds: with everything, and the validator's, without the index.
+part lint     && { step "Clippy"            cargo clippy -q --all-targets --all-features -- -D warnings || fail=1; }
 part lint     && { step "Clippy, no index"  cargo clippy -q -p radix-babylon-node-rust --no-default-features --all-targets -- -D warnings || fail=1; }
-part lint     && { step "Lint debt"         ./scripts/qa/lint-budget.sh || fail=1; }
 part lint     && { step "Language debt"     ./scripts/qa/i18n-budget.sh || fail=1; }
 part tests    && { step "Tests"             ./scripts/qa/hermetic-tests.sh || fail=1; }
 part coverage && { step "Coverage"          ./scripts/qa/coverage.sh || fail=1; }
@@ -71,7 +62,7 @@ part lint     && { step "Metrics"           ./scripts/qa/metrics.sh || fail=1; }
 part lint     && { step "Copied code"       python3 -I ./scripts/qa/clones.py || fail=1; }
 part lint     && { step "Table layouts"     python3 -I ./scripts/qa/table-layouts.py || fail=1; }
 part lint     && { step "Architecture"      python3 -I ./scripts/qa/architecture.py || fail=1; }
-# Broken or private intra-doc links fail; undocumented public items are counted by "Lint debt".
+# Broken or private intra-doc links fail; undocumented public items fail in "Clippy".
 part lint     && { step "Docs"              env RUSTDOCFLAGS="-D rustdoc::all" cargo doc --no-deps --workspace --all-features -q || fail=1; }
 part lint     && { step "Doc links"         python3 -I ./scripts/qa/doc-links.py || fail=1; }
 part lint     && { step "Config docs"       python3 -I ./scripts/qa/config-docs.py || fail=1; }

@@ -59,12 +59,17 @@ use transaction::index_one;
 /// Why a stretch cannot be indexed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum IndexError {
+    /// At this version, a node whose owner cannot be learned.
     Ancestry(u64, AncestryError),
+    /// At this version, a balance change that cannot be told.
     Changes(u64, ChangeError),
+    /// At this version, a fee that cannot be told.
     Fee(u64, FeeError),
     /// Receipts out of order or with a hole.
     NotConsecutive {
+        /// The version that comes next.
         expected: u64,
+        /// The version that came.
         got: u64,
     },
     /// Nothing to index.
@@ -276,7 +281,9 @@ pub fn index_and_commit(
 /// Why [`index_and_commit`] failed.
 #[derive(Debug)]
 pub enum CommitError {
+    /// The stretch cannot be indexed.
     Index(IndexError),
+    /// The store refused it or failed.
     Store(radixd_index_store::StoreError),
 }
 

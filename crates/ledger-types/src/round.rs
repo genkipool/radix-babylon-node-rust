@@ -13,8 +13,11 @@ const ROUND_UPDATE_PREFIX: [u8; 6] = [0x4d, 0x22, 0x07, 0x01, 0x22, 0x02];
 /// The epoch, round and proposer timestamp a round update transaction sets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RoundInfo {
+    /// The epoch the round is in.
     pub epoch: u64,
+    /// The round, counted within its epoch.
     pub round: u64,
+    /// The time the round's proposer gave, in milliseconds since the Unix epoch.
     pub proposer_timestamp_ms: i64,
 }
 

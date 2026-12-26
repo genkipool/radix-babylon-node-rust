@@ -16,6 +16,7 @@ use radixd_stream_client::PostError;
 pub struct Source {
     /// Base URL of the node's Core API, e.g. `http://127.0.0.1:3333`.
     pub core_api: String,
+    /// The network's logical name, which the node must be on, e.g. `mainnet`.
     pub network: String,
     /// Transactions asked per page (the node answers at most 1000).
     pub limit: u32,
@@ -35,14 +36,18 @@ pub struct Source {
 /// System API answers, the top it is syncing towards (the network's, as its peers report it).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NodeTop {
+    /// The last version the node has committed.
     pub top: u64,
+    /// The version it is syncing towards; `None` when the System API does not tell.
     pub target: Option<u64>,
 }
 
 /// Why the sync stopped.
 #[derive(Debug)]
 pub enum SyncError {
+    /// A request that cannot be written.
     Request(RequestError),
+    /// The node could not be asked, or refused: why.
     Http(String),
     /// The node has pruned version `from`, the next one the index needs: it cannot go on from
     /// where it stands.
@@ -50,16 +55,22 @@ pub enum SyncError {
         /// The version asked from.
         from: u64,
     },
+    /// A page that is not what was asked.
     Page(PageError),
+    /// A page that was not verified, indexed or stored.
     Pipeline(PipelineError),
 }
 
 /// What a sync did.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Progress {
+    /// Pages taken.
     pub pages: u64,
+    /// Transactions verified.
     pub verified: u64,
+    /// Of them, those newly written (the rest were already in the index).
     pub written: u64,
+    /// The last version taken.
     pub last_version: u64,
     /// Time the indexing thread spent waiting for the next page (the network's share).
     pub waiting: Duration,

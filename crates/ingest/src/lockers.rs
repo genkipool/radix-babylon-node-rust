@@ -22,7 +22,9 @@ pub const ACCOUNT_CLAIMS_PARTITION: u8 = 64;
 /// An account's claim in a locker, created or rewritten by a transaction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LockerClaim {
+    /// The account locker.
     pub locker: NodeId,
+    /// The account that may claim.
     pub account: NodeId,
     /// The key-value store of the account's vaults in the locker.
     pub store: NodeId,

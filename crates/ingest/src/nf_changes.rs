@@ -13,9 +13,13 @@ const ID_INDEX_PARTITION: PartitionNumber = PartitionNumber(65);
 /// One owner's non-fungible change of one resource.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NonFungibleChange {
+    /// The owner: a global entity.
     pub entity: NodeId,
+    /// The non-fungible resource.
     pub resource: NodeId,
+    /// The ids it gained.
     pub added: Vec<NonFungibleLocalId>,
+    /// The ids it lost.
     pub removed: Vec<NonFungibleLocalId>,
 }
 
@@ -87,13 +91,16 @@ pub fn non_fungible_changes(
         .collect())
 }
 
-/// An id entering (`deposited`) or leaving a non-fungible vault: a key of its id index created
-/// or deleted. `key` is the key as stored (the id's SBOR).
+/// An id entering or leaving a non-fungible vault: a key of its id index created or deleted.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VaultIdChange {
+    /// The non-fungible vault.
     pub vault: NodeId,
+    /// The key as stored: the id's SBOR.
     pub key: Vec<u8>,
+    /// The id.
     pub id: NonFungibleLocalId,
+    /// Whether it entered the vault (it left it otherwise).
     pub deposited: bool,
 }
 

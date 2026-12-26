@@ -31,18 +31,19 @@ const HEAD: usize = 12;
 /// What the seed did with one collection.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Dated {
-    /// Entries read (each at its leaf's version), and nodes holding at least one value (a
-    /// count row at the tip).
+    /// Entries read, each at its leaf's version.
     pub entries: u64,
+    /// Nodes holding at least one value: a count row each, at the tip.
     pub counts: u64,
-    /// Entry versions (the leaf's last write) checked against the receipts: the receipt at the
-    /// leaf's version writes the entry; moved back to the last receipt that did (read back);
-    /// or left as is. Keys whose first sighting a receipt's creating write gave (with their
-    /// place), and those left at their last write, place unknown.
+    /// Entries whose leaf's version (their last write) is right: the receipt there writes them.
     pub versions_confirmed: u64,
+    /// Entries moved back to the last receipt that wrote them, found reading receipts back.
     pub versions_corrected: u64,
+    /// Entries left at their leaf's version: the receipts that would tell are pruned.
     pub versions_unverifiable: u64,
+    /// Keys first seen where a receipt's creating write says, with their place in it.
     pub first_seen_known: u64,
+    /// Keys left as first seen at their last write, their place unknown.
     pub first_seen_unknown: u64,
 }
 

@@ -8,7 +8,9 @@ use crate::model::LedgerState;
 /// Why the ledger state could not be read.
 #[derive(Debug)]
 pub enum LedgerStateError {
+    /// The index did not read.
     Store(StoreError),
+    /// The index's round or seed row did not read.
     Round(PipelineError),
 }
 

@@ -66,7 +66,9 @@ pub fn fungible_vault_amount(node: &NodeId, bytes: &[u8]) -> Result<Decimal, Bal
 /// A fungible vault's balance before and after a transaction (`None`: the vault did not exist).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct VaultChange {
+    /// The balance before it.
     pub previous: Option<Decimal>,
+    /// The balance after it.
     pub new: Option<Decimal>,
 }
 

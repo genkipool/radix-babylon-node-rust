@@ -26,8 +26,11 @@ use crate::public::{Proxies, subscriber};
 /// The guard's limits.
 #[derive(Debug, Clone, Copy)]
 pub struct Limits {
+    /// Connections open at once, whoever they are from.
     pub max_connections: usize,
+    /// Connections open at once from one client.
     pub per_ip: usize,
+    /// How long a connection may go with nothing moving through it before it is closed.
     pub idle: Duration,
     /// Whether clients on this machine (a loopback address) are left out of `per_ip`: they all
     /// share one address, so the limit would be one for every local client together.
@@ -56,6 +59,7 @@ pub struct GuardedListener {
 }
 
 impl GuardedListener {
+    /// Guards `inner` with `limits`, believing no proxy about who the client is.
     #[must_use]
     pub fn new(inner: TcpListener, limits: Limits) -> Self {
         Self {

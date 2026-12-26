@@ -85,23 +85,31 @@ struct WireProof {
 /// One validator of an epoch: its key, its address and its voting power (stake in attos).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Validator {
+    /// Its consensus key: a compressed secp256k1 public key.
     pub key: [u8; 33],
+    /// Its `validator_…` address.
     pub address: String,
+    /// Its voting power: its stake, in attos of XRD.
     pub power: u128,
 }
 
 /// The set that signs an epoch's proofs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ValidatorSet {
+    /// The epoch whose proofs the set signs.
     pub epoch: u64,
+    /// Its members.
     pub validators: Vec<Validator>,
 }
 
 /// A proof whose signatures reached the quorum.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CheckedProof {
+    /// The epoch the proof belongs to.
     pub epoch: u64,
+    /// The state version it proves.
     pub state_version: u64,
+    /// The ledger's roots at that version.
     pub hashes: LedgerHashes,
     /// The set that signs the next epoch, when this proof ends its epoch.
     pub next: Option<ValidatorSet>,
@@ -110,21 +118,27 @@ pub struct CheckedProof {
 /// Why a proof is not believed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProofError {
+    /// A field that is missing or does not read, and which.
     Malformed(String),
     /// Not a consensus proof (genesis or a protocol update): signed by no one here.
     NotSigned,
     /// Signed for another epoch than the set given.
     WrongEpoch {
+        /// The epoch of the set given.
         set: u64,
+        /// The epoch the proof says.
         proof: u64,
     },
     /// A signature that does not verify.
     BadSignature {
+        /// Address of the validator whose signature it claims to be.
         validator: String,
     },
     /// The set's members that signed hold less than the quorum.
     NoQuorum {
+        /// Voting power of those that signed.
         signed: u128,
+        /// The quorum: see [`quorum`].
         needed: u128,
     },
 }

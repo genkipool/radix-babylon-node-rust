@@ -77,7 +77,9 @@ pub fn substate_key_bytes(key: &SubstateKey) -> Option<Vec<u8>> {
 /// One write to a kept substate.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SubstateWrite {
+    /// The node the substate belongs to.
     pub node: NodeId,
+    /// The node's partition it is in.
     pub partition: u8,
     /// See [`substate_key_bytes`].
     pub key: Vec<u8>,

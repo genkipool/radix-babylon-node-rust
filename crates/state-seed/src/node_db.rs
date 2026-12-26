@@ -24,12 +24,19 @@ mod tree;
 pub use receipts::RawBack;
 pub(crate) use receipts::thread_panicked;
 
-/// The node's families this reads (names from `state-manager/src/store/column_families.rs`).
+// The node's families this reads: names from `state-manager/src/store/column_families.rs`.
+
+/// Every substate at the tip, by its database key.
 pub const SUBSTATES: &str = "substates";
+/// Each owned node → its parent and its global root.
 pub const ANCESTRY: &str = "substate_node_ancestry_records";
+/// Each state version → its transaction's identifiers.
 pub const IDENTIFIERS: &str = "committed_transaction_identifiers";
+/// Each state version → its transaction's receipt.
 pub const RECEIPTS: &str = "transaction_receipts";
+/// The state tree's nodes, whose leaves tell the version of each substate's last write.
 pub const TREE: &str = "state_hash_tree_nodes";
+/// Each state version → its transaction's bytes.
 pub const RAW_TRANSACTIONS: &str = "raw_ledger_transactions";
 /// Each finalized subintent's hash → the version that finalized it.
 pub const SUBINTENTS: &str = "finalized_subintent_hashes";

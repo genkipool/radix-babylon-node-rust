@@ -13,7 +13,6 @@ use radix_common::prelude::*;
 use radix_engine_interface::types::EventTypeIdentifier;
 use radix_transactions::model::LedgerTransactionHashesV1;
 use radix_transactions::model::LedgerTransactionHashesV2;
-use sbor::{define_single_versioned, define_versioned};
 
 mod accumulator;
 mod kind;
@@ -24,6 +23,7 @@ mod signers;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 mod verify;
+mod versions;
 
 pub use accumulator::EpochAccumulator;
 pub use kind::{TransactionKind, transaction_kind};
@@ -34,32 +34,51 @@ pub use proofs::{
 pub use round::{RoundInfo, round_update};
 pub use signers::signer_keys;
 pub use verify::{StreamVerifier, Verified, VerifyError, is_epoch_change, transaction_hashes};
+pub use versions::*;
 
 /// What a transaction did, as the ledger records it.
 #[derive(Debug, Clone, PartialEq, Eq, ScryptoSbor)]
 pub enum LedgerTransactionOutcome {
+    /// It ran to the end and its changes stand.
     Success,
+    /// It failed: only its fees (and what goes with them) stand.
     Failure,
 }
 
 /// A partition-level change.
 #[derive(Debug, Clone, PartialEq, Eq, ScryptoSbor)]
 pub enum PartitionChangeAction {
+    /// Every substate of the partition was deleted.
     Delete,
 }
 
 /// A substate-level change, with the substate's raw SBOR value before and after.
 #[derive(Debug, Clone, PartialEq, Eq, ScryptoSbor)]
 pub enum SubstateChangeAction {
-    Create { new: Vec<u8> },
-    Update { new: Vec<u8>, previous: Vec<u8> },
-    Delete { previous: Vec<u8> },
+    /// The substate did not exist before.
+    Create {
+        /// The value written.
+        new: Vec<u8>,
+    },
+    /// The substate was written over.
+    Update {
+        /// The value written.
+        new: Vec<u8>,
+        /// The value it replaced.
+        previous: Vec<u8>,
+    },
+    /// The substate no longer exists.
+    Delete {
+        /// The value deleted.
+        previous: Vec<u8>,
+    },
 }
 
 /// Items by node and partition (the node's `ByPartition`).
 #[derive(Debug, Clone, PartialEq, Eq, ScryptoSbor)]
 #[sbor(categorize_types = "T")]
 pub struct ByPartition<T> {
+    /// Each node's partitions with their item, in the order the ledger lists them.
     pub by_node_id: IndexMap<NodeId, IndexMap<PartitionNumber, T>>,
 }
 
@@ -67,55 +86,69 @@ pub struct ByPartition<T> {
 #[derive(Debug, Clone, PartialEq, Eq, ScryptoSbor)]
 #[sbor(categorize_types = "T")]
 pub struct BySubstate<T> {
+    /// Each node's partitions, and in them each substate's item, in the order the ledger lists them.
     pub by_node_id: IndexMap<NodeId, IndexMap<PartitionNumber, IndexMap<SubstateKey, T>>>,
 }
 
 /// Every state change of a transaction.
 #[derive(Debug, Clone, PartialEq, Eq, ScryptoSbor)]
 pub struct LedgerStateChanges {
+    /// Changes to whole partitions.
     pub partition_level_changes: ByPartition<PartitionChangeAction>,
+    /// Changes to single substates.
     pub substate_level_changes: BySubstate<SubstateChangeAction>,
 }
 
 /// An event an application emitted, with its SBOR payload.
 #[derive(Debug, Clone, PartialEq, Eq, ScryptoSbor)]
 pub struct ApplicationEvent {
+    /// Who emitted it and the event's name.
     pub type_id: EventTypeIdentifier,
+    /// Its payload: SBOR of the type the emitter's blueprint gives that name.
     pub data: Vec<u8>,
 }
 
 /// The receipt as the ledger holds it.
 #[derive(Debug, Clone, PartialEq, Eq, ScryptoSbor)]
 pub struct LedgerTransactionReceiptV1 {
+    /// Whether it succeeded.
     pub outcome: LedgerTransactionOutcome,
+    /// What it changed.
     pub state_changes: LedgerStateChanges,
+    /// The events it emitted, in order.
     pub application_events: Vec<ApplicationEvent>,
-}
-
-define_single_versioned! {
-    #[derive(Debug, Clone, PartialEq, Eq, ScryptoSbor)]
-    pub VersionedLedgerTransactionReceipt(LedgerTransactionReceiptVersions) => LedgerTransactionReceipt = LedgerTransactionReceiptV1
 }
 
 /// The ledger's three roots after a transaction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Sbor)]
 pub struct LedgerHashes {
+    /// Root of the state tree.
     pub state_root: Hash,
+    /// Root of the epoch's transactions so far.
     pub transaction_root: Hash,
+    /// Root of the epoch's receipts so far (their [`consensus_receipt_hash`]es).
     pub receipt_root: Hash,
 }
 
+/// A committed transaction's identifiers as the node first stored them.
 #[derive(Debug, Clone, PartialEq, Eq, Sbor)]
 pub struct CommittedTransactionIdentifiersV1 {
+    /// The transaction's hashes, by kind of transaction.
     pub transaction_hashes: LedgerTransactionHashesV1,
+    /// The ledger's roots once it is committed.
     pub resultant_ledger_hashes: LedgerHashes,
+    /// The time its round's proposer gave, in milliseconds since the Unix epoch.
     pub proposer_timestamp_ms: i64,
 }
 
+/// The same since transactions may hold subintents, whose hashes are listed too.
 #[derive(Debug, Clone, PartialEq, Eq, Sbor)]
 pub struct CommittedTransactionIdentifiersV2 {
+    /// The transaction's hashes, by kind of transaction.
     pub transaction_hashes: LedgerTransactionHashesV2,
+    /// The ledger's roots once it is committed.
     pub resultant_ledger_hashes: LedgerHashes,
+    /// The time its round's proposer gave, in milliseconds since the Unix epoch.
     pub proposer_timestamp_ms: i64,
 }
 
@@ -126,18 +159,6 @@ impl From<CommittedTransactionIdentifiersV1> for CommittedTransactionIdentifiers
             resultant_ledger_hashes: v.resultant_ledger_hashes,
             proposer_timestamp_ms: v.proposer_timestamp_ms,
         }
-    }
-}
-
-define_versioned! {
-    #[derive(Debug, Clone, PartialEq, Eq, Sbor)]
-    pub VersionedCommittedTransactionIdentifiers(CommittedTransactionIdentifiersVersions) {
-        previous_versions: [
-            1 => CommittedTransactionIdentifiersV1: { updates_to: 2 },
-        ],
-        latest_version: {
-            2 => CommittedTransactionIdentifiers = CommittedTransactionIdentifiersV2,
-        },
     }
 }
 
@@ -167,7 +188,9 @@ struct ConsensusReceipt {
 /// Why bytes are not what they claim.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DecodeError {
+    /// Not a receipt: the decoder's words.
     Receipt(String),
+    /// Not a transaction's identifiers: the decoder's words.
     Identifiers(String),
 }
 

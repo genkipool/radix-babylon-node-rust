@@ -25,7 +25,9 @@ const MAX_DEPTH: usize = 64;
 /// Where a node is owned from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Parent {
+    /// The node that owns it.
     pub node: NodeId,
+    /// The partition of that node whose substate holds it.
     pub partition: PartitionNumber,
 }
 
@@ -104,7 +106,9 @@ pub enum AncestryError {
 /// What one receipt taught: new owner links and vault resources, to persist.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Learned {
+    /// Each node seen owned for the first time, and where from.
     pub parents: Vec<(NodeId, Parent)>,
+    /// Each new vault and the resource it holds.
     pub resources: Vec<(NodeId, NodeId)>,
 }
 
@@ -118,7 +122,9 @@ pub struct Ancestry {
 
 /// Where links not in memory are read from: the indexer's own tables.
 pub trait AncestryLookup: std::fmt::Debug + Send + Sync {
+    /// Where `node` is owned from; `None` when no row says.
     fn stored_parent(&self, node: &NodeId) -> Option<Parent>;
+    /// The resource `vault` holds; `None` when no row says.
     fn stored_resource(&self, vault: &NodeId) -> Option<NodeId>;
 }
 

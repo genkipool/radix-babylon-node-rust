@@ -13,15 +13,20 @@ use crate::{
 /// The kinds of fee movement the node reports.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FeeKind {
+    /// What an entity's vaults paid (negative).
     FeePayment,
+    /// The network's share of the fee, to the consensus manager.
     FeeDistributed,
+    /// The tip's share, to the consensus manager.
     TipDistributed,
+    /// A royalty, to the package or component that charges it.
     RoyaltyDistributed,
 }
 
 /// One global entity's fungible changes in a transaction.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EntityChanges {
+    /// The global entity.
     pub entity: NodeId,
     /// XRD fee movements, in the node's order.
     pub fee: Vec<(FeeKind, Decimal)>,
@@ -32,7 +37,9 @@ pub struct EntityChanges {
 /// Why a receipt's entity changes cannot be computed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ChangeError {
+    /// A vault's balance that does not read.
     Balance(BalanceError),
+    /// A fee that does not read.
     Fee(FeeError),
     /// A node whose global owner is not known (not seen created, not seeded).
     UnknownOwner(NodeId),
@@ -40,6 +47,7 @@ pub enum ChangeError {
     UnknownResource(NodeId),
     /// A non-fungible vault's id key that does not decode.
     UndecodableId(NodeId),
+    /// A sum no `Decimal` holds.
     Overflow,
 }
 

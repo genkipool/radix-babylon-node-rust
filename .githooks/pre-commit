@@ -25,9 +25,4 @@ python3 -I ./scripts/qa/architecture.py
 python3 -I ./scripts/qa/clones.py
 ./scripts/qa/i18n-budget.sh
 ./scripts/qa/anti-stubs.sh
-json=$(mktemp); trap 'rm -f "$json"' EXIT
-status=0
-cargo clippy --workspace --all-targets --all-features --message-format=json >"$json" 2>/dev/null || status=$?
-jq -rR 'fromjson? | select(.reason == "compiler-message" and .message.level == "error") | .message.rendered' "$json"
-[ "$status" = 0 ] || { echo "pre-commit: clippy failed" >&2; exit 1; }
-CLIPPY_JSON="$json" ./scripts/qa/lint-budget.sh
+cargo clippy -q --workspace --all-targets --all-features -- -D warnings

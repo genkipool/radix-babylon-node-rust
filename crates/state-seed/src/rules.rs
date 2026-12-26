@@ -12,13 +12,14 @@ use radixd_ingest::{
     metadata_entry, vault_resource,
 };
 use radixd_ledger_types::{LedgerHashes, decode_identifiers, decode_receipt, is_epoch_change};
-use sbor::define_single_versioned;
 
 mod ancestry;
 mod facts;
+mod versions;
 pub use ancestry::{ancestry_rows, epoch_start_roots};
 use facts::map_key;
 pub use facts::vault_fact;
+pub use versions::*;
 
 /// A row for one of the indexer's tables.
 pub type SeedRow = (Table, Vec<u8>, Vec<u8>);
@@ -96,26 +97,33 @@ pub fn split_db_key(key: &[u8]) -> Result<(NodeId, u8, &[u8]), SeedError> {
     Ok((NodeId(node), partition, sort))
 }
 
-/// An id's entry in its resource's data, there since its mint (a burn leaves a tombstone,
-/// `burned`): `id` its SBOR, `sort` the key as stored, `payload` its value (`None` when
-/// emptied).
+/// An id's entry in its resource's data, there since its mint (a burn leaves a tombstone).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DataEntry {
+    /// The non-fungible resource.
     pub resource: NodeId,
+    /// The id's SBOR.
     pub id: Vec<u8>,
+    /// The key as stored, where the entry's leaf is read.
     pub sort: Vec<u8>,
+    /// Whether the entry is a burned id's tombstone.
     pub burned: bool,
+    /// The id's data (`None` when emptied).
     pub payload: Option<Vec<u8>>,
 }
 
-/// A key-value store's entry as it stands: `key` its SBOR, `sort` the key as stored (behind
-/// its hash prefix), `value` its payload (`None` when emptied).
+/// A key-value store's entry as it stands.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KvEntry {
+    /// The node that holds the entry.
     pub store: NodeId,
+    /// The key's SBOR.
     pub key: Vec<u8>,
+    /// The key as stored (behind its hash prefix), where the entry's leaf is read.
     pub sort: Vec<u8>,
+    /// The value's payload (`None` when emptied).
     pub value: Option<Vec<u8>>,
+    /// Whether the entry can no longer change.
     pub locked: bool,
 }
 
@@ -127,10 +135,15 @@ pub enum MapFact {
     /// A global entity's metadata entry: `store` the entity, `key` the name's SBOR, `value`
     /// the `MetadataValue` SBOR without its version wrapper (`None` when removed).
     Metadata(KvEntry),
-    /// An account's resource preference or authorized depositor (`partition`, 66 or 67): `store`
+    /// An account's resource preference or authorized depositor: `store`
     /// the account, `key` the entry's key SBOR, `value` its SBOR without the version wrapper
     /// (`None` when removed).
-    AccountRule { partition: u8, entry: KvEntry },
+    AccountRule {
+        /// 66 for a resource preference, 67 for an authorized depositor.
+        partition: u8,
+        /// The entry.
+        entry: KvEntry,
+    },
 }
 
 /// A schema a node stores.
@@ -151,14 +164,26 @@ pub struct SchemaEntry {
 pub enum VaultFact {
     /// A vault's balance in attos (little-endian): a fungible amount, or a non-fungible vault's
     /// count of ids.
-    Balance { vault: NodeId, attos: [u8; 24] },
-    /// A vault's resource (fungible or not).
-    Resource { vault: NodeId, resource: NodeId },
-    /// An id a non-fungible vault holds: `id` is its SBOR (the map key), `sort` the key as the
-    /// node stores it (the id behind its hash prefix), where its state-tree leaf is read.
-    Id {
+    Balance {
+        /// The vault.
         vault: NodeId,
+        /// Its balance.
+        attos: [u8; 24],
+    },
+    /// A vault's resource (fungible or not).
+    Resource {
+        /// The vault.
+        vault: NodeId,
+        /// What it holds.
+        resource: NodeId,
+    },
+    /// An id a non-fungible vault holds.
+    Id {
+        /// The vault.
+        vault: NodeId,
+        /// The id's SBOR: the entry's map key.
         id: Vec<u8>,
+        /// The key as the node stores it (the id behind its hash prefix), where its leaf is read.
         sort: Vec<u8>,
     },
     /// An id's entry in its resource's data.
@@ -167,31 +192,41 @@ pub enum VaultFact {
     Schema(SchemaEntry),
     /// The types a package blueprint's interface names.
     BlueprintTypes {
+        /// The package.
         package: NodeId,
+        /// The blueprint's name.
         blueprint: String,
+        /// Each type the interface names, and where its definition is.
         types: Vec<(String, ScopedTypeId)>,
     },
     /// A non-fungible resource's id type, from its main field 0.
     IdType {
+        /// The resource.
         resource: NodeId,
+        /// What its ids are: integers, strings, bytes or RUIDs.
         id_type: NonFungibleIdType,
     },
     /// A non-fungible resource's data type, from its `TypeInfo`.
     DataType {
+        /// The resource.
         resource: NodeId,
+        /// The type of its ids' data.
         data_type: GenericSubstitution,
     },
     /// An entry of a map collection, counted and dated by the key-value seed.
     Map(MapFact),
-    /// An account's claim in a locker (its account-claims entry): `sort` the key as stored,
-    /// where its leaf (the claim's creation) is read.
+    /// An account's claim in a locker (its account-claims entry).
     LockerClaim {
+        /// The locker, the account and the store of its vaults there.
         claim: radixd_ingest::LockerClaim,
+        /// The key as stored, where its leaf (the claim's creation) is read.
         sort: Vec<u8>,
     },
     /// A key-value store's key and value types, from its `TypeInfo`.
     KvType {
+        /// The store.
         store: NodeId,
+        /// Its key's type and its value's.
         types: (GenericSubstitution, GenericSubstitution),
     },
 }
@@ -290,13 +325,10 @@ pub struct SubstateReference(pub NodeId, pub PartitionNumber, pub SubstateKey);
 /// `state_manager::SubstateNodeAncestryRecordV1`, mirrored.
 #[derive(Debug, Clone, PartialEq, Eq, ScryptoSbor)]
 pub struct AncestryRecordV1 {
+    /// The substate that owns the node.
     pub parent: SubstateReference,
+    /// The substate of the global entity above it that the chain of owners ends at.
     pub root: SubstateReference,
-}
-
-define_single_versioned! {
-    #[derive(Debug, Clone, PartialEq, Eq, ScryptoSbor)]
-    pub VersionedAncestryRecord(AncestryRecordVersions) => AncestryRecord = AncestryRecordV1
 }
 
 #[cfg(test)]

@@ -26,13 +26,28 @@ pub enum StoreError {
     /// RocksDB's own error, as text.
     Rocks(String),
     /// A batch that does not start right after the cursor (a stretch would be missing).
-    Gap { cursor: u64, first: u64 },
+    Gap {
+        /// The last version the store holds.
+        cursor: u64,
+        /// The batch's first version.
+        first: u64,
+    },
     /// A batch that overlaps the cursor without being wholly behind it.
-    Overlap { cursor: u64, first: u64, last: u64 },
+    Overlap {
+        /// The last version the store holds.
+        cursor: u64,
+        /// The batch's first version.
+        first: u64,
+        /// The batch's last version.
+        last: u64,
+    },
     /// The stored cursor is not 8 bytes.
     BadCursor,
     /// Seed rows offered to a store that already follows the ledger (it has a cursor).
-    AlreadyFollowing { cursor: u64 },
+    AlreadyFollowing {
+        /// The last version the store holds.
+        cursor: u64,
+    },
 }
 
 /// RocksDB's words as they are; the rest are this program's own faults, by their names.

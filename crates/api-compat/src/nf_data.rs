@@ -25,6 +25,7 @@ use crate::sbor_json::programmatic_json;
 /// Why data does not read.
 #[derive(Debug)]
 pub enum DataError {
+    /// The index did not read.
     Store(StoreError),
     /// A malformed row, or a schema or type the index does not hold.
     Malformed,

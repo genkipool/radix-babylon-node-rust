@@ -17,6 +17,7 @@ pub const PACKAGE_ORIGINAL_CODE_PARTITION: u8 = PACKAGE_VM_TYPE_PARTITION + 1;
 /// One code hash one transaction wrote for a package.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CodeTouch {
+    /// The code's hash.
     pub hash: [u8; 32],
     /// Its VM type and original code were deleted (the Gateway then drops it from the page).
     pub deleted: bool,

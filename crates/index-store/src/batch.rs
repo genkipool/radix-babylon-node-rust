@@ -63,21 +63,25 @@ impl Batch {
         })
     }
 
+    /// The first version the batch covers.
     #[must_use]
     pub const fn first(&self) -> u64 {
         self.first
     }
 
+    /// The last version the batch covers.
     #[must_use]
     pub const fn last(&self) -> u64 {
         self.last
     }
 
+    /// The rows to write: table, key and value, in the order they were put.
     #[must_use]
     pub fn puts(&self) -> &[(Table, Vec<u8>, Vec<u8>)] {
         &self.puts
     }
 
+    /// The rows to delete: table and key.
     #[must_use]
     pub fn deletes(&self) -> &[(Table, Vec<u8>)] {
         &self.deletes
@@ -89,6 +93,7 @@ impl Batch {
         self.puts.len() + self.deletes.len()
     }
 
+    /// Whether it writes and deletes nothing (it still moves the cursor).
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.len() == 0

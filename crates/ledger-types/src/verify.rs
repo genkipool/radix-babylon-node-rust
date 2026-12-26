@@ -21,8 +21,11 @@ use crate::{
 /// A transaction that passed every check.
 #[derive(Debug, Clone)]
 pub struct Verified {
+    /// The state version the transaction committed.
     pub state_version: u64,
+    /// Its receipt, as the ledger holds it.
     pub receipt: LedgerTransactionReceipt,
+    /// Its identifiers and the ledger's roots after it.
     pub identifiers: CommittedTransactionIdentifiers,
     /// The transaction's hashes (its intent's and its subintents' too), computed here from its
     /// bytes: of those in `identifiers` only the ledger transaction hash is checked.
@@ -35,15 +38,34 @@ pub struct Verified {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VerifyError {
     /// Not the version that comes next.
-    OutOfOrder { expected: u64, got: u64 },
+    OutOfOrder {
+        /// The version that comes next.
+        expected: u64,
+        /// The version that came.
+        got: u64,
+    },
     /// Bytes that do not decode as what they claim.
-    Undecodable { version: u64, what: String },
+    Undecodable {
+        /// Its state version.
+        version: u64,
+        /// What does not decode, and why.
+        what: String,
+    },
     /// The raw transaction does not hash to the identifiers' ledger transaction hash.
-    TransactionHash { version: u64 },
+    TransactionHash {
+        /// Its state version.
+        version: u64,
+    },
     /// The rebuilt receipt accumulator does not reach the identifiers' `receipt_root`.
-    ReceiptRoot { version: u64 },
+    ReceiptRoot {
+        /// The state version where the roots part.
+        version: u64,
+    },
     /// The rebuilt transaction accumulator does not reach the identifiers' `transaction_root`.
-    TransactionRoot { version: u64 },
+    TransactionRoot {
+        /// The state version where the roots part.
+        version: u64,
+    },
 }
 
 /// Where the stream stands: the last verified version and its roots.

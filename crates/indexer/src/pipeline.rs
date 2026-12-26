@@ -30,8 +30,11 @@ const EPOCH_START: &[u8] = b"epoch_start";
 /// Why a page could not be taken. After any of them, drop the pipeline and open it again.
 #[derive(Debug)]
 pub enum PipelineError {
+    /// A transaction that is not what the ledger signed.
     Verify(VerifyError),
+    /// A transaction that cannot be indexed.
     Index(IndexError),
+    /// The store refused the page or failed.
     Store(StoreError),
     /// A checkpoint row is not a version and three roots, or not the version of a seed.
     BadCheckpoint,

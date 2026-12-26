@@ -60,6 +60,7 @@ pub struct FungiblesRequest<'a> {
 /// Why an answer could not be built.
 #[derive(Debug, PartialEq, Eq)]
 pub enum FungiblesError {
+    /// The index did not read.
     Store(StoreError),
     /// A row that is not what the index writes (a bug or a damaged index).
     BadRow(String),
@@ -78,11 +79,15 @@ impl From<StoreError> for FungiblesError {
 /// One of the entity's vaults as the index holds it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VaultRow {
+    /// The resource it holds.
     pub resource: NodeId,
+    /// The vault.
     pub vault: NodeId,
     /// (creation version, place in that transaction).
     pub created: (u64, u32),
+    /// Its balance.
     pub amount: Decimal,
+    /// The version that last changed its balance.
     pub last_updated: u64,
 }
 

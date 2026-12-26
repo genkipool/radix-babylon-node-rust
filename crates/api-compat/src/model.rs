@@ -16,10 +16,15 @@ pub(crate) use metadata::{
 /// The ledger state an answer was read at (`LedgerState`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct LedgerState {
+    /// The network's logical name, e.g. `mainnet`.
     pub network: String,
+    /// The last version the answer takes in.
     pub state_version: u64,
+    /// The time that version's round was proposed, in ISO 8601.
     pub proposer_round_timestamp: String,
+    /// The epoch that version is in.
     pub epoch: u64,
+    /// Its round within the epoch.
     pub round: u64,
 }
 

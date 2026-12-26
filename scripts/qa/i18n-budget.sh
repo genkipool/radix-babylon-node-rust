@@ -11,6 +11,7 @@ BUDGET=scripts/qa/i18n-budget.txt
 now=$(python3 -I - <<'PY'
 import os, re, sys
 LITERAL = re.compile(r'"((?:[^"\\]|\\.)*)"')
+REASON = re.compile(r'\breason = "(?:[^"\\]|\\.)*"')
 SENTENCE = re.compile(r"[A-Za-zÁÉÍÓÚáéíóúñÑ]{2,}(?:[ ,;:']+[A-Za-zÁÉÍÓÚáéíóúñÑ]{2,}){2,}")
 SPANISH = re.compile(r"[áéíóúñÁÉÍÓÚÑ¿¡«»]")
 sentence = spanish = 0
@@ -34,6 +35,8 @@ for root, dirs, files in os.walk("crates"):
             code = line.strip()
             if code.startswith("//") or code.startswith("#[error("):
                 continue
+            # A lint exception's reason is for whoever reads the code: it is never printed.
+            code = REASON.sub("", code)
             for m in LITERAL.finditer(code):
                 s = m.group(1)
                 if SENTENCE.search(s):

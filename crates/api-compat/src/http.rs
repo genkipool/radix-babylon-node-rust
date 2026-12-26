@@ -67,7 +67,9 @@ pub(crate) use crate::http::previews::AT_ONCE as PREVIEWS_AT_ONCE;
 /// What the routes read.
 #[derive(Debug)]
 pub struct ApiState {
+    /// The index.
     pub store: Arc<Store>,
+    /// The network it follows: how addresses are written and which are accepted.
     pub network: NetworkDefinition,
     /// How far behind the clock the index's round may be for answers at the top of the
     /// ledger and for construction (the Gateway's 30 s); `None` answers however far behind.

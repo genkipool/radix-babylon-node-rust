@@ -218,6 +218,7 @@ pub enum Table {
 }
 
 impl Table {
+    /// Every table, in the order they are declared.
     pub const ALL: [Self; 55] = [
         Self::EntityTx,
         Self::TxFee,
