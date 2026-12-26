@@ -8,6 +8,8 @@
 //! key-value entries', metadata's and accounts' rules' first sightings.
 //! `SEED_PENDING_BUDGET` gives the bytes of pending entries each check step keeps in memory
 //! (default `DEFAULT_PENDING_BUDGET`; 0 keeps them all on disk).
+//! `SEED_MARKERS` marks the transactions of that many versions (default: as `radixd` does;
+//! `all`: every one the node keeps).
 //! `SEED_LINGER_SECS` then drops the node's view, as `radixd run` does after a seed, and prints
 //! the process's anonymous and file-backed RSS once a minute for that long (memory kept after
 //! a seed).
@@ -86,11 +88,17 @@ fn main() -> Result<(), String> {
         .transpose()
         .map_err(|e| format!("SEED_PENDING_BUDGET: {e}"))?
         .unwrap_or(DEFAULT_PENDING_BUDGET);
+    let markers = match std::env::var("SEED_MARKERS").ok().as_deref() {
+        None => SeedLimits::default().markers,
+        Some("all") => None,
+        Some(n) => Some(n.parse().map_err(|e| format!("SEED_MARKERS: {e}"))?),
+    };
     let limits = SeedLimits {
         rewrite: scan,
         first_sighting,
         threads,
         pending_budget,
+        markers,
     };
     let report = seed_with_limits(&view, &store, search, limits).map_err(|e| format!("{e:?}"))?;
     let total = started.elapsed();

@@ -6,14 +6,32 @@ use std::collections::BTreeSet;
 use radix_common::prelude::*;
 use radixd_index_store::{Marker, VaultEvent};
 use radixd_ingest::{
-    Ancestry, ChangeError, EntityChanges, NonFungibleChange, affected_entities, event_emitters,
-    vault_movements,
+    Ancestry, ChangeError, EntityChanges, NonFungibleChange, affected_entities, entity_changes,
+    event_emitters, non_fungible_changes, vault_movements,
 };
 use radixd_ledger_types::{
     LedgerTransactionOutcome, LedgerTransactionReceipt, TransactionKind, is_epoch_change,
     transaction_kind,
 };
 use radixd_manifest::{manifest_classes, manifest_uses};
+
+/// Every marker of a committed transaction, for a reader that needs nothing else of it: the
+/// follower takes [`receipt_markers`] and [`transaction_markers`] apart.
+///
+/// # Errors
+/// [`ChangeError`] for a receipt whose balance changes do not read, a node whose owner is not
+/// known or a vault whose resource is not.
+pub fn all_markers(
+    raw: &[u8],
+    receipt: &LedgerTransactionReceipt,
+    ancestry: &Ancestry,
+) -> Result<BTreeSet<Marker>, ChangeError> {
+    let fungible = entity_changes(receipt, ancestry)?;
+    let non_fungible = non_fungible_changes(receipt, ancestry)?;
+    let mut out = receipt_markers(receipt, &fungible, &non_fungible, ancestry)?;
+    out.extend(transaction_markers(raw, &receipt.outcome));
+    Ok(out)
+}
 
 /// The markers a transaction's receipt gives. `fungible` and `non_fungible` are its balance
 /// changes, by [`radixd_ingest::entity_changes`] and [`radixd_ingest::non_fungible_changes`].

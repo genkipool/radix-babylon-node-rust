@@ -4,7 +4,7 @@ use radixd_index_store::StoreError;
 use radixd_ledger_types::{LedgerHashes, RoundInfo};
 
 use crate::rules::SeedError;
-use crate::{Dated, SupplySeed};
+use crate::{Dated, MarkerSeed, SupplySeed};
 
 /// Why a seed stopped. Running it again redoes it from the start (its writes are absolute).
 #[derive(Debug)]
@@ -223,6 +223,8 @@ pub struct SeedReport {
     pub subintents_unverifiable: u64,
     /// Resources' supply totals summed from every receipt (see `supply_seed`).
     pub supply: SupplySeed,
+    /// What `/stream/transactions` filters by, of the newest transactions (see `markers_seed`).
+    pub markers: MarkerSeed,
     /// Global entities, each dated by its `TypeInfo`'s leaf (its creation).
     pub global_entities: u64,
     /// Substates entity details read (`substate`), each dated by its leaf.

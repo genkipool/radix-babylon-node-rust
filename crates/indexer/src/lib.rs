@@ -13,7 +13,7 @@ pub use maps::{
     AUTHORIZED_DEPOSITORS_MAP, KV_MAP, METADATA_MAP, MapTables, RESOURCE_PREFERENCES_MAP,
     account_rules_map,
 };
-pub use markers::{receipt_markers, transaction_markers};
+pub use markers::{all_markers, receipt_markers, transaction_markers};
 mod metadata;
 mod pipeline;
 mod prune;

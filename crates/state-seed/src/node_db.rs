@@ -21,6 +21,9 @@ use crate::rules::SeedError;
 mod receipts;
 mod tree;
 
+pub use receipts::RawBack;
+pub(crate) use receipts::thread_panicked;
+
 /// The node's families this reads (names from `state-manager/src/store/column_families.rs`).
 pub const SUBSTATES: &str = "substates";
 pub const ANCESTRY: &str = "substate_node_ancestry_records";
@@ -62,6 +65,11 @@ pub struct NodeDb {
     /// its content never changes; lookups come in key order and share their upper levels.
     /// Emptied when full.
     tree_cache: RefCell<std::collections::HashMap<Vec<u8>, TreeNode>>,
+}
+
+fn open_family<'a>(db: &'a DB, name: &str) -> Result<&'a rocksdb::ColumnFamily, SeedFailure> {
+    db.cf_handle(name)
+        .ok_or_else(|| SeedFailure::NodeLayout(format!("column family {name} is not open")))
 }
 
 impl NodeDb {
@@ -153,9 +161,7 @@ impl NodeDb {
     }
 
     fn family(&self, name: &str) -> Result<&rocksdb::ColumnFamily, SeedFailure> {
-        self.db
-            .cf_handle(name)
-            .ok_or_else(|| SeedFailure::NodeLayout(format!("column family {name} is not open")))
+        open_family(&self.db, name)
     }
 
     /// The last committed version in this view.

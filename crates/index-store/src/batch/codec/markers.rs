@@ -2,6 +2,10 @@
 
 use super::leading_version;
 
+/// The `checkpoint` key that holds the first version (8 bytes, big-endian) whose markers a seed
+/// wrote: `tx_marker` misses transactions before it. An index filled from genesis has none.
+pub const MARKERS_FROM: &[u8] = b"markers_from";
+
 /// A node's id.
 type Node = [u8; 30];
 

@@ -16,6 +16,7 @@ mod codes_seed;
 mod history;
 mod kv_seed;
 mod lockers_seed;
+mod markers_seed;
 mod mints;
 mod pending;
 mod report;
@@ -26,6 +27,7 @@ mod tip;
 mod verify_versions;
 
 pub use kv_seed::Dated;
+pub use markers_seed::{MarkerSeed, seed_markers};
 pub use pending::DEFAULT_PENDING_BUDGET;
 pub use report::{SeedFailure, SeedReport, VerifyStep};
 pub use supply_seed::{SupplySeed, seed_supply};
@@ -34,7 +36,7 @@ use std::time::Instant;
 
 use radix_common::prelude::NodeId;
 use radixd_index_store::{Rows, Store, Table, vault_balance_value};
-use radixd_indexer::seed_end;
+use radixd_indexer::{DEFAULT_ROUND_WINDOW, seed_end};
 
 use crate::chunked::Chunked;
 use crate::node_db::NodeDb;
@@ -152,6 +154,9 @@ pub struct SeedLimits {
     /// Estimated bytes of pending entries each check step holds in memory (see
     /// [`DEFAULT_PENDING_BUDGET`]); the rest wait on disk.
     pub pending_budget: usize,
+    /// Versions behind the tip whose transactions get their `tx_marker` rows (`None`: all the
+    /// node keeps). As many as the follower keeps: it prunes the rest.
+    pub markers: Option<u64>,
 }
 
 impl Default for SeedLimits {
@@ -161,6 +166,7 @@ impl Default for SeedLimits {
             first_sighting: DEFAULT_FIRST_SIGHTING_SCAN,
             threads: 0,
             pending_budget: DEFAULT_PENDING_BUDGET,
+            markers: Some(DEFAULT_ROUND_WINDOW),
         }
     }
 }

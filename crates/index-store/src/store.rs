@@ -1,6 +1,7 @@
 //! The RocksDB side: open the tables, read the cursor, apply a batch atomically.
 
 use std::path::Path;
+use std::sync::Arc;
 
 use rocksdb::{ColumnFamilyDescriptor, DB, Options, WriteBatch, WriteOptions};
 
@@ -47,10 +48,10 @@ pub enum Applied {
     AlreadyApplied,
 }
 
-/// The indexer's database.
-#[derive(Debug)]
+/// The indexer's database. Its clones share it: it closes when the last one goes.
+#[derive(Debug, Clone)]
 pub struct Store {
-    db: DB,
+    db: Arc<DB>,
     sync: bool,
 }
 
@@ -84,7 +85,10 @@ impl Store {
                 ColumnFamilyDescriptor::new(name, options)
             });
         let db = DB::open_cf_descriptors(&options, path, families)?;
-        Ok(Self { db, sync })
+        Ok(Self {
+            db: Arc::new(db),
+            sync,
+        })
     }
 
     /// The tables as they are now, all of them at once: what is committed later does not show in

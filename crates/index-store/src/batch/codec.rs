@@ -7,7 +7,9 @@ pub use packages::{
 };
 
 mod markers;
-pub use markers::{Marker, VaultEvent, decode_marker_version, marker_key, marker_prefix};
+pub use markers::{
+    MARKERS_FROM, Marker, VaultEvent, decode_marker_version, marker_key, marker_prefix,
+};
 
 mod subintents;
 pub use subintents::{decode_subintent, subintent_value};

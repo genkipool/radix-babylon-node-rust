@@ -21,7 +21,8 @@ use crate::rules::{
 use crate::verify_versions::{verify_balance_versions, verify_location_versions};
 use crate::{
     SeedFailure, SeedLimits, SeedReport, UNKNOWN_ID_PLACE, VaultIds, blueprints_seed, codes_seed,
-    decoded_receipt, kv_seed, lockers_seed, scan_threads, seed_supply, subintents_seed,
+    decoded_receipt, kv_seed, lockers_seed, scan_threads, seed_markers, seed_supply,
+    subintents_seed,
 };
 
 use crate::pending::Budget;
@@ -92,6 +93,7 @@ pub(super) fn check_and_derive(
         first_sighting,
         threads,
         pending_budget,
+        markers,
     } = limits;
     verify_step(report, "balance versions", |r| {
         let budget = Budget::new(pending_budget);
@@ -124,6 +126,10 @@ pub(super) fn check_and_derive(
     })?;
     verify_step(report, "supply totals", |r| {
         r.supply = seed_supply(node, store, r.tip, scan_threads(threads))?;
+        Ok(())
+    })?;
+    verify_step(report, "transaction markers", |r| {
+        r.markers = seed_markers(node, store, (r.tip, markers), scan_threads(threads))?;
         Ok(())
     })?;
     report.verify_time = started.elapsed();

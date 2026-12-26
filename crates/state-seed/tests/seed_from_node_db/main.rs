@@ -55,6 +55,8 @@ mod details;
 mod kv;
 mod layout;
 mod lockers;
+
+mod markers;
 mod metadata;
 mod metadata_builder;
 mod metadata_scan;
@@ -193,6 +195,8 @@ fn write_node_full(
     let mut substates = vec![
         (db_key(&w.vault, 64, &[0]), balance_of(Decimal::ONE)),
         (db_key(&w.vault, 0, &[0]), type_info_naming(w.xrd)),
+        (db_key(&other_vault, 0, &[0]), type_info_naming(w.xrd)),
+        (db_key(&other_vault, 64, &[0]), balance_of(Decimal::ONE)),
         (db_key(&w.nf_vault, 0, &[0]), type_info_naming(badge)),
         (db_key(&w.nf_vault, 64, &[0]), balance_of(Decimal::from(2))),
         (db_key(&w.account, 0, &[0]), b"not read".to_vec()),
@@ -223,6 +227,7 @@ fn write_node_full(
         (w.vault, vault_ancestry),
         (store, ancestry(w.account, 65, w.account)),
         (w.nf_vault, ancestry(store, 64, w.account)),
+        (other_vault, ancestry(w.account, 64, w.account)),
     ] {
         db.put_cf(cf(ANCESTRY), child.as_bytes(), value).unwrap();
     }
@@ -304,7 +309,8 @@ fn assert_verify_steps(report: &radixd_state_seed::SeedReport) {
             "mint order",
             "history base",
             "subintents",
-            "supply totals"
+            "supply totals",
+            "transaction markers"
         ]
     );
     if cfg!(target_os = "linux") {

@@ -2,7 +2,16 @@
 
 use super::*;
 
-impl Receipts<'_> {
+impl<'a> Receipts<'a> {
+    /// The stored raw transactions, for a scan that goes back through them beside the receipts.
+    #[must_use]
+    pub const fn raw_back(&self) -> RawBack<'a> {
+        RawBack {
+            db: self.db,
+            iter: None,
+        }
+    }
+
     /// Calls `f` on the stored receipts below `below`, newest first and one after another, until
     /// `f` returns `Ok(true)` or a version is missing (pruned): one reverse scan, not a lookup
     /// per version, and without filling the block cache.
@@ -21,9 +30,7 @@ impl Receipts<'_> {
         read.fill_cache(false);
         read.set_readahead_size(4 << 20);
         let from = (below - 1).to_be_bytes();
-        let family = self.db.cf_handle(RECEIPTS).ok_or_else(|| {
-            SeedFailure::NodeLayout(format!("column family {RECEIPTS} is not open"))
-        })?;
+        let family = open_family(self.db, RECEIPTS)?;
         let iter = self.db.iterator_cf_opt(
             family,
             read,
@@ -88,9 +95,7 @@ impl Receipts<'_> {
                             items: Vec::new(),
                             read: 0,
                             reached: false,
-                            failure: Some(SeedFailure::NodeLayout(
-                                "a receipt-scan thread panicked".into(),
-                            )),
+                            failure: Some(thread_panicked()),
                         })
                     })
                     .collect()
@@ -142,6 +147,55 @@ impl Receipts<'_> {
             out.reached = false;
         }
         out
+    }
+}
+
+/// What a scan whose thread panicked fails with.
+pub(crate) fn thread_panicked() -> SeedFailure {
+    SeedFailure::NodeLayout("a receipt-scan thread panicked".into())
+}
+
+/// The stored raw transactions read backwards, one reverse scan while the versions asked for
+/// follow one another down (from [`Receipts::raw_back`]).
+pub struct RawBack<'a> {
+    db: &'a DB,
+    /// The scan, and the version it gives next.
+    iter: Option<(rocksdb::DBIterator<'a>, u64)>,
+}
+
+impl std::fmt::Debug for RawBack<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let next = self.iter.as_ref().map(|(_, next)| next);
+        f.debug_struct("RawBack")
+            .field("next", &next)
+            .finish_non_exhaustive()
+    }
+}
+
+impl RawBack<'_> {
+    /// The raw transaction of `version`; `None` when the node no longer keeps it.
+    ///
+    /// # Errors
+    /// RocksDB's.
+    pub fn at(&mut self, version: u64) -> Result<Option<Box<[u8]>>, SeedFailure> {
+        if self.iter.as_ref().is_none_or(|(_, next)| *next != version) {
+            let family = open_family(self.db, RAW_TRANSACTIONS)?;
+            let mut read = ReadOptions::default();
+            read.fill_cache(false);
+            read.set_readahead_size(4 << 20);
+            let from = version.to_be_bytes();
+            let mode = IteratorMode::From(&from, rocksdb::Direction::Reverse);
+            self.iter = Some((self.db.iterator_cf_opt(family, read, mode), version));
+        }
+        let Some((iter, next)) = &mut self.iter else {
+            return Ok(None);
+        };
+        *next = version.wrapping_sub(1);
+        let Some(item) = iter.next() else {
+            return Ok(None);
+        };
+        let (key, raw) = item?;
+        Ok((*key == version.to_be_bytes()).then_some(raw))
     }
 }
 

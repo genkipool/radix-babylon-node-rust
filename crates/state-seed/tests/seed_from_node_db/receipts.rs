@@ -27,8 +27,9 @@ fn a_leaf_version_the_receipt_confirms_is_kept() {
         ..History::default()
     });
     assert_eq!(version, 4);
-    // The non-fungible vault's count, written when its receipt created it, is confirmed too.
-    assert_eq!(report.balance_versions_confirmed, 2);
+    // The non-fungible vault's count and the other vault's balance, written when their receipt
+    // created them, are confirmed too.
+    assert_eq!(report.balance_versions_confirmed, 3);
 }
 
 #[test]
@@ -132,13 +133,13 @@ fn the_scan_stops_at_a_pruned_receipt_and_leaves_the_leaf_version() {
         ..History::default()
     });
     assert_eq!(version, 4);
-    // The non-fungible vault, created at the pruned 2, cannot be checked either.
+    // The other two vaults, created at the pruned 2, cannot be checked either.
     assert_eq!(
         (
             report.balance_versions_found_by_scan,
             report.balance_versions_unverifiable
         ),
-        (0, 2)
+        (0, 3)
     );
 }
 
@@ -160,7 +161,7 @@ fn a_pruned_creating_receipt_leaves_the_place_unknown_and_counted() {
     );
     assert_eq!(
         (report.creation_order_known, report.creation_order_unknown),
-        (0, 2)
+        (0, 3)
     );
     // The two ids that entered together cannot be ordered: they get places after any known
     // one, in id order, and are counted.

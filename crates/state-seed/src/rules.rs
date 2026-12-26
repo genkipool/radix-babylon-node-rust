@@ -65,6 +65,9 @@ pub enum SeedError {
     Subintent(Vec<u8>),
     /// At this version, a mint or burn event that does not decode or totals no ledger holds.
     Supply(u64, radixd_ingest::SupplyError),
+    /// At this version, a receipt whose markers cannot be told: a node it names has no owner, or
+    /// a vault no resource, in the seeded rows.
+    Markers(u64, radixd_ingest::ChangeError),
 }
 
 /// The node, partition and sort key of a `substates` key.

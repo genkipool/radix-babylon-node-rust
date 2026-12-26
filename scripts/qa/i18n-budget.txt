@@ -1,2 +1,2 @@
-sentence	21
+sentence	20
 spanish	0

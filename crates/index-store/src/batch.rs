@@ -2,8 +2,8 @@
 
 mod codec;
 pub use codec::{
-    CREATION_ORDER_UNKNOWN, Marker, PLACE_UNKNOWN, SEEDED_AT, SUPPLY_FROM_GENESIS, VaultEvent,
-    blueprint_type_key, blueprint_type_value, code_touch_value, decode_blueprint_type,
+    CREATION_ORDER_UNKNOWN, MARKERS_FROM, Marker, PLACE_UNKNOWN, SEEDED_AT, SUPPLY_FROM_GENESIS,
+    VaultEvent, blueprint_type_key, blueprint_type_value, code_touch_value, decode_blueprint_type,
     decode_code_touch, decode_entity_vault, decode_entity_vault_key, decode_first_seen,
     decode_first_seen_order_key, decode_history_by_version_key, decode_kv_entry,
     decode_locker_entry, decode_locker_vault_key, decode_locker_vault_value, decode_marker_version,
@@ -41,7 +41,7 @@ pub enum Table {
     /// `epoch_start` → state version (8 bytes, big-endian) ‖ state, transaction and receipt roots
     /// (32 each): where stream verification restarts after a restart.
     /// [`SUPPLY_FROM_GENESIS`] → empty.
-    /// [`SEEDED_AT`] → state version (8, big-endian).
+    /// [`SEEDED_AT`] and [`MARKERS_FROM`] → state version (8, big-endian).
     Checkpoint,
     /// state version (8, big-endian) of a round update → epoch (8) ‖ round (8) ‖ proposer
     /// timestamp in ms (8, signed), big-endian: every round the index has taken, so an earlier

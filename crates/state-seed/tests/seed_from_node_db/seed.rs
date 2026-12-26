@@ -19,8 +19,8 @@ fn a_seed_reads_a_fixed_view_and_the_pipeline_resumes_at_the_epoch_start() {
     let report = seed(&view, &store, 100).unwrap();
     assert_eq!((report.tip, report.epoch_start), (5, 3));
     assert_eq!(report.epoch_start_roots, Some(roots(3)));
-    assert_eq!((report.vault_balances, report.vault_resources), (2, 2));
-    assert_eq!((report.parents, report.entity_vaults), (3, 2));
+    assert_eq!((report.vault_balances, report.vault_resources), (3, 3));
+    assert_eq!((report.parents, report.entity_vaults), (4, 3));
     let round = RoundInfo {
         epoch: 7,
         round: 31,
@@ -31,7 +31,7 @@ fn a_seed_reads_a_fixed_view_and_the_pipeline_resumes_at_the_epoch_start() {
     assert_verify_steps(&report);
     assert_eq!(
         (report.creation_order_known, report.creation_order_unknown),
-        (2, 0)
+        (3, 0)
     );
     // Both ids entered at version 2, #1 before #6: newest first is #6, then #1.
     assert_eq!(
@@ -133,7 +133,7 @@ fn the_log_in_a_wal_subdirectory_is_read_so_unflushed_commits_are_seen() {
     // Identifiers, receipts and ancestry were never flushed: only the log holds them.
     assert_eq!(
         (report.tip, report.parents, report.entity_vaults),
-        (5, 3, 2)
+        (5, 4, 3)
     );
 }
 
@@ -149,7 +149,7 @@ fn a_view_mixing_moments_is_refused_and_a_gone_vault_is_skipped() {
     ];
     let (primary, w) = write_node_with(&dir.path().join("node"), Some(3), false, &extra);
     // The record of a fungible vault that no longer exists: skipped.
-    let gone = node(EntityType::InternalFungibleVault, 9);
+    let gone = node(EntityType::InternalFungibleVault, 13);
     primary
         .put_cf(
             primary.cf_handle(ANCESTRY).unwrap(),
@@ -162,8 +162,8 @@ fn a_view_mixing_moments_is_refused_and_a_gone_vault_is_skipped() {
     assert!(matches!(
         seed(&view, &store, 100),
         Err(SeedFailure::Inconsistent {
-            balances: 3,
-            owned: 2
+            balances: 4,
+            owned: 3
         })
     ));
     assert_eq!(store.cursor(), Ok(None));
