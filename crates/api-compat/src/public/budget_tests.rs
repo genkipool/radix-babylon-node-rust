@@ -24,6 +24,12 @@ fn charge(account: &Account, spent: Duration, now: Instant) {
 }
 
 #[test]
+fn connections_get_a_tenth_of_a_client_s_budget() {
+    let part = BUDGET.of_connections();
+    assert_eq!((part.per_second, part.saved), (10 * MS, 200 * MS));
+}
+
+#[test]
 fn a_client_that_spent_its_budget_waits_until_time_gives_some_back() {
     let budgets = Budgets::new(BUDGET);
     let now = Instant::now();

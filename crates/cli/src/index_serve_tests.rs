@@ -35,3 +35,30 @@ fn index_reads_never_take_more_threads_than_allowed() {
     // Without the cap all 8 would run at once: the test can tell.
     assert_eq!(most_at_once(8), 8);
 }
+
+#[test]
+fn only_a_client_with_a_budget_has_a_limit_of_connections() {
+    let budget = Budget {
+        per_second: Duration::from_millis(1),
+        saved: Duration::from_millis(1),
+    };
+    assert_eq!(public_limits(Some(budget)).per_ip, LIMITS.per_ip);
+    assert_eq!(public_limits(None).per_ip, usize::MAX);
+}
+
+#[test]
+fn an_address_that_cannot_be_taken_never_becomes_every_address() {
+    // Not this machine's (reserved for documentation).
+    let elsewhere = listen_to_all("192.0.2.1:0".parse().unwrap());
+    assert_eq!(
+        elsewhere.unwrap_err().kind(),
+        io::ErrorKind::AddrNotAvailable
+    );
+    // Taken for IPv6 only: every IPv4 one is free, and still it is said.
+    let Ok(taken) = TcpListener::bind("[::1]:0") else {
+        return; // a machine without IPv6
+    };
+    let port = taken.local_addr().unwrap().port();
+    let every = listen_to_all((std::net::Ipv6Addr::UNSPECIFIED, port).into());
+    assert_eq!(every.unwrap_err().kind(), io::ErrorKind::AddrInUse);
+}

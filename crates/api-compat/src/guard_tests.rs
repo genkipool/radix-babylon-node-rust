@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::routing::post;
+use axum::serve::Listener;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::time::{Instant, timeout};
@@ -163,6 +164,13 @@ fn one_address_gets_at_most_its_share_of_connections() {
         assert!(answered(
             &read_for(&mut fourth, Duration::from_secs(3)).await.unwrap()
         ));
+        // The one that ended gave back its own place, not the others'.
+        let mut fifth = TcpStream::connect(&addr).await.unwrap();
+        fifth.write_all(REQUEST).await.ok();
+        assert_eq!(
+            read_for(&mut fifth, Duration::from_secs(2)).await,
+            Some(Vec::new())
+        );
     });
 }
 
@@ -225,5 +233,36 @@ fn past_the_connection_limit_a_client_waits_for_a_free_slot() {
                 .await
                 .unwrap()
         ));
+    });
+}
+
+#[test]
+fn an_answer_still_being_read_is_not_cut_at_the_idle_time() {
+    const PIECE: usize = 1 << 20;
+    const PIECES: usize = 24;
+    run(async {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let idle = Duration::from_secs(1);
+        let mut guarded = GuardedListener::new(listener, Limits { idle, ..LAX });
+        let mut client = TcpStream::connect(addr).await.unwrap();
+        let (mut served, _) = guarded.accept().await;
+        let sending = tokio::spawn(async move {
+            served.write_all(&vec![7; PIECE * PIECES]).await?;
+            served.shutdown().await?;
+            // Kept, so that what ends the client's reading is the shutdown.
+            Ok::<_, std::io::Error>(served)
+        });
+        let started = Instant::now();
+        let mut piece = vec![0; PIECE];
+        for _ in 0..PIECES {
+            client.read_exact(&mut piece).await.unwrap();
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert!(started.elapsed() > idle * 2);
+        let served = sending.await.unwrap().unwrap();
+        let end = timeout(Duration::from_secs(3), client.read(&mut piece)).await;
+        assert_eq!(end.unwrap().unwrap(), 0);
+        drop(served);
     });
 }

@@ -158,6 +158,12 @@ pub(super) fn serve(
     runtime.block_on(async { tokio::join!(own, public) });
 }
 
+/// The public listener's limits: without a budget, no address has a limit of its own.
+fn public_limits(budget: Option<Budget>) -> Limits {
+    let per_ip = budget.map_or(usize::MAX, |_| LIMITS.per_ip);
+    Limits { per_ip, ..LIMITS }
+}
+
 /// Serves the API to other machines until `stopped`.
 async fn serve_public(public: PublicListener, ready: &Ready, stopped: impl Future<Output = ()>) {
     let PublicListener {
@@ -168,14 +174,8 @@ async fn serve_public(public: PublicListener, ready: &Ready, stopped: impl Futur
     let Ok(listener) = tokio::net::TcpListener::from_std(listener) else {
         return;
     };
-    let limits = match settings.budget {
-        Some(_) => LIMITS,
-        None => Limits {
-            per_ip: usize::MAX,
-            ..LIMITS
-        },
-    };
-    let guarded = GuardedListener::new(listener, limits).behind(settings.proxies.clone());
+    let guarded = GuardedListener::new(listener, public_limits(settings.budget))
+        .behind(settings.proxies.clone());
     let public = Arc::new(Public::new(settings.budget, settings.proxies));
     let ready = Arc::clone(ready);
     let door = Arc::clone(&public);
