@@ -187,3 +187,90 @@ fn an_inner_owner_holds_too_and_royalties_do_not_count() {
     let refused = stretch_batch(&wrong, &mut seeded(), &store).map(|_| ());
     assert_eq!(refused, Err(IndexError::Holding(1, other)));
 }
+
+/// Indexes `receipt` at version 20 over an index that knows its holders and has `row`.
+fn over(
+    row: Option<(Table, Vec<u8>, Vec<u8>)>,
+    receipt: LedgerTransactionReceipt,
+    ancestry: &mut Ancestry,
+) -> Result<(), IndexError> {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path(), false).unwrap();
+    let mut before = Batch::new(1, 1);
+    before.put(Table::Checkpoint, HOLDERS_KNOWN.to_vec(), Vec::new());
+    if let Some((table, key, value)) = row {
+        before.put(table, key, value);
+    }
+    store.commit(&before).unwrap();
+    stretch_batch(&[(20, receipt)], ancestry, &store).map(|_| ())
+}
+
+fn from_to(vault: NodeId, from: u32, to: u32) -> LedgerTransactionReceipt {
+    let (new, previous) = (balance_field(to.into()), balance_field(from.into()));
+    balance(vault, Update { new, previous })
+}
+
+/// Simulated: a real index never holds such rows.
+#[test]
+fn a_row_that_does_not_read_stops_the_stretch() {
+    let holder = test_node(ACCOUNT, 1);
+    let resource = test_node(EntityType::GlobalFungibleResourceManager, 2);
+    let vault = test_node(VAULT, 3);
+    let refused = |row, receipt| {
+        let mut ancestry = Ancestry::default();
+        let partition = PartitionNumber(64);
+        ancestry.seed_vault(
+            vault,
+            Parent {
+                node: holder,
+                partition,
+            },
+            resource,
+        );
+        over(row, receipt, &mut ancestry)
+    };
+    let malformed = |table: &str| Err(IndexError::Store(20, format!("malformed {table} row")));
+    let pair = holding_key(holder.as_bytes(), resource.as_bytes());
+    let bad = vec![1, 2, 3];
+    assert_eq!(
+        refused(
+            Some((Table::Holding, pair.clone(), bad.clone())),
+            from_to(vault, 0, 15)
+        ),
+        malformed("Holding")
+    );
+    let created = (Table::GlobalEntity, holder.as_bytes().to_vec(), bad);
+    assert_eq!(
+        refused(Some(created), from_to(vault, 0, 15)),
+        malformed("GlobalEntity")
+    );
+    // A holder of a resource that no one is counted to hold.
+    let held = Holding {
+        attos: attos(15.into()),
+        updated: 1,
+        created: 1,
+    };
+    let uncounted = (Table::Holding, pair, holding_value(&held));
+    assert_eq!(
+        refused(Some(uncounted), from_to(vault, 15, 0)),
+        malformed("HolderOrder")
+    );
+    assert_eq!(refused(None, from_to(vault, 0, 15)), Ok(()));
+}
+
+#[test]
+fn a_vault_of_no_known_owner_or_resource_stops_the_stretch() {
+    let vault = test_node(VAULT, 3);
+    let mut ancestry = Ancestry::default();
+    assert_eq!(
+        over(None, from_to(vault, 1, 2), &mut ancestry),
+        Err(IndexError::Changes(20, ChangeError::UnknownOwner(vault)))
+    );
+    let partition = PartitionNumber(64);
+    let node = test_node(ACCOUNT, 1);
+    ancestry.restore_parent(vault, Parent { node, partition });
+    assert_eq!(
+        over(None, from_to(vault, 1, 2), &mut ancestry),
+        Err(IndexError::Changes(20, ChangeError::UnknownResource(vault)))
+    );
+}

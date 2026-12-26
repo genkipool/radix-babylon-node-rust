@@ -49,9 +49,10 @@ impl Wanted {
 
     pub(crate) fn add(&mut self, key: &[u8]) {
         for (word, bit) in Self::places(key) {
-            if let Some(word) = self.0.get_mut(word) {
-                *word |= bit;
-            }
+            self.0
+                .get_mut(word)
+                .into_iter()
+                .for_each(|word| *word |= bit);
         }
     }
 

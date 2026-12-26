@@ -135,6 +135,15 @@ fn an_internal_nodes_partitions_are_not_rules_and_a_broken_rule_is_refused() {
         );
         assert!(substate_badges(&component, partition, b"no").is_err());
     }
+    // Entries as the engine stores them, holding a number where a rule belongs.
+    let package = test_node(EntityType::GlobalPackage, 1);
+    let number = stored(Some(scrypto_encode(&7u8).unwrap()), false);
+    for (node, partition) in [
+        (&component, ROLE_RULES_PARTITION),
+        (&package, PACKAGE_AUTH_TEMPLATE_PARTITION),
+    ] {
+        assert!(substate_badges(node, partition, &number).is_err());
+    }
     assert_eq!(
         substate_badges(&component, ROLE_RULES_PARTITION, &stored(None, false)),
         Ok(index_set_new())

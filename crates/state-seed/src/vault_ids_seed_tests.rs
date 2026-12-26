@@ -102,3 +102,15 @@ fn a_row_that_does_not_read_is_refused() {
         refused(write_id_order(&store_with(&[row]).1), "NfEntry");
     }
 }
+
+#[test]
+fn a_field_key_where_an_id_belongs_is_a_receipt_error_naming_its_version() {
+    use radix_common::prelude::{EntityType, SubstateKey};
+    use radixd_ledger_types::SubstateChangeAction::Create;
+    use radixd_ledger_types::test_support::{receipt_with, test_node};
+    let vault = test_node(EntityType::InternalNonFungibleVault, 7);
+    let new = vec![0x5c, 0];
+    let receipt = receipt_with([(vault, 65, SubstateKey::Field(0), Create { new })]);
+    let refused = format!("{:?}", id_entries(&receipt, 7));
+    assert!(refused.starts_with("Err(Rule(Receipt(\"7: "), "{refused}");
+}

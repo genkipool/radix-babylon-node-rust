@@ -1,6 +1,8 @@
 //! The API's own failures (its answers with status 500), kept for whoever runs it to tell the
 //! operator: the client only gets a `trace_id`, and without this nothing on the node says what
 //! that answer was about.
+//! A `NotSyncedUpError` is a 500 too and is not kept: that the index is behind is told by the
+//! follower's own lines, and every request would repeat it.
 //!
 //! Nothing is written here and nothing is kept per request: each kind of failure holds one
 //! count and its first case since it was last told, so a storm of failures costs one short lock

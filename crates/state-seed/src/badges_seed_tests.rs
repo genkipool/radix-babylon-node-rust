@@ -68,4 +68,12 @@ fn a_row_that_does_not_read_is_refused() {
             "{refused:?}"
         );
     }
+    let (_dir, store) = empty();
+    let short = (Table::RoleBadgeOrder, vec![1], Vec::new());
+    store.seed(&[short]).unwrap();
+    let refused = format!("{:?}", write_order(&store).unwrap_err());
+    assert!(
+        refused.contains("malformed RoleBadgeOrder row"),
+        "{refused}"
+    );
 }

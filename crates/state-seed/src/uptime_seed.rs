@@ -106,3 +106,7 @@ impl<'a> Uptimes<'a> {
         Ok(rows)
     }
 }
+
+#[cfg(test)]
+#[path = "uptime_seed_tests.rs"]
+mod tests;

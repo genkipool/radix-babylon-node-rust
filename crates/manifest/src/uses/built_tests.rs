@@ -3,7 +3,7 @@
 
 use radix_common::manifest_args;
 use radix_transactions::builder::ManifestBuilder;
-use radix_transactions::model::InstructionsV1;
+use radix_transactions::model::{InstructionV1, InstructionsV1};
 
 use super::super::*;
 
@@ -181,4 +181,23 @@ fn a_value_cut_short_has_no_resources_to_give() {
     let whole = manifest_encode(&vec![ManifestAddress::Static(XRD.into_node_id()); 2]).unwrap();
     assert_eq!(resources_in(&whole).unwrap().len(), 1);
     assert_eq!(resources_in(&whole[..whole.len() - 1]), None);
+}
+
+/// Nothing is known of a call to an address the manifest never allocated.
+#[test]
+fn a_call_to_an_address_never_allocated_is_no_use() {
+    let unknown = ManifestGlobalAddress::Named(ManifestNamedAddress(3));
+    let mut instructions = ManifestBuilder::new()
+        .lock_fee(account(), 1)
+        .build_no_validate();
+    for instruction in &mut instructions.instructions {
+        if let InstructionV1::CallMethod(call) = instruction {
+            call.address = unknown;
+        }
+    }
+    let encodable = InstructionsV1(instructions.instructions.clone());
+    assert_eq!(
+        uses_of(&instructions, &encodable),
+        Some(ManifestUses::default())
+    );
 }

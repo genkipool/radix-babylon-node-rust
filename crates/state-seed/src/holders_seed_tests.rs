@@ -211,3 +211,12 @@ fn rows_that_do_not_tell_stop_the_seed() {
         assert_eq!(store.lookup(Table::Checkpoint, HOLDERS_KNOWN), Ok(None));
     }
 }
+
+#[test]
+fn an_index_without_vaults_has_no_holders_and_knows_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path(), false).unwrap();
+    assert_eq!(seed_holders(&store).unwrap(), 0);
+    let marked = store.lookup(Table::Checkpoint, HOLDERS_KNOWN);
+    assert_eq!(marked, Ok(Some(Vec::new())));
+}

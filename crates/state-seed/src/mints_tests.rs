@@ -57,3 +57,29 @@ fn a_field_key_where_an_id_belongs_is_a_receipt_error_naming_its_version() {
     let data = format!("{:?}", data_events(&receipt, 7));
     assert!(data.starts_with("Err(Rule(Receipt(\"7: "), "{data}");
 }
+
+/// Only an older receipt than its leaf dates a mint.
+#[test]
+fn a_mint_at_its_leafs_version_or_later_dates_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path(), false).unwrap();
+    let budget = crate::pending::Budget::new(1 << 10);
+    let mut mints = Mints {
+        pending: Pending::new(&store, &budget, PendingTag::Mint).unwrap(),
+        data: Pending::new(&store, &budget, PendingTag::MintData).unwrap(),
+        out: Chunked::new(&store),
+        moves: Moves::new(&store, 1),
+    };
+    let key = b"id".to_vec();
+    mints.pending.insert(key.clone(), 5).unwrap();
+    let mut report = SeedReport::default();
+    for (version, corrected) in [(6, 0), (5, 0), (4, 1), (3, 1)] {
+        mints
+            .apply(version, vec![(key.clone(), 2)], &[], &mut report)
+            .unwrap();
+        assert_eq!(report.mint_versions_corrected, corrected, "{version}");
+    }
+    mints.out.flush().unwrap();
+    let row = store.lookup(Table::NfMint, &key).unwrap();
+    assert_eq!(row, Some(first_seen_value(4, 2)));
+}

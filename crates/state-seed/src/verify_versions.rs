@@ -280,3 +280,7 @@ impl<'s> Locations<'s> {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "verify_versions_tests.rs"]
+mod tests;

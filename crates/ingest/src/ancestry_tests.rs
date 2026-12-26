@@ -1,7 +1,7 @@
 use radix_common::prelude::*;
 use radixd_ledger_types::SubstateChangeAction;
 
-use super::{Ancestry, AncestryError, Parent};
+use super::{Ancestry, AncestryError, Parent, owner_above};
 use crate::tests::{node, receipt};
 
 fn write(
@@ -207,4 +207,21 @@ fn a_backed_ancestry_keeps_unwritten_links_and_a_bounded_cache() {
         tables.1.load(std::sync::atomic::Ordering::Relaxed) > reads,
         "links that left memory are read back from the tables"
     );
+}
+
+#[test]
+fn stores_in_a_circle_have_no_owner_above() {
+    let [x, y] = [13, 14].map(|n| Parent {
+        node: node(EntityType::InternalKeyValueStore, n),
+        partition: PartitionNumber(64),
+    });
+    let circle = |at: &NodeId| Ok::<_, ()>(Some(if *at == x.node { y } else { x }));
+    assert_eq!(owner_above(x, circle), Ok(None));
+    // Out of the circle, the owner is the first node that is not a store.
+    let account = Parent {
+        node: node(EntityType::GlobalAccount, 15),
+        partition: PartitionNumber(64),
+    };
+    let out = |at: &NodeId| Ok::<_, ()>(Some(if *at == x.node { y } else { account }));
+    assert_eq!(owner_above(x, out), Ok(Some(account.node)));
 }

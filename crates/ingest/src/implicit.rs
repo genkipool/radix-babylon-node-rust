@@ -65,10 +65,9 @@ pub fn implied_by_user(
 pub fn implied_blueprints(receipt: &LedgerTransactionReceipt) -> Vec<Implied> {
     let mut out = Vec::new();
     let partition = PartitionNumber(BLUEPRINT_DEFINITIONS_PARTITION);
-    for (package, entries) in changes_in(receipt, EntityType::GlobalPackage, partition) {
-        let Ok(package) = PackageAddress::try_from(*package) else {
-            continue;
-        };
+    let written_in = changes_in(receipt, EntityType::GlobalPackage, partition)
+        .filter_map(|(node, entries)| Some((PackageAddress::try_from(*node).ok()?, entries)));
+    for (package, entries) in written_in {
         for (key, change) in entries {
             let (SubstateKey::Map(key), Some(_)) = (key, written(change)) else {
                 continue;

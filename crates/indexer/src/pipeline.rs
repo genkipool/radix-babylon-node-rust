@@ -167,6 +167,12 @@ impl Pipeline {
         self
     }
 
+    /// The failure of a stretch that is not written: what the ancestry learned of it goes too.
+    fn unlearn(&mut self, e: IndexError) -> PipelineError {
+        self.ancestry.discard();
+        PipelineError::Index(e)
+    }
+
     /// Deletes into `batch` what the kept window no longer needs once the cursor is at
     /// `cursor` (see [`crate::prune`]), a bounded piece of each kind per page.
     pub(crate) fn prune_window(
@@ -264,10 +270,7 @@ impl Pipeline {
             });
         }
         let mut batch: Batch =
-            stretch_batch(&fresh, &mut self.ancestry, &self.store).map_err(|e| {
-                self.ancestry.discard();
-                PipelineError::Index(e)
-            })?;
+            stretch_batch(&fresh, &mut self.ancestry, &self.store).map_err(|e| self.unlearn(e))?;
         if let Some((version, roots)) = epoch_start {
             batch.put(
                 Table::Checkpoint,
@@ -283,10 +286,7 @@ impl Pipeline {
         }
         if let (Some(implicit), Some(&(first, _))) = (implicit, fresh.first()) {
             let written = implicit.write(&mut batch, &self.store, first);
-            written.map_err(|e| {
-                self.ancestry.discard();
-                PipelineError::Index(e)
-            })?;
+            written.map_err(|e| self.unlearn(e))?;
         }
         for key in markers {
             batch.put(Table::TxMarker, key, Vec::new());

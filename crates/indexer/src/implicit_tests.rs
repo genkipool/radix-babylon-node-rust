@@ -8,20 +8,24 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use radix_common::prelude::{
-    ED25519_SIGNATURE_RESOURCE, Hash, PublicKey, SECP256K1_SIGNATURE_RESOURCE,
+    ED25519_SIGNATURE_RESOURCE, EntityType, Hash, NodeId, PublicKey, SECP256K1_SIGNATURE_RESOURCE,
+    SubstateKey,
 };
 use radix_transactions::model::{PreparationSettings, RawLedgerTransaction};
 use radixd_index_store::{
     IMPLICIT_FROM_GENESIS, Row, Rows as _, StandsFor, Store, Table, decode_implicit_badge,
 };
 use radixd_ledger_source::Transaction;
+use radixd_ledger_types::SubstateChangeAction::Create;
+use radixd_ledger_types::test_support::{receipt_with, test_node};
 use radixd_ledger_types::{
     LedgerHashes, RoundInfo, TransactionKind, signer_keys, transaction_kind,
 };
 use serde_json::Value;
 
+use super::implicit_rows;
 use crate::subintents::tests::{page, recorded};
-use crate::{Pipeline, seed_end};
+use crate::{IndexError, Pipeline, seed_end};
 
 const NOTHING: LedgerHashes = LedgerHashes {
     state_root: Hash([0; 32]),
@@ -153,4 +157,38 @@ fn an_index_that_starts_after_genesis_writes_none() {
     let start = seed_end(391_154, 391_154, &NOTHING, (391_154, &round)).unwrap();
     store.commit(&start).unwrap();
     assert_eq!(after(&store, &[&page]), (Vec::new(), false));
+}
+
+/// What a user's transaction creates can call by itself, and a package's code too; without its
+/// hashes, its signatures give no key.
+#[test]
+fn what_a_user_creates_has_its_own_badges() {
+    let transactions = signed();
+    let raw = RawLedgerTransaction::from_vec(transactions[0].raw.clone());
+    let kind = transaction_kind(raw.as_slice());
+    let prepared = raw.prepare(&PreparationSettings::latest()).unwrap();
+    let hashes = prepared.create_hashes();
+    let created = [EntityType::GlobalAccount, EntityType::GlobalPackage].map(|k| test_node(k, 7));
+    let type_info = |node| {
+        let new = vec![0x5c, 0x21, 0];
+        (node, 0, SubstateKey::Field(0), Create { new })
+    };
+    let receipt = receipt_with(created.map(type_info));
+    let rows = implicit_rows(5, &receipt, kind.as_ref(), hashes.as_user()).unwrap();
+    let told = rows
+        .iter()
+        .map(|(_, value)| decode_implicit_badge(value).unwrap());
+    let whole: Vec<_> = told
+        .filter_map(|(version, stands_for)| match stands_for {
+            StandsFor::Whole(bytes) if bytes.len() == NodeId::LENGTH => Some((version, bytes)),
+            _ => None,
+        })
+        .collect();
+    // The account calls; the package calls and is code.
+    let [account, package] = created.each_ref().map(|node| (5, node.as_bytes()));
+    assert_eq!(whole, [account, package, package]);
+    assert_eq!(
+        implicit_rows(5, &receipt, kind.as_ref(), None),
+        Err(IndexError::Substate(5, "a signature without a key".into()))
+    );
 }

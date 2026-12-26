@@ -224,22 +224,21 @@ impl RawBack<'_> {
     /// # Errors
     /// RocksDB's.
     pub fn at(&mut self, version: u64) -> Result<Option<Box<[u8]>>, SeedFailure> {
-        if self.iter.as_ref().is_none_or(|(_, next)| *next != version) {
+        let ready = self.iter.take().filter(|(_, next)| *next == version);
+        let mut iter = if let Some((iter, _)) = ready {
+            iter
+        } else {
             let family = open_family(self.db, RAW_TRANSACTIONS)?;
             let mut read = ReadOptions::default();
             read.fill_cache(false);
             read.set_readahead_size(READAHEAD);
             let from = version.to_be_bytes();
             let mode = IteratorMode::From(&from, rocksdb::Direction::Reverse);
-            let iter = self.db.iterator_cf_opt(family, read, mode).peekable();
-            self.iter = Some((iter, version));
-        }
-        let Some((iter, next)) = &mut self.iter else {
-            return Ok(None);
+            self.db.iterator_cf_opt(family, read, mode).peekable()
         };
-        *next = version.wrapping_sub(1);
         let key = version.to_be_bytes();
         let item = iter.next_if(|item| item.as_ref().map_or(true, |(found, _)| **found == key));
+        self.iter = Some((iter, version.wrapping_sub(1)));
         Ok(item.transpose()?.map(|(_, raw)| raw))
     }
 }

@@ -116,10 +116,8 @@ pub fn role_badges(receipt: &LedgerTransactionReceipt) -> Result<Vec<RoleBadge>,
     for wanted in [Pass::Created, Pass::Updated] {
         for (node, partitions) in changes {
             for (partition, entries) in partitions {
-                for change in entries.values().filter(|c| Pass::of(c) == wanted) {
-                    let Some(new) = written(change) else {
-                        continue;
-                    };
+                let changes = entries.values().filter(|c| Pass::of(c) == wanted);
+                for new in changes.filter_map(written) {
                     let badges = substate_badges(node, partition.0, new)?;
                     out.extend(badges.into_iter().map(|badge| (*node, badge)));
                 }

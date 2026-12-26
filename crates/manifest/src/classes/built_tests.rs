@@ -149,3 +149,87 @@ fn what_is_withdrawn_may_not_be_known_to_come_back() {
 fn paying_a_fee_changes_no_settings_of_the_account() {
     assert_eq!(classes(|m| m.lock_fee(account(), 1)), ["General"]);
 }
+
+/// The manifest that allocates an address for `blueprint`, gives its reservation away and then
+/// does `then` with the address.
+fn with_allocated(
+    (package, blueprint): (PackageAddress, &str),
+    then: impl FnOnce(ManifestBuilder, ManifestNamedAddress) -> ManifestBuilder,
+) -> Vec<&'static str> {
+    classes(|m| {
+        let m = m.allocate_global_address(package, blueprint, "reservation", "address");
+        let lookup = m.name_lookup();
+        let reservation = lookup.address_reservation("reservation");
+        let address = lookup.named_address("address");
+        then(
+            m.call_function(FAUCET_PACKAGE, "Any", "new", (reservation,)),
+            address,
+        )
+    })
+}
+
+/// An allocated account, access controller or validator is held to the rules of its kind.
+#[test]
+fn an_allocated_native_component_is_called_by_its_kinds_rules() {
+    let account_made = (ACCOUNT_PACKAGE, ACCOUNT_BLUEPRINT);
+    let proof = with_allocated(account_made, |m, made| {
+        m.create_proof_from_account_of_amount(made, XRD, 1)
+    });
+    assert_eq!(proof, ["General"]);
+    let balance = with_allocated(account_made, |m, made| {
+        m.call_method(made, "balance", (XRD,))
+    });
+    assert!(balance.is_empty());
+
+    let controller = (ACCESS_CONTROLLER_PACKAGE, "AccessController");
+    let calling =
+        |method: &str| with_allocated(controller, |m, made| m.call_method(made, method, ()));
+    assert_eq!(calling("create_proof"), ["General"]);
+    assert!(calling("stop_timed_recovery").is_empty());
+
+    let staking = |method: &str| {
+        with_allocated(
+            (CONSENSUS_MANAGER_PACKAGE, VALIDATOR_BLUEPRINT),
+            |m, made| {
+                let m = m
+                    .withdraw_from_account(account(), XRD, 10)
+                    .take_all_from_worktop(XRD, "all");
+                let all = m.name_lookup().bucket("all");
+                m.call_method(made, method, (all,))
+                    .deposit_entire_worktop(account())
+            },
+        )
+    };
+    // No class but the general one may call a function.
+    assert_eq!(staking("stake"), ["General"]);
+    assert!(staking("stake_as_owner").is_empty());
+}
+
+#[test]
+fn a_burn_is_general_and_a_manifest_that_cannot_run_has_no_class() {
+    let burnt = classes(|m| {
+        let m = m
+            .withdraw_from_account(account(), XRD, 10)
+            .take_all_from_worktop(XRD, "all");
+        let all = m.name_lookup().bucket("all");
+        m.burn_resource(all)
+    });
+    assert_eq!(burnt, ["General"]);
+    let no_such_bucket = classes(|m| m.call_method(account(), "deposit", (ManifestBucket(5),)));
+    assert!(no_such_bucket.is_empty());
+    let no_such_method = classes(|m| m.call_method(account(), "no_such_method", ()));
+    assert!(no_such_method.is_empty());
+    assert!(classes(|m| m).is_empty());
+}
+
+/// A resource the manifest allocates moves like any other, though it is of no known kind.
+#[test]
+fn an_allocated_resource_is_withdrawn_and_deposited() {
+    let made = (RESOURCE_PACKAGE, FUNGIBLE_RESOURCE_MANAGER_BLUEPRINT);
+    let moved = with_allocated(made, |m, resource| {
+        let resource = ManifestResourceAddress::Named(resource);
+        m.call_method(account(), "withdraw", (resource, Decimal::from(10)))
+            .deposit_entire_worktop(account())
+    });
+    assert_eq!(moved, ["General"]);
+}
