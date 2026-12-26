@@ -72,8 +72,8 @@ Limits: [F1 §5](docs/phases/F1.md#5-limitations).
   [F2 §6](docs/phases/F2.md#6-gateway-compatible-routes-to-be-completed-in-f3).
   Routes served today:
   - `status/gateway-status`, `status/network-configuration`, `transaction/construction`
-  - `state/entity/details` (accounts, identities, components, pools, validators, account lockers
-    and resources), `state/entity/page/{fungibles,fungible-vaults,non-fungibles,non-fungible-vaults,non-fungible-vault/ids,metadata}`
+  - `state/entity/details` (accounts, identities, components, pools, validators, account lockers,
+    packages and resources), `state/entity/page/{fungibles,fungible-vaults,non-fungibles,non-fungible-vaults,non-fungible-vault/ids,metadata}`
   - `state/non-fungible/{ids,data,location}`, `state/key-value-store/{keys,data}`
   - `state/package/page/{blueprints,codes}`
   - `state/account/page/{resource-preferences,authorized-depositors}`,
@@ -112,11 +112,12 @@ Limits: [F1 §5](docs/phases/F1.md#5-limitations).
     entity and then by address, not by the Gateway's internal row number)
   - `extensions/implicit-requirements/lookup` (from the index, which keeps the first transaction that
     made known what each implicit badge stands for: a signer's key, a global entity, a blueprint or a
-    package. Only an index made from genesis has them all: one seeded from a node's state refuses
-    these requests with 400, never answers with a part; filling them in when seeding is still to do)
+    package. An index has them all when made from genesis, or seeded from a node that still keeps
+    every receipt and raw transaction; any other refuses these requests with 400, never answers with
+    a part)
   - reads at past ledger versions (`at_ledger_state`).
 - Prototype of the F4 history export, run by hand (`radix-cli export run|verify`): N10a pages to
   Parquet segments with a manifest; not part of `radixd run` yet
   ([threat model](docs/security/threat-model.md#f3-added-surface)).
-- Still missing in `state/entity/details`: package code, blueprints and schemas, two-way dApp links and access
-  controller state.
+- Still missing in `state/entity/details`: two-way dApp links, native resource details and access controller
+  state.

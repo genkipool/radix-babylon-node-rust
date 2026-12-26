@@ -246,7 +246,7 @@ mod held;
 /// mainnet Gateway answered (`entity-details-genesis.jsonl.zst`, `details_genesis_probe.py`).
 #[test]
 fn genesis_entity_details_answer_as_the_mainnet_gateway() {
-    genesis_details_differences(true, 208);
+    genesis_details_differences(true, 28);
 }
 
 /// Without totals from genesis the supply comes from the resource's own state, as before
@@ -254,7 +254,7 @@ fn genesis_entity_details_answer_as_the_mainnet_gateway() {
 /// others still answer the same.
 #[test]
 fn genesis_entity_details_without_supply_rows_read_the_resources_state() {
-    genesis_details_differences(false, 232);
+    genesis_details_differences(false, 52);
 }
 
 fn genesis_details_differences(supply: bool, expected: usize) {
@@ -298,23 +298,13 @@ fn genesis_details_differences(supply: bool, expected: usize) {
     });
     let (cases, items, differences) = seen.recv().unwrap();
     assert_eq!((cases, items), (12, 182));
-    // Not served yet (listed in the F2 log as pending): packages' code, schemas and blueprints,
-    // resources' native details, the consensus manager's and transaction
+    // Not served yet (listed in the F2 log as pending): resources' native details, the consensus manager's and transaction
     // tracker's details. Pinned by field and count: anything else, or more of these, fails;
     // serving one of them means removing it here.
     let pending = |d: &&String| {
         let field = d.split(": ").next().unwrap();
         let field = &field[field.find('.').unwrap()..];
-        [
-            ".details.vm_type",
-            ".details.schemas",
-            ".details.codes",
-            ".details.code_hex",
-            ".details.code_hash_hex",
-            ".details.blueprints",
-            ".details.native_resource_details",
-        ]
-        .contains(&field)
+        [".details.native_resource_details"].contains(&field)
             || (!supply
                 && [
                     ".details.total_supply",

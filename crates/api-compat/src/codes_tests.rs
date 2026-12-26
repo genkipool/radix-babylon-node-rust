@@ -6,7 +6,7 @@ use radixd_index_store::{Batch, Store, Table, package_touch_key, substate_key};
 use super::{code_order, codes_page};
 use crate::model::LedgerState;
 
-fn package(n: u8) -> NodeId {
+pub(crate) fn package(n: u8) -> NodeId {
     let mut bytes = [n; NodeId::LENGTH];
     bytes[0] = EntityType::GlobalPackage as u8;
     NodeId(bytes)
@@ -29,7 +29,7 @@ fn vm_entry(native: bool) -> Vec<u8> {
 }
 
 /// Touches (package, version, place, hash byte, deleted), each hash's VM type and code.
-fn store_with(touches: &[(NodeId, u64, u32, u8, bool)]) -> (tempfile::TempDir, Store) {
+pub(crate) fn store_with(touches: &[(NodeId, u64, u32, u8, bool)]) -> (tempfile::TempDir, Store) {
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(dir.path(), false).unwrap();
     let mut rows = Batch::new(1, 1);

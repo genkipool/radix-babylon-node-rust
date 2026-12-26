@@ -20,7 +20,7 @@ use crate::blueprint_json::{auth_config_json, definition_json, royalty_config_js
 use crate::model::LedgerState;
 use crate::nf_data::DataError;
 use crate::package_touches::last_touches;
-use crate::paging::page_bounds;
+use crate::paging::{Cut, cut_page};
 use crate::substates::substate_at;
 
 const DEPENDENCIES_PARTITION: u8 = BLUEPRINT_DEFINITIONS_PARTITION + 1;
@@ -158,31 +158,42 @@ pub(crate) fn blueprint_item(
     }))
 }
 
-/// A page of the package's blueprints at `state`, from `offset` (see
-/// [`crate::account_rules::read_offset`]), at most `limit` items; `None` when it is empty (the
+/// The package's blueprints at `at` that `page`, an offset (see
+/// [`crate::paging::read_offset`]) and a limit, cuts; `None` when it is empty (the
 /// Gateway's querier then returns null: a 404).
 ///
 /// # Errors
 /// The store's, or a malformed row or substate.
+pub(crate) fn blueprints_cut(
+    store: &View<'_>,
+    enc: &AddressBech32Encoder,
+    package: &NodeId,
+    at: u64,
+    page: (i32, i32),
+) -> Result<Option<Cut<BlueprintItem>>, DataError> {
+    let all = blueprint_order(store, package, at)?;
+    let cut = cut_page(&all, page, |key| {
+        blueprint_item(store, enc, package, key, at)
+    })?;
+    Ok(cut.and_then(|(total_count, next_cursor, items)| {
+        let items: Vec<_> = items.into_iter().flatten().collect();
+        (!items.is_empty()).then_some((total_count, next_cursor, items))
+    }))
+}
+
+/// [`blueprints_cut`] at `state`, as the route answers it.
+///
+/// # Errors
+/// [`blueprints_cut`]'s.
 pub(crate) fn blueprints_page(
     store: &View<'_>,
     enc: &AddressBech32Encoder,
     (package, address): (&NodeId, String),
     state: LedgerState,
-    (offset, limit): (i32, i32),
+    page: (i32, i32),
 ) -> Result<Option<BlueprintPage>, DataError> {
-    let all = blueprint_order(store, package, state.state_version)?;
-    let (start, end, total_count, next_cursor) = page_bounds(offset, limit, all.len());
-    let mut items = Vec::new();
-    for key in all.get(start..end).unwrap_or_default() {
-        if let Some(item) = blueprint_item(store, enc, package, key, state.state_version)? {
-            items.push(item);
-        }
-    }
-    if items.is_empty() {
-        return Ok(None);
-    }
-    Ok(Some(BlueprintPage {
+    let cut = blueprints_cut(store, enc, package, state.state_version, page)?;
+    Ok(cut.map(|(total_count, next_cursor, items)| BlueprintPage {
         ledger_state: state,
         total_count,
         next_cursor,

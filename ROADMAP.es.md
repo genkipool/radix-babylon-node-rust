@@ -73,8 +73,8 @@ Límites: [F1 §5](docs/phases/F1.es.md#5-limitaciones).
   diferencia que queda tiene una causa con nombre, ver
   [F2 §6](docs/phases/F2.es.md#6-rutas-compatibles-con-el-gateway-que-se-completarán-en-f3). Rutas que sirve hoy:
   - `status/gateway-status`, `status/network-configuration`, `transaction/construction`
-  - `state/entity/details` (cuentas, identidades, componentes, pools, validadores, account lockers
-    y recursos), `state/entity/page/{fungibles,fungible-vaults,non-fungibles,non-fungible-vaults,non-fungible-vault/ids,metadata}`
+  - `state/entity/details` (cuentas, identidades, componentes, pools, validadores, account lockers,
+    paquetes y recursos), `state/entity/page/{fungibles,fungible-vaults,non-fungibles,non-fungible-vaults,non-fungible-vault/ids,metadata}`
   - `state/non-fungible/{ids,data,location}`, `state/key-value-store/{keys,data}`
   - `state/package/page/{blueprints,codes}`
   - `state/account/page/{resource-preferences,authorized-depositors}`,
@@ -115,12 +115,12 @@ Límites: [F1 §5](docs/phases/F1.es.md#5-limitaciones).
     del Gateway)
   - `extensions/implicit-requirements/lookup` (del índice, que conserva la primera transacción que dio a
     conocer a qué corresponde cada insignia implícita: la clave de un firmante, una entidad global, un
-    *blueprint* o un paquete. Solo las tiene todas un índice hecho desde el génesis: uno sembrado con el
-    estado de un nodo rechaza estas peticiones con un 400, nunca responde con una parte; falta
-    rellenarlas al sembrar)
+    *blueprint* o un paquete. Las tiene todas un índice hecho desde el génesis o sembrado con un nodo
+    que conserva todos los recibos y transacciones en crudo; cualquier otro rechaza estas peticiones
+    con un 400, nunca responde con una parte)
   - lecturas en versiones anteriores del ledger (`at_ledger_state`).
 - Prototipo de la exportación del historial de F4, a mano (`radix-cli export run|verify`): páginas
   N10a a segmentos Parquet con manifiesto; aún no forma parte de `radixd run`
   ([modelo de amenazas](docs/security/threat-model.es.md#superficie-añadida-en-f3)).
-- Falta en `state/entity/details`: código, blueprints y esquemas de paquetes, enlaces dApp de doble
-  sentido y estado del access controller.
+- Falta en `state/entity/details`: enlaces dApp de doble sentido, detalles de los recursos nativos y
+  estado del access controller.

@@ -12,7 +12,7 @@ use serde::Serialize;
 use crate::model::LedgerState;
 use crate::nf_data::DataError;
 use crate::package_touches::last_touches;
-use crate::paging::cut_page;
+use crate::paging::{Cut, cut_page};
 use crate::substates::substate_at;
 
 /// `PackageCodeCollectionItem`.
@@ -80,20 +80,31 @@ pub(crate) fn code_item(
     })
 }
 
-/// A page of the package's codes at `state`, `page` its offset and limit (see [`cut_page`]).
+/// The package's codes at `at` that `page`, an offset and a limit, cuts (see [`cut_page`]).
 ///
 /// # Errors
 /// The store's, or a malformed row or substate.
+pub(crate) fn codes_cut(
+    store: &View<'_>,
+    package: &NodeId,
+    at: u64,
+    page: (i32, i32),
+) -> Result<Option<Cut<CodeItem>>, DataError> {
+    let all = code_order(store, package, at)?;
+    cut_page(&all, page, |hash| code_item(store, package, hash, at))
+}
+
+/// [`codes_cut`] at `state`, as the route answers it.
+///
+/// # Errors
+/// [`codes_cut`]'s.
 pub(crate) fn codes_page(
     store: &View<'_>,
     (package, address): (&NodeId, String),
     state: LedgerState,
     page: (i32, i32),
 ) -> Result<Option<CodePage>, DataError> {
-    let all = code_order(store, package, state.state_version)?;
-    let cut = cut_page(&all, page, |hash| {
-        code_item(store, package, hash, state.state_version)
-    })?;
+    let cut = codes_cut(store, package, state.state_version, page)?;
     Ok(cut.map(|(total_count, next_cursor, items)| CodePage {
         ledger_state: state,
         total_count,
@@ -105,4 +116,4 @@ pub(crate) fn codes_page(
 
 #[cfg(test)]
 #[path = "codes_tests.rs"]
-mod tests;
+pub(crate) mod tests;
