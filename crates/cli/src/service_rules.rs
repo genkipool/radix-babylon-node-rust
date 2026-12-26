@@ -51,23 +51,54 @@ pub const fn grace_ms(seconds: u32) -> u64 {
     seconds as u64 * 1000
 }
 
-/// Whether a probe's answer is news worth a log line: the first one, or a change.
-#[must_use]
-pub fn health_changed<T: PartialEq>(last: Option<&T>, now: &T) -> bool {
-    last != Some(now)
+/// What a health probe brought back.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Probed {
+    /// The node's own answer.
+    Health(Health),
+    /// An answer with an HTTP error: something listens there, and it may not be the node.
+    Status(u16),
+    /// No answer, or not a whole one, and why.
+    Nothing(String),
+}
+
+impl Probed {
+    /// The health it stands for: a node that says nothing of its health is not reached.
+    #[must_use]
+    pub const fn health(&self) -> Health {
+        match self {
+            Self::Health(health) => *health,
+            Self::Status(_) | Self::Nothing(_) => Health::Unreachable,
+        }
+    }
+
+    /// Whether it tells the same as `other`: one failed connection is like another, whatever
+    /// the system calls each.
+    #[must_use]
+    pub fn like(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Nothing(_), Self::Nothing(_)) => true,
+            _ => self == other,
+        }
+    }
 }
 
 /// The catalog id of what a changed health is told as. No answer is normal from a node that has
-/// not answered since it started (`before` is `None`), and not from one that had.
+/// not answered since it started (`answered` is false), and not from one that had.
 #[must_use]
-pub const fn health_message(before: Option<Health>, now: Health) -> &'static str {
-    match now {
+pub const fn health_message(answered: bool, now: &Probed) -> &'static str {
+    let health = match now {
+        Probed::Status(_) => return "run-health-refused",
+        Probed::Nothing(_) => Health::Unreachable,
+        Probed::Health(health) => *health,
+    };
+    match health {
         Health::Up => "run-health-up",
         Health::Syncing => "run-health-syncing",
         Health::OutOfSync => "run-health-out-of-sync",
         Health::BootingPreGenesis => "run-health-pre-genesis",
         Health::Unknown => "run-health-unknown",
-        Health::Unreachable if before.is_none() => "run-health-starting",
+        Health::Unreachable if !answered => "run-health-starting",
         Health::Unreachable => "run-health-unreachable",
     }
 }
@@ -121,26 +152,41 @@ mod tests {
 
     #[test]
     fn only_a_new_health_is_news() {
-        assert!(health_changed(None, &1));
-        assert!(health_changed(Some(&1), &2));
-        assert!(!health_changed(Some(&2), &2));
+        let nothing = |why: &str| Probed::Nothing(why.to_owned());
+        let up = Probed::Health(Health::Up);
+        assert!(up.like(&up) && !up.like(&Probed::Health(Health::Syncing)));
+        assert!(nothing("refused").like(&nothing("timeout")));
+        assert!(!nothing("refused").like(&up) && !up.like(&nothing("refused")));
+        assert!(Probed::Status(404).like(&Probed::Status(404)));
+        assert!(!Probed::Status(404).like(&Probed::Status(500)));
+        assert!(!Probed::Status(404).like(&nothing("refused")));
+    }
+
+    #[test]
+    fn what_is_not_the_node_s_answer_does_not_reach_it() {
+        assert_eq!(Probed::Health(Health::Syncing).health(), Health::Syncing);
+        assert_eq!(Probed::Status(500).health(), Health::Unreachable);
+        assert_eq!(Probed::Nothing(String::new()).health(), Health::Unreachable);
     }
 
     #[test]
     fn no_answer_is_only_alarming_from_a_node_that_had_answered() {
-        let none = Health::Unreachable;
-        assert_eq!(health_message(None, none), "run-health-starting");
-        let was = Some(Health::Up);
-        assert_eq!(health_message(was, none), "run-health-unreachable");
-        assert_eq!(health_message(None, Health::Up), "run-health-up");
+        let none = Probed::Nothing(String::new());
+        assert_eq!(health_message(false, &none), "run-health-starting");
+        assert_eq!(health_message(true, &none), "run-health-unreachable");
+        for answered in [true, false] {
+            let refused = health_message(answered, &Probed::Status(404));
+            assert_eq!(refused, "run-health-refused");
+        }
         for (now, id) in [
+            (Health::Up, "run-health-up"),
             (Health::Syncing, "run-health-syncing"),
             (Health::OutOfSync, "run-health-out-of-sync"),
             (Health::BootingPreGenesis, "run-health-pre-genesis"),
             (Health::Unknown, "run-health-unknown"),
         ] {
-            assert_eq!(health_message(was, now), id);
-            assert_eq!(health_message(None, now), id);
+            assert_eq!(health_message(true, &Probed::Health(now)), id);
+            assert_eq!(health_message(false, &Probed::Health(now)), id);
         }
     }
 

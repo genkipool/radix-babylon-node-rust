@@ -110,9 +110,12 @@ pub struct Refusal {
     pub schema: u32,
     /// A stable code: `bad-request`, `too-long`, `not-root` (a dangerous change from anyone but
     /// root), `no-audit` (the action could not be recorded), `config-refused` (the file or the
-    /// new value), `config-write` (the file could not be written) or `config-hidden` (an
+    /// new value), `config-read` or `config-write` (the file could not be read or written) or `config-hidden` (an
     /// environment variable overrides the key, so the change would do nothing).
     pub error: String,
+    /// What the system said, in the service's words, when that is what stopped it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 /// How healthy the node is, for exit codes: 0 healthy, 1 warning, 2 critical.
@@ -195,6 +198,16 @@ pub fn refuse_with(code: &str) -> Refusal {
     Refusal {
         schema: SCHEMA,
         error: code.to_owned(),
+        reason: None,
+    }
+}
+
+/// A refusal because of something the system said.
+#[must_use]
+pub fn refuse_because(code: &str, reason: String) -> Refusal {
+    Refusal {
+        reason: Some(reason),
+        ..refuse_with(code)
     }
 }
 
@@ -219,11 +232,10 @@ pub fn parse_status(line: &str) -> Result<Status, String> {
 /// Reads the answer to an action.
 ///
 /// # Errors
-/// The refusal code when the service refused, or `bad-answer` when the line is neither.
-pub fn parse_done(line: &str) -> Result<Done, String> {
-    serde_json::from_str::<Done>(line).map_err(|_| {
-        serde_json::from_str::<Refusal>(line).map_or_else(|_| "bad-answer".to_owned(), |r| r.error)
-    })
+/// The refusal when the service refused, or a `bad-answer` one when the line is neither.
+pub fn parse_done(line: &str) -> Result<Done, Refusal> {
+    serde_json::from_str::<Done>(line)
+        .map_err(|_| serde_json::from_str(line).unwrap_or_else(|_| refuse_with("bad-answer")))
 }
 
 #[cfg(test)]

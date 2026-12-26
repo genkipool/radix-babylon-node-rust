@@ -176,6 +176,10 @@ fn stop_start_restart_and_settings_are_carried_out_and_recorded() {
     assert_eq!(code, 0, "{out}");
     wait_for("second start", || starts(d) == 2);
 
+    // Asked again with the node running, there is nothing to do, and that is what is said.
+    let (code, out) = cli(d, &["node", "start"]);
+    assert_eq!(code, 0, "{out}");
+
     let (code, out) = cli(d, &["node", "restart"]);
     assert_eq!(code, 0, "{out}");
     wait_for("third start", || starts(d) == 3);
@@ -191,9 +195,11 @@ fn stop_start_restart_and_settings_are_carried_out_and_recorded() {
 
     let err = stop_service(child);
     assert!(
-        err.contains("over the administration socket by user") && err.contains(": node_stop."),
+        err.contains("asked for node_stop over the administration socket; radixd accepted it"),
         "{err}"
     );
+    let idle = "asked for node_start over the administration socket; there was nothing to do";
+    assert_eq!(err.matches(idle).count(), 1, "{err}");
 
     let mode = std::fs::metadata(&audit).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode, 0o600);
@@ -224,6 +230,7 @@ fn stop_start_restart_and_settings_are_carried_out_and_recorded() {
     let want: Vec<(String, String)> = [
         ("node_stop", "accepted"),
         ("node_start", "accepted"),
+        ("node_start", "accepted"),
         ("node_restart", "accepted"),
         ("config_set", "accepted"),
         ("config_set", want_public),
@@ -240,7 +247,7 @@ fn stop_start_restart_and_settings_are_carried_out_and_recorded() {
             .iter()
             .all(|l| l["uid"] == uid && l["pid"].as_i64().is_some())
     );
-    assert_eq!(lines[3]["key"], "java.stop_grace_seconds");
+    assert_eq!(lines[4]["key"], "java.stop_grace_seconds");
 }
 
 #[test]
@@ -267,4 +274,39 @@ fn an_action_that_cannot_be_recorded_is_not_carried_out() {
     );
     let err = stop_service(child);
     assert!(err.contains("Could not write the audit record"), "{err}");
+}
+
+/// A refusal gives the system's own reason, to who asks and in the log, not a guess.
+#[test]
+fn a_configuration_file_that_cannot_be_written_or_read_is_told_with_the_reason() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    node_that_counts(d);
+    let child = serve(d, &d.join("audit.jsonl"));
+    let ask = r#"{"method":"config_set","key":"java.stop_grace_seconds","value":"9"}"#;
+
+    // A folder where the new file is written first: nobody, not even root, can write there.
+    let in_the_way = d.join(".radixd.toml.tmp");
+    std::fs::create_dir(&in_the_way).unwrap();
+    let v = raw(d, ask);
+    assert_eq!(v["error"], "config-write", "{v}");
+    assert!(v["reason"].as_str().unwrap().contains("directory"), "{v}");
+    let (code, out) = cli(d, &["config", "check"]);
+    assert_eq!(code, 0, "the file is whole: {out}");
+    std::fs::remove_dir(&in_the_way).unwrap();
+
+    let file = d.join("radixd.toml");
+    std::fs::rename(&file, d.join("kept")).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    let v = raw(d, ask);
+    assert_eq!(v["error"], "config-read", "{v}");
+
+    let err = stop_service(child);
+    for told in [
+        "could not be written (",
+        "could not read its configuration file (",
+    ] {
+        let line = err.lines().find(|l| l.contains(told)).unwrap_or_default();
+        assert!(line.contains("directory"), "{told}: {err}");
+    }
 }

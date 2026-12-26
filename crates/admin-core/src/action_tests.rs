@@ -68,7 +68,9 @@ fn a_done_answer_round_trips_and_refusals_are_told_apart() {
     );
     assert_eq!(
         parse_done(&encode(&refuse_with("not-root"))),
-        Err("not-root".to_owned())
+        Err(refuse_with("not-root"))
     );
-    assert_eq!(parse_done("nonsense"), Err("bad-answer".to_owned()));
+    let full = refuse_because("config-write", "disk full".to_owned());
+    assert_eq!(parse_done(&encode(&full)), Err(full));
+    assert_eq!(parse_done("nonsense"), Err(refuse_with("bad-answer")));
 }

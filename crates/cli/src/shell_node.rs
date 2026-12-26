@@ -3,7 +3,8 @@
 
 use std::process::Command;
 
-use radix_babylon_node_rust::{service_rules, wal_layout};
+use radix_babylon_node_rust::service_rules::{self, Probed};
+use radix_babylon_node_rust::wal_layout;
 use radixd_i18n::Arg;
 use radixd_supervisor::{Event, Phase};
 
@@ -45,7 +46,8 @@ impl Runner<'_> {
                 self.child = Some(child);
                 self.forced = false;
                 self.next_probe = service_rules::next_probe_after(at);
-                self.last_health = None;
+                self.last_probe = None;
+                self.answered = false;
                 let _ = self.supervisor.on(Event::Started { at });
             }
             Err(e) => {
@@ -90,6 +92,43 @@ impl Runner<'_> {
             Err(e) => return Err((e, ledger)),
         }
         Ok(())
+    }
+
+    /// Moves the logs back once more now that the node is to stay stopped, and says it when they
+    /// cannot be: another build would open the database without them.
+    pub(super) fn tell_logs_left(&self) {
+        let Err((e, ledger)) = self.stock_wal_layout() else {
+            return;
+        };
+        let ids = ["run-wal-left-in-use", "run-wal-left-both", ""];
+        let reason = match wal_layout::refusal(&e, ids) {
+            "" => e.to_string(),
+            id => self.catalog.text(id, &[]),
+        };
+        let args = [("path", Arg::Text(&ledger)), ("reason", Arg::Text(&reason))];
+        self.say("run-wal-left", &args);
+    }
+
+    /// Says what a probe found.
+    pub(super) fn tell_health(&self, probed: &Probed) {
+        let (status, reason) = match probed {
+            Probed::Health(_) => (String::new(), ""),
+            Probed::Status(status) => (status.to_string(), ""),
+            Probed::Nothing(reason) => (String::new(), reason.as_str()),
+        };
+        let args = [
+            ("url", Arg::Text(&self.health_url)),
+            ("status", Arg::Text(&status)),
+            ("reason", Arg::Text(reason)),
+        ];
+        self.say(service_rules::health_message(self.answered, probed), &args);
+    }
+
+    /// Kills the child, past its grace; whether it had not been killed before.
+    pub(super) fn kill(&mut self) -> bool {
+        let killed = !self.forced && self.child.as_mut().is_some_and(|c| c.kill().is_ok());
+        self.forced |= killed;
+        killed
     }
 
     pub(super) fn signal_term(&self) {

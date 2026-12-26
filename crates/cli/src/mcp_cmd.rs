@@ -59,7 +59,7 @@ impl radixd_mcp::Tools for HostTools<'_> {
                 )
             })?;
         let status = parse_status(&answer)
-            .map_err(|code| crate::node_cmd::refusal_text(&code, self.catalog))?;
+            .map_err(|code| crate::node_cmd::refusal_text(&code, None, self.catalog))?;
         serde_json::to_value(status).map_err(|_| "encode".to_owned())
     }
 

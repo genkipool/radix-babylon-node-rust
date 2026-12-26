@@ -28,7 +28,9 @@ fn with_runner(child: Option<Child>, test: impl FnOnce(&mut Runner<'_>)) {
         forced: false,
         epoch: Instant::now(),
         next_probe: 0,
-        last_health: None,
+        last_probe: None,
+        answered: false,
+        held: false,
         admin: crate::admin_server::AdminServer::bind(socket.to_str().unwrap()).unwrap(),
         metrics: Arc::default(),
         path: "",
@@ -46,6 +48,18 @@ fn a_node_that_hangs_is_asked_to_stop_and_radixd_goes_on() {
         assert!(!runner.act(Action::StopHung, 1));
         let status = runner.child.as_mut().unwrap().wait().unwrap();
         assert_eq!(status.signal(), Some(15));
+    });
+}
+
+/// The supervisor asks for the kill at every tick until the process is gone, which may take long.
+#[test]
+fn a_node_is_killed_and_told_so_only_once() {
+    let node = std::process::Command::new("sleep").arg("60").spawn();
+    with_runner(Some(node.unwrap()), |runner| {
+        assert!(runner.kill());
+        assert!(!runner.kill());
+        let status = runner.child.as_mut().unwrap().wait().unwrap();
+        assert_eq!(status.signal(), Some(9));
     });
 }
 

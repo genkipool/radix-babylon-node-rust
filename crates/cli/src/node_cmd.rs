@@ -23,23 +23,26 @@ pub(crate) fn ask_action(
     let answer = host
         .ask(socket, &encode(request))
         .map_err(|e| catalog.text(e.message_id(), &[("socket", Arg::Text(socket))]))?;
-    parse_done(&answer).map_err(|code| refusal_text(&code, catalog))
+    parse_done(&answer).map_err(|r| refusal_text(&r.error, r.reason.as_deref(), catalog))
 }
 
-/// The sentence for a refusal code from the service.
+/// The sentence for a refusal code from the service, with the reason it gave (an earlier service
+/// gives none).
 #[must_use]
-pub fn refusal_text(code: &str, catalog: &Catalog) -> String {
+pub fn refusal_text(code: &str, reason: Option<&str>, catalog: &Catalog) -> String {
     let known = [
         "not-root",
         "no-audit",
         "config-refused",
+        "config-read",
         "config-write",
         "config-hidden",
         "bad-request",
         "too-long",
     ];
     if known.contains(&code) {
-        catalog.text(&format!("admin-refused-{code}"), &[])
+        let reason = Arg::Text(reason.unwrap_or("?"));
+        catalog.text(&format!("admin-refused-{code}"), &[("reason", reason)])
     } else {
         catalog.text("ask-refused", &[("code", Arg::Text(code))])
     }

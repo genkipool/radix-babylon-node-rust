@@ -7,7 +7,7 @@
 
 use std::io::Read as _;
 use std::path::Path;
-use std::process::Stdio;
+use std::process::{Child, Stdio};
 use std::time::{Duration, Instant};
 
 mod common;
@@ -21,7 +21,18 @@ fn run_briefly(dir: &Path) -> (String, bool) {
 /// The same with a node that first does `work`.
 fn run_briefly_as(dir: &Path, work: &str) -> (String, bool) {
     let started = dir.join("started");
-    let node = format!("{work}touch {}\nsleep 5", started.display());
+    let mut child = start(dir, work);
+    // Whether it starts is what is asked: a slow disk gets time, a refusal is waited out.
+    let asked = Instant::now();
+    while !started.exists() && asked.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    (stop(&mut child), started.exists())
+}
+
+/// Starts radixd over a fake node that does `work`, then leaves the file `started`.
+fn start(dir: &Path, work: &str) -> Child {
+    let node = format!("{work}touch {}\nsleep 5", dir.join("started").display());
     common::fake_core(dir, &node);
     let node_config = format!("db.location={}/ledger\n", dir.display());
     std::fs::write(dir.join("node.config"), node_config).unwrap();
@@ -30,17 +41,16 @@ fn run_briefly_as(dir: &Path, work: &str) -> (String, bool) {
         "schema_version = 1\nnetwork = \"localnet\"\nnode_type = \"full\"\n[java]\n\
          dist_dir = \"{d}\"\nconfig_file = \"{d}/node.config\"\n\
          health_url = \"http://127.0.0.1:9/system/health\"\nstop_grace_seconds = 1\n\
-         [admin]\nsocket = \"{d}/admin.sock\"\n",
+         [admin]\nsocket = \"{d}/admin.sock\"\naudit_log = \"{d}/audit.jsonl\"\n",
         d = dir.display()
     );
     std::fs::write(&config, text).unwrap();
-    let mut child = common::run(&config, Stdio::piped());
-    // Whether it starts is what is asked: a slow disk gets time, a refusal is waited out.
-    let asked = Instant::now();
-    while !started.exists() && asked.elapsed() < Duration::from_secs(5) {
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    let pid = rustix::process::Pid::from_child(&child);
+    common::run(&config, Stdio::piped())
+}
+
+/// Stops radixd; its stderr.
+fn stop(child: &mut Child) -> String {
+    let pid = rustix::process::Pid::from_child(child);
     rustix::process::kill_process(pid, rustix::process::Signal::TERM).unwrap();
     let _ = child.wait().unwrap();
     let mut err = String::new();
@@ -50,7 +60,7 @@ fn run_briefly_as(dir: &Path, work: &str) -> (String, bool) {
         .unwrap()
         .read_to_string(&mut err)
         .unwrap();
-    (err, started.exists())
+    err
 }
 
 #[test]
@@ -117,4 +127,34 @@ fn logs_the_node_wrote_in_the_old_folder_are_moved_back_once_it_stops() {
     assert!(started, "{err}");
     assert_eq!(std::fs::read(db.join("000011.log")).unwrap(), b"last");
     assert!(!db.join("wal").exists(), "{err}");
+}
+
+/// A node stopped for good leaves nobody to move its logs later: that they are still where only
+/// that build looks is said, when it is held and when radixd itself ends.
+#[test]
+fn logs_that_cannot_be_moved_back_are_told_when_the_node_stays_stopped() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("ledger/state_manager");
+    std::fs::create_dir_all(&db).unwrap();
+    let node = format!(
+        "mkdir -p {d}/wal\nprintf last > {d}/wal/000011.log\nprintf old > {d}/000011.log\n",
+        d = db.display()
+    );
+    let mut child = start(dir.path(), &node);
+    common::wait_until("the node", || dir.path().join("started").exists());
+    let config = dir.path().join("radixd.toml");
+    let ask = |words: &[&str]| {
+        let out = common::radixd().args(words).arg(&config).output().unwrap();
+        String::from_utf8(out.stdout).unwrap()
+    };
+    ask(&["node", "stop"]);
+    common::wait_until("the hold", || {
+        ask(&["status", "--json"]).contains("\"held\"")
+    });
+    std::thread::sleep(Duration::from_millis(1200));
+    let err = stop(&mut child);
+    let told = "could not be put back in";
+    assert_eq!(err.matches(told).count(), 2, "{err}");
+    assert!(err.contains("is in both folders"), "{err}");
+    assert_eq!(std::fs::read(db.join("wal/000011.log")).unwrap(), b"last");
 }

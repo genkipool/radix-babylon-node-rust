@@ -12,7 +12,8 @@ use std::time::{Duration, Instant};
 use radix_babylon_node_rust::service_log::say;
 use radix_babylon_node_rust::{Launch, Outcome, ReadError, exit, service_rules};
 use radixd_i18n::{Arg, Catalog};
-use radixd_supervisor::{Action, Event, Health, Policy, Supervisor, parse_health};
+use radixd_supervisor::{Action, Event, Phase, Policy, Supervisor, parse_health};
+use service_rules::Probed;
 
 #[path = "shell_node.rs"]
 mod node;
@@ -99,7 +100,9 @@ pub(crate) fn run(
         forced: false,
         epoch: Instant::now(),
         next_probe: 0,
-        last_health: None,
+        last_probe: None,
+        answered: false,
+        held: false,
         admin,
         metrics,
         path,
@@ -109,6 +112,7 @@ pub(crate) fn run(
         health_url: launch.health_url.clone(),
     };
     let outcome = runner.run(&stop, &reload);
+    runner.tell_logs_left();
     // The index stops after the node.
     runner.index.stop();
     say(catalog, "run-stopped", &[]);
@@ -130,7 +134,11 @@ struct Runner<'a> {
     forced: bool,
     epoch: Instant,
     next_probe: u64,
-    last_health: Option<Health>,
+    last_probe: Option<Probed>,
+    /// Whether this child has ever answered a probe with its health.
+    answered: bool,
+    /// Whether the node was held at the last look.
+    held: bool,
     admin: crate::admin_server::AdminServer,
     metrics: crate::metrics_server::SharedStatus,
     path: &'a str,
@@ -152,8 +160,9 @@ impl Runner<'_> {
             version: env!("CARGO_PKG_VERSION").to_owned(),
             phase: radixd_admin_core::phase_name(self.supervisor.phase()).to_owned(),
             health: self
-                .last_health
-                .map(|h| radixd_admin_core::health_name(h).to_owned()),
+                .last_probe
+                .as_ref()
+                .map(|p| radixd_admin_core::health_name(p.health()).to_owned()),
             pid: self.child.as_ref().map(Child::id),
             restarts: self.supervisor.restarts(),
             uptime_seconds: service_rules::uptime_seconds(at),
@@ -186,6 +195,7 @@ impl Runner<'_> {
                 }
             }
             self.serve_admin(at);
+            self.look_at_hold();
             self.index.tick(self.catalog);
             *self
                 .metrics
@@ -229,7 +239,11 @@ impl Runner<'_> {
         for key in &plan.apply {
             self.say("run-reload-applied", &[("key", Arg::Text(key))]);
         }
-        self.health_url = new.health_url().to_owned();
+        if self.health_url != new.health_url() {
+            new.health_url().clone_into(&mut self.health_url);
+            // What another address answered says nothing of this one.
+            self.last_probe = None;
+        }
         self.supervisor
             .set_stop_grace_ms(service_rules::grace_ms(new.stop_grace_seconds()));
         self.current = new;
@@ -249,10 +263,10 @@ impl Runner<'_> {
             self.child = None;
             self.tell_ending(status);
             // A node that is not running has no health: the last answer belonged to it.
-            self.last_health = None;
+            self.last_probe = None;
             // An earlier fork build has just written its logs in its own folder. Whatever opens
             // the database next, with radixd or without, must find them; what cannot be moved
-            // is said if the node is started again.
+            // is said when the node is started again, or when it is to stay stopped.
             let _ = self.stock_wal_layout();
             return Some(Event::Exited { at });
         }
@@ -260,23 +274,33 @@ impl Runner<'_> {
             return None;
         }
         self.next_probe = service_rules::next_probe_after(at);
-        let health = self.probe();
-        if service_rules::health_changed(self.last_health.as_ref(), &health) {
-            let id = service_rules::health_message(self.last_health, health);
-            self.last_health = Some(health);
-            self.say(id, &[]);
+        let probed = self.probe();
+        let health = probed.health();
+        if !(self.last_probe.as_ref()).is_some_and(|last| last.like(&probed)) {
+            self.tell_health(&probed);
         }
+        self.answered |= matches!(probed, Probed::Health(_));
+        self.last_probe = Some(probed);
         Some(Event::Probe { at, health })
     }
 
-    fn probe(&self) -> Health {
-        match self.agent.get(&self.health_url).call() {
-            Ok(mut response) => response
-                .body_mut()
-                .read_to_string()
-                .map_or(Health::Unknown, |b| parse_health(&b)),
-            Err(_) => Health::Unreachable,
+    fn probe(&self) -> Probed {
+        let answer = (self.agent.get(&self.health_url).call())
+            .and_then(|mut response| response.body_mut().read_to_string());
+        match answer {
+            Ok(body) => Probed::Health(parse_health(&body)),
+            Err(ureq::Error::StatusCode(status)) => Probed::Status(status),
+            Err(e) => Probed::Nothing(e.to_string()),
         }
+    }
+
+    /// A node just held stays stopped, and whoever opens its database next may not be radixd.
+    fn look_at_hold(&mut self) {
+        let held = self.supervisor.phase() == Phase::Held;
+        if held && !self.held {
+            self.tell_logs_left();
+        }
+        self.held = held;
     }
 
     /// Carries out one action; true when the supervisor should exit.
@@ -308,10 +332,7 @@ impl Runner<'_> {
                 self.signal_term();
             }
             Action::Kill => {
-                if let Some(child) = self.child.as_mut()
-                    && child.kill().is_ok()
-                {
-                    self.forced = true;
+                if self.kill() {
                     let seconds = u64::from(self.current.stop_grace_seconds());
                     self.say("run-killed", &[("seconds", Arg::Count(seconds))]);
                 }
