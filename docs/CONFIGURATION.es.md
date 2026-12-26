@@ -75,6 +75,27 @@ Solo se lee con `public_http` en `true`. Los programas de esta máquina siguen u
   la gasta ve cerradas las siguientes. `doctor` comprueba los dos ficheros, y tanto él como
   `radixd run` avisan cuando el certificado está a punto de acabar (le queda un quinto de su tiempo,
   tres semanas como mucho) o ya ha caducado.
+- **Con certbot**, cuyos ficheros solo lee root, haz que los entregue cada vez que consiga o renueve
+  el certificado. Guarda esto como `/usr/local/sbin/radixd-certificate`, ejecutable, con el usuario
+  con el que corre `radixd` en lugar de `radixdlt`, y pide el certificado una vez (certbot necesita
+  el puerto 80):
+
+  ```sh
+  #!/bin/sh
+  # Deja cada certificado nuevo donde lo lee radixd.
+  set -e
+  install -d -o radixdlt -m 700 /etc/ssl/radixd
+  cd "$RENEWED_LINEAGE"
+  install -o radixdlt -m 600 fullchain.pem privkey.pem /etc/ssl/radixd/
+  ```
+
+  ```sh
+  certbot certonly --standalone -d api.example.org \
+    --deploy-hook /usr/local/sbin/radixd-certificate
+  ```
+
+  Después, pon en `public.certificate` y `public.private_key` los dos ficheros de
+  `/etc/ssl/radixd`.
 - **Sin certificado habla HTTP sin cifrar**, y `doctor` lo avisa. En su lugar se puede poner delante
   un proxy inverso con el certificado: pon en `public.bind` una dirección a la que solo llegue el
   proxy. Solo habla HTTP/1.1; ese mismo proxy es la forma de ofrecer HTTP/2.

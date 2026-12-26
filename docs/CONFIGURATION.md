@@ -74,6 +74,26 @@ has none of these limits.
   connections has its own share for each client, a tenth of the other; past it they are closed.
   `doctor` checks both files, and it and `radixd run` warn when the certificate is about to end
   (a fifth of its time left, three weeks at most) or has ended.
+- **With certbot**, whose files only root reads, let it hand them over each time it gets or renews
+  the certificate. Save this as `/usr/local/sbin/radixd-certificate`, executable, with the user
+  `radixd` runs as in place of `radixdlt`, and ask for the certificate once (certbot needs port 80):
+
+  ```sh
+  #!/bin/sh
+  # Leaves each new certificate where radixd reads it.
+  set -e
+  install -d -o radixdlt -m 700 /etc/ssl/radixd
+  cd "$RENEWED_LINEAGE"
+  install -o radixdlt -m 600 fullchain.pem privkey.pem /etc/ssl/radixd/
+  ```
+
+  ```sh
+  certbot certonly --standalone -d api.example.org \
+    --deploy-hook /usr/local/sbin/radixd-certificate
+  ```
+
+  Then set `public.certificate` and `public.private_key` to the two files of
+  `/etc/ssl/radixd`.
 - **Without a certificate it speaks plain HTTP**, and `doctor` warns about it. A reverse proxy with
   the certificate can go in front instead: set `public.bind` to an address only the proxy reaches.
   It speaks HTTP/1.1 only; the same proxy is the way to offer HTTP/2.
