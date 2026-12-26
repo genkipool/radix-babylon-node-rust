@@ -4,6 +4,8 @@
 //! for ever (the guard's idle limit only sees that bytes keep coming). Every answer also says
 //! `X-Content-Type-Options: nosniff`. [`serve_https`] is the same over TLS.
 
+mod unread;
+
 use std::convert::Infallible;
 use std::future::Future;
 use std::net::IpAddr;
@@ -114,7 +116,9 @@ async fn connection(
     let service = hyper::service::service_fn(move |request: Request<Incoming>| {
         let app = app.clone();
         async move {
-            let mut answer: Response<Body> = app.oneshot(request.map(Body::new)).await?;
+            let (request, unread) = unread::watched(request);
+            let mut answer: Response<Body> = app.oneshot(request).await?;
+            unread.settle(&mut answer).await;
             let nosniff = HeaderValue::from_static("nosniff");
             answer
                 .headers_mut()

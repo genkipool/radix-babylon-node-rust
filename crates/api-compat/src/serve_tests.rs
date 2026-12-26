@@ -148,3 +148,76 @@ fn a_client_that_never_agrees_on_the_encryption_is_closed_when_its_time_is_up() 
         assert!(began.elapsed() >= time, "{:?}", began.elapsed());
     });
 }
+
+/// Sends `head`, then `body` in a packet of its own a while later, and reads until the answer
+/// to it is whole; every answer here has a body of `length` bytes.
+async fn exchange(client: &mut TcpStream, head: &str, body: &[u8], length: usize) -> String {
+    client.write_all(head.as_bytes()).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    client.write_all(body).await.unwrap();
+    let mut answer = Vec::new();
+    loop {
+        let text = String::from_utf8_lossy(&answer).into_owned();
+        if let Some(end) = text.find("\r\n\r\n")
+            && answer.len() >= end + 4 + length
+        {
+            return text;
+        }
+        assert_ne!(client.read_buf(&mut answer).await.unwrap(), 0, "{text}");
+    }
+}
+
+#[test]
+fn a_body_nobody_read_does_not_cost_the_client_its_connection() {
+    run(async {
+        let addr = server(HEAD_TIME, std::future::pending()).await;
+        let mut client = TcpStream::connect(&addr).await.unwrap();
+        for head in [
+            "POST /none HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n\r\n",
+            "POST /none HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n",
+        ] {
+            let body: &[u8] = if head.contains("chunked") {
+                b"5\r\nhello\r\n0\r\n\r\n"
+            } else {
+                b"hello"
+            };
+            let answer = exchange(&mut client, head, body, 0).await;
+            assert!(answer.starts_with("HTTP/1.1 404"), "{answer}");
+            assert!(!answer.contains("connection: close"), "{answer}");
+        }
+        let again = exchange(&mut client, "GET / HTTP/1.1\r\nHost: x\r\n\r\n", b"", 2).await;
+        assert!(again.ends_with("ok"), "{again}");
+    });
+}
+
+/// The whole of what the server says to `sent` until it closes, and how long it took.
+async fn until_closed(sent: &str) -> (String, Duration) {
+    let addr = server(HEAD_TIME, std::future::pending()).await;
+    let mut client = TcpStream::connect(&addr).await.unwrap();
+    let began = Instant::now();
+    client.write_all(sent.as_bytes()).await.unwrap();
+    let mut answer = String::new();
+    client.read_to_string(&mut answer).await.unwrap();
+    (answer, began.elapsed())
+}
+
+#[test]
+fn a_body_not_worth_reading_ends_the_connection_and_the_answer_says_so() {
+    run(async {
+        let long = "POST /none HTTP/1.1\r\nHost: x\r\nContent-Length: 4194305\r\n\r\n";
+        // Asked to go on, the client would send what nobody wants.
+        let asks = "POST /none HTTP/1.1\r\nHost: x\r\nExpect: 100-continue\r\n\
+                    Content-Length: 5\r\n\r\n";
+        let slow = "POST /none HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n\r\nhel";
+        let (long, asks, slow) =
+            tokio::join!(until_closed(long), until_closed(asks), until_closed(slow));
+        for (answer, _) in [&long, &asks, &slow] {
+            assert!(answer.starts_with("HTTP/1.1 404"), "{answer}");
+            assert!(answer.contains("connection: close"), "{answer}");
+        }
+        assert!(long.1 < Duration::from_secs(2), "{:?}", long.1);
+        assert!(asks.1 < Duration::from_secs(2), "{:?}", asks.1);
+        let given_up = Duration::from_millis(4900)..Duration::from_secs(9);
+        assert!(given_up.contains(&slow.1), "{:?}", slow.1);
+    });
+}
