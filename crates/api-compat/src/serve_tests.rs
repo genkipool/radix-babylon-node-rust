@@ -173,7 +173,11 @@ async fn exchange(client: &mut TcpStream, head: &str, body: &[u8], length: usize
         {
             return text;
         }
-        assert_ne!(client.read_buf(&mut answer).await.unwrap(), 0, "{text}");
+        let read = tokio::time::timeout(Duration::from_secs(10), client.read_buf(&mut answer));
+        let read = read
+            .await
+            .unwrap_or_else(|_| panic!("no more came: {text}"));
+        assert_ne!(read.unwrap(), 0, "{text}");
     }
 }
 
