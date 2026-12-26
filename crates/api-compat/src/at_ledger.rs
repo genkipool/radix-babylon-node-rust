@@ -23,6 +23,29 @@ pub(crate) enum At {
     Timestamp(i64),
 }
 
+impl At {
+    /// Whether the first version whose round is `round` is one this names: a round or an epoch
+    /// with no transaction names none.
+    pub(crate) fn names(self, round: &RoundInfo) -> bool {
+        match self {
+            Self::EpochRound(epoch, of) => (round.epoch, round.round) == (epoch, of),
+            Self::Epoch(epoch) => round.epoch == epoch,
+            Self::Version(_) | Self::Timestamp(_) => true,
+        }
+    }
+
+    /// The Gateway's words for one that names no version.
+    pub(crate) fn not_in_the_ledger(self) -> String {
+        let what = match self {
+            Self::EpochRound(epoch, round) => format!("Epoch {epoch} round {round}"),
+            Self::Epoch(epoch) => format!("Epoch {epoch}"),
+            Self::Version(_) => "State version".into(),
+            Self::Timestamp(_) => "Timestamp".into(),
+        };
+        format!("{what} is beyond the end of the known ledger or invalid")
+    }
+}
+
 /// Why a selector names no version this node can answer at.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Unresolved {
@@ -58,16 +81,12 @@ pub(crate) fn resolve(store: &View<'_>, at: At, tip: u64) -> Result<u64, Unresol
             let first = rounds.first_at((epoch, round), tip)?;
             match first {
                 Some((version, info)) if (info.epoch, info.round) == (epoch, round) => Ok(version),
-                _ => Err(Unresolved::Gateway(format!(
-                    "Epoch {epoch} round {round} is beyond the end of the known ledger or invalid"
-                ))),
+                _ => Err(Unresolved::Gateway(at.not_in_the_ledger())),
             }
         }
         At::Epoch(epoch) => match rounds.first_at((epoch, 0), tip)? {
             Some((version, info)) if info.epoch == epoch => Ok(version),
-            _ => Err(Unresolved::Gateway(format!(
-                "Epoch {epoch} is beyond the end of the known ledger or invalid"
-            ))),
+            _ => Err(Unresolved::Gateway(at.not_in_the_ledger())),
         },
         At::Timestamp(ms) => rounds.last_at_or_before_time(ms, tip),
     }

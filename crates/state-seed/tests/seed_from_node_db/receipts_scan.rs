@@ -141,3 +141,45 @@ fn reading_receipts_back_in_threads_sees_what_one_thread_sees() {
         Ok(COUNT - 200_124)
     );
 }
+
+#[test]
+fn a_window_that_leaves_a_thread_without_work_repeats_no_version() {
+    let dir = tempfile::tempdir().unwrap();
+    let view = node_with_receipts(dir.path(), 20, None);
+    // Five versions in slices of two: the fourth of four threads has none.
+    let mut seen = Vec::new();
+    let read = view.receipts().back_parallel(
+        15,
+        5,
+        4,
+        |version, _| Ok(Some(version)),
+        |version, _| {
+            seen.push(version);
+            Ok(false)
+        },
+    );
+    assert_eq!(read.unwrap(), 5);
+    assert_eq!(seen, [14, 13, 12, 11, 10]);
+}
+
+#[test]
+fn raw_transactions_read_back_with_jumps_are_all_found() {
+    let dir = tempfile::tempdir().unwrap();
+    let (primary, _) = write_node(&dir.path().join("node"), Some(3));
+    let family = primary.cf_handle(RAW_TRANSACTIONS).unwrap();
+    for version in (10u64..20).filter(|&v| v != 13) {
+        primary
+            .put_cf(family, version.to_be_bytes(), version.to_le_bytes())
+            .unwrap();
+    }
+    primary.flush_cf(family).unwrap();
+    let view = NodeDb::open_secondary(&dir.path().join("node"), &dir.path().join("sec")).unwrap();
+    let mut raws = view.receipts().raw_back();
+    // One after another, jumps down and up, the same one twice, and one the node lacks.
+    for version in [19u64, 18, 15, 14, 13, 12, 17, 17, 10] {
+        let raw = raws.at(version).unwrap();
+        let want = (version != 13).then(|| version.to_le_bytes().to_vec());
+        assert_eq!(raw.map(Vec::from), want, "version {version}");
+    }
+    assert!(format!("{raws:?}").contains("next: Some(9)"));
+}

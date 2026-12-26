@@ -42,6 +42,11 @@ a crate (`scripts/qa/anti-stubs.sh`).
 - `proposer-timestamps.txt.zst`: every distinct `proposer_round_timestamp` in the answers
   recorded from the Gateway on 5–7 December 2026 (1 206, with 0 to 3 digits of fraction), as
   it wrote them.
+- `old-rounds.json.zst`: mainnet's first 2,000 transactions as rounds see them. `kinds`: what a node
+  says each one is, with the epoch, the round and the proposer's time (Unix ms) of those that start a
+  round; `genesis`: the clock and the epoch the second one sets; `from`: what the mainnet Gateway
+  gives first for `from_ledger_state` selectors that fall there; `transactions`: four of them whole,
+  as the node and as the Gateway tell them.
 - `committed-details.json.zst`: eight `/transaction/committed-details` answers (every opt-in the
   request says; 5 and 25 December 2026), with what a mainnet node said of each transaction
   (`/core/transaction/status`, `/core/stream/transactions`; of the eight transactions before it,

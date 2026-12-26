@@ -28,7 +28,7 @@ impl<'a> Receipts<'a> {
         }
         let mut read = ReadOptions::default();
         read.fill_cache(false);
-        read.set_readahead_size(4 << 20);
+        read.set_readahead_size(READAHEAD);
         let from = (below - 1).to_be_bytes();
         let family = open_family(self.db, RECEIPTS)?;
         let iter = self.db.iterator_cf_opt(
@@ -159,8 +159,9 @@ pub(crate) fn thread_panicked() -> SeedFailure {
 /// follow one another down (from [`Receipts::raw_back`]).
 pub struct RawBack<'a> {
     db: &'a DB,
-    /// The scan, and the version it gives next.
-    iter: Option<(rocksdb::DBIterator<'a>, u64)>,
+    /// The scan, and the version it is ready for. What it holds next is at or below that one: a
+    /// version the node lacks takes nothing from it.
+    iter: Option<(std::iter::Peekable<rocksdb::DBIterator<'a>>, u64)>,
 }
 
 impl std::fmt::Debug for RawBack<'_> {
@@ -182,22 +183,24 @@ impl RawBack<'_> {
             let family = open_family(self.db, RAW_TRANSACTIONS)?;
             let mut read = ReadOptions::default();
             read.fill_cache(false);
-            read.set_readahead_size(4 << 20);
+            read.set_readahead_size(READAHEAD);
             let from = version.to_be_bytes();
             let mode = IteratorMode::From(&from, rocksdb::Direction::Reverse);
-            self.iter = Some((self.db.iterator_cf_opt(family, read, mode), version));
+            let iter = self.db.iterator_cf_opt(family, read, mode).peekable();
+            self.iter = Some((iter, version));
         }
         let Some((iter, next)) = &mut self.iter else {
             return Ok(None);
         };
         *next = version.wrapping_sub(1);
-        let Some(item) = iter.next() else {
-            return Ok(None);
-        };
-        let (key, raw) = item?;
-        Ok((*key == version.to_be_bytes()).then_some(raw))
+        let key = version.to_be_bytes();
+        let item = iter.next_if(|item| item.as_ref().map_or(true, |(found, _)| **found == key));
+        Ok(item.transpose()?.map(|(_, raw)| raw))
     }
 }
+
+/// Bytes a scan reads ahead: 4 MiB.
+const READAHEAD: usize = 4_194_304;
 
 /// Versions each thread reads per window in [`Receipts::back_parallel`].
 const PARALLEL_SLICE: u64 = 131_072;

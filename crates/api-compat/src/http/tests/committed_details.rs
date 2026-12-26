@@ -293,6 +293,8 @@ async fn a_round_far_back_is_found_and_a_lost_one_is_an_error() {
         none.clone(),
         none.clone(),
         rounds,
+        // It gives eight of the 512, is asked for the rest, and has no more.
+        none.clone(),
     ];
     let mut api = api_at(LATE, rows, &far);
     let (code, answer) = api.post(ROUTE, case["request"].to_string()).await;
@@ -304,7 +306,8 @@ async fn a_round_far_back_is_found_and_a_lost_one_is_an_error() {
     }
     let look = |from: u64, limit: u64| (json!(from), json!(limit));
     assert_eq!(version, 685);
-    assert_eq!(looks[2..], [look(677, 8), look(613, 64), look(101, 512)]);
+    let want = [look(677, 8), look(613, 64), look(101, 512), look(109, 504)];
+    assert_eq!(looks[2..], want);
 
     let mut api = api_at(LATE, rows, &[status, stream, none]);
     let (code, _) = api.post(ROUTE, case["request"].to_string()).await;

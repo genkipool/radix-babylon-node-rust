@@ -1,0 +1,217 @@
+//! The rounds of the transactions before those the index keeps (an index seeded from a node's
+//! state starts at the seed), asked of the node.
+
+use radixd_ledger_types::RoundInfo;
+use serde_json::{Value, json};
+
+use crate::at_ledger::At;
+use crate::http::ApiState;
+use crate::http::errors::other_error;
+use crate::http::tx_details::{Untold, ask, not_told, stream};
+use crate::tx_details::{genesis_round_in, is_genesis, last_round_in};
+use axum::response::Response;
+
+/// How many transactions before one are looked through for the round it is in, in turns: a
+/// round has a few, and the first look nearly always finds it.
+const LOOK_BACK: [u64; 4] = [8, 64, 512, 1000];
+
+/// The node's rounds, for one request.
+pub(super) struct NodeRounds<'a> {
+    api: &'a ApiState,
+    genesis: Option<Genesis>,
+    /// The first version the node has, once it has refused an older one: 1 until then.
+    kept_from: u64,
+}
+
+/// The transactions before the first round.
+#[derive(Clone, Copy)]
+struct Genesis {
+    /// The last of them.
+    end: u64,
+    /// Where they leave the ledger.
+    round: RoundInfo,
+}
+
+impl Genesis {
+    /// The round told for `version`, one of them: the first only puts the packages there, and
+    /// the second sets the clock.
+    const fn at(self, version: u64) -> RoundInfo {
+        RoundInfo {
+            proposer_timestamp_ms: match version {
+                0 | 1 => 0,
+                _ => self.round.proposer_timestamp_ms,
+            },
+            ..self.round
+        }
+    }
+}
+
+impl<'a> NodeRounds<'a> {
+    pub(super) const fn new(api: &'a ApiState) -> Self {
+        Self {
+            api,
+            genesis: None,
+            kept_from: 1,
+        }
+    }
+
+    /// Whether a round is unknown because the node has pruned where it starts.
+    pub(super) const fn pruned(&self) -> bool {
+        self.kept_from > 1
+    }
+
+    /// The round of `transaction`, committed at `version`: the one it starts, if it does.
+    pub(super) async fn of(
+        &mut self,
+        version: u64,
+        transaction: &Value,
+    ) -> Result<Option<RoundInfo>, Untold> {
+        let alone = std::slice::from_ref(transaction);
+        if let Some(round) = last_round_in(alone) {
+            return Ok(Some(round));
+        }
+        if is_genesis(transaction) {
+            return Ok(Some(self.genesis().await?.at(version)));
+        }
+        self.before(version).await
+    }
+
+    /// The round the ledger stands in just before `version`; `None` when what the node has does
+    /// not tell it.
+    pub(super) async fn before(&mut self, version: u64) -> Result<Option<RoundInfo>, Untold> {
+        let mut before = version;
+        for look in LOOK_BACK {
+            let mut from = before.saturating_sub(look).max(self.kept_from);
+            if from >= before {
+                break;
+            }
+            let mut answer = self.stretch(from, before - from, false).await;
+            // Next to where a node that prunes starts, only what it still has is looked through.
+            if let Err(Untold::Pruned(first)) = answer
+                && (from + 1..before).contains(&first)
+            {
+                (from, self.kept_from) = (first, first);
+                answer = self.stretch(from, before - from, false).await;
+            }
+            let transactions = answer?;
+            if let Some(round) = last_round_in(&transactions) {
+                return Ok(Some(round));
+            }
+            before = from;
+        }
+        Ok(None)
+    }
+
+    /// The first version a `from_ledger_state` selector lets in, when it is before the rounds the
+    /// index keeps, whose first is `first`: a bisection of the node's ledger. `None` when the
+    /// node has pruned that point: every version it has is after it.
+    pub(super) async fn first_from(
+        &mut self,
+        from: At,
+        first: (u64, RoundInfo),
+    ) -> Result<Option<u64>, Response> {
+        let reached = |r: &RoundInfo| match from {
+            At::Version(_) => true,
+            At::EpochRound(epoch, round) => (r.epoch, r.round) >= (epoch, round),
+            At::Epoch(epoch) => r.epoch >= epoch,
+            At::Timestamp(ms) => r.proposer_timestamp_ms >= ms,
+        };
+        let (mut low, (mut high, mut at_high)) = (1, first);
+        match self.genesis().await {
+            Ok(genesis) => match [1, 2].into_iter().find(|&v| reached(&genesis.at(v))) {
+                Some(version) => {
+                    (low, high, at_high) = (version, version, genesis.at(version));
+                }
+                None => low = genesis.end + 1,
+            },
+            Err(Untold::Pruned(_)) => {}
+            Err(why) => return Err(not_told(why)),
+        }
+        // The highest version whose round cannot be told: 0 while every one can.
+        let mut untold = 0;
+        while low < high {
+            let mid = low + (high - low) / 2;
+            match self.before(mid + 1).await {
+                Ok(Some(round)) if reached(&round) => (high, at_high) = (mid, round),
+                Ok(Some(_)) => low = mid + 1,
+                Ok(None) => (low, untold) = (mid + 1, mid),
+                Err(Untold::Pruned(kept)) if kept > mid => {
+                    low = kept.min(high);
+                    untold = low - 1;
+                }
+                Err(why) => return Err(not_told(why)),
+            }
+        }
+        let named = from.names(&at_high);
+        // Next to what cannot be told, only a round is known to start there: an epoch or a time
+        // may have before.
+        let starts_here = named && matches!(from, At::EpochRound(..));
+        if untold > 0 && untold == high - 1 && !starts_here {
+            Ok(None)
+        } else if named {
+            Ok(Some(high))
+        } else {
+            Err(other_error(from.not_in_the_ledger()))
+        }
+    }
+
+    async fn genesis(&mut self) -> Result<Genesis, Untold> {
+        if let Some(genesis) = self.genesis {
+            return Ok(genesis);
+        }
+        let network = json!({"network": self.api.network.logical_name});
+        let status = ask(self.api, "/core/status/network-status", network).await?;
+        let end = status["post_genesis_state_identifier"]["state_version"].as_u64();
+        let second = self.stretch(2, 1, true).await?;
+        let genesis = Genesis {
+            end: end.ok_or(Untold::Silent)?,
+            round: genesis_round_in(&second).ok_or(Untold::Silent)?,
+        };
+        self.genesis = Some(genesis);
+        Ok(genesis)
+    }
+
+    /// `limit` of the node's transactions from `from` on, with little more than their kind, and
+    /// with the substates they wrote if `typed`. All of them: the node bounds the size of an
+    /// answer, so the rest is asked for again, and only an empty one ends them.
+    async fn stretch(&self, from: u64, limit: u64, typed: bool) -> Result<Vec<Value>, Untold> {
+        let mut out = Vec::new();
+        loop {
+            let given = out.len() as u64;
+            let mut more = self.answer(from + given, limit - given, typed).await?;
+            let ended = more.is_empty();
+            out.append(&mut more);
+            if ended || out.len() as u64 >= limit {
+                return Ok(out);
+            }
+        }
+    }
+
+    async fn answer(&self, from: u64, limit: u64, typed: bool) -> Result<Vec<Value>, Untold> {
+        let request = json!({
+            "network": self.api.network.logical_name,
+            "from_state_version": from,
+            "limit": limit,
+            "sbor_format_options": {"raw": false, "programmatic_json": false},
+            "transaction_format_options": {
+                "manifest": false,
+                "blobs": false,
+                "message": false,
+                "balance_changes": false,
+                "raw_system_transaction": false,
+                "raw_notarized_transaction": false,
+                "raw_ledger_transaction": false,
+            },
+            "substate_format_options": {
+                "raw": false,
+                "hash": false,
+                "typed": typed,
+                "previous": false,
+            },
+        });
+        match stream(self.api, request).await?["transactions"].take() {
+            Value::Array(transactions) => Ok(transactions),
+            _ => Err(Untold::Silent),
+        }
+    }
+}

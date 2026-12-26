@@ -9,7 +9,7 @@ use axum::extract::State;
 use axum::http::HeaderValue;
 use axum::response::Response;
 use radixd_index_store::Rows as _;
-use radixd_indexer::{markers_from, round_at};
+use radixd_indexer::{first_round, markers_from, round_at};
 use radixd_ledger_types::RoundInfo;
 use serde::Serialize;
 use serde_json::Value;
@@ -19,11 +19,12 @@ use crate::at_ledger::At;
 use crate::http::ApiState;
 use crate::http::at_state::pinned;
 use crate::http::errors::{internal, unread};
+use crate::http::node_rounds::NodeRounds;
 use crate::http::parse::{
     decode_address, parse_at_version, parse_body, parse_selector, resolve_from,
 };
 use crate::http::reads::{Answer, Reading, ok_page};
-use crate::http::tx_details::{Untold, not_told, read, round_from_node, stream};
+use crate::http::tx_details::{Untold, no_round, not_told, read, stream};
 use crate::metadata::{Lookup, lookup};
 use crate::model::LedgerState;
 use crate::shapes;
@@ -52,12 +53,11 @@ struct Page {
 fn page(
     index: &Reading<'_>,
     request: &Value,
-    (at, from): (Option<At>, Option<At>),
+    (at, from): (Option<At>, Option<u64>),
     node_from: u64,
 ) -> Result<Page, Response> {
     let ledger_state = pinned(index, at, &[])?.state;
     let top = ledger_state.state_version;
-    let from = resolve_from(index, from)?;
     let search = Search::of(request, |address| {
         let Some(entity) = decode_address(address, index.network) else {
             return Ok(None);
@@ -187,34 +187,64 @@ pub(super) async fn transactions(State(api): State<Arc<ApiState>>, body: Bytes) 
     let opt_ins = OptIns::of(&request);
     let at = parse_at_version(&request)?;
     let from = parse_selector(&request, "from_ledger_state")?;
+    let mut node_rounds = NodeRounds::new(&api);
+    let from = match from {
+        None => None,
+        Some(from) => {
+            let (version, first) = read(&api, move |index| {
+                pinned(index, at, &[])?;
+                let version = resolve_from(index, Some(from))?;
+                let first = first_round(&index.store).map_err(unread)?;
+                Ok((version, first))
+            })
+            .await?;
+            match (version, first) {
+                (None, Some(first)) => node_rounds.first_from(from, first).await?,
+                (version, _) => version,
+            }
+        }
+    };
     let request = Arc::new(request);
     let mut node_from = 1;
-    let (page, transactions) = loop {
+    let (page, told) = 'found: loop {
         let request = Arc::clone(&request);
         let page = read(&api, move |index| {
             page(index, &request, (at, from), node_from)
         })
         .await?;
-        match transactions_at(&api, opt_ins, &page.found.versions).await {
-            Ok(transactions) => break (page, transactions),
+        let transactions = match transactions_at(&api, opt_ins, &page.found.versions).await {
+            Ok(transactions) => transactions,
             // The node has pruned versions the index still marks: the page is looked for again
             // among those it has, which start later each time.
-            Err(Untold::Pruned(first)) if first > node_from => node_from = first,
+            Err(Untold::Pruned(first)) if first > node_from => {
+                node_from = first;
+                continue;
+            }
             Err(untold) => return Err(not_told(untold)),
-        }
-    };
-    let mut told = Vec::new();
-    for ((transaction, round), version) in transactions
-        .into_iter()
-        .zip(page.rounds)
-        .zip(page.found.versions)
-    {
-        let round = match round {
-            Some(round) => round,
-            None => round_from_node(&api, version).await?,
         };
-        told.push((transaction, round));
-    }
+        let mut told = Vec::new();
+        for ((transaction, round), &version) in transactions
+            .into_iter()
+            .zip(&page.rounds)
+            .zip(&page.found.versions)
+        {
+            let round = match round {
+                Some(round) => *round,
+                None => match node_rounds.of(version, &transaction).await {
+                    Ok(Some(round)) => round,
+                    // It has the transaction but not the start of its round.
+                    Ok(None) if node_rounds.pruned() => {
+                        node_from = version + 1;
+                        continue 'found;
+                    }
+                    Ok(None) => return Err(no_round()),
+                    Err(untold) => return Err(not_told(untold)),
+                },
+            };
+            told.push((transaction, round));
+        }
+        break (page, told);
+    };
     let items = read(&api, move |index| {
         let top = index.store.cursor().map_err(unread)?.unwrap_or_default();
         let context = Context::new(&index.store, index.network, top);
