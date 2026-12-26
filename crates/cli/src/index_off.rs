@@ -7,6 +7,8 @@ use std::process::ExitCode;
 
 use radixd_i18n::Catalog;
 
+use crate::index_keep::Refused;
+
 /// Never a seed child: this build has no index to seed.
 pub(crate) fn seed_child(_argv: impl IntoIterator<Item = OsString>) -> Option<ExitCode> {
     None
@@ -27,14 +29,14 @@ impl IndexService {
     }
 }
 
-/// Says that `[index] enabled` cannot be honoured by this build; never starts anything.
+/// `None` in this build. Says that `[index] enabled` cannot be honoured by this build; never starts anything.
 pub(crate) fn start_reported(
     config: &radixd_config::Config,
     _node_config: &str,
     catalog: &Catalog,
-) -> Option<IndexService> {
+) -> Result<Option<IndexService>, Refused> {
     if config.index_enabled() {
         radix_babylon_node_rust::service_log::say(catalog, "run-index-not-built", &[]);
     }
-    None
+    Ok(None)
 }

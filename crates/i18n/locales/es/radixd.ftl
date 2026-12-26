@@ -152,8 +152,9 @@ certificate-ending = El certificado de la API para otras máquinas acaba en { $d
 certificate-over = El certificado de la API para otras máquinas ha caducado: las billeteras y las páginas web lo rechazan. Renuévalo; el nuevo se usa sin reiniciar.
 certificate-early = El certificado de la API para otras máquinas todavía no vale: las billeteras y las páginas web lo rechazan. ¿Está bien el reloj de esta máquina?
 doctor-certificate = El certificado de la API para otras máquinas no sirve: { $reason }. No se responde a ninguna otra máquina, salvo que radixd run ya tuviera uno bueno.
-run-no-index-store = No se pudo abrir el índice { $dir }: { $reason }. El nodo sigue sin su índice ni su API.
-run-no-index-api = No se pudo escuchar la API en { $bind } ({ $reason }); el nodo sigue sin su índice ni su API.
+run-no-index-store = No se pudo abrir el índice { $dir }: { $reason }. El nodo sigue mientras tanto sin su índice ni su API; radixd lo vuelve a intentar dentro de { $minutes } min.
+run-no-index-api = No se pudo abrir la API en { $bind }: { $reason }. El nodo sigue mientras tanto sin su índice ni su API; radixd lo vuelve a intentar dentro de { $minutes } min.
+run-no-index-node-config = No se pudo leer la configuración del nodo { $path }: { $reason }. Sin ella el índice no sabe cuál es su nodo, que sigue mientras tanto sin su índice ni su API; radixd lo vuelve a intentar dentro de { $minutes } min.
 run-api-stopped = La API no contesta: el sistema no dio a radixd lo que necesita para servirla ({ $reason }). El nodo sigue como siempre. Arranca radixd de nuevo.
 run-index-sync-error = El índice no sigue ahora al nodo: { $reason }. radixd lo sigue intentando desde la versión en la que está el índice; mientras dure, el mismo error se repite aquí como mucho una vez por hora.
 run-index-pruned = El nodo ya ha podado la versión { $version }, la siguiente que necesita el índice { $dir }, así que el índice no puede ponerse al día. Para radixd, borra { $dir } y arráncalo de nuevo: con [index] start = "seed" (lo predeterminado) el índice se llena desde el estado actual del nodo; "genesis" necesita un nodo que guarde toda su historia. Al borrarlo se pierde la historia que el nodo ya no guarda. Hasta entonces la API responde «no sincronizado».
@@ -178,18 +179,18 @@ run-submission-fault = { $count ->
 }: { $why }. radixd vuelve a entregar cada una mientras sea válida. El mismo fallo se repite aquí como mucho una vez por minuto.
 run-index-seed-error = No se pudo llenar el índice desde { $node }: { $reason }. radixd borra lo que se escribió y lo vuelve a intentar dentro de { $minutes } min; hasta que se llene, la API contesta «no sincronizado».
 run-index-cleared-leftovers = El índice tenía filas de un llenado anterior que no terminó; se han borrado y se empieza de nuevo.
-run-index-cleared-other-format = El índice lo escribió un radixd que guardaba otras tablas; se ha borrado y se está llenando de nuevo. Hasta que termine, la API contesta «no sincronizado».
+run-index-cleared-other-format = El índice lo escribió un radixd que guardaba otras tablas; se ha borrado.
 run-index-refilling = El nodo ya ha podado la versión { $version }, la siguiente que necesita el índice { $dir }: radixd vacía el índice y lo llena de nuevo desde el estado actual del nodo. Lo ocurrido antes deja de estar en el índice. Hasta que acabe, la API contesta «no sincronizado».
 run-index-clear-error = No se pudieron borrar las filas que dejó en el índice un llenado anterior que no terminó: { $reason }. radixd lo vuelve a intentar dentro de { $minutes } min; hasta que el índice se llene, la API contesta «no sincronizado».
 run-index-reopen-error = El índice no se abre: { $reason }. radixd lo vuelve a intentar dentro de { $minutes } min; hasta entonces la API contesta «no sincronizado».
-run-index-no-node-db = El índice está vacío y [index] start = "seed", pero el .config del nodo no dice db.location: no hay de dónde sembrar. El índice no sigue al nodo; pon db.location, o [index] start = "genesis".
+run-index-no-node-db = El índice está vacío y [index] start = "seed", pero el .config del nodo no dice db.location: no hay de dónde sembrar. El índice no sigue al nodo. Pon db.location, o [index] start = "genesis", y arranca radixd de nuevo.
 systemd-absolute-path = { $path } es una ruta relativa: indica la ruta absoluta de la configuración, porque systemd arranca el servicio desde /.
 export-usage = Uso: export run --core-api=URL --network=RED --out=DIR [--max-segments=N] [--retries=N] | export verify --out=DIR [--core-api=URL --network=RED [--allow-pruning=FICHERO]] [--sample=N]
 export-segment = Segmento { $index }: { $rows } versiones, { $mb } MB, { $seconds } s.
 export-done = Exportación al día: { $segments } segmentos en el manifiesto.
 export-bad-manifest = { $dir }/manifest.json no es un manifiesto de esta red: no se ha escrito nada.
-export-cannot-write = No se pudo escribir en { $dir }.
-export-failed = La exportación se ha parado (ver la línea anterior); vuelve a ejecutarla para seguir desde { $dir }/manifest.json.
+export-cannot-write = No se pudo escribir en { $dir }: { $reason }.
+export-failed = La exportación se ha parado: { $reason }. Vuelve a ejecutarla para seguir desde { $dir }/manifest.json.
 export-verify-ok = Exportación verificada: { $segments } segmentos coinciden con el manifiesto (y con el nodo, si se pidió).
 export-verify-failed = La verificación encontró { $findings } problemas en { $segments } segmentos (lista arriba).
 export-allow-written = Poda permitida por debajo de la versión { $version }: escrito en { $path }.

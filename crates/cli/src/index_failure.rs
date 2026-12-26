@@ -31,7 +31,7 @@ impl Failure {
             SyncError::Http(why) => Self::NoAnswer(why),
             SyncError::Page(why) => Self::BadPage(format!("{why:?}")),
             SyncError::Request(why) => Self::Index(format!("{why:?}")),
-            SyncError::Pipeline(why) => Self::Index(format!("{why:?}")),
+            SyncError::Pipeline(why) => Self::Index(why.to_string()),
         }
     }
 

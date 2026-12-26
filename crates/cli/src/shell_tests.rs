@@ -21,7 +21,7 @@ fn with_runner(child: Option<Child>, test: impl FnOnce(&mut Runner<'_>)) {
     test(&mut Runner {
         launch: &launch,
         catalog: &catalog,
-        index: None,
+        index: crate::index_keep::Index::start(&config, None, &catalog),
         agent: ureq::Agent::new_with_defaults(),
         supervisor: Supervisor::new(Policy::default()),
         child,

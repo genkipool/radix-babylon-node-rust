@@ -282,13 +282,13 @@ pub(super) fn seed_here(args: &[OsString]) -> Result<(), NotSeeded> {
     if first.is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) {
         return Err(NotSeeded::TooSoon);
     }
-    let store = Store::open(Path::new(dir), false).map_err(|e| format!("{e:?}"))?;
+    let store = Store::open(Path::new(dir), false).map_err(|e| e.to_string())?;
     let view = radixd_state_seed::node_db::NodeDb::open_secondary(
         Path::new(node_db),
         Path::new(secondary),
     )
     .map_err(|e| e.to_string())?;
-    let failed = |e| format!("{e:?}");
+    let failed = |e: radixd_state_seed::SeedFailure| e.to_string();
     if !radixd_state_seed::ready(&view, SEED_EPOCH_SEARCH).map_err(failed)? {
         return Err(NotSeeded::TooSoon);
     }

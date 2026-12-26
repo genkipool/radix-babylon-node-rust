@@ -40,6 +40,16 @@ pub enum PipelineError {
     BadSweptKey,
 }
 
+/// The store's words as they are; the rest by their names.
+impl std::fmt::Display for PipelineError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Store(e) => write!(f, "{e}"),
+            other => write!(f, "{other:?}"),
+        }
+    }
+}
+
 /// What one page did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Fed {

@@ -34,6 +34,19 @@ pub enum SeedFailure {
     },
 }
 
+/// The databases' words as they are; the rest by their names.
+impl std::fmt::Display for SeedFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Node(e) => write!(f, "{e}"),
+            Self::Store(e) => write!(f, "{e}"),
+            Self::NodeLayout(text) => f.write_str(text),
+            Self::Rule(e) => write!(f, "{e:?}"),
+            other => write!(f, "{other:?}"),
+        }
+    }
+}
+
 impl From<rocksdb::Error> for SeedFailure {
     fn from(e: rocksdb::Error) -> Self {
         Self::Node(e)

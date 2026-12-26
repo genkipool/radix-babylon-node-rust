@@ -55,12 +55,12 @@ pub(crate) fn run(args: &ExportRun, catalog: &Catalog) -> Outcome {
     let mut manifest = match std::fs::read_to_string(&manifest_path) {
         Ok(text) => match Manifest::parse(&text) {
             Ok(m) if m.network == args.network => m,
-            _ => return fail(catalog, "export-bad-manifest", &args.out),
+            _ => return fail(catalog, "export-bad-manifest", &args.out, ""),
         },
         Err(_) => Manifest::new(&args.network),
     };
-    if std::fs::create_dir_all(dir).is_err() {
-        return fail(catalog, "export-cannot-write", &args.out);
+    if let Err(e) = std::fs::create_dir_all(dir) {
+        return fail(catalog, "export-cannot-write", &args.out, &e.to_string());
     }
     let pages = http_pages(&args.core_api, &args.network, args.retries);
     let mut written = 0;
@@ -79,17 +79,16 @@ pub(crate) fn run(args: &ExportRun, catalog: &Catalog) -> Outcome {
                     ],
                 );
                 eprintln!("{line}");
-                if manifest.push(entry).is_err()
-                    || write_manifest(&manifest_path, &manifest).is_err()
-                {
-                    return fail(catalog, "export-cannot-write", &args.out);
+                let kept = (manifest.push(entry).map_err(|e| format!("{e:?}")))
+                    .and_then(|()| write_manifest(&manifest_path, &manifest));
+                if let Err(reason) = kept {
+                    return fail(catalog, "export-cannot-write", &args.out, &reason);
                 }
                 written += 1;
             }
             Ok(SegmentOutcome::NotYetComplete) => break,
             Err(e) => {
-                eprintln!("{e:?}");
-                return fail(catalog, "export-failed", &args.out);
+                return fail(catalog, "export-failed", &args.out, &format!("{e:?}"));
             }
         }
     }
@@ -100,12 +99,14 @@ pub(crate) fn run(args: &ExportRun, catalog: &Catalog) -> Outcome {
     )
 }
 
-fn write_manifest(path: &Path, manifest: &Manifest) -> std::io::Result<()> {
+fn write_manifest(path: &Path, manifest: &Manifest) -> Result<(), String> {
     radix_babylon_node_rust::write_whole(path, &manifest.to_json(), 0o644)
+        .map_err(|e| e.to_string())
 }
 
-fn fail(catalog: &Catalog, id: &str, dir: &str) -> Outcome {
-    Outcome::refused(exit::CRITICAL, catalog, id, &[("dir", Arg::Text(dir))])
+fn fail(catalog: &Catalog, id: &str, dir: &str, reason: &str) -> Outcome {
+    let args = [("dir", Arg::Text(dir)), ("reason", Arg::Text(reason))];
+    Outcome::refused(exit::CRITICAL, catalog, id, &args)
 }
 
 /// Where and for which network `export verify` may give the node permission to prune.
@@ -131,7 +132,7 @@ pub(crate) fn verify_export(
         .map_err(|_| ())
         .and_then(|t| Manifest::parse(&t).map_err(|_| ()))
     else {
-        return fail(catalog, "export-bad-manifest", out);
+        return fail(catalog, "export-bad-manifest", out, "");
     };
     if let Some(a) = allow
         && a.network != manifest.network

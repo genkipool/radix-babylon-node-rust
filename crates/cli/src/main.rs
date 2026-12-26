@@ -3,6 +3,7 @@
 mod admin_server;
 mod class_data_fs;
 mod export_shell;
+mod index_keep;
 #[cfg(feature = "index")]
 mod index_service;
 #[cfg(not(feature = "index"))]

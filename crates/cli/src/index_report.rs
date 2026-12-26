@@ -7,6 +7,7 @@ use radix_babylon_node_rust::{describe_dates, describe_tls, service_log};
 use radixd_api_compat::faults::{self, About, Fault};
 
 use super::*;
+use crate::index_keep::Refused;
 use service_log::Level;
 
 /// Says what happened, and the API's own failures since the last call, in the operator's
@@ -210,16 +211,15 @@ fn public_level(public: &std::io::Result<SocketAddr>, config: &radixd_config::Co
     }
 }
 
-/// Starts the index and its API when `[index] enabled`; on failure says why and the node runs
-/// without them.
+/// Starts the index and its API, saying where they are; on failure the node runs without them.
+///
+/// # Errors
+/// Why it did not start, for the log.
 pub(crate) fn start_reported(
     config: &radixd_config::Config,
     node_config: &str,
     catalog: &Catalog,
-) -> Option<IndexService> {
-    if !config.index_enabled() {
-        return None;
-    }
+) -> Result<Option<IndexService>, Refused> {
     let node = radix_babylon_node_rust::read_properties(node_config);
     let settings = Settings {
         network: config.network,
@@ -234,7 +234,6 @@ pub(crate) fn start_reported(
         node_db: node.state_manager_dir(),
         seeder: Seeder::this_binary(),
     };
-    let dir = Arg::Text(&settings.dir);
     match start(&settings) {
         Ok(index) => {
             let bind = index.api_addr().to_string();
@@ -242,7 +241,7 @@ pub(crate) fn start_reported(
                 .indexed_version()
                 .map_or_else(|| "0".to_owned(), |v| v.to_string());
             let args = [
-                ("dir", dir),
+                ("dir", Arg::Text(&settings.dir)),
                 ("bind", Arg::Text(&bind)),
                 ("version", Arg::Text(&version)),
                 ("core", Arg::Text(&settings.core_api)),
@@ -252,20 +251,19 @@ pub(crate) fn start_reported(
                 let level = public_level(public, config);
                 service_log::tell(level, &describe_public(public, config, catalog));
             }
-            Some(index)
+            Ok(Some(index))
         }
         Err(e) => {
             let (id, reason) = match e {
                 StartError::Store(r) => ("run-no-index-store", r),
                 StartError::Listen(r) => ("run-no-index-api", r.to_string()),
             };
-            let args = [
-                ("dir", dir),
-                ("bind", Arg::Text(&settings.api_bind)),
-                ("reason", Arg::Text(&reason)),
+            let why = vec![
+                ("dir", settings.dir),
+                ("bind", settings.api_bind),
+                ("reason", reason),
             ];
-            service_log::say(catalog, id, &args);
-            None
+            Err((id, why))
         }
     }
 }

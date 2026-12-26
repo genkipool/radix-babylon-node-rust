@@ -35,6 +35,16 @@ pub enum StoreError {
     AlreadyFollowing { cursor: u64 },
 }
 
+/// RocksDB's words as they are; the rest are this program's own faults, by their names.
+impl std::fmt::Display for StoreError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Rocks(text) => f.write_str(text),
+            other => write!(f, "{other:?}"),
+        }
+    }
+}
+
 impl From<rocksdb::Error> for StoreError {
     fn from(e: rocksdb::Error) -> Self {
         Self::Rocks(e.into_string())

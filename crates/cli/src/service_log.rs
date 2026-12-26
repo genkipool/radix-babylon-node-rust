@@ -46,6 +46,7 @@ pub fn level_of(id: &str) -> Level {
         | "run-no-public"
         | "run-no-index-store"
         | "run-no-index-api"
+        | "run-no-index-node-config"
         | "run-public-no-certificate"
         | "run-index-pruned"
         | "run-index-seed-error"

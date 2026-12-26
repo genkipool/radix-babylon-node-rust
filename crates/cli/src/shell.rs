@@ -79,7 +79,8 @@ pub(crate) fn run(
         let args = [("bind", Arg::Text(bind)), ("reason", Arg::Text(&reason))];
         say(catalog, id, &args);
     }
-    let index = crate::index_service::start_reported(config, &node_config, catalog);
+    let node_config = config.java.config_file().map(Into::into);
+    let index = crate::index_keep::Index::start(config, node_config, catalog);
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(PROBE_TIMEOUT))
         .build()
@@ -88,10 +89,10 @@ pub(crate) fn run(
         stop_grace_ms: launch.stop_grace_ms,
         ..Policy::default()
     };
-    let outcome = Runner {
+    let mut runner = Runner {
         launch,
         catalog,
-        index: index.as_ref(),
+        index,
         agent,
         supervisor: Supervisor::new(policy),
         child: None,
@@ -106,12 +107,10 @@ pub(crate) fn run(
         current: config.clone(),
         pending_restart: Vec::new(),
         health_url: launch.health_url.clone(),
-    }
-    .run(&stop, &reload);
+    };
+    let outcome = runner.run(&stop, &reload);
     // The index stops after the node.
-    if let Some(index) = index {
-        index.stop();
-    }
+    runner.index.stop();
     say(catalog, "run-stopped", &[]);
     outcome
 }
@@ -123,7 +122,7 @@ fn done() -> Outcome {
 struct Runner<'a> {
     launch: &'a Launch,
     catalog: &'a Catalog,
-    index: Option<&'a crate::index_service::IndexService>,
+    index: crate::index_keep::Index,
     agent: ureq::Agent,
     supervisor: Supervisor,
     child: Option<Child>,
@@ -166,7 +165,7 @@ impl Runner<'_> {
         say(self.catalog, id, args);
     }
 
-    fn run(mut self, stop: &AtomicBool, reload: &AtomicBool) -> Outcome {
+    fn run(&mut self, stop: &AtomicBool, reload: &AtomicBool) -> Outcome {
         let mut shutdown_sent = false;
         loop {
             let at = self.now();
@@ -187,7 +186,7 @@ impl Runner<'_> {
                 }
             }
             self.serve_admin(at);
-            self.index.inspect(|i| i.report(self.catalog));
+            self.index.tick(self.catalog);
             *self
                 .metrics
                 .lock()

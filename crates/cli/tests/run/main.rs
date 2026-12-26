@@ -32,6 +32,7 @@ fn radixd_with(dir: &std::path::Path, grace: u32, index: &str, health_url: &str)
 fn config(dir: &std::path::Path, grace: u32, index: &str, health_url: &str) -> std::path::PathBuf {
     let env_file = dir.join("environment");
     std::fs::write(&env_file, "# fake\nFAKE_FLAG=\"on\"\n").unwrap();
+    std::fs::write(dir.join("node.config"), "network.id=240\n").unwrap();
     let config = dir.join("radixd.toml");
     std::fs::write(
         &config,
@@ -233,7 +234,7 @@ fn a_taken_api_port_leaves_the_node_running_without_its_index() {
     let (code, err) = finish(child, Duration::from_secs(5));
     assert_eq!(code, 0, "{err}");
     assert!(
-        err.contains(&format!("Could not listen for the API on {bind}"))
+        err.contains(&format!("Could not open the API at {bind}"))
             && !err.contains("Gateway-compatible API at"),
         "{err}"
     );

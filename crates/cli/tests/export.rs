@@ -134,7 +134,7 @@ fn a_manifest_of_another_network_and_a_failing_node_are_refused() {
         let out = export(&node, empty.path(), &["--retries=1"]);
         assert_eq!(out.status.code(), Some(2));
         let stderr = String::from_utf8_lossy(&out.stderr);
-        assert!(stderr.contains("run it again to resume"), "{stderr}");
+        assert!(stderr.contains("Run it again to resume"), "{stderr}");
         assert!(stderr.contains(told), "{stderr}");
     }
 

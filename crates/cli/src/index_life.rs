@@ -122,7 +122,7 @@ impl Life {
         }
         let mut mends = Pauses::new(MENDS);
         while let Err(e) = store.unfollow() {
-            let reason = format!("{e:?}");
+            let reason = e.to_string();
             self.mend(&mut mends, |again| Event::ClearError { reason, again });
             if self.stopped() {
                 return None;
@@ -163,7 +163,7 @@ impl Life {
                     return Some(store);
                 }
                 Err(e) => {
-                    let reason = format!("{e:?}");
+                    let reason = e.to_string();
                     self.mend(&mut mends, |again| Event::ReopenError { reason, again });
                     continue;
                 }
@@ -220,7 +220,7 @@ impl Life {
                 Leftovers::OtherFormat => say(&self.events, Event::ClearedOtherFormat),
                 Leftovers::Pruned => {}
             },
-            Err(e) => return Err(format!("{e:?}")),
+            Err(e) => return Err(e.to_string()),
         }
         Ok(())
     }
