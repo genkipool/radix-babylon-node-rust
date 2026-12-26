@@ -170,6 +170,16 @@ fn a_mint_is_dated_by_its_receipt_or_read_back_to_it_and_counted_in_order() {
         ),
         (0, 1, 0, 1)
     );
+    // The leaf's own receipt is pruned too: nothing to read back from, counted the same.
+    let (order, report) = seeded_mints(&history(vec![(1, vec![1])], vec![], 3));
+    assert_eq!(order.len(), 1);
+    assert_eq!(
+        (
+            report.mint_versions_unverifiable,
+            report.data_versions_unverifiable
+        ),
+        (1, 1)
+    );
     // Reading back to #1's mint at 1 passes another id that receipt minted (#3, not in the
     // index): only #1 is dated there.
     let (order, report) = seeded_mints(&history(vec![(1, vec![3, 1])], vec![], 0));
