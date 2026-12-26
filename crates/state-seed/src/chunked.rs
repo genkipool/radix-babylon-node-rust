@@ -14,7 +14,7 @@ pub(crate) const CHUNK_BYTES: usize = 32 << 20;
 
 /// Rows a whole-table pass holds at once (vault balances, locations, creation places): the
 /// pass's memory stays bounded however many rows mainnet has.
-pub(crate) const PIECE: usize = 1_000_000;
+pub(crate) const PIECE: usize = 100_000;
 
 /// A table's rows in key order, `PIECE` at a time.
 pub(crate) struct Pieces<'a> {

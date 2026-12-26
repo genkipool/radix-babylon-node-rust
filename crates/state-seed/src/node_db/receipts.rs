@@ -57,7 +57,10 @@ impl<'a> Receipts<'a> {
     /// that gave, newest first, in this thread. Stops, as the one-thread scan would, where
     /// `sink` returns `Ok(true)`, at the first missing (pruned) version or at the newest error.
     /// Gives how many receipts the one-thread scan would have read (below `below` down to the
-    /// last one handed on). Memory grows with what `map` gives for one window, not the scan.
+    /// last one handed on).
+    ///
+    /// A thread holds a bounded number of results: where nearly every receipt gives one, the
+    /// scan goes on from where the newest full thread stopped, with ranges that cannot fill.
     ///
     /// # Errors
     /// RocksDB's, a key that is not a version, or the newest error of `map` or `sink`.
@@ -67,6 +70,27 @@ impl<'a> Receipts<'a> {
         count: u64,
         threads: usize,
         map: impl Fn() -> M + Sync,
+        sink: impl FnMut(u64, T) -> Result<bool, SeedFailure>,
+    ) -> Result<u64, SeedFailure>
+    where
+        M: FnMut(u64, &[u8]) -> Result<Option<T>, SeedFailure>,
+    {
+        self.back_in_slices(
+            below,
+            count,
+            (threads, PARALLEL_SLICE, MOST_HELD),
+            map,
+            sink,
+        )
+    }
+
+    /// [`Receipts::back_parallel`] with its `(threads, versions of a range, results held)`.
+    pub(super) fn back_in_slices<T: Send, M>(
+        &self,
+        below: u64,
+        count: u64,
+        (threads, longest, most): (usize, u64, usize),
+        map: impl Fn() -> M + Sync,
         mut sink: impl FnMut(u64, T) -> Result<bool, SeedFailure>,
     ) -> Result<u64, SeedFailure>
     where
@@ -74,9 +98,12 @@ impl<'a> Receipts<'a> {
     {
         let threads = threads.max(1) as u64;
         let bottom = below.saturating_sub(count);
+        // A range of no more versions than results may be held never fills.
+        let short = longest.min(most.max(1) as u64);
+        let mut length = longest;
         let mut high = below;
-        while high > bottom {
-            let window = (threads * PARALLEL_SLICE).min(high - bottom);
+        'windows: while high > bottom {
+            let window = (threads * length).min(high - bottom);
             let low = high - window;
             let slice = window.div_ceil(threads);
             // Newest first: thread i reads `from..to`, just below thread i - 1's range.
@@ -89,7 +116,9 @@ impl<'a> Receipts<'a> {
             let results: Vec<Slice<T>> = std::thread::scope(|scope| {
                 let workers: Vec<_> = ranges
                     .iter()
-                    .map(|&(from, to)| scope.spawn(move || self.read_slice(from, to, map())))
+                    .map(|&(from, to)| {
+                        scope.spawn(move || self.read_slice((from, to), most, map()))
+                    })
                     .collect();
                 workers
                     .into_iter()
@@ -98,11 +127,13 @@ impl<'a> Receipts<'a> {
                             items: Vec::new(),
                             read: 0,
                             reached: false,
+                            full: false,
                             failure: Some(thread_panicked()),
                         })
                     })
                     .collect()
             });
+            let held = results.iter().map(|slice| slice.items.len()).max();
             // Newest range first, each newest first: the order the one-thread scan sees.
             for (&(_, to), slice) in ranges.iter().zip(results) {
                 for (version, item) in slice.items {
@@ -113,28 +144,38 @@ impl<'a> Receipts<'a> {
                 if let Some(failure) = slice.failure {
                     return Err(failure);
                 }
+                if slice.full {
+                    high = to - slice.read;
+                    length = short;
+                    continue 'windows;
+                }
                 if !slice.reached {
                     // A missing version: the one-thread scan read down to just above it.
                     return Ok(below - (to - slice.read));
                 }
             }
             high = low;
+            // Long ranges again once one as dense as these would not fill.
+            if (held.unwrap_or(0) as u64).saturating_mul(longest) < short.saturating_mul(slice) {
+                length = longest;
+            }
         }
         Ok(below - bottom)
     }
 
     /// One thread's part of [`Receipts::back_parallel`]: the receipts in `from..to`, newest
-    /// first, until a missing version or `map`'s first error.
+    /// first, until a missing version, `map`'s first error or `most` results.
     fn read_slice<T>(
         &self,
-        from: u64,
-        to: u64,
+        (from, to): (u64, u64),
+        most: usize,
         mut map: impl FnMut(u64, &[u8]) -> Result<Option<T>, SeedFailure>,
     ) -> Slice<T> {
         let mut out = Slice {
             items: Vec::new(),
             read: 0,
             reached: false,
+            full: false,
             failure: None,
         };
         let scanned = self.back(to, |version, bytes| {
@@ -143,7 +184,8 @@ impl<'a> Receipts<'a> {
                 out.items.push((version, item));
             }
             out.reached = version <= from;
-            Ok(out.reached)
+            out.full = !out.reached && out.items.len() >= most;
+            Ok(out.reached || out.full)
         });
         if let Err(failure) = scanned {
             out.failure = Some(failure);
@@ -208,6 +250,9 @@ const READAHEAD: usize = 4_194_304;
 /// Versions each thread reads per window in [`Receipts::back_parallel`].
 const PARALLEL_SLICE: u64 = 131_072;
 
+/// Results each thread holds at most in [`Receipts::back_parallel`]: under 1 KiB each in a seed.
+const MOST_HELD: usize = 32_768;
+
 /// What one thread of [`Receipts::back_parallel`] read.
 struct Slice<T> {
     /// `map`'s results, newest first.
@@ -216,6 +261,12 @@ struct Slice<T> {
     read: u64,
     /// Read down to the bottom of its range.
     reached: bool,
+    /// Stopped above the bottom, holding as many results as it may.
+    full: bool,
     /// `map`'s error or RocksDB's, after `items`.
     failure: Option<SeedFailure>,
 }
+
+#[cfg(test)]
+#[path = "receipts_tests.rs"]
+mod tests;
