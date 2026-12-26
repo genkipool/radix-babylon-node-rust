@@ -7,8 +7,8 @@
 
 use std::sync::Arc;
 
-use radixd_index_store::{Rows, Store, Table};
-use radixd_indexer::Pipeline;
+use radixd_index_store::{Batch, Rows, Store, Table};
+use radixd_indexer::{IndexError, Pipeline, PipelineError};
 use radixd_ledger_source::Transaction;
 
 mod common;
@@ -146,8 +146,35 @@ fn genesis_is_verified_and_indexed_the_same_in_any_pages() {
     bad[1].raw[last] ^= 1;
     let refused = Pipeline::resume(empty.clone(), 16).unwrap().take_page(&bad);
     assert!(
-        matches!(refused, Err(radixd_indexer::PipelineError::Verify(_))),
+        matches!(refused, Err(PipelineError::Verify(_))),
         "{refused:?}"
     );
     assert_eq!(empty.cursor().unwrap(), None);
+}
+
+/// A stretch that meets a row it cannot read writes nothing, and what was learned from it is not
+/// kept.
+#[test]
+fn a_stretch_that_is_not_written_is_forgotten() {
+    let txs = genesis();
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(Store::open(dir.path(), false).unwrap());
+    let mut pipeline = Pipeline::resume(store.clone(), 16).unwrap();
+    pipeline.take_page(&txs[..4]).unwrap();
+    let supplies = store.scan_prefix(Table::ResourceSupply, b"").unwrap();
+    assert!(!supplies.is_empty());
+    let mut batch = Batch::new(5, 5);
+    for (key, _) in &supplies {
+        batch.put(Table::ResourceSupply, key.to_vec(), vec![1]);
+    }
+    store.commit(&batch).unwrap();
+    let before = dump(&store);
+    let refused = pipeline.take_page(&txs[4..]);
+    let why = "malformed ResourceSupply row";
+    assert!(
+        matches!(&refused, Err(PipelineError::Index(IndexError::Store(_, w))) if w == why),
+        "{refused:?}"
+    );
+    assert_eq!(pipeline.links_in_memory().0, 0, "nothing learned is kept");
+    assert_eq!(dump(&store), before);
 }

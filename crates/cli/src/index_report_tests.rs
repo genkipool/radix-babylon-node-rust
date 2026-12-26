@@ -38,6 +38,25 @@ fn an_api_failure_is_told_with_its_cause_its_count_and_its_trace() {
     assert!(!text.contains("read:"), "no cause, no colon: {text}");
 }
 
+/// What happened comes first, then the API's failures, which are errors.
+#[test]
+fn news_and_failures_are_told_with_their_severity() {
+    let fault = Fault {
+        what: "the index does not read",
+        cause: String::new(),
+        trace_id: "00-abc-01-00".into(),
+        count: 1,
+    };
+    let catalog = Catalog::new(radixd_i18n::Lang::En).unwrap();
+    let told = lines(vec![Event::InStep { version: 77 }], &[fault], &catalog);
+    let [(info, step), (error, failure)] = &told[..] else {
+        panic!("{told:?}")
+    };
+    assert_eq!((*info, *error), (Level::Info, Level::Error));
+    assert!(step.contains("77"), "{step}");
+    assert!(failure.contains("00-abc-01-00"), "{failure}");
+}
+
 #[test]
 fn the_certificate_s_news_name_their_cause_and_their_severity() {
     let of = |event: &dyn Fn() -> Event, level: Level, holds: &[&str]| {

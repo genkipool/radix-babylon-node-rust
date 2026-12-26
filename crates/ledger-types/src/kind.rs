@@ -33,10 +33,10 @@ pub fn transaction_kind(raw: &[u8]) -> Option<TransactionKind> {
             LedgerTransaction::UserV2(user) => {
                 TransactionKind::User(Box::new(UserTransaction::V2(*user)))
             }
-            LedgerTransaction::RoundUpdateV1(_) => TransactionKind::RoundUpdate,
-            LedgerTransaction::Genesis(_) | LedgerTransaction::FlashV1(_) => {
-                TransactionKind::System
-            }
+            // A round update was told above and never comes here.
+            LedgerTransaction::Genesis(_)
+            | LedgerTransaction::FlashV1(_)
+            | LedgerTransaction::RoundUpdateV1(_) => TransactionKind::System,
         },
     )
 }

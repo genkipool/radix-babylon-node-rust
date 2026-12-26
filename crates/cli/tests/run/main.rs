@@ -25,6 +25,11 @@ fn radixd_with_index(dir: &std::path::Path, grace: u32, index: &str) -> Child {
 
 /// The same, probing the node's health at `health_url`.
 fn radixd_with(dir: &std::path::Path, grace: u32, index: &str, health_url: &str) -> Child {
+    common::run(&config(dir, grace, index, health_url), Stdio::piped())
+}
+
+/// Writes the configuration of [`radixd_with`]; gives its path.
+fn config(dir: &std::path::Path, grace: u32, index: &str, health_url: &str) -> std::path::PathBuf {
     let env_file = dir.join("environment");
     std::fs::write(&env_file, "# fake\nFAKE_FLAG=\"on\"\n").unwrap();
     let config = dir.join("radixd.toml");
@@ -47,7 +52,7 @@ fn radixd_with(dir: &std::path::Path, grace: u32, index: &str, health_url: &str)
         ),
     )
     .unwrap();
-    common::run(&config, Stdio::piped())
+    config
 }
 
 /// A folder whose node runs until its parent is gone, or a SIGTERM runs `on_term` (nothing: it
@@ -190,6 +195,29 @@ fn a_node_that_stops_when_asked_ends_the_run_cleanly() {
         );
         assert!(!dir.path().join("index").exists(), "{err}");
     }
+}
+
+/// The API opened to other machines too: the run says where, and what each client gets.
+#[cfg(feature = "index")]
+#[test]
+fn an_api_open_to_other_machines_is_told_with_its_address() {
+    let dir = waiting_node("exit 0");
+    let file = config(dir.path(), 5, "", "http://127.0.0.1:9/system/health");
+    let child = common::radixd()
+        .args(["run", file.to_str().unwrap()])
+        .env("RADIXD_PUBLIC_HTTP", "true")
+        .env("RADIXD_PUBLIC__BIND", "127.0.0.1:0")
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    wait_for_node(dir.path());
+    term(&child);
+    let (code, err) = finish(child, Duration::from_secs(5));
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        err.contains("open to other machines at http://127.0.0.1:") && err.contains("each client"),
+        "{err}"
+    );
 }
 
 /// The API's port taken by another program: the node runs on without its index and API.

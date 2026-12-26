@@ -11,13 +11,20 @@ use service_log::Level;
 /// Says what happened, and the API's own failures since the last call, in the operator's
 /// language.
 pub(super) fn tell_all(events: Vec<Event>, catalog: &Catalog) {
-    for event in events {
-        let level = event.level();
-        service_log::tell(level, &describe(event, catalog));
+    for (level, line) in lines(events, &faults::due(Instant::now()), catalog) {
+        service_log::tell(level, &line);
     }
-    for fault in faults::due(Instant::now()) {
-        service_log::tell(Level::Error, &describe_fault(&fault, catalog));
-    }
+}
+
+/// What [`tell_all`] says, each line with its severity.
+fn lines(events: Vec<Event>, faults: &[Fault], catalog: &Catalog) -> Vec<(Level, String)> {
+    let events = events
+        .into_iter()
+        .map(|event| (event.level(), describe(event, catalog)));
+    let faults = faults
+        .iter()
+        .map(|fault| (Level::Error, describe_fault(fault, catalog)));
+    events.chain(faults).collect()
 }
 
 /// Answers of the API with status 500: what failed, how often and the first one's `trace_id`.

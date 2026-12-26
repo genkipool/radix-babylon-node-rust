@@ -6,20 +6,45 @@ crates/cli/src/index_seed.rs	Err(e) => return Some(Err(e)),	waitpid on our own c
 crates/cli/src/index_seed.rs	.map_err(|e| e.to_string())?;	prctl(PR_SET_PDEATHSIG) refused: an operating-system failure
 crates/cli/src/index_seed.rs	Ok(()) => ExitCode::SUCCESS,	a real seed that succeeds needs a whole consistent node database; seed() is tested on one in state-seed/tests/seed_from_node_db, and this child ran end to end on mainnet (P-1, 2026-12-17)
 crates/cli/src/index_seed.rs	Ok(())	the same successful real seed as above
-crates/cli/src/index_serve.rs	return;	tokio failing to build its runtime or to adopt a bound socket: an operating-system failure
 crates/cli/src/index_service.rs	Err(e) => Event::ClearError(format!("{e:?}")),	RocksDB failing to delete rows of an index it opened: a disk failure
-crates/state-seed/src/supply_seed.rs	.map_err(|e| SeedError::Supply(version, e))?;	totals overflowing U256: each mint or burn is at most a Decimal (< 2^192 attos) and a ledger holds fewer than 2^64 events, so their sum fits; kept as a guard, unreachable with any ledger
 crates/state-seed/src/chunked.rs	Err(e) => Some(Err(e.into())),	RocksDB failing to iterate a table of an index it opened: a disk failure
 crates/api-compat/src/location.rs	fn from(_: StoreError) -> Self {	locations only look rows up, so the only StoreError is RocksDB failing to read: a disk failure
 crates/api-compat/src/location.rs	Self::Store	the same RocksDB read failure as above
-crates/cli/src/shell.rs	return Outcome::refused(exit::CRITICAL, catalog, "run-no-signals", &[]);	signal-hook refuses only SIGKILL, SIGSTOP and the fault signals; SIGTERM, SIGINT and SIGHUP always register: an operating-system failure
 crates/cli/src/real_host.rs	.map_err(|_| CreateError::Write(WriteError::Other))	writing or syncing a file just created with O_EXCL failing: a disk failure (full disk, I/O error)
 crates/api-compat/src/location.rs	Err(DataError::Store(_)) => Err(LocationError::Store),	RocksDB failing to read a row of an index it opened: a disk failure (a malformed row is tested apart)
 crates/api-compat/src/nf_data.rs	RowError::Store(e) => Self::Store(e),	RocksDB failing to read a row of an index it opened: a disk failure (a malformed row is tested apart)
-crates/state-seed/src/verify_versions.rs	Err(RowError::Store(e)) => Err(e.into()),	RocksDB failing to read a row of an index it opened: a disk failure (a malformed row is tested apart)
 crates/api-compat/src/http/node.rs	.ok()?;	the operating system refusing a new thread: a machine out of threads or memory
-crates/api-compat/src/http/submit.rs	let stopped = |_| internal("the submission stopped");	the reading task ends in no other way than its answer; only a panic would come here
 crates/api-compat/src/http/submit.rs	.map_err(|_| internal("a transaction's hex does not read"))?;	parse_body refuses a text that is not hex before this line
-crates/api-compat/src/http/submit.rs	.map_err(|_| internal("the submission stopped"))?;	the first attempt always says that it ended; only a panic would come here
 crates/api-compat/src/newtonsoft/bind.rs	Self::Int => "System.Int32".into(),	the reader refuses any token but an integer before a type is named (recorded from mainnet: tip_object, tip_array, tip_bool)
 crates/api-compat/src/newtonsoft/bind.rs	Self::Json => "System.Object".into(),	any value fits an object, so no error names it
+crates/api-compat/src/at_ledger.rs	Self::Version(_) | Self::Timestamp(_) => "The ledger state".into(),	only an epoch or a round is named in a message; a version or a time never asks for its name
+crates/api-compat/src/http/deposit_check.rs	.map_err(|_| internal("an address does not encode"))?;	an address or hash made of fixed bytes of the right length always encodes
+crates/api-compat/src/http/uptime.rs	.map_err(|_| internal("an address does not encode"))?;	an address or hash made of fixed bytes of the right length always encodes
+crates/api-compat/src/http/subintent_status.rs	.map_err(|_| internal("an intent hash does not encode"))?;	an address or hash made of fixed bytes of the right length always encodes
+crates/api-compat/src/http/node_rounds.rs	At::Version(_) => true,	a version is resolved without asking the node for its round
+crates/api-compat/src/http/submit.rs	.map_err(|e| failed("the submission stopped", e))?;	the first attempt always says that it ended; only a panic would come here
+crates/api-compat/src/http/told_page.rs	_ => return Err(Untold::Silent.into()),	the reading task ends in no other way than its answer; only a panic would come here
+crates/api-compat/src/http/tx_stream.rs	return Ok(None);	parse_body refuses an address that does not decode before this line
+crates/api-compat/src/serve/unread.rs	None => Poll::Ready(None),	a body that ends without its last piece marked: hyper stops asking at the end
+crates/api-compat/src/tls.rs	.map_err(|e| TlsError::Unusable(e.to_string()))?	the TLS library offering neither TLS 1.2 nor 1.3: both are built in
+crates/cli/src/index_serve.rs	}	a machine without IPv6: the listener on [::] fails only there
+crates/cli/src/index_serve.rs	listen((Ipv4Addr::UNSPECIFIED, address.port()).into())	a machine without IPv6: the listener on [::] fails only there
+crates/cli/src/index_serve.rs	Err(e) => return say(events, Event::ApiStopped(e.to_string())),	tokio failing to build its runtime or to adopt a bound socket: an operating-system failure
+crates/cli/src/index_serve.rs	Err(e) => return say(&events, Event::ApiStopped(e.to_string())),	tokio failing to build its runtime or to adopt a bound socket: an operating-system failure
+crates/cli/src/index_serve.rs	Err(error) => say(&events, Event::CertificateError { error, kept: false }),	the TLS library offering neither TLS 1.2 nor 1.3: both are built in
+crates/cli/src/index_service.rs	.map_err(|e| StartError::Store(format!("{e:?}")))?;	RocksDB failing to delete rows of an index it opened: a disk failure
+crates/cli/src/shell.rs	let reason = e.to_string();	signal-hook refuses only SIGKILL, SIGSTOP and the fault signals; SIGTERM, SIGINT and SIGHUP always register: an operating-system failure
+crates/cli/src/shell.rs	let args = [("reason", Arg::Text(&reason))];	signal-hook refuses only SIGKILL, SIGSTOP and the fault signals; SIGTERM, SIGINT and SIGHUP always register: an operating-system failure
+crates/cli/src/shell.rs	return Outcome::refused(exit::CRITICAL, catalog, "run-no-signals", &args);	signal-hook refuses only SIGKILL, SIGSTOP and the fault signals; SIGTERM, SIGINT and SIGHUP always register: an operating-system failure
+crates/indexer/src/holders.rs	.map_err(|e| unknown(ChangeError::Balance(e)))?;	no balance is below zero, so the difference of two always fits
+crates/indexer/src/implicit.rs	return None;	every implied badge has an id of bytes
+crates/manifest/src/classes.rs	return Vec::new();	the static analysis has refused before a call to an account that does not read
+crates/manifest/src/classes/movements.rs	_ => None,	the static analysis has refused before a call to an account that does not read
+crates/manifest/src/classes/movements.rs	return Vec::new();	the static analysis keeps what it knows of every call it accepted
+crates/state-seed/src/badges_seed.rs	.map_err(|e| refused(format!("{e:?}")))?;	the hashes of a transaction the node has committed always prepare
+crates/state-seed/src/holders_seed.rs	RowError::Store(e) => SeedFailure::Store(e),	RocksDB failing to read a table or row of an index it opened: a disk failure
+crates/state-seed/src/node_db.rs	.ok_or_else(|| SeedFailure::NodeLayout(format!("column family {name} is not open")))	every family this names is opened with the database
+crates/state-seed/src/node_db/receipts.rs	full: false,	only a thread that panicked leaves its answer missing
+crates/state-seed/src/node_db/receipts.rs	failure: Some(thread_panicked()),	only a thread that panicked leaves its answer missing
+crates/state-seed/src/supply_seed.rs	Err(e) => (Vec::new(), Some(Err(e))),	RocksDB failing to read a table or row of an index it opened: a disk failure
+crates/state-seed/src/totals_seed.rs	.map_err(|e| SeedError::Supply(version, e))?;	totals overflowing U256: each mint or burn is at most a Decimal (< 2^192 attos) and a ledger holds fewer than 2^64 events, so their sum fits; kept as a guard, unreachable with any ledger

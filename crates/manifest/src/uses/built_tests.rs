@@ -201,3 +201,28 @@ fn a_call_to_an_address_never_allocated_is_no_use() {
         Some(ManifestUses::default())
     );
 }
+
+/// A claimant or a badge the manifest allocates has no address to find it by.
+#[test]
+fn an_allocated_claimant_or_badge_is_not_told() {
+    let locker = component(EntityType::GlobalAccountLocker);
+    let claimed = uses(|m| {
+        let m = m.allocate_global_address(ACCOUNT_PACKAGE, "Account", "reservation", "address");
+        let claimant = ManifestComponentAddress::Named(m.name_lookup().named_address("address"));
+        m.call_method(locker, "claim", manifest_args!(claimant, XRD, Decimal::ONE))
+    });
+    assert_eq!(claimed.owner_calls, BTreeSet::new());
+    let shown = uses(|m| {
+        let m = m.allocate_global_address(
+            RESOURCE_PACKAGE,
+            FUNGIBLE_RESOURCE_MANAGER_BLUEPRINT,
+            "reservation",
+            "address",
+        );
+        let resource = ManifestResourceAddress::Named(m.name_lookup().named_address("address"));
+        let amount = manifest_args!(resource, Decimal::ONE);
+        m.call_method(account(), "create_proof_of_amount", amount)
+    });
+    let owner = BTreeSet::from([account().into_node_id()]);
+    assert_eq!((shown.owner_calls, shown.badges), (owner, BTreeSet::new()));
+}

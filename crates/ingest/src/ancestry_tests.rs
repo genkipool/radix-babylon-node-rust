@@ -215,13 +215,17 @@ fn stores_in_a_circle_have_no_owner_above() {
         node: node(EntityType::InternalKeyValueStore, n),
         partition: PartitionNumber(64),
     });
-    let circle = |at: &NodeId| Ok::<_, ()>(Some(if *at == x.node { y } else { x }));
-    assert_eq!(owner_above(x, circle), Ok(None));
-    // Out of the circle, the owner is the first node that is not a store.
     let account = Parent {
         node: node(EntityType::GlobalAccount, 15),
         partition: PartitionNumber(64),
     };
-    let out = |at: &NodeId| Ok::<_, ()>(Some(if *at == x.node { y } else { account }));
-    assert_eq!(owner_above(x, out), Ok(Some(account.node)));
+    // `x` is in `y`; then `y` in `x` again, in an account, or in nothing known.
+    for (above_y, owner) in [
+        (Some(x), None),
+        (Some(account), Some(account.node)),
+        (None, None),
+    ] {
+        let above = |at: &NodeId| Ok::<_, ()>(if *at == x.node { Some(y) } else { above_y });
+        assert_eq!(owner_above(x, above), Ok(owner));
+    }
 }

@@ -49,6 +49,11 @@ fn a_lag_that_cannot_be_told_is_an_error() {
             assert_eq!(status, 500, "{body}");
             let why = body["message"].as_str().unwrap();
             assert!(why.ends_with("the ledger state does not read"), "{why}");
+            // A route that asks only how far behind the index is.
+            let (status, body) = post_to(base, "/transaction/construction", &json!({}));
+            assert_eq!(status, 500, "{body}");
+            let why = body["message"].as_str().unwrap();
+            assert!(why.ends_with("the ledger state does not read"), "{why}");
         },
     );
 }

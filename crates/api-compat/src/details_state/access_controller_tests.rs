@@ -187,4 +187,11 @@ fn a_state_without_a_version_or_with_two_values_is_refused() {
         fields.push(ScryptoValue::U8 { value: 1 });
     });
     assert_eq!(access_controller_state(&two), None);
+    let not_fields = with_state(&row, |state| {
+        *state = ScryptoValue::Enum {
+            discriminator: 1,
+            fields: vec![ScryptoValue::U8 { value: 1 }],
+        };
+    });
+    assert_eq!(access_controller_state(&not_fields), None);
 }
