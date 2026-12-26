@@ -47,3 +47,7 @@ a crate (`scripts/qa/anti-stubs.sh`).
   only the round updates) and the index rows about the entities they touched.
 - `manifest-classes.jsonl.zst`: 124 transactions of every manifest class and age
   (`raw_hex`, `manifest_classes`) from `/stream/transactions` (2026-12-25).
+- `manifest-uses.jsonl.zst`: first the versions that 88 filters of `/stream/transactions` by what a
+  manifest uses gave (the accounts withdrawn from, deposited into, with and without calls of their
+  owner, the badges and the resources), then the 570 transactions in them (`raw_hex`, and whether
+  they succeeded: a failed one is under no use) (2026-12-26).

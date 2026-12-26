@@ -31,30 +31,35 @@ use movements::{Movements, Withdrawn, movements};
 
 /// A `ManifestClass` of the Gateway API.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Class {
+pub enum ManifestClass {
+    /// Stakes XRD withdrawn from an account.
     ValidatorStake,
+    /// Gives stake units back to a validator.
     ValidatorUnstake,
+    /// Claims unstaked XRD.
     ValidatorClaim,
+    /// Contributes to a pool.
     PoolContribution,
+    /// Gives pool units back to a pool.
     PoolRedemption,
+    /// Changes who may deposit what into an account.
     AccountDepositSettingsUpdate,
+    /// Moves resources between accounts and does nothing else.
     Transfer,
+    /// Any manifest a wallet can summarise.
     General,
 }
 
 /// Every class, in the order they are answered.
-const CLASSES: [(Class, &str); 8] = [
-    (Class::ValidatorStake, "ValidatorStake"),
-    (Class::ValidatorUnstake, "ValidatorUnstake"),
-    (Class::ValidatorClaim, "ValidatorClaim"),
-    (Class::PoolContribution, "PoolContribution"),
-    (Class::PoolRedemption, "PoolRedemption"),
-    (
-        Class::AccountDepositSettingsUpdate,
-        "AccountDepositSettingsUpdate",
-    ),
-    (Class::Transfer, "Transfer"),
-    (Class::General, "General"),
+const CLASSES: [ManifestClass; 8] = [
+    ManifestClass::ValidatorStake,
+    ManifestClass::ValidatorUnstake,
+    ManifestClass::ValidatorClaim,
+    ManifestClass::PoolContribution,
+    ManifestClass::PoolRedemption,
+    ManifestClass::AccountDepositSettingsUpdate,
+    ManifestClass::Transfer,
+    ManifestClass::General,
 ];
 
 /// What a method is called on, as far as the classes tell receivers apart.
@@ -122,7 +127,20 @@ fn receiver_named(blueprint: &BlueprintId) -> Receiver {
 }
 
 /// The addresses allocated so far, by the number the manifest gives each.
-type Named = Vec<BlueprintId>;
+pub(crate) type Named = Vec<BlueprintId>;
+
+pub(crate) fn named_blueprints(instructions: &[AnyInstruction]) -> Named {
+    instructions
+        .iter()
+        .filter_map(|instruction| match instruction {
+            AnyInstruction::AllocateGlobalAddress(allocate) => Some(BlueprintId::new(
+                &allocate.package_address,
+                allocate.blueprint_name.clone(),
+            )),
+            _ => None,
+        })
+        .collect()
+}
 
 fn step<'a>(instruction: &'a AnyInstruction, named: &Named) -> Step<'a> {
     use AnyInstruction as I;
@@ -178,7 +196,7 @@ fn step<'a>(instruction: &'a AnyInstruction, named: &Named) -> Step<'a> {
     }
 }
 
-fn blueprint_of(named: &Named, address: ManifestNamedAddress) -> Option<&BlueprintId> {
+pub(crate) fn blueprint_of(named: &Named, address: ManifestNamedAddress) -> Option<&BlueprintId> {
     named.get(usize::try_from(address.0).ok()?)
 }
 
@@ -196,7 +214,22 @@ const SETTINGS: [&str; 5] = [
     ACCOUNT_REMOVE_AUTHORIZED_DEPOSITOR_IDENT,
 ];
 
-impl Class {
+impl ManifestClass {
+    /// The class's name in the Gateway API.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::ValidatorStake => "ValidatorStake",
+            Self::ValidatorUnstake => "ValidatorUnstake",
+            Self::ValidatorClaim => "ValidatorClaim",
+            Self::PoolContribution => "PoolContribution",
+            Self::PoolRedemption => "PoolRedemption",
+            Self::AccountDepositSettingsUpdate => "AccountDepositSettingsUpdate",
+            Self::Transfer => "Transfer",
+            Self::General => "General",
+        }
+    }
+
     /// Whether a manifest of this class may have such an instruction.
     fn permits(self, step: Step<'_>) -> bool {
         match step {
@@ -212,7 +245,7 @@ impl Class {
             }
             Step::Method(Receiver::Validator | Receiver::Pool, _) => {
                 self.does(step)
-                    || self == Self::General && CLASSES.iter().any(|(class, _)| class.does(step))
+                    || self == Self::General && CLASSES.iter().any(|class| class.does(step))
             }
             Step::Method(Receiver::Other, _) | Step::Other => false,
         }
@@ -291,7 +324,7 @@ impl Class {
 }
 
 /// A manifest's classes, the most specific first; none when its static analysis fails.
-fn classes_of(manifest: &impl ReadableManifest) -> Vec<&'static str> {
+fn classes_of(manifest: &impl ReadableManifest) -> Vec<ManifestClass> {
     // Only a subintent's worktop may hold anything at the start.
     let mut visitor = StaticResourceMovementsVisitor::new(false);
     let interpreter =
@@ -307,32 +340,23 @@ fn classes_of(manifest: &impl ReadableManifest) -> Vec<&'static str> {
     if instructions.is_empty() {
         return Vec::new();
     }
-    let named: Named = instructions
-        .iter()
-        .filter_map(|instruction| match instruction {
-            AnyInstruction::AllocateGlobalAddress(allocate) => Some(BlueprintId::new(
-                &allocate.package_address,
-                allocate.blueprint_name.clone(),
-            )),
-            _ => None,
-        })
-        .collect();
+    let named = named_blueprints(&instructions);
     let steps: Vec<Step<'_>> = instructions.iter().map(|i| step(i, &named)).collect();
     let Some(moved) = movements(&instructions, &named, &analysis) else {
         return Vec::new();
     };
     CLASSES
         .iter()
-        .filter(|(class, _)| {
+        .copied()
+        .filter(|class| {
             let did = steps.iter().any(|&step| class.does(step));
             steps.iter().all(|&step| class.permits(step)) && class.required(did, &moved)
         })
-        .map(|(_, name)| *name)
         .collect()
 }
 
 /// The classes of a user transaction's manifest (its root intent's, in a V2 one).
-pub(crate) fn manifest_classes(transaction: &UserTransaction) -> Vec<&'static str> {
+pub fn manifest_classes(transaction: &UserTransaction) -> Vec<ManifestClass> {
     match transaction {
         UserTransaction::V1(transaction) => classes_of(&TransactionManifestV1::from_intent(
             &transaction.signed_intent.intent,
@@ -347,5 +371,5 @@ pub(crate) fn manifest_classes(transaction: &UserTransaction) -> Vec<&'static st
 }
 
 #[cfg(test)]
-#[path = "manifest_classes_tests.rs"]
+#[path = "classes_tests.rs"]
 mod tests;

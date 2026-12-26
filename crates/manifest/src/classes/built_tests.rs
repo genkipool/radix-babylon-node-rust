@@ -25,6 +25,9 @@ fn non_fungible() -> ResourceAddress {
 
 fn classes(build: impl FnOnce(ManifestBuilder) -> ManifestBuilder) -> Vec<&'static str> {
     classes_of(&build(ManifestBuilder::new()).build_no_validate())
+        .into_iter()
+        .map(ManifestClass::name)
+        .collect()
 }
 
 fn ids() -> [NonFungibleLocalId; 1] {

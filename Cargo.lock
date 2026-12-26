@@ -1496,6 +1496,7 @@ dependencies = [
  "radixd-ingest",
  "radixd-ledger-source",
  "radixd-ledger-types",
+ "radixd-manifest",
  "radixd-state-seed",
  "radixd-testdata",
  "sbor",
@@ -1609,6 +1610,19 @@ dependencies = [
  "radixd-testdata",
  "sbor",
  "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "radixd-manifest"
+version = "0.0.1"
+dependencies = [
+ "hex",
+ "radix-common",
+ "radix-engine-interface",
+ "radix-transactions",
+ "radixd-testdata",
+ "sbor",
  "serde_json",
 ]
 

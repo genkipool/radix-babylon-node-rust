@@ -1,10 +1,10 @@
 //! What only a user's transaction has.
 
 use radix_transactions::model::RawNotarizedTransaction;
+use radixd_manifest::{ManifestClass, manifest_classes};
 use serde_json::{Map, Value, json};
 
 use super::{OptIns, put, str_of, take};
-use crate::manifest_classes::manifest_classes;
 use crate::nf_data::DataError;
 
 /// What only a user's transaction has: its hashes, payload, manifest, message and subintents.
@@ -33,7 +33,9 @@ pub(super) fn put_user_parts(
     let typed = RawNotarizedTransaction::from_vec(raw)
         .into_typed()
         .map_err(|_| DataError::Malformed)?;
-    put(info, "manifest_classes", json!(manifest_classes(&typed)));
+    let classes = manifest_classes(&typed);
+    let classes: Vec<&str> = classes.into_iter().map(ManifestClass::name).collect();
+    put(info, "manifest_classes", json!(classes));
     if opt_ins.raw_hex {
         put(info, "raw_hex", take(&mut notarized, "/payload_hex"));
     }
@@ -93,3 +95,7 @@ fn subintent_details(mut subintent: Value, opt_ins: OptIns) -> Value {
     );
     details.into()
 }
+
+#[cfg(test)]
+#[path = "user_parts_tests.rs"]
+mod tests;

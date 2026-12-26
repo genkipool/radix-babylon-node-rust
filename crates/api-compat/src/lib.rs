@@ -21,7 +21,6 @@ pub(crate) mod kv;
 pub mod ledger;
 pub(crate) mod location;
 pub(crate) mod lockers;
-pub(crate) mod manifest_classes;
 pub(crate) mod metadata;
 pub(crate) mod metadata_value;
 pub(crate) mod minted;

@@ -21,7 +21,8 @@ cleanup() {
 trap cleanup EXIT
 echo "== pure crates =="
 cargo mutants --no-shuffle -j "${MUTANTS_JOBS:-2}" -o "$out/pure" \
-    -p radixd-supervisor -p radixd-admin-core -p radixd-mcp -p radixd-config
+    -p radixd-supervisor -p radixd-admin-core -p radixd-mcp -p radixd-config \
+    -p radixd-manifest -e crates/manifest/src/test_support.rs
 echo "== cli: authorisation, audit, snapshot checks and swap, update, init, install, node user, doctor, launch, reload, WAL layout, admin socket, service loop =="
 cargo mutants --no-shuffle -j "${MUTANTS_JOBS:-2}" -o "$out/cli" -p radix-babylon-node-rust \
     -f crates/cli/src/admin_actions.rs -f crates/cli/src/snapshot_manifest.rs \

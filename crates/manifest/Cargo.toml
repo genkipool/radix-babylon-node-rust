@@ -1,0 +1,29 @@
+[package]
+name = "radixd-manifest"
+description = "What a transaction's manifest says before it runs: its classes and the accounts and resources it uses."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+radix-common.workspace = true
+radix-engine-interface.workspace = true
+radix-transactions.workspace = true
+sbor.workspace = true
+hex = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+
+[features]
+# Test helpers other crates' tests use; never on in a build.
+test-support = ["dep:hex", "dep:serde_json"]
+
+[dev-dependencies]
+hex.workspace = true
+radixd-testdata.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

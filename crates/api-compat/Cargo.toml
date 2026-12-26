@@ -16,6 +16,7 @@ radix-blueprint-schema-init.workspace = true
 radixd-index-store.workspace = true
 radixd-indexer.workspace = true
 radixd-ledger-types.workspace = true
+radixd-manifest.workspace = true
 radixd-ingest.workspace = true
 serde = { workspace = true, features = ["derive"] }
 hex.workspace = true
@@ -31,6 +32,7 @@ tower = { workspace = true, features = ["util"] }
 
 [dev-dependencies]
 radixd-ledger-types = { workspace = true, features = ["test-support"] }
+radixd-manifest = { workspace = true, features = ["test-support"] }
 radixd-testdata.workspace = true
 ureq.workspace = true
 tempfile.workspace = true

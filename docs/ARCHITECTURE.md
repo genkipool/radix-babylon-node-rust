@@ -51,6 +51,7 @@ flowchart LR
 | supervisor | `crates/supervisor` | Decides when to start, restart and stop the Java node. It reads the node's health from the System API. On stop it waits up to 60 s before it kills the node. |
 | sync | `crates/sync`, `crates/ledger-source`, `crates/stream-client` | Reads the node's ledger as pages of the N10a stream. Download, checks and indexing overlap. |
 | checks and decoding | `crates/ledger-types`, `crates/ingest` | Decodes each receipt (SBOR) and checks each page against the proofs signed by the validators before anything is indexed. |
+| manifest rules | `crates/manifest` | Reads a user transaction's manifest without running it: its classes, and the accounts, badges and resources it uses, by the rules of the toolkit the Gateway asks. |
 | indexer | `crates/indexer`, `crates/index-store` | Turns verified receipts into one batch of index rows. The batch and the cursor are written in one atomic RocksDB write, so a crash never leaves half a batch. |
 | seed | `crates/state-seed` | Fills an empty index from the node's own database at its current version ([time and peak measured in F2](phases/F2.md#4-measurements-before-and-after)), instead of replaying the ledger from genesis. It runs once, in a child process, and opens the node's database read-only. Why: [ADR 0005](adr/0005-seed-from-node-db.md). |
 | Gateway-compatible API | `crates/api-compat` | Answers the Gateway's read routes (`/status/*`, `/state/*`, `/transaction/construction`) from the index, in the Gateway's exact JSON. |

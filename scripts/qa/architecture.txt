@@ -6,7 +6,7 @@
 #
 #   base      no workspace dependencies; used by everyone
 #   stream    the node's N10a stream, read and checked: what every part that walks the ledger uses
-#   parts     one job each, standing alone: the ledger's types, the index's storage,
+#   parts     one job each, standing alone: the ledger's types, what a manifest says, the index's storage,
 #             the Java node's supervision, the Parquet export
 #   derive    receipts turned into what the indexes need
 #   index     the index's rules
@@ -14,7 +14,7 @@
 #   app       the single binary (radixd / radix-cli)
 layer base      radixd-i18n radixd-config radixd-testdata
 layer stream    radixd-ledger-source
-layer parts     radixd-ledger-types radixd-index-store radixd-supervisor radixd-history-export radixd-stream-client
+layer parts     radixd-ledger-types radixd-manifest radixd-index-store radixd-supervisor radixd-history-export radixd-stream-client
 layer derive    radixd-ingest
 layer index     radixd-indexer
 layer services  radixd-state-seed radixd-sync radixd-api-compat radixd-admin-core radixd-mcp
@@ -25,5 +25,5 @@ test-only radixd-testdata
 
 # Crates that do no I/O: their normal dependencies outside the workspace come from this list only.
 # A crate that needs disk, network, threads or processes does not belong in this set.
-pure      radixd-ledger-source radixd-ledger-types radixd-ingest
+pure      radixd-ledger-source radixd-ledger-types radixd-manifest radixd-ingest
 pure-uses base64 hex serde serde_json sbor radix-common radix-engine-interface radix-transactions
