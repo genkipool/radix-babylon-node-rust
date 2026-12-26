@@ -51,7 +51,7 @@ fn state(n: u8) -> ValidatorState {
     }
 }
 
-type Rows3 = Vec<(Table, Vec<u8>, Vec<u8>)>;
+pub(crate) type Rows3 = Vec<(Table, Vec<u8>, Vec<u8>)>;
 
 fn substate(node: &NodeId, field: u8, version: u64, row: Vec<u8>) -> (Table, Vec<u8>, Vec<u8>) {
     let key = substate_key(node.as_bytes(), MAIN_FIELDS, &[field], version);
@@ -59,7 +59,7 @@ fn substate(node: &NodeId, field: u8, version: u64, row: Vec<u8>) -> (Table, Vec
 }
 
 /// Validator `n`, created at `created` with its stake vault the `place`-th of its transaction.
-fn validator_rows(n: u8, created: u64, place: u32) -> Rows3 {
+pub(crate) fn validator_rows(n: u8, created: u64, place: u32) -> Rows3 {
     let me = validator(n);
     let mut rows = vec![
         (
@@ -90,7 +90,7 @@ fn validator_rows(n: u8, created: u64, place: u32) -> Rows3 {
 }
 
 /// The active set `stakes` written at `version`.
-fn active_set(version: u64, stakes: &[(u8, Decimal)]) -> (Table, Vec<u8>, Vec<u8>) {
+pub(crate) fn active_set(version: u64, stakes: &[(u8, Decimal)]) -> (Table, Vec<u8>, Vec<u8>) {
     let set = ActiveSet {
         validators_by_stake_desc: stakes
             .iter()
@@ -273,4 +273,23 @@ fn what_the_index_does_not_hold_is_not_made_up() {
     let lab = Lab::new(&rows);
     assert!(matches!(lab.page(5, None, 10), Err(ListError::NoHistory)));
     assert!(lab.page(6, None, 10).is_ok());
+}
+
+/// A row that is not what the index writes, and an active set whose stakes add up to nothing.
+#[test]
+fn what_does_not_read_is_an_error() {
+    let mut key = validator(1).as_bytes().to_vec();
+    key.pop();
+    let created = 3u64.to_be_bytes().to_vec();
+    let mut cut = validator_rows(1, 3, 0);
+    cut.push(active_set(4, &[(1, Decimal::from(1))]));
+    cut.push((Table::GlobalEntity, key, created));
+    let mut nothing = validator_rows(1, 3, 0);
+    nothing.push(active_set(4, &[(1, Decimal::ZERO)]));
+    for rows in [cut, nothing] {
+        assert!(matches!(
+            Lab::new(&rows).page(50, None, 10),
+            Err(ListError::Unread(DataError::Malformed))
+        ));
+    }
 }

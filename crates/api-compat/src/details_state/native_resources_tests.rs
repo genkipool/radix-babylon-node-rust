@@ -195,3 +195,31 @@ fn a_unit_s_worth_is_cut_and_may_not_fit_a_decimal() {
     let most = per_unit(Decimal::MAX, atto).unwrap();
     assert_eq!(most, Decimal::MAX.attos().to_string());
 }
+
+/// A resource's metadata may name any issuer: only what the issuer's own state says counts.
+#[test]
+fn a_resource_its_issuer_does_not_name_is_not_native() {
+    let resource = node(EntityType::GlobalFungibleResourceManager, 2);
+    let other = node(EntityType::GlobalFungibleResourceManager, 3);
+    let claim = node(EntityType::GlobalNonFungibleResourceManager, 4);
+    let vault = node(EntityType::InternalFungibleVault, 5);
+    let pool = node(EntityType::GlobalOneResourcePool, 1);
+    let of = node(EntityType::GlobalValidator, 1);
+    let says = |key: &str, issuer: NodeId| {
+        let issuer = MetadataValue::GlobalAddress(GlobalAddress::new_or_panic(issuer.0));
+        metadata_row(&resource, key, &scrypto_encode(&issuer).unwrap())
+    };
+    let state = |issuer: &NodeId, state: Vec<u8>| row(issuer, MAIN_FIELDS, &[0], 1, state);
+    let of_pool = field_row(&pool_state("OneResourcePool", &[(None, vault)], other));
+    for rows in [
+        // The index holds no state of the issuer.
+        vec![says("pool", pool)],
+        vec![says("pool", pool), state(&pool, of_pool)],
+        vec![
+            says("validator", of),
+            state(&of, field_row(&validator(other, claim, vault))),
+        ],
+    ] {
+        assert!(matches!(told(&rows, &resource), Ok(None)));
+    }
+}

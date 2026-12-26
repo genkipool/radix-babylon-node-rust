@@ -165,11 +165,8 @@ pub(super) fn resolve_at(api: &Reading<'_>, at: Option<At>) -> Result<Option<u64
         .map_err(refused_selector)
 }
 
-/// The first version `from_ledger_state` lets in (`None`: every one the index holds).
-pub(super) fn resolve_from(api: &Reading<'_>, from: Option<At>) -> Result<Option<u64>, Response> {
-    let Some(from) = from else {
-        return Ok(None);
-    };
+/// The first version `from_ledger_state` lets in.
+pub(super) fn resolve_from(api: &Reading<'_>, from: At) -> Result<Option<u64>, Response> {
     let tip = api.store.cursor().map_err(unread)?.ok_or_else(not_synced)?;
     at_ledger::resolve_from(&api.store, from, tip).map_err(refused_selector)
 }

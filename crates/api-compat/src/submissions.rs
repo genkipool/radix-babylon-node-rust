@@ -158,11 +158,10 @@ impl Known {
         };
         self.bytes -= entry.payload.map_or(0, |p| p.len());
         self.texts -= entry.tracked.texts();
-        if let Some(of_intent) = self.by_intent.get_mut(&entry.intent) {
-            of_intent.retain(|other| other != hash);
-            if of_intent.is_empty() {
-                self.by_intent.remove(&entry.intent);
-            }
+        let of_intent = self.by_intent.entry(entry.intent).or_default();
+        of_intent.retain(|other| other != hash);
+        if of_intent.is_empty() {
+            self.by_intent.remove(&entry.intent);
         }
     }
 

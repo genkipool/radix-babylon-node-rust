@@ -81,3 +81,21 @@ fn it_is_ending_when_it_should_have_been_renewed() {
     assert_eq!(left(90, 0), Standing::Ending(0));
     assert_eq!(left(90, -1), Standing::Over);
 }
+
+/// The first version of X.509 does not say its version.
+#[test]
+fn a_certificate_that_does_not_say_its_version_has_dates_too() {
+    let of = |tag: u8, parts: &[&[u8]]| {
+        let inside = parts.concat();
+        [&[tag, u8::try_from(inside.len()).unwrap()][..], &inside].concat()
+    };
+    let (from, until) = (
+        of(UTC_TIME, &[b"260228000000Z"]),
+        of(UTC_TIME, &[b"260301000000Z"]),
+    );
+    let empty = of(SEQUENCE, &[]);
+    let dates = of(SEQUENCE, &[&from, &until]);
+    let signed = of(SEQUENCE, &[&of(INTEGER, &[&[1]]), &empty, &empty, &dates]);
+    let dates = Validity::of(&of(SEQUENCE, &[&signed])).unwrap();
+    assert_eq!((dates.from, dates.until), (1_772_236_800, 1_772_323_200));
+}

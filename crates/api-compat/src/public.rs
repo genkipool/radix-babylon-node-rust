@@ -110,16 +110,15 @@ impl Public {
 /// The answer to a client that has spent its budget: when to come back, in whole seconds.
 fn spent(wait: Duration) -> Response {
     let message = "This client has used up its share of this node for now";
-    let seconds = wait.as_millis().div_ceil(1000).max(1);
-    come_back(StatusCode::TOO_MANY_REQUESTS, message, seconds)
+    let seconds = wait.as_secs() + u64::from(wait.subsec_nanos() > 0);
+    come_back(StatusCode::TOO_MANY_REQUESTS, message, seconds.max(1))
 }
 
 /// A refusal that ends in `seconds`.
-fn come_back(status: StatusCode, message: &str, seconds: u128) -> Response {
+fn come_back(status: StatusCode, message: &str, seconds: u64) -> Response {
     let mut answer = turned_away(status, message);
-    if let Ok(seconds) = HeaderValue::from_str(&seconds.to_string()) {
-        answer.headers_mut().insert(header::RETRY_AFTER, seconds);
-    }
+    let seconds = HeaderValue::from(seconds);
+    answer.headers_mut().insert(header::RETRY_AFTER, seconds);
     answer
 }
 

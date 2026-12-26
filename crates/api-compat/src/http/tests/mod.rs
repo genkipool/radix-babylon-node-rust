@@ -25,6 +25,7 @@ mod bad_rows;
 mod committed_details;
 mod deposit_check;
 mod details;
+mod failures;
 mod ids;
 mod implicit_requirements;
 mod kv;
@@ -44,6 +45,7 @@ mod submit;
 mod tip;
 mod tx_stream;
 mod uptime;
+mod validators;
 mod while_following;
 pub(super) use radixd_ledger_types::test_support::test_node_be as node;
 

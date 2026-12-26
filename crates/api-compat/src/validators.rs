@@ -261,4 +261,4 @@ pub(crate) fn validators_page(
 
 #[cfg(test)]
 #[path = "validators_tests.rs"]
-mod tests;
+pub(crate) mod tests;

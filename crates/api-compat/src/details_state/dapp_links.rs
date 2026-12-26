@@ -198,9 +198,9 @@ impl<'a> DappLinks<'a> {
 fn dapp_items(enc: &AddressBech32Encoder, dapps: &[NodeId]) -> Result<Value, DataError> {
     let items = dapps
         .iter()
-        .map(|dapp| Ok(json!({"dapp_address": encode(enc, dapp)?})))
-        .collect::<Result<Vec<_>, DataError>>()?;
-    Ok(json!({"items": items}))
+        .map(|dapp| Ok(json!({"dapp_address": encode(enc, dapp)?})));
+    let items: Result<Vec<_>, DataError> = items.collect();
+    items.map(|items| json!({"items": items}))
 }
 
 #[cfg(test)]

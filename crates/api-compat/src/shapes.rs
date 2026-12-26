@@ -40,11 +40,9 @@ pub(crate) const fn field(name: &'static str, ty: Ty) -> Field {
 }
 
 const fn required(name: &'static str, ty: Ty) -> Field {
-    Field {
-        name,
-        ty,
-        required: true,
-    }
+    let mut field = field(name, ty);
+    field.required = true;
+    field
 }
 
 /// Whether a request's class is built by its constructor with parameters: the SDK's generator adds
@@ -171,6 +169,8 @@ macro_rules! request {
 mod extensions;
 mod non_fungibles;
 mod stream;
+#[cfg(test)]
+mod tests;
 mod transactions;
 mod validators;
 pub(crate) use extensions::{

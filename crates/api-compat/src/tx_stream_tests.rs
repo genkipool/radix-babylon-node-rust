@@ -268,3 +268,20 @@ fn a_cursor_is_read_as_the_gateway_reads_it() {
     assert_eq!(cursor_version(Some(" ")), None);
     assert_eq!(cursor_version(None), None);
 }
+
+#[test]
+fn a_class_is_any_of_a_transaction_s_or_its_first() {
+    let class = |only_first: Option<bool>| {
+        let filter = json!({"class": "Transfer", "match_only_most_specific": only_first});
+        search_of(json!({"manifest_class_filter": filter}))
+            .unwrap()
+            .all
+    };
+    let code = radixd_manifest::ManifestClass::Transfer.code();
+    let any = vec![Marker::Class(code)];
+    assert!(class(None).contains(&any));
+    assert!(class(Some(false)).contains(&any));
+    let first = class(Some(true));
+    assert!(first.contains(&vec![Marker::MostSpecificClass(code)]));
+    assert!(!first.contains(&any));
+}

@@ -35,3 +35,22 @@ fn a_later_write_moves_a_blueprint_first_and_earlier_versions_keep_their_order()
     assert_eq!(order(19), [bp("C"), bp("B"), bp("A")]);
     assert!(order(9).is_empty());
 }
+
+/// A blueprint whose definition the index does not hold at that version is not told.
+#[test]
+fn a_blueprint_without_a_definition_is_left_out() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path(), false).unwrap();
+    let package = radixd_ledger_types::test_support::test_node(EntityType::GlobalPackage, 1);
+    let name = radix_engine_interface::blueprints::package::BlueprintVersionKey::new_default("A");
+    let mut rows = Batch::new(1, 1);
+    rows.put(
+        Table::PackageBlueprintTouch,
+        package_touch_key(package.as_bytes(), 10, 0),
+        scrypto_encode(&name).unwrap(),
+    );
+    store.commit(&rows).unwrap();
+    let view = store.view();
+    assert_eq!(blueprint_order(&view, &package, 10).unwrap().len(), 1);
+    assert!(super::definitions(&view, &package, 10).unwrap().is_empty());
+}

@@ -310,3 +310,9 @@ fn each_status_is_described_in_the_gateways_words() {
         assert_eq!(intent_description(name), text, "{name}");
     }
 }
+
+#[test]
+fn only_an_object_s_null_members_are_left_out() {
+    assert_eq!(given(json!({"a": null, "b": [null]})), json!({"b": [null]}));
+    assert_eq!(given(json!([null])), json!([null]));
+}

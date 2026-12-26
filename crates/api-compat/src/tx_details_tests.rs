@@ -28,3 +28,23 @@ fn a_transaction_that_is_not_a_users_has_no_user_parts() {
     put_user_parts(&mut info, json!({"type": "RoundUpdate"}), all).unwrap();
     assert!(info.is_empty());
 }
+
+/// What the node leaves out counts as none.
+#[test]
+fn changes_that_are_not_there_are_none() {
+    let none = balance_changes(json!({}));
+    let listed = |of: &Value, name: &str| of[name].as_array().map(Vec::len);
+    let counts = |of: &Value| {
+        ["fungible_fee_balance_changes", "fungible_balance_changes"].map(|name| listed(of, name))
+    };
+    assert_eq!(counts(&none), [Some(0), Some(0)]);
+    let some = balance_changes(json!({"fungible_entity_balance_changes": [
+        {"entity_address": "a", "fee_balance_changes": [{"type": "FeePayment"}, 5]},
+    ]}));
+    assert_eq!(counts(&some), [Some(2), Some(0)]);
+    let fees = &some["fungible_fee_balance_changes"];
+    assert_eq!(
+        *fees,
+        json!([{"type": "FeePayment", "entity_address": "a"}, 5])
+    );
+}

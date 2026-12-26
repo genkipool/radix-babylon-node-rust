@@ -123,3 +123,42 @@ fn an_answer_of_one_piece_needs_no_room_and_still_says_its_length() {
     assert_eq!(sent.body().size_hint().exact(), Some(PIECE as u64));
     assert!(none.send(of(PIECE + 1), None).is_none());
 }
+
+/// What a route gives piece by piece, without saying how long it will be.
+struct Pieces(Vec<Frame<Bytes>>);
+
+impl HttpBody for Pieces {
+    type Data = Bytes;
+    type Error = std::convert::Infallible;
+
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        _: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Bytes>, Self::Error>>> {
+        Poll::Ready((!self.0.is_empty()).then(|| Ok(self.0.remove(0))))
+    }
+}
+
+#[tokio::test]
+async fn an_answer_of_unknown_length_is_sent_whole_with_what_follows_it() {
+    let trailers = axum::http::HeaderMap::from_iter([(
+        axum::http::header::ETAG,
+        axum::http::HeaderValue::from_static("x"),
+    )]);
+    let pieces = vec![
+        Frame::data(Bytes::from_static(b"whole")),
+        Frame::trailers(trailers.clone()),
+    ];
+    let answer = Response::new(Body::new(Pieces(pieces)));
+    let mut sent = Memory::of(LARGE).send(answer, None).unwrap().into_body();
+    assert_eq!(
+        (sent.size_hint().lower(), sent.size_hint().upper()),
+        (0, None)
+    );
+    let mut next = async || std::future::poll_fn(|cx| Pin::new(&mut sent).poll_frame(cx)).await;
+    let data = next().await.unwrap().unwrap().into_data();
+    assert_eq!(data.unwrap(), Bytes::from_static(b"whole"));
+    let after = next().await.unwrap().unwrap().into_trailers();
+    assert_eq!(after.unwrap(), trailers);
+    assert!(next().await.is_none());
+}

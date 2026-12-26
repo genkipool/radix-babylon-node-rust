@@ -22,12 +22,13 @@ use tokio::time::Instant;
 use tower::ServiceBuilder;
 use tower::layer::util::{Identity, Stack};
 
-use crate::cost::{measured, still_paid};
+use crate::cost::still_paid;
 use crate::http::at_state::current_state;
 use crate::http::errors::{failed, internal, invalid_transaction};
 use crate::http::node::on_its_own_thread;
 use crate::http::parse::parse_body;
 use crate::http::reads::{Answer, Reading, ok_page};
+use crate::http::tx_details::read;
 use crate::http::{ApiState, check_lag, previews};
 use crate::node_said::Said;
 use crate::shapes;
@@ -191,16 +192,13 @@ pub(super) async fn submit(
     body: Bytes,
 ) -> Answer {
     let request = parse_body::<shapes::TransactionSubmitRequest>(&body, &api.network)?;
-    let stopped = |e| failed("the submission stopped", e);
     let hex = request["notarized_transaction_hex"].as_str();
     let payload = hex::decode(hex.unwrap_or_default())
         .map_err(|_| internal("a transaction's hex does not read"))?;
-    let reader = Arc::clone(&api);
-    let (transaction, payload) = tokio::task::spawn_blocking(measured(move || {
-        checked(&Reading::new(&reader), &payload).map(|t| (t, payload))
-    }))
-    .await
-    .map_err(stopped)??;
+    let (transaction, payload) = read(&api, move |index| {
+        checked(index, &payload).map(|t| (t, payload))
+    })
+    .await?;
     let hash = transaction.hash;
     let submitted = Submitted {
         hash,

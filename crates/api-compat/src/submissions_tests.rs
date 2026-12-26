@@ -326,3 +326,17 @@ fn the_bytes_of_what_the_node_said_are_counted_anew_at_each_answer() {
         assert_eq!(all.known().texts, held, "the first reason and {why}");
     }
 }
+
+#[test]
+fn stopping_or_forgetting_one_that_is_not_known_changes_nothing() {
+    let (all, _) = one();
+    {
+        let mut known = all.known();
+        known.stop(&hash(9), "never came");
+        known.forget(&hash(9));
+        assert_eq!((known.bytes, known.by_hash.len()), (2, 1));
+        known.forget(&hash(1));
+        let left = (known.by_hash.len(), known.by_intent.len());
+        assert_eq!((known.bytes, left), (0, (0, 0)));
+    }
+}

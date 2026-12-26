@@ -123,7 +123,7 @@ impl<'a> NodeRounds<'a> {
         };
         let resolved = read(self.api, move |index| {
             pinned(index, at, &[])?;
-            let version = resolve_from(index, Some(from))?;
+            let version = resolve_from(index, from)?;
             let first = first_round(&index.store).map_err(unread)?;
             Ok((version, first))
         })

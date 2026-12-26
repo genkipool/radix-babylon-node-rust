@@ -12,12 +12,12 @@ use radix_transactions::prelude::{NotarizedTransactionHash, TransactionHashBech3
 use serde_json::{Value, json};
 use tokio::sync::Semaphore;
 
-use crate::cost::measured;
 use crate::http::at_state::current_state;
-use crate::http::errors::{failed, internal};
+use crate::http::errors::internal;
 use crate::http::node::{CoreApi, on_its_own_thread};
 use crate::http::parse::{decode_intent, parse_body};
-use crate::http::reads::{Answer, Reading, ok_page};
+use crate::http::reads::{Answer, ok_page};
+use crate::http::tx_details::read;
 use crate::http::{ApiState, check_lag};
 use crate::shapes;
 use crate::submissions::Submissions;
@@ -78,14 +78,11 @@ pub(super) async fn status(
     body: Bytes,
 ) -> Answer {
     let request = parse_body::<shapes::TransactionStatusRequest>(&body, &api.network)?;
-    let reader = Arc::clone(&api);
-    let state = tokio::task::spawn_blocking(measured(move || {
-        let index = Reading::new(&reader);
-        check_lag(&index, "Read")?;
-        current_state(&index)
-    }))
-    .await
-    .map_err(|e| failed("the read stopped", e))??;
+    let state = read(&api, |index| {
+        check_lag(index, "Read")?;
+        current_state(index)
+    })
+    .await?;
     let asked = request["intent_hash"].as_str().unwrap_or_default();
     let (committed, submitted) = match decode_intent(asked, &api.network) {
         Some(intent) => (

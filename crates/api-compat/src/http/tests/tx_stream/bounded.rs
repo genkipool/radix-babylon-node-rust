@@ -38,7 +38,12 @@ fn heavy(count: u64, padding: usize, at_most: usize) -> (Vec<TableRow>, Ledger, 
 /// The pages of `count` transactions of `padding` MiB, told or not, hold `by_page` each, and the
 /// next goes on where one ends: every transaction is told once, in both orders.
 async fn paged(count: u64, padding: usize, told: bool, by_page: usize) {
-    let (rows, mut ledger, first) = heavy(count, padding * MIB, 1);
+    paged_in(1, count, padding, told, by_page).await;
+}
+
+/// The same with answers of `at_most` transactions.
+async fn paged_in(at_most: usize, count: u64, padding: usize, told: bool, by_page: usize) {
+    let (rows, mut ledger, first) = heavy(count, padding * MIB, at_most);
     ledger.padding_told = told;
     let api = api(&rows, ledger);
     let mut want: Vec<u64> = (first..first + count).collect();
@@ -69,6 +74,13 @@ async fn a_transaction_larger_than_an_answer_may_be_is_told_alone() {
 #[tokio::test]
 async fn a_page_ends_once_it_has_read_96_mib_of_the_node() {
     paged(4, 33, false, 3).await;
+}
+
+/// The node gives eight at once, and the page has all it may before the last of them.
+#[tokio::test]
+async fn a_page_ends_in_the_middle_of_an_answer_of_the_node() {
+    paged_in(8, 8, 5, true, 7).await;
+    paged_in(8, 8, 14, false, 7).await;
 }
 
 /// Going down, the versions a page that ended early leaves out are not missing from the node.

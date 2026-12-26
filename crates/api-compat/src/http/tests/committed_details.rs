@@ -5,6 +5,7 @@ use super::submit::{Api, EPOCH, TableRow};
 use super::*;
 
 mod internal_emitter;
+mod no_subintents;
 
 const ROUTE: &str = "/transaction/committed-details";
 
@@ -360,6 +361,8 @@ async fn an_answer_that_does_not_read_is_an_error() {
         ok(stream)
     };
     let receipt = "/transactions/0/receipt";
+    let of_type = format!("{receipt}/events/0/type/type_reference/full_type_id");
+    let notarized = "/transactions/0/ledger_transaction/notarized_transaction/payload_hex";
     for bad in [
         None,
         Some((500, json!({"message": "m"}))),
@@ -369,6 +372,9 @@ async fn an_answer_that_does_not_read_is_an_error() {
         without(&format!("{receipt}/status"), json!("Other")),
         without(&format!("{receipt}/fee_summary"), Value::Null),
         without(&format!("{receipt}/events/0/data/hex"), json!("5c")),
+        without(&format!("{of_type}/schema_hash"), json!("5c")),
+        without(&format!("{of_type}/entity_address"), json!("nobody")),
+        without(notarized, json!("5c")),
         without(
             &format!("{receipt}/events/0/type/type_reference"),
             Value::Null,

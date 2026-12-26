@@ -39,8 +39,7 @@ impl At {
         let what = match self {
             Self::EpochRound(epoch, round) => format!("Epoch {epoch} round {round}"),
             Self::Epoch(epoch) => format!("Epoch {epoch}"),
-            Self::Version(_) => "State version".into(),
-            Self::Timestamp(_) => "Timestamp".into(),
+            Self::Version(_) | Self::Timestamp(_) => "The ledger state".into(),
         };
         format!("{what} is beyond the end of the known ledger or invalid")
     }

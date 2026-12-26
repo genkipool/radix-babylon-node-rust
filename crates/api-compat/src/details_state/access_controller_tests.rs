@@ -137,18 +137,12 @@ fn an_instant_has_a_date_from_1583_to_9999() {
 
 /// `row` with its state's version set to `version`.
 fn with_version(row: &[u8], version: u8) -> Vec<u8> {
-    let mut value: ScryptoValue = scrypto_decode(row).unwrap();
-    let ScryptoValue::Enum { fields, .. } = &mut value else {
-        panic!()
-    };
-    let ScryptoValue::Tuple { fields } = &mut fields[0] else {
-        panic!()
-    };
-    let ScryptoValue::Enum { discriminator, .. } = &mut fields[0] else {
-        panic!()
-    };
-    *discriminator = version;
-    scrypto_encode(&value).unwrap()
+    with_state(row, |state| {
+        let ScryptoValue::Enum { discriminator, .. } = state else {
+            panic!()
+        };
+        *discriminator = version;
+    })
 }
 
 #[test]
@@ -166,4 +160,31 @@ fn a_state_of_another_shape_or_version_is_refused() {
     assert_eq!(access_controller_state(&empty), None);
     assert_eq!(access_controller_state(&with_version(&empty, 1)), None);
     assert_eq!(access_controller_state(&[]), None);
+}
+
+/// `row` with its state changed by `change`.
+fn with_state(row: &[u8], change: impl FnOnce(&mut ScryptoValue)) -> Vec<u8> {
+    let mut value: ScryptoValue = scrypto_decode(row).unwrap();
+    let ScryptoValue::Enum { fields, .. } = &mut value else {
+        panic!()
+    };
+    let ScryptoValue::Tuple { fields } = &mut fields[0] else {
+        panic!()
+    };
+    change(&mut fields[0]);
+    scrypto_encode(&value).unwrap()
+}
+
+#[test]
+fn a_state_without_a_version_or_with_two_values_is_refused() {
+    let row = field_row(&idle());
+    let bare = with_state(&row, |state| *state = ScryptoValue::U8 { value: 1 });
+    assert_eq!(access_controller_state(&bare), None);
+    let two = with_state(&row, |state| {
+        let ScryptoValue::Enum { fields, .. } = state else {
+            panic!()
+        };
+        fields.push(ScryptoValue::U8 { value: 1 });
+    });
+    assert_eq!(access_controller_state(&two), None);
 }

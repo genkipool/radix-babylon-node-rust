@@ -223,9 +223,14 @@ fn a_body_not_worth_reading_ends_the_connection_and_the_answer_says_so() {
         let asks = "POST /none HTTP/1.1\r\nHost: x\r\nExpect: 100-continue\r\n\
                     Content-Length: 5\r\n\r\n";
         let slow = "POST /none HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n\r\nhel";
-        let (long, asks, slow) =
-            tokio::join!(until_closed(long), until_closed(asks), until_closed(slow));
-        for (answer, _) in [&long, &asks, &slow] {
+        let broken = "POST /none HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n";
+        let (long, asks, slow, broken) = tokio::join!(
+            until_closed(long),
+            until_closed(asks),
+            until_closed(slow),
+            until_closed(broken)
+        );
+        for (answer, _) in [&long, &asks, &slow, &broken] {
             assert!(answer.starts_with("HTTP/1.1 404"), "{answer}");
             assert!(answer.contains("connection: close"), "{answer}");
         }

@@ -181,3 +181,7 @@ pub(super) fn scrypto_state(
     let payload = scrypto_encode(&payload).map_err(|_| DataError::Malformed)?;
     Ok(programmatic_json_named(&payload, &schema, type_id, enc))
 }
+
+#[cfg(test)]
+#[path = "state_json_tests.rs"]
+mod tests;
