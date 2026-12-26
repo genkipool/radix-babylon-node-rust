@@ -156,7 +156,7 @@ pub(super) async fn blocking<R: IntoResponse + Send + 'static>(
     api: Arc<ApiState>,
     read: impl FnOnce(&Reading<'_>) -> R + Send + 'static,
 ) -> Answer {
-    tokio::task::spawn_blocking(move || read(&Reading::new(&api)))
+    tokio::task::spawn_blocking(crate::cost::measured(move || read(&Reading::new(&api))))
         .await
         .map(IntoResponse::into_response)
         .map_err(|_| internal("the read stopped"))

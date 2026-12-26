@@ -1,0 +1,225 @@
+//! Each client's share of this machine's work, as a bucket that fills with time and that every
+//! request empties by what it cost (see [`crate::cost`]). A client is an address, and its network
+//! too, so that one with a whole network of addresses does not get a share for each.
+//!
+//! A request is admitted while there is anything left, and its cost, known only as it ends, may
+//! leave a debt; no debt is larger than a full bucket, so the longest wait is known. Memory is
+//! bounded: past [`MOST`] buckets, the clients without one share a single one.
+
+use std::collections::HashMap;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+use crate::cost::Payer;
+
+/// The most buckets kept.
+const MOST: usize = 1 << 16;
+
+/// What being answered costs at least: what is not measured (reading the request, writing the
+/// answer).
+const AT_LEAST: Duration = Duration::from_micros(200);
+
+/// How many clients' budgets one network has.
+const CLIENTS_PER_NETWORK: u32 = 4;
+
+/// The pause between two sweeps of a full table, each of which reads it whole.
+const SWEEP_EVERY: Duration = Duration::from_secs(1);
+
+/// A client's share: thread time per second, and how much it may save up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Budget {
+    /// Thread time a client gets each second.
+    pub per_second: Duration,
+    /// The most it saves up while idle, and the most it may owe.
+    pub saved: Duration,
+}
+
+impl Budget {
+    fn of_a_network(self) -> Self {
+        Self {
+            per_second: self.per_second.saturating_mul(CLIENTS_PER_NETWORK),
+            saved: self.saved.saturating_mul(CLIENTS_PER_NETWORK),
+        }
+    }
+}
+
+fn nanos(time: Duration) -> i64 {
+    i64::try_from(time.as_nanos()).unwrap_or(i64::MAX)
+}
+
+#[derive(Debug)]
+struct Level {
+    /// Nanoseconds of thread time left; below zero, owed.
+    left: i64,
+    at: Instant,
+}
+
+#[derive(Debug)]
+struct Bucket {
+    budget: Budget,
+    level: Mutex<Level>,
+}
+
+impl Bucket {
+    fn full(budget: Budget, now: Instant) -> Self {
+        let left = nanos(budget.saved);
+        let level = Mutex::new(Level { left, at: now });
+        Self { budget, level }
+    }
+
+    /// The level at `now`, with what time has given back since it was last looked at.
+    fn filled(&self, now: Instant) -> MutexGuard<'_, Level> {
+        let mut level = self.level.lock().unwrap_or_else(PoisonError::into_inner);
+        let passed = now.saturating_duration_since(level.at);
+        let given = passed.as_nanos() * self.budget.per_second.as_nanos() / 1_000_000_000;
+        let given = i64::try_from(given).unwrap_or(i64::MAX);
+        level.left = level
+            .left
+            .saturating_add(given)
+            .min(nanos(self.budget.saved));
+        level.at = level.at.max(now);
+        level
+    }
+
+    /// How long until there is something left; `None` when there is.
+    fn wait(&self, now: Instant) -> Option<Duration> {
+        let left = self.filled(now).left;
+        if left > 0 {
+            return None;
+        }
+        let owed = u128::from(left.unsigned_abs()) + 1;
+        let per_second = self.budget.per_second.as_nanos().max(1);
+        let wait = (owed * 1_000_000_000).div_ceil(per_second);
+        Some(Duration::from_nanos(
+            u64::try_from(wait).unwrap_or(u64::MAX),
+        ))
+    }
+
+    fn take(&self, spent: Duration, now: Instant) {
+        let mut level = self.filled(now);
+        level.left = level
+            .left
+            .saturating_sub(nanos(spent))
+            .max(-nanos(self.budget.saved));
+    }
+
+    /// Whether forgetting it changes nothing: full, and no request will still charge it.
+    fn is_idle(self: &Arc<Self>, now: Instant) -> bool {
+        Arc::strong_count(self) == 1 && self.filled(now).left == nanos(self.budget.saved)
+    }
+}
+
+/// A client or a network: the first bits of the address, and how many they are.
+type Name = (IpAddr, u8);
+
+/// What an address is charged to: itself (an IPv6 one, its /64, which is one subscriber's) and
+/// its network (/24, or /48 in IPv6). An IPv4 address written as an IPv6 one is the IPv4 one.
+fn charged_to(address: IpAddr) -> [Name; 2] {
+    match address.to_canonical() {
+        IpAddr::V4(v4) => {
+            let network = Ipv4Addr::from_bits(v4.to_bits() & (u32::MAX << 8));
+            [(v4.into(), 32), (network.into(), 24)]
+        }
+        IpAddr::V6(v6) => [64u8, 48].map(|kept| {
+            let network = Ipv6Addr::from_bits(v6.to_bits() & (u128::MAX << (128 - kept)));
+            (network.into(), kept)
+        }),
+    }
+}
+
+#[derive(Debug)]
+struct Table {
+    buckets: HashMap<Name, Arc<Bucket>>,
+    swept: Option<Instant>,
+}
+
+/// Every client's budget.
+#[derive(Debug)]
+pub(super) struct Budgets {
+    budget: Budget,
+    most: usize,
+    table: Mutex<Table>,
+    /// Whoever came when the table was full.
+    others: Mutex<Option<Arc<Bucket>>>,
+}
+
+/// The buckets one client's requests are charged to.
+#[derive(Debug)]
+pub(super) struct Account([Arc<Bucket>; 2]);
+
+impl Payer for Account {
+    fn pay(&self, spent: Duration) {
+        let now = Instant::now();
+        for bucket in &self.0 {
+            bucket.take(spent, now);
+        }
+    }
+}
+
+impl Budgets {
+    pub(super) fn new(budget: Budget) -> Self {
+        Self::keeping(budget, MOST)
+    }
+
+    fn keeping(budget: Budget, most: usize) -> Self {
+        Self {
+            budget,
+            most,
+            table: Mutex::new(Table {
+                buckets: HashMap::new(),
+                swept: None,
+            }),
+            others: Mutex::new(None),
+        }
+    }
+
+    /// The account of a client that may be answered at `now`, already charged with the least a
+    /// request costs; or how long it has to wait.
+    pub(super) fn admit(&self, client: IpAddr, now: Instant) -> Result<Account, Duration> {
+        let [own, network] = charged_to(client);
+        let account = Account([
+            self.bucket(own, self.budget, now),
+            self.bucket(network, self.budget.of_a_network(), now),
+        ]);
+        if let Some(wait) = account.0.iter().filter_map(|b| b.wait(now)).max() {
+            return Err(wait);
+        }
+        for bucket in &account.0 {
+            bucket.take(AT_LEAST, now);
+        }
+        Ok(account)
+    }
+
+    fn bucket(&self, name: Name, budget: Budget, now: Instant) -> Arc<Bucket> {
+        let mut table = self.table.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(bucket) = table.buckets.get(&name) {
+            return Arc::clone(bucket);
+        }
+        if table.buckets.len() >= self.most {
+            let due = |at| now.saturating_duration_since(at) >= SWEEP_EVERY;
+            if table.swept.is_none_or(due) {
+                table.buckets.retain(|_, bucket| !bucket.is_idle(now));
+                table.swept = Some(now);
+            }
+        }
+        if table.buckets.len() >= self.most {
+            drop(table);
+            return self.others(now);
+        }
+        let bucket = Arc::new(Bucket::full(budget, now));
+        table.buckets.insert(name, Arc::clone(&bucket));
+        bucket
+    }
+
+    /// The one bucket, a network's, of the clients that found the table full.
+    fn others(&self, now: Instant) -> Arc<Bucket> {
+        let mut others = self.others.lock().unwrap_or_else(PoisonError::into_inner);
+        let budget = self.budget.of_a_network();
+        Arc::clone(others.get_or_insert_with(|| Arc::new(Bucket::full(budget, now))))
+    }
+}
+
+#[cfg(test)]
+#[path = "budget_tests.rs"]
+mod tests;

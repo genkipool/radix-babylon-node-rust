@@ -34,7 +34,7 @@ mod metadata;
 mod packages;
 
 mod entity_routes;
-mod errors;
+pub(crate) mod errors;
 mod nf_routes;
 mod node;
 mod node_rounds;

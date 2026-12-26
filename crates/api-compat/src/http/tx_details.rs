@@ -90,7 +90,7 @@ pub(super) async fn read<R: Send + 'static>(
     work: impl FnOnce(&Reading<'_>) -> Result<R, Response> + Send + 'static,
 ) -> Result<R, Response> {
     let api = Arc::clone(api);
-    tokio::task::spawn_blocking(move || work(&Reading::new(&api)))
+    tokio::task::spawn_blocking(crate::cost::measured(move || work(&Reading::new(&api))))
         .await
         .map_err(|_| internal("the read stopped"))?
 }

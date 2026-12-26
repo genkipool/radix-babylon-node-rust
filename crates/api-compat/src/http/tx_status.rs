@@ -12,6 +12,7 @@ use radix_transactions::prelude::{NotarizedTransactionHash, TransactionHashBech3
 use serde_json::{Value, json};
 use tokio::sync::Semaphore;
 
+use crate::cost::measured;
 use crate::http::at_state::current_state;
 use crate::http::errors::internal;
 use crate::http::node::{CoreApi, on_its_own_thread};
@@ -78,11 +79,11 @@ pub(super) async fn status(
 ) -> Answer {
     let request = parse_body::<shapes::TransactionStatusRequest>(&body, &api.network)?;
     let reader = Arc::clone(&api);
-    let state = tokio::task::spawn_blocking(move || {
+    let state = tokio::task::spawn_blocking(measured(move || {
         let index = Reading::new(&reader);
         check_lag(&index, "Read")?;
         current_state(&index)
-    })
+    }))
     .await
     .map_err(|_| internal("the read stopped"))??;
     let asked = request["intent_hash"].as_str().unwrap_or_default();

@@ -19,6 +19,7 @@ pub(super) async fn on_its_own_thread<R: Send + 'static>(
     turns: &'static Semaphore,
     work: impl FnOnce() -> R + Send + 'static,
 ) -> Option<R> {
+    let work = crate::cost::measured(work);
     let turn = turns.acquire().await.ok()?;
     let (done, end) = oneshot::channel();
     std::thread::Builder::new()

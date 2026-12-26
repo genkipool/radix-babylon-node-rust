@@ -9,7 +9,7 @@ use serde::Serialize;
 use crate::http::{ErrorBody, ErrorDetails, ValidationError};
 
 /// Distinct per answer, in the W3C trace-context shape the Gateway uses.
-pub(super) fn trace_id() -> String {
+pub(crate) fn trace_id() -> String {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     let n = NEXT.fetch_add(1, Ordering::Relaxed);
     let started = std::time::SystemTime::now()

@@ -22,6 +22,7 @@ use tokio::time::Instant;
 use tower::ServiceBuilder;
 use tower::layer::util::{Identity, Stack};
 
+use crate::cost::{measured, still_paid};
 use crate::http::at_state::current_state;
 use crate::http::errors::{internal, invalid_transaction};
 use crate::http::node::on_its_own_thread;
@@ -195,9 +196,9 @@ pub(super) async fn submit(
     let payload = hex::decode(hex.unwrap_or_default())
         .map_err(|_| internal("a transaction's hex does not read"))?;
     let reader = Arc::clone(&api);
-    let (transaction, payload) = tokio::task::spawn_blocking(move || {
+    let (transaction, payload) = tokio::task::spawn_blocking(measured(move || {
         checked(&Reading::new(&reader), &payload).map(|t| (t, payload))
-    })
+    }))
     .await
     .map_err(stopped)??;
     let hash = transaction.hash;
@@ -210,7 +211,8 @@ pub(super) async fn submit(
     if new {
         let (first, ended) = oneshot::channel();
         // On its own, so that it goes on when the client leaves.
-        tokio::spawn(keep_submitting(api, Arc::clone(&submissions), hash, first));
+        let submitting = keep_submitting(api, Arc::clone(&submissions), hash, first);
+        tokio::spawn(still_paid(submitting));
         ended
             .await
             .map_err(|_| internal("the submission stopped"))?;
