@@ -4,7 +4,7 @@
 
 Para quien quiera saber qué está hecho y qué viene después.
 
-Estado a 2026-12-25. Leyenda: ✅ hecho · 🔄 en curso · ⏳ sin empezar.
+Estado a 2026-12-26. Leyenda: ✅ hecho · 🔄 en curso · ⏳ sin empezar.
 
 ## Fases
 
@@ -69,9 +69,9 @@ Límites: [F1 §5](docs/phases/F1.es.md#5-limitaciones).
   recurso y omite `total_minted` y `total_burned` de los fungibles.
 
 ### F3 (en curso)
-- API compatible con el Gateway en loopback, idéntica a él en las respuestas grabadas; en vivo, cada
-  diferencia que queda tiene una causa con nombre, ver
-  [F2 §6](docs/phases/F2.es.md#6-rutas-compatibles-con-el-gateway-que-se-completarán-en-f3). Rutas que sirve hoy:
+- API compatible con el Gateway en loopback, y para otras máquinas si el operador la abre
+  (`public_http`). Sirve todas las rutas del Gateway; cada diferencia encontrada frente al Gateway de
+  mainnet en vivo tiene una causa con nombre ([F3 §5](docs/phases/F3.es.md#5-diferencias-con-el-gateway)):
   - `status/gateway-status`, `status/network-configuration`, `transaction/construction`
   - `state/entity/details` (cuentas, identidades, componentes, pools, validadores, account lockers,
     paquetes y recursos), `state/entity/page/{fungibles,fungible-vaults,non-fungibles,non-fungible-vaults,non-fungible-vault/ids,metadata}`
@@ -105,9 +105,9 @@ Límites: [F1 §5](docs/phases/F1.es.md#5-limitaciones).
     índice. Un índice sembrado desde un nodo que poda no tiene los totales desde el génesis: la petición
     que los necesita se rechaza con un 400, nunca se responde con una parte)
   - `extensions/entities-by-role-requirement/page` y `/lookup` (del índice, que conserva cada entidad
-    cuyas reglas de acceso han pedido alguna vez una insignia. Solo las tiene todas un índice hecho desde
-    el génesis: uno sembrado con el estado de un nodo rechaza estas peticiones con un 400, nunca responde
-    con una parte; falta rellenarlas al sembrar)
+    cuyas reglas de acceso han pedido alguna vez una insignia. Las tiene todas un índice hecho desde el
+    génesis, o sembrado desde un nodo que aún conserva todos los recibos; cualquier otro rechaza estas
+    peticiones con un 400, nunca responde con una parte)
   - `extensions/resource-holders/page` (del índice, que conserva cuánto tiene cada titular de cada
     recurso, tanto si se hizo desde el génesis como si se sembró con el estado de un nodo; uno hecho
     antes de que los conservara rechaza estas peticiones con un 400. Los titulares con la misma cantidad

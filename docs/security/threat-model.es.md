@@ -167,7 +167,8 @@ servida desde él.
 
 ## Superficie añadida en F3
 
-F3 añade un prototipo de la exportación del historial de F4, que se lanza a mano.
+F3 añade la dirección pública, las rutas que preguntan al nodo y las de las tablas nuevas del índice,
+y un prototipo de la exportación del historial de F4, que se lanza a mano.
 
 | Entrada | Quién la controla | Tratamiento | Pruebas |
 |---|---|---|---|

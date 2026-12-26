@@ -11,7 +11,7 @@
 | [Architecture decisions](adr/README.md) | Why each choice that shapes the code was taken, what was rejected, and what it costs. | reviewers, contributors |
 | [Threat model](security/threat-model.md) | Every input radixd accepts, who controls it, and how it is limited and tested, phase by phase. | security reviewers, operators |
 | [Security policy](../SECURITY.md) | How to report a vulnerability and what is in scope. | security reviewers |
-| [Phase F1](phases/F1.md) · [Phase F2](phases/F2.md) | What each closed phase built, how it was tested, and its measurements before and after. | reviewers, operators |
+| [Phase F1](phases/F1.md) · [Phase F2](phases/F2.md) · [Phase F3](phases/F3.md) (in progress) | What each phase built, how it was tested, and its measurements before and after. | reviewers, operators |
 | [Official issues](OFFICIAL-ISSUES.md) | Faults found in the official Gateway and node, and what radixd does instead. | everyone |
 | [Roadmap](../ROADMAP.md) | The phases, what is done and what comes next. | everyone |
 

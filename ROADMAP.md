@@ -4,7 +4,7 @@
 
 For anyone who wants to know what is done and what comes next.
 
-Status as of 2026-12-25. Legend: ✅ done · 🔄 in progress · ⏳ not started.
+Status as of 2026-12-26. Legend: ✅ done · 🔄 in progress · ⏳ not started.
 
 ## Phases
 
@@ -67,10 +67,9 @@ Limits: [F1 §5](docs/phases/F1.md#5-limitations).
   `total_minted` and `total_burned`.
 
 ### F3 (in progress)
-- Gateway-compatible API on loopback, identical to the Gateway on the recorded answers; live, every
-  remaining difference has a named cause, see
-  [F2 §6](docs/phases/F2.md#6-gateway-compatible-routes-to-be-completed-in-f3).
-  Routes served today:
+- Gateway-compatible API on loopback, and for other machines if the operator opens it
+  (`public_http`). It serves all the Gateway's routes; every difference found against the live mainnet
+  Gateway has a named cause ([F3 §5](docs/phases/F3.md#5-differences-from-the-gateway)):
   - `status/gateway-status`, `status/network-configuration`, `transaction/construction`
   - `state/entity/details` (accounts, identities, components, pools, validators, account lockers,
     packages and resources), `state/entity/page/{fungibles,fungible-vaults,non-fungibles,non-fungible-vaults,non-fungible-vault/ids,metadata}`
@@ -103,9 +102,9 @@ Limits: [F1 §5](docs/phases/F1.md#5-limitations).
     index keeps. An index seeded from a node that prunes does not have the totals from genesis: a
     request that needs them is refused with 400, never answered with a part)
   - `extensions/entities-by-role-requirement/page` and `/lookup` (from the index, which keeps every
-    entity whose access rules ever asked for a badge. Only an index made from genesis has them all:
-    one seeded from a node's state refuses these requests with 400, never answers with a part; filling
-    them in when seeding is still to do)
+    entity whose access rules ever asked for a badge. An index has them all when made from genesis, or
+    seeded from a node that still keeps every receipt; any other refuses these requests with 400,
+    never answers with a part)
   - `extensions/resource-holders/page` (from the index, which keeps what each holder has of each
     resource, whether it was made from genesis or seeded from a node's state; one made before it kept
     them refuses these requests with 400. Holders of the same amount go by the age of their global

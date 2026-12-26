@@ -41,6 +41,7 @@ flowchart LR
     seed -. "read-only secondary" .-> db
     seed -. "first rows of an empty index" .-> store
     api -- "reads" --> store
+    api -- "previews, submissions,<br/>transaction contents" --> java
     met -- "adds the node's metrics" --> java
     cli -- "requests" --> adm
     mcp -- "requests" --> adm
@@ -54,7 +55,7 @@ flowchart LR
 | manifest rules | `crates/manifest` | Reads a user transaction's manifest without running it: its classes, and the accounts, badges and resources it uses, by the rules of the toolkit the Gateway asks. |
 | indexer | `crates/indexer`, `crates/index-store` | Turns verified receipts into one batch of index rows. The batch and the cursor are written in one atomic RocksDB write, so a crash never leaves half a batch. |
 | seed | `crates/state-seed` | Fills an empty index from the node's own database at its current version ([time and peak measured in F2](phases/F2.md#4-measurements-before-and-after)), instead of replaying the ledger from genesis. It runs once, in a child process, and opens the node's database read-only. Why: [ADR 0005](adr/0005-seed-from-node-db.md). |
-| Gateway-compatible API | `crates/api-compat` | Answers the Gateway's read routes (`/status/*`, `/state/*`, `/transaction/construction`) from the index, in the Gateway's exact JSON. |
+| Gateway-compatible API | `crates/api-compat` | Answers every route of the Gateway in the Gateway's JSON: the ledger's state from the index; previews, submissions and the content of transactions from the node ([which route asks what](phases/F3.md#every-route-of-the-gateway-api)). |
 | administration | `crates/admin-core`, `crates/mcp`, `crates/cli` | `radix-cli node restart\|stop\|start` and every MCP action are requests over the admin socket: the service decides and records each one in an audit log first. Commands that edit files (`config set`, `api set`, `update`, snapshots, `init`) act directly, with the file permissions of the user who runs them. |
 | configuration and text | `crates/config`, `crates/i18n` | `radixd.toml` holds every radixd setting. Every sentence an operator reads comes from a language catalog. |
 | history export (prototype) | `crates/history-export` | `radix-cli export run` writes the N10a stream to Parquet segments. It is not part of `radixd run` yet (roadmap F4). |
@@ -77,13 +78,15 @@ flowchart TB
     end
     sock["/run/radixd/admin.sock<br/>Unix socket, mode 0600"]
     p2p["30000 P2P (Java)"]
+    pub["5209 Gateway-compatible API<br/>for other machines (radixd)<br/>closed unless public_http = true"]
     net <--> p2p
+    net -.-> pub
 ```
 
 | Listener | Default | Who uses it | Can it be opened to the network? |
 |---|---|---|---|
 | P2P (Java) | `0.0.0.0:30000` | other Radix nodes | It is the only listener meant for the network. |
-| Core API (Java) | `127.0.0.1:3333` | `radixd` (stream pages) | Yes: `radix-cli api set` with `--yes`, after it says what the API exposes. `radix-cli api` shows where each API listens. |
+| Core API (Java) | `127.0.0.1:3333` | `radixd` (stream pages, previews, submissions, transactions) | Yes: `radix-cli api set` with `--yes`, after it says what the API exposes. `radix-cli api` shows where each API listens. |
 | System API (Java) | `127.0.0.1:3334` | `radixd` (health) | Yes, as above. |
 | Prometheus (Java) | `127.0.0.1:3335` | `radixd` adds it to its own metrics | Yes, as above. |
 | Engine State API (Java) | `127.0.0.1:3336` | nothing in radixd; tools that read the ledger's current state | Yes, as above. |
@@ -118,7 +121,7 @@ sequenceDiagram
    matches the proofs signed by the validators. Nothing of a refused page is kept; the refusal is
    reported (once an hour while it repeats).
 3. The indexer writes the page's rows and the new cursor in one atomic batch.
-4. The API reads the index only. A request may name a past point of the ledger
+4. This request is answered from the index alone; [some routes ask the node too](phases/F3.md#every-route-of-the-gateway-api). A request may name a past point of the ledger
    (`at_ledger_state`: a state version, an epoch and round, an epoch, or a time); the index keeps
    one row per consensus round to find the matching state version, within the last 1,000,000
    versions ([F2 §2](phases/F2.md#2-what-was-built)); older points are refused.
@@ -173,8 +176,7 @@ Each choice that shapes this page, with the alternatives rejected and its costs,
 
 ## What changes in later phases
 
-- F3–F7 (Block A): more Gateway routes, history in Parquet, iroh endpoints, and opening the APIs to
-  others with per-client limits. See the [roadmap](../ROADMAP.md).
+- F4–F7 (Block A): history in Parquet, iroh endpoints, and clients that need no central URL. See the [roadmap](../ROADMAP.md).
 - F8–F13 (Block B): the Java node is replaced, piece by piece, by Rust inside the same `radixd`
   process. The command line, the configuration and the data stay the same. F14 adds iroh/QUIC
   between Rust nodes.

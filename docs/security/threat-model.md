@@ -155,7 +155,8 @@ F2 adds radixd's own index of the ledger and a Gateway-compatible HTTP API serve
 
 ## F3 added surface
 
-F3 adds a prototype of the F4 history export, run by hand.
+F3 adds the public address, the routes that ask the node and those of the new index tables, and a
+prototype of the F4 history export, run by hand.
 
 | Input | Who controls it | Handling | Tests |
 |---|---|---|---|

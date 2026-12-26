@@ -42,6 +42,7 @@ flowchart LR
     seed -. "secundaria de solo lectura" .-> db
     seed -. "primeras filas de un índice vacío" .-> store
     api -- "lee" --> store
+    api -- "simulaciones, envíos,<br/>contenido de transacciones" --> java
     met -- "añade las métricas del nodo" --> java
     cli -- "peticiones" --> adm
     mcp -- "peticiones" --> adm
@@ -55,7 +56,7 @@ flowchart LR
 | reglas del manifiesto | `crates/manifest` | Lee el manifiesto de una transacción de usuario sin ejecutarla: sus clases y las cuentas, insignias y recursos que usa, con las reglas del toolkit que consulta el Gateway. |
 | indexador | `crates/indexer`, `crates/index-store` | Convierte los recibos verificados en un lote de filas del índice. El lote y el cursor se escriben en una sola escritura atómica de RocksDB, así que una caída nunca deja medio lote. |
 | siembra | `crates/state-seed` | Llena un índice vacío desde la base del propio nodo en su versión actual ([tiempo y pico medidos en F2](phases/F2.es.md#4-mediciones-antes-y-después)), en vez de reproducir el ledger desde la génesis. Corre una vez, en un proceso hijo, y abre la base del nodo en solo lectura. Por qué: [ADR 0005](adr/0005-seed-from-node-db.es.md). |
-| API compatible con el Gateway | `crates/api-compat` | Responde las rutas de lectura del Gateway (`/status/*`, `/state/*`, `/transaction/construction`) desde el índice, con el JSON exacto del Gateway. |
+| API compatible con el Gateway | `crates/api-compat` | Responde todas las rutas del Gateway con su mismo JSON: el estado del ledger, desde el índice; las simulaciones, los envíos y el contenido de las transacciones, desde el nodo ([qué pide cada ruta](phases/F3.es.md#todas-las-rutas-de-la-api-del-gateway)). |
 | administración | `crates/admin-core`, `crates/mcp`, `crates/cli` | `radix-cli node restart\|stop\|start` y toda acción del servidor MCP son peticiones por el socket de administración: el servicio decide y anota cada una antes en un registro de auditoría. Las órdenes que editan ficheros (`config set`, `api set`, `update`, snapshots, `init`) actúan directamente, con los permisos de fichero del usuario que las ejecuta. |
 | configuración y textos | `crates/config`, `crates/i18n` | `radixd.toml` guarda todos los ajustes de radixd. Cada frase que lee un operador sale de un catálogo de idioma. |
 | exportación del historial (prototipo) | `crates/history-export` | `radix-cli export run` escribe el stream N10a en segmentos Parquet. Todavía no forma parte de `radixd run` (hoja de ruta, F4). |
@@ -78,13 +79,15 @@ flowchart TB
     end
     sock["/run/radixd/admin.sock<br/>socket Unix, modo 0600"]
     p2p["30000 P2P (Java)"]
+    pub["5209 API compatible con el Gateway<br/>para otras máquinas (radixd)<br/>cerrada salvo con public_http = true"]
     net <--> p2p
+    net -.-> pub
 ```
 
 | Escucha | Por defecto | Quién la usa | ¿Se puede abrir a la red? |
 |---|---|---|---|
 | P2P (Java) | `0.0.0.0:30000` | otros nodos Radix | Es la única escucha pensada para la red. |
-| Core API (Java) | `127.0.0.1:3333` | `radixd` (páginas del stream) | Sí: `radix-cli api set` con `--yes`, después de decir qué expone la API. `radix-cli api` muestra dónde escucha cada API. |
+| Core API (Java) | `127.0.0.1:3333` | `radixd` (páginas del stream, simulaciones, envíos, transacciones) | Sí: `radix-cli api set` con `--yes`, después de decir qué expone la API. `radix-cli api` muestra dónde escucha cada API. |
 | System API (Java) | `127.0.0.1:3334` | `radixd` (salud) | Sí, igual que la anterior. |
 | Prometheus (Java) | `127.0.0.1:3335` | `radixd` la añade a sus métricas | Sí, igual que la anterior. |
 | Engine State API (Java) | `127.0.0.1:3336` | nada de radixd; herramientas que leen el estado actual del ledger | Sí, igual que la anterior. |
@@ -120,7 +123,7 @@ sequenceDiagram
    coincide con las pruebas firmadas por los validadores. De una página rechazada no se guarda
    nada; el rechazo se informa (una vez por hora mientras se repite).
 3. El indexador escribe las filas de la página y el cursor nuevo en un solo lote atómico.
-4. La API solo lee el índice. Una petición puede pedir un punto pasado del ledger
+4. Esta petición se responde solo con el índice; [algunas rutas preguntan también al nodo](phases/F3.es.md#todas-las-rutas-de-la-api-del-gateway). Una petición puede pedir un punto pasado del ledger
    (`at_ledger_state`: una versión de estado, una época y ronda, una época o una hora); el índice
    guarda una fila por ronda de consenso para encontrar la versión de estado que corresponde, dentro
    de las últimas 1 000 000 de versiones ([F2 §2](phases/F2.es.md#2-qué-se-ha-hecho)); los puntos
@@ -176,8 +179,8 @@ Cada elección que da forma a esta página, con las alternativas descartadas y l
 
 ## Qué cambia en las fases siguientes
 
-- F3–F7 (Bloque A): más rutas del Gateway, historial en Parquet, conexiones iroh y abrir las APIs a
-  otros con límites por cliente. Ver la [hoja de ruta](../ROADMAP.es.md).
+- F4–F7 (Bloque A): historial en Parquet, conexiones iroh y clientes que no necesitan una URL
+  central. Ver la [hoja de ruta](../ROADMAP.es.md).
 - F8–F13 (Bloque B): el nodo Java se sustituye, pieza a pieza, por Rust dentro del mismo proceso
   `radixd`. La línea de órdenes, la configuración y los datos no cambian. F14 añade iroh/QUIC
   entre nodos Rust.
