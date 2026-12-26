@@ -95,7 +95,7 @@ fn post(base: &str, body: &Value) -> (u16, Value) {
 #[test]
 fn genesis_packages_answer_as_the_mainnet_gateway() {
     assert_eq!(
-        recorded_answers_match("package-blueprints", "blueprints"),
+        recorded_answers_match("package-blueprints", "/state/package/page/blueprints"),
         (20, 15 + 9 + 10 + 10)
     );
 }
@@ -105,13 +105,23 @@ fn genesis_packages_answer_as_the_mainnet_gateway() {
 #[test]
 fn genesis_package_codes_answer_as_the_mainnet_gateway() {
     assert_eq!(
-        recorded_answers_match("package-codes", "codes"),
+        recorded_answers_match("package-codes", "/state/package/page/codes"),
         (18, 15 + 1 + 1)
     );
 }
 
+/// The schemas of what genesis creates (`entity-schemas.jsonl.zst`): every package and a sample
+/// of the resources, components and accounts, pages of the resource package's, and odd requests.
+#[test]
+fn genesis_schemas_answer_as_the_mainnet_gateway() {
+    assert_eq!(
+        recorded_answers_match("entity-schemas", "/state/entity/page/schemas"),
+        (107, 79)
+    );
+}
+
 /// Asks every recorded request of `testdata/gateway-mainnet/<file>.jsonl.zst` of
-/// `/state/package/page/<route>` and checks the answer; gives the cases and items seen.
+/// `route` and checks the answer; gives the cases and items seen.
 fn recorded_answers_match(file: &str, route: &'static str) -> (usize, usize) {
     let recorded = radixd_testdata::read(
         radixd_testdata::mainnet_dir().join(format!("../gateway-mainnet/{file}.jsonl.zst")),
@@ -127,9 +137,8 @@ fn recorded_answers_match(file: &str, route: &'static str) -> (usize, usize) {
     let (sender, seen) = std::sync::mpsc::channel();
     with_mainnet_server(store, move |base| {
         let mut items = 0;
-        let route = format!("/state/package/page/{route}");
         for case in &cases {
-            let (status, mut got) = post_to(base, &route, &case["request"]);
+            let (status, mut got) = post_to(base, route, &case["request"]);
             let mut want = case["answer"].clone();
             assert_eq!(
                 status,

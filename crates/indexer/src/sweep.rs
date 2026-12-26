@@ -54,6 +54,7 @@ pub(crate) const fn how_kept(table: Table) -> Kept {
         | Table::NfMint
         | Table::NfMintOrder
         | Table::Schema
+        | Table::SchemaOrder
         | Table::BlueprintType
         | Table::NfDataType
         | Table::NfIdType

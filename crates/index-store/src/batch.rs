@@ -70,6 +70,10 @@ pub enum Table {
     /// node (30) ‖ schema hash (32) → the schema (`VersionedScryptoSchema` SBOR): the schemas
     /// nodes store, for the data types that name them.
     Schema,
+    /// node (30) ‖ the version the schema was stored at (8) ‖ its place among those that
+    /// transaction stored in the node (4) ‖ schema hash (32) → empty: the node's schemas in the
+    /// order the Gateway numbers them. See [`first_seen_order_key`].
+    SchemaOrder,
     /// package (30) ‖ blueprint name ‖ 0 ‖ type name → the type's schema hash (32) ‖ its local
     /// type id (SBOR): the types blueprint interfaces name. See [`blueprint_type_key`].
     BlueprintType,
@@ -190,7 +194,7 @@ pub enum Table {
 }
 
 impl Table {
-    pub const ALL: [Self; 49] = [
+    pub const ALL: [Self; 50] = [
         Self::EntityTx,
         Self::TxFee,
         Self::VaultBalance,
@@ -208,6 +212,7 @@ impl Table {
         Self::NfMintOrder,
         Self::NfData,
         Self::Schema,
+        Self::SchemaOrder,
         Self::BlueprintType,
         Self::NfDataType,
         Self::NfIdType,
@@ -263,6 +268,7 @@ impl Table {
             Self::NfMintOrder => "nf_mint_order",
             Self::NfData => "nf_data",
             Self::Schema => "schema",
+            Self::SchemaOrder => "schema_order",
             Self::BlueprintType => "blueprint_type",
             Self::NfDataType => "nf_data_type",
             Self::NfIdType => "nf_id_type",

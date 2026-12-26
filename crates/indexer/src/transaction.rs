@@ -259,7 +259,15 @@ fn index_data(
             nf_data_value(payload.as_deref()),
         );
     }
+    let mut places: BTreeMap<NodeId, u32> = BTreeMap::new();
     for (node, hash, schema) in schema_writes(receipt) {
+        let place = places.entry(node).or_default();
+        batch.put(
+            Table::SchemaOrder,
+            first_seen_order_key(node.as_bytes(), version, *place, &hash.0.0),
+            Vec::new(),
+        );
+        *place += 1;
         batch.put(
             Table::Schema,
             schema_row_key(node.as_bytes(), &hash.0.0),

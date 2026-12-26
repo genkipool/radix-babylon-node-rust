@@ -13,6 +13,7 @@ pub(crate) mod blueprints;
 pub(crate) mod codes;
 pub mod details;
 pub(crate) mod details_state;
+pub(crate) mod entity_schemas;
 pub mod fungibles;
 pub mod guard;
 pub mod host;

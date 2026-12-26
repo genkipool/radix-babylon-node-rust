@@ -283,17 +283,22 @@ fn account_page(r: &Value, cx: &Context<'_>, f: &mut Failures) {
     account(r, cx, f);
 }
 
+/// The rules of a page of what is heavy (blueprints, codes, schemas) of the entity `field` names.
+fn heavy_page(r: &Value, field: AddressField, cx: &Context<'_>, f: &mut Failures) {
+    f.address(r, field, cx);
+    f.ledger_state(r, cx);
+    f.cursor(r);
+    f.limit(r);
+    f.paginable(r);
+}
+
 request!(
     /// `/state/package/page/blueprints` (`StatePackageBlueprintPageRequestValidator`: the
     /// address, the ledger state, the cursor, the limit, then the paging rules).
     StatePackageBlueprintPageRequest,
     &[AT, CURSOR, LIMIT, required("package_address", STR)],
     |r, cx, f| {
-        f.address(r, PACKAGE, cx);
-        f.ledger_state(r, cx);
-        f.cursor(r);
-        f.limit(r);
-        f.paginable(r);
+        heavy_page(r, PACKAGE, cx, f);
     }
 );
 
@@ -302,11 +307,17 @@ request!(
     StatePackageCodePageRequest,
     &[AT, CURSOR, LIMIT, required("package_address", STR)],
     |r, cx, f| {
-        f.address(r, PACKAGE, cx);
-        f.ledger_state(r, cx);
-        f.cursor(r);
-        f.limit(r);
-        f.paginable(r);
+        heavy_page(r, PACKAGE, cx, f);
+    }
+);
+
+request!(
+    /// `/state/entity/page/schemas` (`StateEntitySchemaPageRequestValidator`, the same of any
+    /// entity).
+    StateEntitySchemaPageRequest,
+    &[AT, CURSOR, LIMIT, required("address", STR)],
+    |r, cx, f| {
+        heavy_page(r, ADDRESS, cx, f);
     }
 );
 

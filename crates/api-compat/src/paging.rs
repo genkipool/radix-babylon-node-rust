@@ -90,6 +90,25 @@ pub(crate) fn page_bounds(
     (start, end, u64::try_from(count).unwrap_or(0), next_cursor)
 }
 
+/// A page cut from a whole list: (`total_count`, next cursor, items).
+pub(crate) type Cut<T> = (u64, Option<String>, Vec<T>);
+
+/// The page of `all` that [`page_bounds`] cuts, each entry told by `item`; `None` when it is
+/// empty (the Gateway's queriers of such lists then return null: a 404).
+///
+/// # Errors
+/// `item`'s.
+pub(crate) fn cut_page<K, T, E>(
+    all: &[K],
+    (offset, limit): (i32, i32),
+    item: impl Fn(&K) -> Result<T, E>,
+) -> Result<Option<Cut<T>>, E> {
+    let (start, end, total_count, next_cursor) = page_bounds(offset, limit, all.len());
+    let cut = all.get(start..end).unwrap_or_default();
+    let items = cut.iter().map(item).collect::<Result<Vec<_>, _>>()?;
+    Ok((!items.is_empty()).then_some((total_count, next_cursor, items)))
+}
+
 /// `Convert.TryFromBase64String`'s check, which a request's cursor must pass: [`dotnet_base64`]
 /// reads it.
 pub(crate) fn is_base64(text: &str) -> bool {

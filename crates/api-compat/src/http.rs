@@ -278,6 +278,7 @@ pub fn router(state: Arc<ApiState>) -> Router {
         )
         .route("/state/package/page/blueprints", post(packages::blueprints))
         .route("/state/package/page/codes", post(packages::codes))
+        .route("/state/entity/page/schemas", post(packages::schemas))
         .route(
             "/transaction/preview",
             post(previews::preview).layer(DefaultBodyLimit::max(previews::MAX_BODY)),
