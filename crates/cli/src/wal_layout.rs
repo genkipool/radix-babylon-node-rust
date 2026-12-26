@@ -21,12 +21,16 @@ use rustix::io::Errno;
 ///
 /// # Errors
 /// [`io::ErrorKind::ResourceBusy`] while the database is open, a log in both places
-/// ([`io::ErrorKind::AlreadyExists`]), or a rename that fails.
+/// ([`io::ErrorKind::AlreadyExists`]), or an old folder that does not read or a rename that fails.
 pub fn stock_wal_layout(ledger: &Path) -> io::Result<usize> {
     let db = ledger.join("state_manager");
     let old = db.join("wal");
-    let Ok(entries) = std::fs::read_dir(&old) else {
-        return Ok(0); // no old folder: nothing to move
+    let entries = match std::fs::read_dir(&old) {
+        Ok(entries) => entries,
+        Err(e) if [io::ErrorKind::NotFound, io::ErrorKind::NotADirectory].contains(&e.kind()) => {
+            return Ok(0); // no old folder: nothing to move
+        }
+        Err(e) => return Err(e),
     };
     let logs: Vec<_> = entries
         .flatten()

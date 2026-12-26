@@ -148,12 +148,13 @@ run-no-metrics = No se sirven las métricas: no se pudo escuchar en { $bind } ({
 run-index = Índice { $dir } abierto en la versión { $version } (0 es un índice vacío); su nodo está en { $core }. API compatible con el Gateway en http://{ $bind }.
 run-public = La API está abierta a otras máquinas en { $scheme }://{ $bind }; cada cliente tiene { $work } ms de hilo de lectura por segundo ([public] client_work_ms).
 run-public-no-limits = La API está abierta a otras máquinas en { $scheme }://{ $bind } sin límites por cliente ([public] limits = false): cualquiera puede ocupar todos los hilos con los que lee la API.
-run-no-public = No se pudo abrir la API a otras máquinas en { $bind }: { $reason }. A los programas de esta máquina se les responde como siempre. Corrígelo, o cambia [public] bind, y arranca radixd de nuevo.
+run-no-public = No se pudo abrir la API a otras máquinas en { $bind }: { $reason }. A los programas de esta máquina se les responde como siempre. radixd lo vuelve a intentar dentro de { $minutes } min; si esa dirección debe seguir siendo de otro programa, cambia [public] bind y arranca radixd de nuevo.
 run-public-new-certificate = La API para otras máquinas usa el certificado nuevo desde ahora.
+run-public-certificate-restored = Los ficheros del certificado de la API para otras máquinas vuelven a servir; el certificado en uso no ha cambiado.
 run-public-certificate-kept = El certificado nuevo de la API para otras máquinas no sirve: { $reason }. Se sigue usando el anterior; los ficheros se vuelven a leer cada minuto.
 run-public-no-certificate = La API no responde a otras máquinas porque su certificado no sirve: { $reason }. Los ficheros se vuelven a leer cada minuto, así que empezará a responder en cuanto estén bien; a los programas de esta máquina se les responde como siempre.
 run-tls-read = no se pudo leer { $path } ({ $reason })
-run-tls-no-certificate = { $path } no contiene ningún certificado PEM completo
+run-tls-no-certificate = { $path } no contiene ningún certificado PEM, o alguno está cortado o dañado
 run-tls-no-key = { $path } no contiene ninguna clave privada PEM sin contraseña
 run-tls-unusable = el certificado y la clave privada no funcionan juntos ({ $reason })
 certificate-good = El certificado de la API para otras máquinas vale { $days } días más.
@@ -181,11 +182,15 @@ run-index-in-step = El índice tiene todo lo que tiene el nodo (versión { $vers
 run-api-fault = { $count ->
     [one] Una respuesta de la API falló con estado 500
    *[other] { $count } respuestas de la API fallaron con estado 500
-}: { $why } (trace_id de la primera: { $trace }). El mismo fallo se repite aquí como mucho una vez por minuto.
+} y el mensaje «{ $what }»{ $cause } (trace_id de la primera: { $trace }). El mismo fallo se repite aquí como mucho una vez por minuto.
 run-submission-fault = { $count ->
     [one] No se pudo entregar una transacción al nodo
    *[other] No se pudieron entregar transacciones al nodo { $count } veces
-}: { $why }. radixd vuelve a entregar cada una mientras sea válida. El mismo fallo se repite aquí como mucho una vez por minuto.
+}{ $cause }. radixd vuelve a entregar cada una mientras sea válida. El mismo fallo se repite aquí como mucho una vez por minuto.
+run-connection-fault = { $count ->
+    [one] La API no pudo aceptar una conexión
+   *[other] La API no pudo aceptar { $count } conexiones
+}{ $cause }. Lo sigue intentando. El mismo fallo se repite aquí como mucho una vez por minuto.
 run-index-seed-error = No se pudo llenar el índice desde { $node }: { $reason }. radixd borra lo que se escribió y lo vuelve a intentar dentro de { $minutes } min; hasta que se llene, la API contesta «no sincronizado».
 run-index-cleared-leftovers = El índice tenía filas de un llenado anterior que no terminó; se han borrado y se empieza de nuevo.
 run-index-cleared-other-format = El índice lo escribió un radixd que guardaba otras tablas; se ha borrado.

@@ -93,7 +93,6 @@ pub(crate) struct IndexService {
     /// Open from the start, or once a seed in another process is in.
     door: Arc<Door>,
     api_addr: SocketAddr,
-    public_addr: Option<std::io::Result<SocketAddr>>,
 }
 
 fn definition(network: Network) -> (NetworkDefinition, &'static str) {
@@ -125,7 +124,6 @@ pub(crate) fn start(settings: &Settings) -> Result<IndexService, StartError> {
     let listener = listen(addr).map_err(StartError::Listen)?;
     let api_addr = listener.local_addr().map_err(StartError::Listen)?;
     let events = Arc::new(Mutex::new(Vec::new()));
-    let (public, public_addr) = open_public(settings.public.as_ref(), &events);
     let (definition, network) = definition(settings.network);
     let stop = Arc::new(AtomicBool::new(false));
     let tip = Arc::new(NodeTip::new());
@@ -145,7 +143,7 @@ pub(crate) fn start(settings: &Settings) -> Result<IndexService, StartError> {
         let read_threads = settings.api_read_threads;
         let listeners = Listeners {
             own: listener,
-            public,
+            public: settings.public.clone().map(PublicListener::new),
         };
         std::thread::spawn(move || serve(listeners, &ready, &stop, hosts, read_threads, &events))
     };
@@ -187,7 +185,6 @@ pub(crate) fn start(settings: &Settings) -> Result<IndexService, StartError> {
         server: Some(server),
         door,
         api_addr,
-        public_addr,
     })
 }
 
@@ -273,11 +270,6 @@ impl IndexService {
         self.api_addr
     }
 
-    /// Where the API listens for other machines, or why it could not; `None` when not asked to.
-    pub(crate) fn public_addr(&self) -> Option<&std::io::Result<SocketAddr>> {
-        self.public_addr.as_ref()
-    }
-
     /// The last version committed to the index, if any.
     pub(crate) fn indexed_version(&self) -> Option<u64> {
         self.store()?.cursor().ok().flatten()
@@ -333,7 +325,7 @@ use node::CoreClient;
 #[path = "index_serve.rs"]
 mod serving;
 pub(crate) use serving::PublicSettings;
-use serving::{Listeners, listen, open_public, serve};
+use serving::{Listeners, PublicListener, listen, serve};
 
 #[path = "index_seed.rs"]
 mod seed;

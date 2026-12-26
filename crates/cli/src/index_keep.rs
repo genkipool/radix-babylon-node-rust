@@ -10,8 +10,8 @@ use radixd_i18n::{Arg, Catalog};
 
 use crate::index_service::{IndexService, start_reported};
 
-/// The first pause after an index that did not start, and the longest: each try is told.
-const PAUSES: (Duration, Duration) = if cfg!(test) {
+/// The first pause after an index or a public address that did not start, and the longest: each try is told.
+pub(crate) const PAUSES: (Duration, Duration) = if cfg!(test) {
     (Duration::from_millis(100), Duration::from_millis(200))
 } else {
     (Duration::from_secs(60), Duration::from_secs(3600))

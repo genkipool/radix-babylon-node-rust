@@ -39,7 +39,7 @@ fn other_machines_are_answered_until_they_spend_their_share() {
         saved: Duration::from_millis(1),
     };
     let (_dir, index) = open_at("127.0.0.1:0", Some(budget));
-    let public = *index.public_addr().unwrap().as_ref().unwrap();
+    let public = opened(&index);
     assert_ne!(public, index.api_addr());
     let answers = statuses(public, 20);
     assert_eq!(answers[0], 200);
@@ -58,20 +58,57 @@ fn other_machines_are_answered_until_they_spend_their_share() {
 #[test]
 fn without_limits_everyone_is_answered_on_every_address() {
     let (_dir, index) = open_at("[::]:0", None);
-    let port = index.public_addr().unwrap().as_ref().unwrap().port();
+    let port = opened(&index).port();
     let answers = statuses(SocketAddr::from(([127, 0, 0, 1], port)), 20);
     assert_eq!(answers, [200; 20]);
 }
 
+/// The public address `index` says it answers at.
+fn opened(index: &IndexService) -> SocketAddr {
+    match next_event(index) {
+        Event::PublicOpen { address, .. } => address,
+        other => panic!("{other:?}"),
+    }
+}
+
 #[test]
-fn a_public_address_that_is_taken_leaves_this_machine_s_working() {
+fn a_public_address_that_is_taken_is_taken_once_free_and_this_machine_s_works_meanwhile() {
     let taken = TcpListener::bind("127.0.0.1:0").unwrap();
-    for bind in [&*taken.local_addr().unwrap().to_string(), "nowhere"] {
-        let (_dir, index) = open_at(bind, None);
-        assert!(index.public_addr().unwrap().is_err(), "{bind}");
+    let address = taken.local_addr().unwrap();
+    for wanted in [&*address.to_string(), "nowhere"] {
+        let (_dir, index) = open_at(wanted, None);
+        let Event::NoPublic { bind, again, .. } = next_event(&index) else {
+            panic!("{wanted}");
+        };
+        assert_eq!((&*bind, again), (wanted, Duration::from_millis(100)));
         let line = status_for_host(&index, Some("localhost"));
         assert!(line.contains(" 200 "), "{line}");
+        // A stop does not wait for the next try.
+        let asked = Instant::now();
+        drop(index);
+        assert!(asked.elapsed() < Duration::from_secs(2));
     }
+    let (_dir, index) = open_at(&address.to_string(), None);
+    assert!(matches!(next_event(&index), Event::NoPublic { .. }));
+    drop(taken);
+    let until = Instant::now() + Duration::from_secs(20);
+    let event = loop {
+        match next_event(&index) {
+            Event::NoPublic { .. } => assert!(Instant::now() < until),
+            other => break other,
+        }
+    };
+    let https = false;
+    let work = None;
+    assert_eq!(
+        event,
+        Event::PublicOpen {
+            address,
+            https,
+            work
+        }
+    );
+    assert_eq!(statuses(address, 1), [200]);
 }
 
 /// Waits for the next event of `index`.
@@ -81,8 +118,11 @@ fn next_event(index: &IndexService) -> Event {
         let mut events = index.take_events();
         // The node of these tests answers nothing, which is told too.
         events.retain(|e| !matches!(e, Event::SyncError(_) | Event::NoNodeDb));
-        if let Some(event) = events.pop() {
-            assert!(events.is_empty(), "{events:?}");
+        if !events.is_empty() {
+            let event = events.remove(0);
+            for later in events {
+                say(&index.events, later);
+            }
             return event;
         }
         std::thread::sleep(Duration::from_millis(20));
@@ -138,7 +178,6 @@ fn a_certificate_put_right_or_renewed_is_used_without_a_restart() {
     };
     let dir = tempfile::tempdir().unwrap();
     let index = start_with_certificate(dir.path(), &chain, &key);
-    let public = *index.public_addr().unwrap().as_ref().unwrap();
     let missing = next_event(&index);
     let Event::CertificateError {
         error: TlsError::Read { path, .. },
@@ -149,8 +188,9 @@ fn a_certificate_put_right_or_renewed_is_used_without_a_restart() {
     };
     assert_eq!(path, &chain);
 
+    // Open only once there is a certificate to answer with.
     put();
-    assert_eq!(next_event(&index), Event::NewCertificate);
+    let public = opened(&index);
     assert_eq!(https_status(public, &chain).as_deref(), Some("200"));
     let old = files.path().join("old.pem");
     std::fs::copy(&chain, &old).unwrap();
@@ -160,6 +200,12 @@ fn a_certificate_put_right_or_renewed_is_used_without_a_restart() {
     let error = TlsError::NoCertificate(chain.clone());
     assert_eq!(broken, Event::CertificateError { error, kept: true });
     assert_eq!(https_status(public, &old).as_deref(), Some("200"));
+
+    // The same one put back: nothing changes hands, and the warning is over.
+    let back = files.path().join("back.pem");
+    std::fs::copy(&old, &back).unwrap();
+    std::fs::rename(&back, &chain).unwrap();
+    assert_eq!(next_event(&index), Event::CertificateRestored);
 
     put();
     assert_eq!(next_event(&index), Event::NewCertificate);
@@ -179,6 +225,7 @@ fn a_certificate_whose_dates_are_against_it_is_used_and_said_once() {
     std::fs::write(&chain, old.pem()).unwrap();
     let dir = tempfile::tempdir().unwrap();
     let index = start_with_certificate(dir.path(), &chain, &key);
+    opened(&index);
     assert_eq!(next_event(&index), Event::CertificateDates(Standing::Over));
 
     // The same key, for longer: what is said next is that it is new, not the old dates again.

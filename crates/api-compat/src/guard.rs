@@ -127,7 +127,8 @@ impl Listener for GuardedListener {
             let (stream, addr) = match self.inner.accept().await {
                 Ok(accepted) => accepted,
                 // Out of descriptors and the like: wait a little rather than spin.
-                Err(_) => {
+                Err(error) => {
+                    crate::faults::record_connection(&error);
                     tokio::time::sleep(Duration::from_millis(50)).await;
                     continue;
                 }

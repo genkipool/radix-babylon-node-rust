@@ -148,12 +148,13 @@ run-no-metrics = The metrics are not served: could not listen on { $bind } ({ $r
 run-index = Index { $dir } open at version { $version } (0 is an empty index); its node is at { $core }. Gateway-compatible API at http://{ $bind }.
 run-public = The API is open to other machines at { $scheme }://{ $bind }; each client gets { $work } ms of read thread per second ([public] client_work_ms).
 run-public-no-limits = The API is open to other machines at { $scheme }://{ $bind } without limits per client ([public] limits = false): any of them can take all the threads the API reads on.
-run-no-public = Could not open the API to other machines at { $bind }: { $reason }. This machine's programs are answered as usual. Put it right, or change [public] bind, and start radixd again.
+run-no-public = Could not open the API to other machines at { $bind }: { $reason }. This machine's programs are answered as usual. radixd tries again in { $minutes } min; if another program is to keep that address, change [public] bind and start radixd again.
 run-public-new-certificate = The API for other machines uses the new certificate from now on.
+run-public-certificate-restored = The certificate files of the API for other machines can be used again; the certificate in use has not changed.
 run-public-certificate-kept = The new certificate of the API for other machines cannot be used: { $reason }. The previous one stays in use; the files are read again every minute.
 run-public-no-certificate = The API does not answer other machines, because its certificate cannot be used: { $reason }. The files are read again every minute, so it starts answering once they are right; this machine's programs are answered as usual.
 run-tls-read = { $path } could not be read ({ $reason })
-run-tls-no-certificate = { $path } holds no complete PEM certificate
+run-tls-no-certificate = { $path } holds no PEM certificate, or one of them is cut or damaged
 run-tls-no-key = { $path } holds no PEM private key free of a password
 run-tls-unusable = the certificate and the private key do not work together ({ $reason })
 certificate-good = The certificate of the API for other machines is good for { $days } more days.
@@ -181,11 +182,15 @@ run-index-in-step = The index has everything the node has (version { $version })
 run-api-fault = { $count ->
     [one] One API answer failed with status 500
    *[other] { $count } API answers failed with status 500
-}: { $why } (trace_id of the first: { $trace }). The same failure is told again at most once a minute.
+} and the message "{ $what }"{ $cause } (trace_id of the first: { $trace }). The same failure is told again at most once a minute.
 run-submission-fault = { $count ->
     [one] A transaction could not be given to the node
    *[other] Transactions could not be given to the node { $count } times
-}: { $why }. radixd gives each one again while it is valid. The same failure is told again at most once a minute.
+}{ $cause }. radixd gives each one again while it is valid. The same failure is told again at most once a minute.
+run-connection-fault = { $count ->
+    [one] The API could not take a connection
+   *[other] The API could not take { $count } connections
+}{ $cause }. It keeps trying. The same failure is told again at most once a minute.
 run-index-seed-error = Could not fill the index from { $node }: { $reason }. radixd deletes what was written and tries again in { $minutes } min; until it is filled the API answers "not synced".
 run-index-cleared-leftovers = The index held rows of an earlier filling that did not finish; they were deleted and it starts again.
 run-index-cleared-other-format = The index was written by a radixd that kept other tables; it was deleted.

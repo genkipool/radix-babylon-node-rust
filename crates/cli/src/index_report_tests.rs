@@ -2,13 +2,6 @@ use radixd_api_compat::tls::{Standing, TlsError};
 
 use super::*;
 
-const FILE: &str = "schema_version = 1\nnetwork = \"mainnet\"\nnode_type = \"full\"\npublic_http = true\n[public]\nbind = \"127.0.0.1:5209\"\n";
-
-fn config(more: &str) -> radixd_config::Config {
-    let text = format!("{FILE}{more}");
-    radixd_config::check(&text, Vec::new()).unwrap().config
-}
-
 /// `text` in every language: it names all of `holds` and shows no id or placeholder.
 fn says(holds: &[&str], text: impl Fn(&Catalog) -> String) {
     for lang in radixd_i18n::Lang::ALL {
@@ -31,12 +24,14 @@ fn an_api_failure_is_told_with_its_cause_its_count_and_its_trace() {
         trace_id: "00-abc-01-00".into(),
         count: 7,
     };
-    let whole = "the index does not read: Rocks(\"I/O error\")";
-    says(&[whole, "00-abc-01-00", "7"], |c| describe_fault(&fault, c));
+    let cause = ": Rocks(\"I/O error\") (";
+    says(&[fault.what, cause, "00-abc-01-00", "7"], |c| {
+        describe_fault(&fault, c)
+    });
     fault.cause.clear();
     says(&["the index does not read"], |c| describe_fault(&fault, c));
     let text = describe_fault(&fault, &Catalog::new(radixd_i18n::Lang::En).unwrap());
-    assert!(!text.contains("read:"), "no cause, no colon: {text}");
+    assert!(text.contains("read\" ("), "no cause, no colon: {text}");
 }
 
 /// The client of a transaction the node does not take is told nothing: the line is not about an
@@ -52,7 +47,7 @@ fn a_transaction_the_node_does_not_take_is_told_as_such() {
     };
     for count in [1, 12] {
         fault.count = count;
-        says(&["not take the transaction: \"refused\""], |c| {
+        says(&[": \"refused\""], |c| {
             let text = describe_fault(&fault, c);
             assert!(
                 !text.contains("500") && !text.contains("trace_id"),
@@ -91,6 +86,7 @@ fn the_certificate_s_news_name_their_cause_and_their_severity() {
         says(holds, |c| describe(event(), c));
     };
     of(&|| Event::NewCertificate, Level::Info, &[]);
+    of(&|| Event::CertificateRestored, Level::Info, &[]);
     let read = |kept| Event::CertificateError {
         error: TlsError::Read {
             path: "/tls/c.pem".into(),
@@ -126,28 +122,33 @@ fn a_certificate_that_cannot_be_used_is_told_with_its_file_or_its_reason() {
 
 #[test]
 fn the_public_address_is_told_with_its_scheme_its_limits_or_why_it_is_closed() {
-    let open = || Ok(SocketAddr::from(([127, 0, 0, 1], 5209)));
-    let told = |public: &std::io::Result<SocketAddr>, more, level, holds: &[&str]| {
-        let config = config(more);
-        assert_eq!(public_level(public, &config), level, "{more}");
-        says(holds, |c| describe_public(public, &config, c));
+    let told = |event: &dyn Fn() -> Event, level, holds: &[&str]| {
+        assert_eq!(event().level(), level, "{holds:?}");
+        says(holds, |c| describe(event(), c));
     };
-    told(&open(), "", Level::Info, &["http://127.0.0.1:5209"]);
-    let tls = "certificate = \"/c.pem\"\nprivate_key = \"/k.pem\"\n";
-    told(&open(), tls, Level::Info, &["https://127.0.0.1:5209"]);
-    let free = "limits = false\n";
+    let open = |https, ms: Option<u64>| Event::PublicOpen {
+        address: SocketAddr::from(([192, 0, 2, 1], 5209)),
+        https,
+        work: ms.map(Duration::from_millis),
+    };
+    let plain = ["http://192.0.2.1:5209", "321"];
+    told(&|| open(false, Some(321)), Level::Info, &plain);
     told(
-        &open(),
-        free,
-        Level::Warning,
-        &["127.0.0.1:5209", "limits = false"],
+        &|| open(true, Some(321)),
+        Level::Info,
+        &["https://192.0.2.1:5209"],
     );
-    let taken = Err(std::io::Error::other("address in use"));
+    let free = ["http://192.0.2.1:5209", "limits = false"];
+    told(&|| open(false, None), Level::Warning, &free);
+    let taken = || Event::NoPublic {
+        bind: "[::]:5209".into(),
+        reason: "address in use".into(),
+        again: Duration::from_secs(90),
+    };
     told(
         &taken,
-        "",
         Level::Error,
-        &["127.0.0.1:5209", "address in use"],
+        &["[::]:5209", "address in use", "2 min"],
     );
 }
 

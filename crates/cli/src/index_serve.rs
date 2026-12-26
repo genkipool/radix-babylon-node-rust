@@ -14,6 +14,7 @@ use radixd_api_compat::serve::{Peer, serve_guarded, serve_https};
 use radixd_api_compat::tls::Certificate;
 
 use super::*;
+use crate::index_keep::PAUSES;
 
 /// How often the certificate's files are looked at again: a renewed one, or one put right, is
 /// used without a restart.
@@ -39,11 +40,10 @@ pub(crate) struct PublicSettings {
     pub(crate) certificate: Option<(String, String)>,
 }
 
-/// The public address, taken, and what it needs to answer.
+/// The public address, taken or not, and what it needs to answer.
 pub(super) struct PublicListener {
-    listener: TcpListener,
+    listener: io::Result<TcpListener>,
     settings: PublicSettings,
-    events: Arc<Mutex<Vec<Event>>>,
 }
 
 /// The addresses the API answers at.
@@ -72,29 +72,48 @@ fn listen_to_all(address: SocketAddr) -> io::Result<TcpListener> {
     })
 }
 
-/// Takes the public address, if one is asked for, and says which it is or why it could not be
-/// taken: this machine's clients are answered either way.
-pub(super) fn open_public(
-    settings: Option<&PublicSettings>,
-    events: &Arc<Mutex<Vec<Event>>>,
-) -> (Option<PublicListener>, Option<io::Result<SocketAddr>>) {
-    let Some(settings) = settings else {
-        return (None, None);
-    };
-    let bound = (settings.bind.parse())
-        .map_err(|_| io::ErrorKind::InvalidInput.into())
-        .and_then(listen_to_all)
-        .and_then(|listener| Ok((listener.local_addr()?, listener)));
-    match bound {
-        Ok((address, listener)) => {
-            let public = PublicListener {
-                listener,
-                settings: settings.clone(),
-                events: Arc::clone(events),
-            };
-            (Some(public), Some(Ok(address)))
-        }
-        Err(e) => (None, Some(Err(e))),
+/// Takes the public address `bind`.
+fn take_public(bind: &str) -> io::Result<TcpListener> {
+    let address = (bind.parse()).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
+    listen_to_all(address)
+}
+
+impl PublicListener {
+    /// Takes the public address now, before others can.
+    pub(super) fn new(settings: PublicSettings) -> Self {
+        let listener = take_public(&settings.bind);
+        Self { listener, settings }
+    }
+}
+
+/// The public address, for tokio: `first` or, while it cannot be had, another try after a
+/// pause, each told. This machine's clients are answered meanwhile.
+async fn taken(
+    first: io::Result<TcpListener>,
+    bind: &str,
+    events: &Mutex<Vec<Event>>,
+) -> (SocketAddr, tokio::net::TcpListener) {
+    let (mut again, longest) = PAUSES;
+    let mut listener = first;
+    loop {
+        let ready =
+            listener.and_then(|l| Ok((l.local_addr()?, tokio::net::TcpListener::from_std(l)?)));
+        let reason = match ready {
+            Ok(ready) => return ready,
+            Err(e) => e.to_string(),
+        };
+        let bind_text = bind.to_owned();
+        say(
+            events,
+            Event::NoPublic {
+                bind: bind_text,
+                reason,
+                again,
+            },
+        );
+        tokio::time::sleep(again).await;
+        again = (again * 2).min(longest);
+        listener = take_public(bind);
     }
 }
 
@@ -153,7 +172,7 @@ pub(super) fn serve(
     };
     let public = async {
         if let Some(public) = listeners.public {
-            serve_public(public, ready, stopped()).await;
+            serve_public(public, ready, events, stopped).await;
         }
     };
     runtime.block_on(async { tokio::join!(own, public) });
@@ -166,19 +185,21 @@ fn public_limits(budget: Option<Budget>) -> Limits {
 }
 
 /// Serves the API to other machines until `stopped`.
-async fn serve_public(
+async fn serve_public<F: Future<Output = ()>>(
     public: PublicListener,
     ready: &Arc<Door>,
-    stopped: impl Future<Output = ()>,
+    events: &Mutex<Vec<Event>>,
+    stopped: impl Fn() -> F,
 ) {
-    let PublicListener {
-        listener,
-        settings,
-        events,
-    } = public;
-    let listener = match tokio::net::TcpListener::from_std(listener) {
-        Ok(listener) => listener,
-        Err(e) => return say(&events, Event::ApiStopped(e.to_string())),
+    let PublicListener { listener, settings } = public;
+    let (address, listener) = tokio::select! {
+        taken = taken(listener, &settings.bind, events) => taken,
+        () = stopped() => return,
+    };
+    let open = Event::PublicOpen {
+        address,
+        https: settings.certificate.is_some(),
+        work: settings.budget.map(|b| b.per_second),
     };
     let guarded = GuardedListener::new(listener, public_limits(settings.budget))
         .behind(settings.proxies.clone());
@@ -196,15 +217,16 @@ async fn serve_public(
         },
     );
     let Some((chain, key)) = settings.certificate else {
-        return serve_guarded(guarded, app, stopped).await;
+        say(events, open);
+        return serve_guarded(guarded, app, stopped()).await;
     };
     let certificate = Certificate::new(chain.into(), key.into());
     match certificate.acceptor() {
         Ok(tls) => tokio::select! {
-            () = serve_https(guarded, (tls, door), app, stopped) => {}
-            () = keep_certificate(&certificate, &events) => {}
+            () = serve_https(guarded, (tls, door), app, stopped()) => {}
+            () = keep_certificate(&certificate, open, events) => {}
         },
-        Err(error) => say(&events, Event::CertificateError { error, kept: false }),
+        Err(error) => say(events, Event::CertificateError { error, kept: false }),
     }
 }
 
@@ -214,20 +236,21 @@ fn unix_now() -> i64 {
     i64::try_from(now.as_secs()).unwrap_or(i64::MAX)
 }
 
-/// Reads the certificate now and every [`CERTIFICATE_LOOK`], for ever; says when a new one takes
-/// over and, once for each reason, why one cannot be used or that its dates are against it.
-async fn keep_certificate(certificate: &Certificate, events: &Mutex<Vec<Event>>) {
+/// Reads the certificate now and every [`CERTIFICATE_LOOK`], for ever; says `open` with the first
+/// that can be used, when a new one takes over and, once for each reason, why one cannot be used
+/// or that its dates are against it.
+async fn keep_certificate(certificate: &Certificate, open: Event, events: &Mutex<Vec<Event>>) {
+    let mut open = Some(open);
     let mut told = None;
     let mut told_dates = None;
-    let mut first = true;
     loop {
         match certificate.reload() {
             Ok(new) => {
-                if new && !first {
-                    say(events, Event::NewCertificate);
-                }
                 if new {
+                    say(events, open.take().unwrap_or(Event::NewCertificate));
                     told_dates = None;
+                } else if told.is_some() {
+                    say(events, Event::CertificateRestored);
                 }
                 told = None;
             }
@@ -245,7 +268,6 @@ async fn keep_certificate(certificate: &Certificate, events: &Mutex<Vec<Event>>)
                 say(events, Event::CertificateDates(standing));
             }
         }
-        first = false;
         tokio::time::sleep(CERTIFICATE_LOOK).await;
     }
 }

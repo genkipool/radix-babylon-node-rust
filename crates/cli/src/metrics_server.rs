@@ -74,7 +74,12 @@ fn serve(
     std::thread::Builder::new()
         .name("metrics".into())
         .spawn(move || {
-            for stream in listener.incoming().flatten() {
+            for stream in listener.incoming() {
+                let Ok(stream) = stream else {
+                    // Out of descriptors and the like: wait a little rather than spin.
+                    std::thread::sleep(Duration::from_millis(50));
+                    continue;
+                };
                 if endpoint.open.fetch_add(1, Ordering::AcqRel) >= MAX_CONNECTIONS {
                     endpoint.open.fetch_sub(1, Ordering::AcqRel);
                     continue;

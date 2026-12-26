@@ -148,3 +148,16 @@ fn only_a_refused_lock_means_another_process_has_it() {
     assert!(refused_by_another(Errno::ACCESS).unwrap());
     assert!(refused_by_another(Errno::NOLCK).is_err());
 }
+
+/// Only a folder that is not there means that there is nothing to move.
+#[test]
+fn an_old_folder_that_does_not_read_is_an_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("state_manager");
+    std::fs::create_dir(&db).unwrap();
+    assert_eq!(stock_wal_layout(dir.path()).unwrap(), 0);
+    // A link to itself: not even root reads it.
+    std::os::unix::fs::symlink("wal", db.join("wal")).unwrap();
+    let error = stock_wal_layout(dir.path()).unwrap_err();
+    assert_eq!(refusal(&error, ["in use", "both", "unread"]), "unread");
+}

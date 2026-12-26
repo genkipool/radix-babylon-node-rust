@@ -26,6 +26,8 @@ pub enum About {
     Answer,
     /// Giving a client's transaction to the node; the answer was not a failure.
     Submission,
+    /// Taking a client's connection: nobody was answered.
+    Connection,
 }
 
 /// One kind of failure: how many times since it was last told, and the first of them.
@@ -37,9 +39,9 @@ pub struct Fault {
     pub what: &'static str,
     /// Why, in the failing part's own words, on one line; empty when nothing more is known.
     pub cause: String,
-    /// The `trace_id` the client was given; empty for a [`About::Submission`].
+    /// The `trace_id` the client was given; empty when there was no such answer.
     pub trace_id: String,
-    /// The answers that failed this way.
+    /// How many times it failed this way.
     pub count: u64,
 }
 
@@ -117,6 +119,12 @@ pub(crate) fn record(what: &'static str, cause: Option<&dyn Debug>, trace_id: &s
 pub(crate) fn record_submission(why: &str) {
     let what = "the node did not take the transaction";
     FAULTS.record((About::Submission, what), Some(&why), "");
+}
+
+/// Counts a connection the system did not hand over, and why.
+pub(crate) fn record_connection(why: &std::io::Error) {
+    let what = "the connection was not taken";
+    FAULTS.record((About::Connection, what), Some(&why.to_string()), "");
 }
 
 /// The failures of this process's API to tell the operator at `now`; each is given once.

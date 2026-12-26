@@ -45,10 +45,25 @@ pub(crate) enum Event {
     ReopenError { reason: String, again: Duration },
     /// The API's threads could not be started: nobody is answered (the system's words).
     ApiStopped(String),
+    /// The API answers other machines at `address`; each client's thread time a second, if it
+    /// has a limit.
+    PublicOpen {
+        address: SocketAddr,
+        https: bool,
+        work: Option<Duration>,
+    },
+    /// The public address could not be taken; tried again after the pause `again`.
+    NoPublic {
+        bind: String,
+        reason: String,
+        again: Duration,
+    },
     /// The public address uses a new certificate from now on.
     NewCertificate,
     /// The certificate's files cannot be used; `kept` if an earlier one still answers.
     CertificateError { error: TlsError, kept: bool },
+    /// The files of the certificate in use can be used again.
+    CertificateRestored,
     /// The dates of the certificate in use: it is ending, over, or not good yet.
     CertificateDates(Standing),
 }
@@ -63,12 +78,14 @@ impl Event {
             | Self::NoNodeDb
             | Self::ReopenError { .. }
             | Self::ApiStopped(_)
+            | Self::NoPublic { .. }
             | Self::CertificateError { kept: false, .. }
             | Self::CertificateDates(Standing::Early | Standing::Over) => Level::Error,
             Self::SyncError(_)
             | Self::ClearedLeftovers
             | Self::ClearedOtherFormat
             | Self::Refilling { .. }
+            | Self::PublicOpen { work: None, .. }
             | Self::CertificateError { kept: true, .. }
             | Self::CertificateDates(Standing::Ending(_)) => Level::Warning,
             Self::Waiting { .. }
@@ -77,7 +94,9 @@ impl Event {
             | Self::Seeded { .. }
             | Self::CatchingUp { .. }
             | Self::InStep { .. }
+            | Self::PublicOpen { .. }
             | Self::NewCertificate
+            | Self::CertificateRestored
             | Self::CertificateDates(Standing::Good(_)) => Level::Info,
         }
     }

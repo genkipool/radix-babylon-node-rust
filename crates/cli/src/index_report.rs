@@ -31,19 +31,21 @@ fn lines(events: Vec<Event>, faults: &[Fault], catalog: &Catalog) -> Vec<(Level,
 
 /// What failed, how often and, of answers with status 500, the first one's `trace_id`.
 fn describe_fault(fault: &Fault, catalog: &Catalog) -> String {
-    let why = if fault.cause.is_empty() {
-        fault.what.to_owned()
+    let cause = if fault.cause.is_empty() {
+        String::new()
     } else {
-        format!("{}: {}", fault.what, fault.cause)
+        format!(": {}", fault.cause)
     };
     let args = [
         ("count", Arg::Count(fault.count)),
-        ("why", Arg::Text(&why)),
+        ("what", Arg::Text(fault.what)),
+        ("cause", Arg::Text(&cause)),
         ("trace", Arg::Text(&fault.trace_id)),
     ];
     let id = match fault.about {
         About::Answer => "run-api-fault",
         About::Submission => "run-submission-fault",
+        About::Connection => "run-connection-fault",
     };
     catalog.text(id, &args)
 }
@@ -134,6 +136,24 @@ pub(super) fn describe(event: Event, catalog: &Catalog) -> String {
         Event::ApiStopped(reason) => {
             catalog.text("run-api-stopped", &[("reason", Arg::Text(&reason))])
         }
+        Event::PublicOpen {
+            address,
+            https,
+            work,
+        } => describe_public(address, https, work, catalog),
+        Event::NoPublic {
+            bind,
+            reason,
+            again,
+        } => {
+            let args = [
+                ("bind", Arg::Text(&bind)),
+                ("reason", Arg::Text(&reason)),
+                ("minutes", Arg::Text(&minutes(again))),
+            ];
+            catalog.text("run-no-public", &args)
+        }
+        Event::CertificateRestored => catalog.text("run-public-certificate-restored", &[]),
         Event::NewCertificate => catalog.text("run-public-new-certificate", &[]),
         Event::CertificateError { error, kept } => {
             let id = if kept {
@@ -165,50 +185,25 @@ fn public_settings(config: &radixd_config::Config) -> Option<PublicSettings> {
     })
 }
 
-/// Where the API answers other machines and what each client gets, or why it does not.
+/// Where the API answers other machines and what each client gets.
 fn describe_public(
-    public: &std::io::Result<SocketAddr>,
-    config: &radixd_config::Config,
+    address: SocketAddr,
+    https: bool,
+    work: Option<Duration>,
     catalog: &Catalog,
 ) -> String {
-    let work = config.public_client_work_ms().to_string();
-    match public {
-        Ok(address) => {
-            let id = if config.public_limits() {
-                "run-public"
-            } else {
-                "run-public-no-limits"
-            };
-            let bind = address.to_string();
-            let scheme = match config.public_certificate() {
-                Some(_) => "https",
-                None => "http",
-            };
-            let args = [
-                ("scheme", Arg::Text(scheme)),
-                ("bind", Arg::Text(&bind)),
-                ("work", Arg::Text(&work)),
-            ];
-            catalog.text(id, &args)
-        }
-        Err(e) => {
-            let reason = e.to_string();
-            let args = [
-                ("bind", Arg::Text(config.public_bind())),
-                ("reason", Arg::Text(&reason)),
-            ];
-            catalog.text("run-no-public", &args)
-        }
-    }
-}
-
-/// The severity of [`describe_public`]'s line.
-fn public_level(public: &std::io::Result<SocketAddr>, config: &radixd_config::Config) -> Level {
-    match public {
-        Ok(_) if config.public_limits() => Level::Info,
-        Ok(_) => Level::Warning,
-        Err(_) => Level::Error,
-    }
+    let id = match work {
+        Some(_) => "run-public",
+        None => "run-public-no-limits",
+    };
+    let bind = address.to_string();
+    let work = work.unwrap_or_default().as_millis().to_string();
+    let args = [
+        ("scheme", Arg::Text(if https { "https" } else { "http" })),
+        ("bind", Arg::Text(&bind)),
+        ("work", Arg::Text(&work)),
+    ];
+    catalog.text(id, &args)
 }
 
 /// Starts the index and its API, saying where they are; on failure the node runs without them.
@@ -247,10 +242,6 @@ pub(crate) fn start_reported(
                 ("core", Arg::Text(&settings.core_api)),
             ];
             service_log::say(catalog, "run-index", &args);
-            if let Some(public) = index.public_addr() {
-                let level = public_level(public, config);
-                service_log::tell(level, &describe_public(public, config, catalog));
-            }
             Ok(Some(index))
         }
         Err(e) => {
@@ -280,15 +271,19 @@ fn an_api_failure_is_told_with_its_cause_its_count_and_its_trace_id() {
     for lang in radixd_i18n::Lang::ALL {
         let catalog = Catalog::new(lang).unwrap();
         let text = describe_fault(&fault("Corruption", 1), &catalog);
+        assert!(text.contains("index unread"), "{text}");
         assert!(text.contains(": Corruption"), "{text}");
         assert!(text.contains("00-ab-01-00"), "{text}");
         let text = describe_fault(&fault("", 37), &catalog);
-        assert!(text.contains("37") && !text.contains("unread:"), "{text}");
+        assert!(
+            text.contains("37") && !text.contains(": Corruption"),
+            "{text}"
+        );
     }
 }
 
 #[test]
-fn the_public_address_is_told_in_each_language() {
+fn the_public_settings_are_the_configuration_s() {
     let text = "schema_version = 1\nnetwork = \"stokenet\"\nnode_type = \"full\"\n";
     let config = |more: &str| {
         let file = format!("{text}{more}");
@@ -304,26 +299,6 @@ fn the_public_address_is_told_in_each_language() {
     assert_eq!(budget.saved, Duration::from_millis(654));
     let free = config("public_http = true\n[public]\nlimits = false\n");
     assert_eq!(public_settings(&free).unwrap().budget, None);
-    let at = SocketAddr::from(([192, 0, 2, 1], 5209));
-    for lang in radixd_i18n::Lang::ALL {
-        let catalog = Catalog::new(lang).unwrap();
-        let told = describe_public(&Ok(at), &open, &catalog);
-        assert!(
-            told.contains("192.0.2.1:5209") && told.contains("321"),
-            "{told}"
-        );
-        let told = describe_public(&Ok(at), &free, &catalog);
-        assert!(
-            told.contains("192.0.2.1:5209") && told.contains("limits = false"),
-            "{told}"
-        );
-        let busy = Err(std::io::ErrorKind::AddrInUse.into());
-        let told = describe_public(&busy, &open, &catalog);
-        assert!(
-            told.contains("[::]:5209") && told.contains("in use"),
-            "{told}"
-        );
-    }
 }
 
 #[cfg(test)]
