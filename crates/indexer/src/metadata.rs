@@ -18,6 +18,7 @@ pub(super) fn index_metadata(
     entries: &mut StretchState<'_>,
 ) -> Result<(), IndexError> {
     for entity in global_entities_created(receipt) {
+        entries.holders.created(entity, version);
         batch.put(
             Table::GlobalEntity,
             entity.as_bytes().to_vec(),

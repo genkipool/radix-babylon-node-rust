@@ -25,7 +25,7 @@ pub enum Table {
     VaultResource,
     /// `epoch_start` → state version (8 bytes, big-endian) ‖ state, transaction and receipt roots
     /// (32 each): where stream verification restarts after a restart.
-    /// [`SUPPLY_FROM_GENESIS`] and [`BADGES_FROM_GENESIS`] → empty; [`UPTIME_FROM`] → the first epoch of `validator_epoch`.
+    /// [`SUPPLY_FROM_GENESIS`], [`BADGES_FROM_GENESIS`] and [`HOLDERS_KNOWN`] → empty; [`UPTIME_FROM`] → the first epoch of `validator_epoch`.
     /// [`SEEDED_AT`], [`MARKERS_FROM`] and [`ROUNDS_FROM`] → state version (8, big-endian).
     Checkpoint,
     /// state version (8, big-endian) of a round update → epoch (8) ‖ round (8) ‖ proposer
@@ -196,6 +196,16 @@ pub enum Table {
     /// `entities_by_role_requirement_entry_definition`, in its order. See
     /// [`decode_role_badge_order_key`].
     RoleBadgeOrder,
+    /// holder (30: a global entity, or the internal component that owns the vaults) ‖ resource (30)
+    /// → how much of it its vaults hold ‖ the version that last wrote one ‖ the version its global
+    /// entity was created at: the Gateway's `resource_holders`. No row for nothing; royalties, as
+    /// there, do not count. See [`holding_value`].
+    Holding,
+    /// resource (30) ‖ amount, largest first (24) ‖ holder's creation (8) ‖ holder (30) → the
+    /// version that last wrote it (8, big-endian): a resource's holders in the Gateway's order. And
+    /// resource (30) alone, before them → how many it has (8, big-endian). See
+    /// [`holder_order_key`].
+    HolderOrder,
     /// tag (1) ‖ key → value: entries a seed is still checking that no longer fit its memory
     /// budget (see `radixd_state_seed`'s pending maps). Empty outside a seed, and emptied when
     /// the seed ends.
@@ -203,7 +213,7 @@ pub enum Table {
 }
 
 impl Table {
-    pub const ALL: [Self; 52] = [
+    pub const ALL: [Self; 54] = [
         Self::EntityTx,
         Self::TxFee,
         Self::VaultBalance,
@@ -255,6 +265,8 @@ impl Table {
         Self::ValidatorEpoch,
         Self::RoleBadge,
         Self::RoleBadgeOrder,
+        Self::Holding,
+        Self::HolderOrder,
         Self::SeedPending,
     ];
 
@@ -313,6 +325,8 @@ impl Table {
             Self::ValidatorEpoch => "validator_epoch",
             Self::RoleBadge => "role_badge",
             Self::RoleBadgeOrder => "role_badge_order",
+            Self::Holding => "holding",
+            Self::HolderOrder => "holder_order",
             Self::SeedPending => "seed_pending",
         }
     }

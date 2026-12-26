@@ -11,11 +11,18 @@ pub use markers::{Marker, VaultEvent, decode_marker_version, marker_key, marker_
 
 mod checkpoints;
 pub use checkpoints::{
-    BADGES_FROM_GENESIS, MARKERS_FROM, ROUNDS_FROM, SEEDED_AT, SUPPLY_FROM_GENESIS, UPTIME_FROM,
+    BADGES_FROM_GENESIS, HOLDERS_KNOWN, MARKERS_FROM, ROUNDS_FROM, SEEDED_AT, SUPPLY_FROM_GENESIS,
+    UPTIME_FROM,
 };
 
 mod uptime;
 pub use uptime::{EPOCHS_PER_ROW, Uptime, UptimeRow, decode_uptime_key, uptime_key, uptime_row_of};
+
+mod balances;
+pub use balances::{
+    HolderPlace, Holding, decode_holder_order_key, decode_holding, decode_vault_balance,
+    holder_order_key, holding_key, holding_value, vault_balance_value,
+};
 
 mod role_badges;
 pub use role_badges::decode_role_badge_order_key;
@@ -58,20 +65,6 @@ fn split_sighting(bytes: &[u8]) -> Option<(u64, u32, &[u8])> {
 #[must_use]
 pub fn tx_fee_value(fee: [u8; 24], tip: [u8; 24]) -> Vec<u8> {
     [fee, tip].concat()
-}
-
-/// A `vault_balance` value: the balance in attos and the version that last wrote it.
-#[must_use]
-pub fn vault_balance_value(attos: [u8; 24], last_updated: u64) -> Vec<u8> {
-    [&attos[..], &last_updated.to_be_bytes()].concat()
-}
-
-/// A `vault_balance` value back into (attos, last updated version); `None` when malformed.
-#[must_use]
-pub fn decode_vault_balance(value: &[u8]) -> Option<([u8; 24], u64)> {
-    let (attos, version) = value.split_first_chunk::<24>()?;
-    let version: [u8; 8] = version.try_into().ok()?;
-    Some((*attos, u64::from_be_bytes(version)))
 }
 
 /// A versioned key: the prefix ‖ the version (8, big-endian). The layout of `VaultHistory`

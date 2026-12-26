@@ -317,6 +317,20 @@ impl Ancestry {
         }
     }
 
+    /// The node that owns `node`, passing over the key-value stores between them: the Gateway's
+    /// `owner_ancestor_id`.
+    #[must_use]
+    pub fn owner(&self, node: &NodeId) -> Option<NodeId> {
+        let mut owner = self.parent(node)?.node;
+        for _ in 0..MAX_DEPTH {
+            if owner.entity_type() != Some(EntityType::InternalKeyValueStore) {
+                return Some(owner);
+            }
+            owner = self.parent(&owner)?.node;
+        }
+        None
+    }
+
     /// The resource a vault holds, if known.
     #[must_use]
     pub fn resource_of(&self, vault: &NodeId) -> Option<NodeId> {

@@ -30,3 +30,8 @@ pub const UPTIME_FROM: &[u8] = b"uptime_from";
 /// ever asked for each badge: the index was filled from the first transaction. Without it those
 /// rows are not written (a list of some of the entities, with a count of them, would be wrong).
 pub const BADGES_FROM_GENESIS: &[u8] = b"badges_from_genesis";
+
+/// The `checkpoint` key, empty value, set when `holding` and `holder_order` hold every holder of
+/// every resource. Without it those rows are not written: sums that miss earlier deposits would be
+/// wrong.
+pub const HOLDERS_KNOWN: &[u8] = b"holders_known";

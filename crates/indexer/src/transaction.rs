@@ -39,7 +39,7 @@ pub(super) fn index_one(
     vaults.extend(non_fungible_vault_changes(receipt).map_err(balance)?);
     let creation_order = vault_creation_order(receipt)
         .map_err(|e| IndexError::Changes(version, ChangeError::Balance(e)))?;
-    for (vault, change) in vaults {
+    for (vault, change) in &vaults {
         match change.new {
             Some(amount) => {
                 batch.put(
@@ -73,13 +73,13 @@ pub(super) fn index_one(
             }
         }
         if change.previous.is_none() {
-            let owner = ancestry.global_root(&vault).ok_or(IndexError::Changes(
+            let owner = ancestry.global_root(vault).ok_or(IndexError::Changes(
                 version,
-                ChangeError::UnknownOwner(vault),
+                ChangeError::UnknownOwner(*vault),
             ))?;
-            let resource = ancestry.resource_of(&vault).ok_or(IndexError::Changes(
+            let resource = ancestry.resource_of(vault).ok_or(IndexError::Changes(
                 version,
-                ChangeError::UnknownResource(vault),
+                ChangeError::UnknownResource(*vault),
             ))?;
             batch.put(
                 Table::EntityVault,
@@ -87,7 +87,7 @@ pub(super) fn index_one(
                 entity_vault_value(
                     version,
                     creation_order
-                        .get(&vault)
+                        .get(vault)
                         .copied()
                         .unwrap_or(CREATION_ORDER_UNKNOWN),
                 ),
@@ -112,6 +112,7 @@ pub(super) fn index_one(
     super::supply::index_supply(batch, version, receipt, entries)?;
     super::uptime::index_uptime(batch, version, receipt, entries)?;
     super::role_badges::index_role_badges(batch, version, receipt, entries)?;
+    super::holders::index_holders(batch, (version, &vaults), ancestry, entries)?;
     let mut touched: IndexSet<NodeId> = index_set_new();
     let changes = |e| IndexError::Changes(version, e);
     let fungible = entity_changes(receipt, ancestry).map_err(changes)?;

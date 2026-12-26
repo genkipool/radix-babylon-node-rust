@@ -281,7 +281,7 @@ fn mint(resource: NodeId, ns: &[u64]) -> LedgerTransactionReceipt {
 
 /// A fungible vault's balance field holding `amount`, as the engine encodes it:
 /// `V1({ payload: V1(amount), lock_status: Unlocked })`.
-fn balance_field(amount: Decimal) -> Vec<u8> {
+pub(crate) fn balance_field(amount: Decimal) -> Vec<u8> {
     let variant = |fields| ScryptoValue::Enum {
         discriminator: 0,
         fields,
@@ -297,7 +297,7 @@ fn balance_field(amount: Decimal) -> Vec<u8> {
     scrypto_encode(&value).unwrap()
 }
 
-fn balance(
+pub(crate) fn balance(
     vault: NodeId,
     change: radixd_ledger_types::SubstateChangeAction,
 ) -> LedgerTransactionReceipt {

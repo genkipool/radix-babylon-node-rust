@@ -74,6 +74,8 @@ pub(crate) const fn how_kept(table: Table) -> Kept {
         | Table::ValidatorEpoch
         | Table::RoleBadge
         | Table::RoleBadgeOrder
+        | Table::Holding
+        | Table::HolderOrder
         | Table::SeedPending => Kept::OnePerThing,
     }
 }

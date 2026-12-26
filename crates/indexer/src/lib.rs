@@ -27,13 +27,13 @@ pub use rounds::{first_round, ledger_round, markers_from, round_at, rounds_known
 
 use radix_common::prelude::*;
 use radixd_index_store::{
-    BADGES_FROM_GENESIS, Batch, CREATION_ORDER_UNKNOWN, Rows, SUPPLY_FROM_GENESIS, Store, Table,
-    UPTIME_FROM, UptimeRow, blueprint_type_key, blueprint_type_value, decode_nf_entry,
-    decode_u64_value, entity_vault_key, entity_vault_value, first_seen_order_key, first_seen_value,
-    history_by_version_key, map_entry_key, marker_key, nf_data_value, nf_entry_value,
-    nf_location_value, nf_order_key, nf_order_value, node_entry_key, parent_value, schema_row_key,
-    tx_fee_value, u64_value, uptime_key, uptime_row_of, vault_balance_value, version_key,
-    versioned_key,
+    BADGES_FROM_GENESIS, Batch, CREATION_ORDER_UNKNOWN, HOLDERS_KNOWN, Rows, SUPPLY_FROM_GENESIS,
+    Store, Table, UPTIME_FROM, UptimeRow, blueprint_type_key, blueprint_type_value,
+    decode_nf_entry, decode_u64_value, entity_vault_key, entity_vault_value, first_seen_order_key,
+    first_seen_value, history_by_version_key, map_entry_key, marker_key, nf_data_value,
+    nf_entry_value, nf_location_value, nf_order_key, nf_order_value, node_entry_key, parent_value,
+    schema_row_key, tx_fee_value, u64_value, uptime_key, uptime_row_of, vault_balance_value,
+    version_key, versioned_key,
 };
 use radixd_ingest::{
     Ancestry, AncestryError, ChangeError, FeeError, blueprint_type_writes, burned_ids,
@@ -44,6 +44,7 @@ use radixd_ingest::{
 use radixd_ingest::{MapWrite, Supply, SupplyError, kv_type_writes, kv_writes};
 use radixd_ledger_types::LedgerTransactionReceipt;
 
+mod holders;
 mod role_badges;
 mod supply;
 mod transaction;
@@ -70,6 +71,8 @@ pub enum IndexError {
     Uptime(u64, NodeId),
     /// The store did not read a row (of any table), or held a malformed one.
     Store(u64, String),
+    /// A holder's vaults of a resource that add up to less than nothing, or to too much.
+    Holding(u64, NodeId),
     /// A substate the receipt wrote does not decode as its partition's (a package's code).
     Substate(u64, String),
 }
@@ -99,6 +102,10 @@ struct StretchState<'a> {
     badges: role_badges::Badges,
     /// Whether the index holds those badges from genesis (else none are written).
     badges_known: bool,
+    /// Who holds what, learned in this stretch.
+    holders: holders::Holders,
+    /// Whether the index holds every holder (else none are written).
+    holders_known: bool,
 }
 
 impl StretchState<'_> {
@@ -217,6 +224,8 @@ pub fn stretch_batch(
         uptime_known: uptime::from_genesis(&mut batch, *first),
         badges: role_badges::Badges::default(),
         badges_known: supply::known(store, &mut batch, *first, BADGES_FROM_GENESIS)?,
+        holders: holders::Holders::default(),
+        holders_known: supply::known(store, &mut batch, *first, HOLDERS_KNOWN)?,
     };
     for (expected, (version, receipt)) in (*first..).zip(receipts) {
         if *version != expected {
