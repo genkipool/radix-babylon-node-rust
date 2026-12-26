@@ -1,5 +1,5 @@
 use super::*;
-use crate::tests::FakeHost;
+use crate::tests::{FAILS, FakeHost, argv};
 use radixd_i18n::Lang;
 
 fn host() -> FakeHost {
@@ -91,6 +91,39 @@ fn the_second_node_is_started_by_type_and_never_enabled() {
         h.ran.borrow().last().unwrap(),
         "systemctl stop radixd-validator"
     );
+}
+
+#[test]
+fn without_a_type_stop_and_restart_act_on_the_node_that_is_running() {
+    let last = |h: &FakeHost, action: &str| {
+        let _ = crate::run(argv(&["b", "systemd", action]), Vec::new(), &es(), h);
+        let ran = h.ran.borrow();
+        let asked = ran.iter().rfind(|r| !r.contains("is-active"));
+        asked.cloned().unwrap()
+    };
+    let is_active = |unit: &str| format!("systemctl is-active --quiet {unit}");
+    let h = pair();
+    let mut commands = h.commands.borrow_mut();
+    commands.insert(is_active("radixd"), FAILS.into());
+    commands.insert(is_active("radixd-full"), FAILS.into());
+    drop(commands);
+    assert_eq!(last(&h, "restart"), "systemctl restart radixd-validator");
+    assert_eq!(last(&h, "stop"), "systemctl stop radixd-validator");
+    // A type given is the one obeyed, whichever runs.
+    let words = argv(&["b", "systemd", "stop", "--type=full"]);
+    let _ = crate::run(words, Vec::new(), &es(), &h);
+    assert_eq!(h.ran.borrow().last().unwrap(), "systemctl stop radixd");
+    // `start` is how the first node is asked for.
+    assert_eq!(last(&h, "start"), "systemctl enable --now radixd");
+
+    // The first one runs, or none does: the first.
+    let h = pair();
+    assert_eq!(last(&h, "restart"), "systemctl restart radixd");
+    for unit in ["radixd", "radixd-full", "radixd-validator"] {
+        let mut commands = h.commands.borrow_mut();
+        commands.insert(is_active(unit), FAILS.into());
+    }
+    assert_eq!(last(&h, "stop"), "systemctl stop radixd");
 }
 
 #[test]

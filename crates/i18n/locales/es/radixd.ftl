@@ -330,8 +330,8 @@ init-shared-indexes = El ledger compartido tiene los índices en { $state }, y e
 init-dist-not-for-user = El usuario del nodo no puede ejecutar { $path }/bin/core ni leer su libcorerust.so: alguna carpeta por encima es privada (por ejemplo, la de otro nodo). Pon la distribución donde ese usuario llegue, o usa --version.
 init-no-dist = No hay distribución del nodo en { $path }: debe contener bin/core.
 init-no-library = Falta la librería nativa del nodo: { $path }. Pon libcorerust.so junto a bin/ en la distribución.
-init-open-folder = El usuario del nodo puede cambiar { $path }, y root escribiría los ficheros del nodo ahí o en una carpeta de dentro, así que podría poner otros en su lugar. No se escribió nada. Cierra la carpeta (chown root { $path } && chmod 0750 { $path }; lo de dentro queda como está) y repite init.
-init-shared-folder = Cualquiera puede escribir en { $path }, así que el usuario del nodo podría poner otros ficheros en lugar de los que root escribiría ahí. No se escribió nada. Elige una carpeta que solo root pueda cambiar, como --dir=/srv/radixd.
+init-open-folder = El usuario del nodo puede cambiar { $path }, y root escribiría los ficheros del nodo ahí o en una carpeta de dentro, así que podría poner otros en su lugar. No se escribió ningún fichero del nodo. Cierra la carpeta (chown root { $path } && chmod 0750 { $path }; lo de dentro queda como está) y repite init.
+init-shared-folder = Cualquiera puede escribir en { $path }, así que el usuario del nodo podría poner otros ficheros en lugar de los que root escribiría ahí. No se escribió ningún fichero del nodo. Elige una carpeta que solo root pueda cambiar, como --dir=/srv/radixd.
 init-planted-link = { $path } es un enlace que no creó root: seguirlo daría al usuario del nodo la carpeta a la que apunta. Mira a dónde va; después bórralo, o hazlo de root (chown -h root: { $path }) si es tuyo, y repite init.
 init-exists = { $path } ya existe: init nunca sustituye una instalación. Para un nodo que lleva babylon-nodecli, usa import.
 init-no-random = No se pudieron leer bytes aleatorios de { $path } para la contraseña del keystore.
@@ -361,7 +361,7 @@ api-health-followed = radixd comprueba ahora la salud del nodo en { $url }, la n
 systemd-start-slow = El servicio arrancó, pero el nodo aún no responde en { $url }. Mira journalctl -u { $unit }.
 systemd-service-down = El servicio { $unit } no está en marcha. No hay nada más que esperar; mira journalctl -u { $unit } -n 50 para ver por qué.
 systemd-node-stopped = El nodo Java se paró mientras arrancaba y radixd lo está reiniciando. No hay nada más que esperar; mira journalctl -u { $unit } -n 100 para ver por qué (disco lleno, una ruta mal o la contraseña del keystore, por ejemplo).
-init-no-processor = No hay librería oficial del nodo para este procesador ({ $arch }): la versión trae una para x86_64 y aarch64 en Linux. No se ha escrito nada; da una distribución compilada para él con --dist.
+init-no-processor = No hay librería oficial del nodo para este procesador ({ $arch }): la versión trae una para x86_64 y aarch64 en Linux. No se escribió ningún fichero del nodo; da una distribución compilada para él con --dist.
 run-reload-refused = No se recargó la configuración: { $reason } El nodo sigue con la que tiene.
 run-reload-applied = Recargado: { $key } ha cambiado y se aplica ya.
 run-reload-pending = Recargado. Estos ajustes han cambiado en el fichero y se aplican tras un reinicio (sudo radix-cli systemd restart): { $keys }. radix-cli status los lista.

@@ -134,6 +134,8 @@ fn a_folder_everybody_uses_is_not_to_be_closed() {
         .borrow_mut()
         .insert("radixd /shared".into(), "/shared".into());
     h.modes.borrow_mut().insert("/shared".into(), 0o777);
+    // Refused before radixd itself is put in place.
+    h.modes.borrow_mut().remove(crate::install::RADIXD_BINARY);
     let out = init(
         &h,
         &["--network=mainnet", "--dir=/shared/n", "--dist=/opt/node"],

@@ -43,6 +43,22 @@ fn target(kind: Option<&str>, host: &dyn Host) -> Result<(String, String, bool),
     Err(no_type())
 }
 
+/// The command as the operator types it. Without `--type`, `stop` and `restart` act on the node
+/// that is running: systemd would answer a `restart` of the stopped one by starting it, which
+/// stops the other. Commands that already know their node call `systemd_action`.
+pub(crate) fn systemd_asked(
+    name: &str,
+    action: &str,
+    kind: Option<&str>,
+    vars: Vec<(std::ffi::OsString, std::ffi::OsString)>,
+    catalog: &Catalog,
+    host: &dyn Host,
+) -> Outcome {
+    let running = || Service::First.other_running(host)?.kind();
+    let kind = kind.or_else(|| if action == "start" { None } else { running() });
+    systemd_action(name, action, kind, vars, catalog, host)
+}
+
 pub(crate) fn systemd_action(
     name: &str,
     action: &str,

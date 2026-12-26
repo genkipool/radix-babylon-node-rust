@@ -182,12 +182,12 @@ fn command(
         ["init", rest @ ..] => init_cmd::init(name, rest, catalog, host),
         ["node", rest @ ..] => node_cmd::node_command(name, rest, vars, catalog, host),
         ["systemd", action @ ("start" | "stop" | "restart")] => {
-            service_cmd::systemd_action(name, action, None, vars, catalog, host)
+            service_cmd::systemd_asked(name, action, None, vars, catalog, host)
         }
         ["systemd", action @ ("start" | "stop" | "restart"), kind] => {
             match kind.strip_prefix("--type=") {
                 Some(kind) => {
-                    service_cmd::systemd_action(name, action, Some(kind), vars, catalog, host)
+                    service_cmd::systemd_asked(name, action, Some(kind), vars, catalog, host)
                 }
                 None => Outcome::err(
                     exit::USAGE,

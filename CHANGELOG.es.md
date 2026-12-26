@@ -29,3 +29,5 @@ versión, así que las entradas van por fases.
   ([qué cuesta](docs/phases/F3.es.md#5-diferencias-con-el-gateway)).
 - Con un nodo oficial, que no puede alimentar el índice, `radixd` ya no pasa horas llenando uno que
   nunca seguiría el ledger: lo dice y lo deja vacío. Un índice ya lleno también lo dice.
+- Con dos nodos en la máquina, `systemd stop` y `systemd restart` sin `--type` actúan sobre el que está
+  funcionando. Antes iban siempre al primero: un `restart` lo arrancaba y paraba el otro.

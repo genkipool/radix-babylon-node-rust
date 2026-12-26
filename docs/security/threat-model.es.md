@@ -112,7 +112,7 @@ la CLI local hasta que exista aprobación con billetera (prevista para F5).
   (`safe_folder.rs`). Root lo mira por sí mismo y no pregunta a ningún proceso de ese usuario, que
   podría contestar cualquier cosa; lo que no se puede mirar cuenta como abierto. Si hay alguno
   abierto, una *release* va a una carpeta de root junto a la de estado de radixd, un snapshot lo
-  descarga y desempaqueta el propio usuario del nodo, e `init` no escribe nada hasta que se cierre
+  descarga y desempaqueta el propio usuario del nodo, e `init` no escribe ningún fichero del nodo hasta que se cierre
   la carpeta que indica. `init` rechaza además una carpeta con un enlace que no creó root. Si
   systemd no dice con qué usuario corre un servicio, la orden se detiene: no lo toma por root.
 - babylon-nodecli deja toda su carpeta de /etc al usuario del nodo. `doctor` avisa de cada una de esas

@@ -106,7 +106,7 @@ CLI until wallet approval exists (planned for F5).
   itself and asks no process of that user, which could answer anything; what cannot be looked at
   counts as open. If one is open, a release goes to a folder of root's beside radixd's state
   folder, a snapshot is downloaded and unpacked by the node's user itself, and `init` writes
-  nothing until the folder it names is closed. `init` also refuses a folder that holds a link
+  none of the node's files until the folder it names is closed. `init` also refuses a folder that holds a link
   root did not make. When systemd does not say which user a service runs as, the command stops:
   it does not take it for root.
 - babylon-nodecli gives its whole folder in /etc to the node's user. `doctor` warns about each of

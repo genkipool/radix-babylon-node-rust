@@ -60,14 +60,14 @@ fn a_seed_in_its_own_process_is_followed_from_where_it_ended() {
     assert_eq!(status, 200, "{body}");
 }
 
-/// `radixd run` starts the index before the node: on a new node the database comes later.
+/// `radixd run` starts the index before a new node makes its database: it waits, and says so once.
 #[test]
 fn an_index_that_starts_before_the_nodes_database_is_filled_once_there_is_one() {
     let root = tempfile::tempdir().unwrap();
     let index = start(&seeding(root.path(), stub_seeder("late"))).unwrap();
+    let mut events = events_until(&index, |e| !e.is_empty());
     std::thread::sleep(Duration::from_millis(700));
-    // Looked at several times by now, and said once.
-    let events = index.take_events();
+    events.extend(index.take_events());
     assert!(
         matches!(events.as_slice(), [Event::Waiting { .. }]),
         "{events:?}"

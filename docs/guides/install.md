@@ -85,7 +85,8 @@ sudo radix-cli init --network=stokenet --dist=DIR --type=validator
 sudo radix-cli systemd start --type=validator
 ```
 
-After a reboot the first node comes back.
+Without `--type`, `systemd stop` and `systemd restart` act on the one that is running, and
+`systemd start` on the first. After a reboot the first node comes back.
 
 ## What to do next
 

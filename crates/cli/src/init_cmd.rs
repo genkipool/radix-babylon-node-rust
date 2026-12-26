@@ -182,7 +182,6 @@ fn steps(
     if fetched.is_none() {
         check_dist(&spec.dist, host)?;
     }
-    let mut written = place_program(host)?;
     // A user made here runs this node alone, so its unit may clear the user's IPC on stop.
     let created_user = host.command("id", &["-u", user]).is_none();
     if created_user {
@@ -215,6 +214,8 @@ fn steps(
             spec.dist.clone(),
         ));
     }
+    // Only now: a folder or a distribution refused above leaves no program behind.
+    let mut written = place_program(host)?;
     run_step(host, "install", &["-d", "-m", "0755", "/etc/radixd"])?;
     let config = spec.file("node.config");
     let env = spec.file("environment");

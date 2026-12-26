@@ -315,11 +315,11 @@ fn init_puts_the_program_where_the_unit_runs_it_unless_one_is_there() {
     assert_eq!(placed(&h), Vec::<String>::new());
     assert!(!out.stdout.contains("/usr/local/bin/"));
 
-    // Where this program is cannot be told: said, and nothing is made.
+    // Where this program is cannot be told: said, and no file of the node is written.
     let h = host();
     h.modes.borrow_mut().remove("/usr/local/bin/radixd");
     let out = init_with(&h, &words);
     assert_eq!(out.code, exit::CRITICAL);
     assert!(out.stderr.contains("readlink /proc/self/exe"), "{out:?}");
-    assert!(h.ran.borrow().is_empty());
+    assert!(!h.ran.borrow().iter().any(|r| r.contains("/etc/radixd")));
 }

@@ -29,3 +29,5 @@ the entries go by phase.
   ([what it costs](docs/phases/F3.md#5-differences-from-the-gateway)).
 - With an official node, which cannot feed the index, `radixd` no longer spends hours filling one that
   would never follow the ledger: it says so and leaves it empty. An index already filled says it too.
+- With two nodes on the machine, `systemd stop` and `systemd restart` without `--type` act on the one
+  that is running. Before, they always went to the first: a `restart` started it and stopped the other.
