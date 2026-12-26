@@ -5,6 +5,8 @@
 //! asked for its version nearest to the candidate, and the farthest answer is the next one. What
 //! a page costs follows the shortest list, not the longest.
 
+use std::cell::Cell;
+
 use radix_common::types::NodeId;
 use radixd_index_store::{Marker, Rows, Seeker, StoreError, Table, VaultEvent};
 use radixd_manifest::ManifestClass;
@@ -219,13 +221,10 @@ pub(crate) fn find_page(
         .map(|group| group.iter().map(list).collect())
         .collect();
     let mut none: Vec<List<'_>> = search.none.iter().map(list).collect();
-    let mut left = most;
-    let mut read = |list: &mut List<'_>, at: u64| {
-        left = left.saturating_sub(1);
-        Ok::<_, StoreError>((
-            list.rows.marked(list.marker, at, span.ascending)?,
-            left == 0,
-        ))
+    let left = Cell::new(most);
+    let read = |list: &mut List<'_>, at: u64| {
+        left.set(left.get().saturating_sub(1));
+        list.rows.marked(list.marker, at, span.ascending)
     };
     let within = |version: &u64| (span.from..=span.to).contains(version);
     let step = |version: u64| {
@@ -240,9 +239,8 @@ pub(crate) fn find_page(
 
     let mut found = Found::default();
     let mut at = Some(if span.ascending { span.from } else { span.to });
-    let mut spent = false;
     'versions: while let Some(candidate) = at.filter(within) {
-        if spent {
+        if left.get() == 0 {
             found.next = Some(candidate);
             break;
         }
@@ -250,9 +248,7 @@ pub(crate) fn find_page(
         for group in &mut groups {
             let mut of_group = None;
             for list in group {
-                let (version, last) = read(list, reached)?;
-                spent |= last;
-                if let Some(version) = version {
+                if let Some(version) = read(list, reached)? {
                     of_group = Some(of_group.map_or(version, |v| nearest(v, version)));
                 }
             }
@@ -267,9 +263,7 @@ pub(crate) fn find_page(
         }
         at = step(candidate);
         for list in &mut none {
-            let (version, last) = read(list, candidate)?;
-            spent |= last;
-            if version == Some(candidate) {
+            if read(list, candidate)? == Some(candidate) {
                 continue 'versions;
             }
         }

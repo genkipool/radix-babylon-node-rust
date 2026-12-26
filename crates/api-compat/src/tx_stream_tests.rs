@@ -129,6 +129,29 @@ fn a_search_that_reads_too_much_stops_and_says_where_to_go_on() {
     assert!(pages > 2, "{pages}");
 }
 
+#[test]
+fn a_search_that_only_leaves_out_stops_too() {
+    let marked = (1..=TOP)
+        .map(|v| (v, BTreeSet::from([Marker::User])))
+        .collect();
+    let (_dir, store) = store_of(&marked);
+    let search = Search {
+        all: Vec::new(),
+        none: vec![Marker::User],
+    };
+    let span = Span {
+        from: 1,
+        to: TOP,
+        ascending: true,
+        limit: 5,
+    };
+    let stopped = Found {
+        versions: Vec::new(),
+        next: Some(11),
+    };
+    assert_eq!(find_page(&store, &search, span, 10).unwrap(), stopped);
+}
+
 fn search_of(request: serde_json::Value) -> Option<Search> {
     let known = |address: &str| {
         let byte = address.parse::<u8>().ok();
