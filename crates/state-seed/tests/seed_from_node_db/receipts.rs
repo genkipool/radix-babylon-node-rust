@@ -110,14 +110,7 @@ fn a_pruned_creating_receipt_leaves_the_place_unknown_and_counted() {
     );
     // The two ids that entered together cannot be ordered: they get places after any known
     // one, in id order, and are counted.
-    assert_eq!(
-        (
-            report.nf_ids,
-            report.nf_id_ties_ordered,
-            report.nf_id_ties_unknown
-        ),
-        (2, 0, 2)
-    );
+    assert_eq!((report.nf_ids, report.totals.vault_ids), (2, 0));
     // Nor can what put them in the vault be checked.
     assert_eq!(report.location_versions_unverifiable, 2);
     assert_eq!(

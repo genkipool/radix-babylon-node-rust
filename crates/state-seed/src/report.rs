@@ -128,13 +128,9 @@ pub struct SeedReport {
     pub creation_order_time: Duration,
     /// The round the seeded index stands in.
     pub round: Option<RoundInfo>,
-    /// Ids held in non-fungible vaults; of them, those that entered their vault in the same
-    /// transaction as another (their order read from that receipt), and those whose receipt is
-    /// pruned (their order among themselves unknown). An id's first-seen version is its leaf's:
-    /// an id that left the vault and came back counts from its return.
+    /// Ids held in non-fungible vaults. When each first entered its vault, and in what order, is
+    /// read from the receipts: `totals.vault_ids` tells of how many.
     pub nf_ids: u64,
-    pub nf_id_ties_ordered: u64,
-    pub nf_id_ties_unknown: u64,
     /// Burned ids (their tombstones in the resources' data), each with its burn version read
     /// from its leaf; and held ids whose vault's resource was not read before them (no
     /// location written; 0 expected, as a node's `TypeInfo` sorts before its ids).

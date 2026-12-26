@@ -34,14 +34,7 @@ fn a_seed_reads_a_fixed_view_and_the_pipeline_resumes_at_the_epoch_start() {
         (3, 0)
     );
     // Both ids entered at version 2, #1 before #6: newest first is #6, then #1.
-    assert_eq!(
-        (
-            report.nf_ids,
-            report.nf_id_ties_ordered,
-            report.nf_id_ties_unknown
-        ),
-        (2, 2, 0)
-    );
+    assert_eq!((report.nf_ids, report.totals.vault_ids), (2, 2));
     let held: Vec<(Vec<u8>, Vec<u8>)> = store
         .scan_prefix_rev(Table::NfOrder, w.nf_vault.as_bytes(), None, 10)
         .unwrap();

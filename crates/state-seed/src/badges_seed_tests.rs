@@ -27,10 +27,8 @@ fn an_older_sighting_replaces_the_one_already_written() {
             implicit: true,
         };
         let mut badges = Badges {
-            store: &store,
             reads,
-            held: HashMap::new(),
-            limit,
+            seen: Oldest::holding(&store, limit),
         };
         for row in [
             asked(1, 1, 9),
@@ -43,7 +41,6 @@ fn an_older_sighting_replaces_the_one_already_written() {
                 no_raw: false,
             };
             badges.add(known).unwrap();
-            assert!(badges.held.len() < limit);
         }
         assert_eq!(badges.finish(true).unwrap(), (3, 0));
         let order = |badge: u8, version, entity: u8, count| {

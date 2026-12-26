@@ -1,26 +1,24 @@
-use std::collections::BTreeMap;
 use std::time::Instant;
 
 use radix_common::prelude::{NodeId, ScopedTypeId, scrypto_encode};
 use radixd_index_store::{
     PLACE_UNKNOWN, Store, Table, blueprint_type_key, blueprint_type_value, first_seen_value,
-    map_entry_key, nf_data_value, nf_entry_value, nf_location_value, nf_order_key, nf_order_value,
-    node_entry_key, substate_key, u64_value,
+    map_entry_key, nf_data_value, nf_entry_value, nf_location_value, node_entry_key, substate_key,
+    u64_value,
 };
-use radixd_ingest::vault_id_changes;
 
 use crate::chunked::Chunked;
 use crate::history::{fill_creation_order, write_history_base, write_mint_order};
 use crate::node_db::NodeDb;
 use crate::report::verify_step;
 use crate::rules::{
-    DataEntry, ID_INDEX_PARTITION, NF_DATA_PARTITION, SeedError, VaultFact, creation_leaf,
-    details_substate, global_entity, node_key,
+    DataEntry, ID_INDEX_PARTITION, NF_DATA_PARTITION, VaultFact, creation_leaf, details_substate,
+    global_entity, node_key,
 };
 use crate::verify_versions::{Balances, Locations};
 use crate::{
     SeedFailure, SeedLimits, SeedReport, UNKNOWN_ID_PLACE, VaultIds, blueprints_seed, codes_seed,
-    decoded_receipt, lockers_seed, scan_threads, seed_holders, seed_markers, subintents_seed,
+    lockers_seed, scan_threads, seed_holders, seed_markers, subintents_seed,
 };
 
 use crate::kv_seed::Entries;
@@ -228,8 +226,6 @@ pub(super) fn data_rows(
     Ok(())
 }
 
-/// Writes one vault's ids, each first seen at its leaf's version; ids sharing a version are
-/// ordered as that receipt lists them entering the vault.
 /// Adds an id to the vault being gathered; when it is another vault's, starts that vault and
 /// gives back the finished one.
 pub(super) fn gather_id(
@@ -250,86 +246,32 @@ pub(super) fn gather_id(
     }
 }
 
+/// Writes one vault's ids and where they are, each at its leaf's version: the last time it
+/// entered, until the receipts tell the first (see `vault_ids_seed`).
 pub(super) fn write_vault_ids(
-    node: &NodeDb,
-    tip: u64,
-    (vault, resource, held): VaultIds,
+    (node, tip): (&NodeDb, u64),
+    (vault, resource, mut held): VaultIds,
     out: &mut Chunked<'_>,
     report: &mut SeedReport,
 ) -> Result<(), SeedFailure> {
     let key = node_key(&vault);
-    let mut by_version: BTreeMap<u64, Vec<Vec<u8>>> = BTreeMap::new();
-    for (id, sort) in held {
+    held.sort_unstable();
+    for (place, (id, sort)) in (UNKNOWN_ID_PLACE..).zip(held) {
         let version = node.upsert_version(tip, (key.clone(), ID_INDEX_PARTITION, sort))?;
-        by_version.entry(version).or_default().push(id);
-    }
-    for (version, mut group) in by_version {
-        let placed: Vec<(Vec<u8>, u32)> = if group.len() == 1 {
-            group.into_iter().map(|id| (id, 0)).collect()
-        } else {
-            match id_order(node, version, &vault)? {
-                Some(order) if group.iter().all(|id| order.contains_key(id)) => {
-                    report.nf_id_ties_ordered += group.len() as u64;
-                    group
-                        .into_iter()
-                        .map(|id| {
-                            let place = order.get(&id).copied().unwrap_or(UNKNOWN_ID_PLACE);
-                            (id, place)
-                        })
-                        .collect()
-                }
-                _ => {
-                    report.nf_id_ties_unknown += group.len() as u64;
-                    group.sort();
-                    (UNKNOWN_ID_PLACE..)
-                        .zip(group)
-                        .map(|(p, id)| (id, p))
-                        .collect()
-                }
-            }
-        };
-        for (id, place) in placed {
-            report.nf_ids += 1;
-            out.push((
-                Table::NfEntry,
-                node_entry_key(vault.as_bytes(), &id),
-                nf_entry_value(version, place, true),
-            ))?;
-            out.push((
-                Table::NfOrder,
-                nf_order_key(vault.as_bytes(), version, place),
-                nf_order_value(true, &id),
-            ))?;
-            match resource {
-                Some(resource) => out.push((
-                    Table::NfLocation,
-                    node_entry_key(resource.as_bytes(), &id),
-                    nf_location_value(version, Some(vault.as_bytes())),
-                ))?,
-                None => report.nf_ids_without_resource += 1,
-            }
+        report.nf_ids += 1;
+        out.push((
+            Table::NfEntry,
+            node_entry_key(vault.as_bytes(), &id),
+            nf_entry_value(version, place, true),
+        ))?;
+        match resource {
+            Some(resource) => out.push((
+                Table::NfLocation,
+                node_entry_key(resource.as_bytes(), &id),
+                nf_location_value(version, Some(vault.as_bytes())),
+            ))?,
+            None => report.nf_ids_without_resource += 1,
         }
     }
     Ok(())
-}
-
-/// The ids entering `vault` at `version`, each with its place in the receipt's order; `None`
-/// when the receipt is pruned.
-fn id_order(
-    node: &NodeDb,
-    version: u64,
-    vault: &NodeId,
-) -> Result<Option<std::collections::HashMap<Vec<u8>, u32>>, SeedFailure> {
-    let Some(receipt) = decoded_receipt(node, version)? else {
-        return Ok(None);
-    };
-    let changes = vault_id_changes(&receipt)
-        .map_err(|e| SeedFailure::Rule(SeedError::Receipt(format!("{version}: {e:?}"))))?;
-    Ok(Some(
-        (0u32..)
-            .zip(changes.into_iter().filter(|c| c.deposited))
-            .filter(|(_, c)| c.vault == *vault)
-            .map(|(place, c)| (c.key, place))
-            .collect(),
-    ))
 }

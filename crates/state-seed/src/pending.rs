@@ -96,6 +96,8 @@ pub(crate) enum PendingTag {
     MintData = 3,
     /// Vault balances not yet indexed (the versions step).
     Balance = 4,
+    /// Ids' first entries into vaults (the totals step, which writes its rows itself).
+    VaultId = 5,
     /// Key-value store entries being dated.
     DatingKv = 10,
     /// Metadata entries being dated.

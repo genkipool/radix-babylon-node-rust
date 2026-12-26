@@ -11,7 +11,8 @@
 //!
 //! The same pass writes the epochs each validator was active in (see [`Uptimes`]), which a
 //! pruned node gives from the oldest epoch it keeps; and who first asked for each badge and what
-//! each implicit one stands for (see [`Badges`]), which it does not give either.
+//! each implicit one stands for (see [`Badges`]), which it does not give either; and when each id
+//! first entered each vault (see [`VaultEntries`]), as far as the receipts tell.
 
 use std::collections::HashMap;
 
@@ -23,8 +24,9 @@ use radixd_ledger_types::LedgerTransactionReceipt;
 use crate::badges_seed::{BadgeReader, BadgeReads, Badges, Known};
 use crate::chunked::Chunked;
 use crate::node_db::{NodeDb, Receipts};
-use crate::rules::SeedError;
+use crate::rules::{SeedError, SeedRow};
 use crate::uptime_seed::Uptimes;
+use crate::vault_ids_seed::{VaultEntries, id_entries};
 use crate::{SeedFailure, decode_stored};
 
 /// What the pass over every receipt did.
@@ -42,6 +44,10 @@ pub struct TotalsSeed {
     pub role_badges: u64,
     /// Implicit badges told what they stand for (none unless every raw transaction was there too).
     pub implicit_badges: u64,
+    /// Ids vaults hold whose first entry a receipt told (the others keep their leaf's version).
+    pub vault_ids: u64,
+    /// Ids that entered a vault and left it, with their first entry.
+    pub left_vault_ids: u64,
 }
 
 /// What one receipt mints and burns, the emissions it tells and the badges it makes known.
@@ -49,6 +55,7 @@ pub(crate) struct Moved {
     supply: Vec<(NodeId, Supply)>,
     emissions: Vec<Emission>,
     badges: Known,
+    vault_ids: Vec<SeedRow>,
 }
 
 /// One thread's reader of what each receipt adds to the totals.
@@ -64,11 +71,16 @@ impl Reader<'_> {
         let supply = supply_changes(receipt).map_err(|e| SeedError::Supply(version, e))?;
         let emissions = validator_emissions(receipt).map_err(|v| SeedError::Uptime(version, v))?;
         let badges = self.0.read(receipt, version)?;
-        let some = !supply.is_empty() || !emissions.is_empty() || !badges.is_nothing();
+        let vault_ids = id_entries(receipt, version)?;
+        let some = !supply.is_empty()
+            || !emissions.is_empty()
+            || !badges.is_nothing()
+            || !vault_ids.is_empty();
         Ok(some.then(|| Moved {
             supply: supply.into_iter().collect(),
             emissions,
             badges,
+            vault_ids,
         }))
     }
 }
@@ -80,6 +92,7 @@ pub(crate) struct Totals<'s> {
     supply: HashMap<NodeId, (Supply, u64)>,
     uptimes: Uptimes<'s>,
     badges: Badges<'s>,
+    vault_ids: VaultEntries<'s>,
 }
 
 /// What a pass has to read for the totals.
@@ -103,6 +116,7 @@ impl<'s> Totals<'s> {
             supply: HashMap::new(),
             uptimes: Uptimes::start(store)?,
             badges: Badges::start(node, store)?,
+            vault_ids: VaultEntries::start(store)?,
         })
     }
 
@@ -113,6 +127,7 @@ impl<'s> Totals<'s> {
     pub(crate) fn add(&mut self, version: u64, moved: Moved) -> Result<(), SeedFailure> {
         self.uptimes.add(&moved.emissions)?;
         self.badges.add(moved.badges)?;
+        self.vault_ids.add(moved.vault_ids)?;
         for (resource, change) in moved.supply {
             let (supply, _) = self
                 .supply
@@ -131,10 +146,13 @@ impl<'s> Totals<'s> {
         let from_genesis = receipts_read == tip;
         let uptime_rows = self.uptimes.finish(from_genesis)?;
         let (role_badges, implicit_badges) = self.badges.finish(from_genesis)?;
+        let ids = self.vault_ids.finish()?;
         if !from_genesis {
             return Ok(TotalsSeed {
                 receipts_read,
                 uptime_rows,
+                vault_ids: ids.held,
+                left_vault_ids: ids.left,
                 ..TotalsSeed::default()
             });
         }
@@ -163,14 +181,16 @@ impl<'s> Totals<'s> {
             uptime_rows,
             role_badges,
             implicit_badges,
+            vault_ids: ids.held,
+            left_vault_ids: ids.left,
         })
     }
 }
 
 /// The totals alone, for a `store` whose other rows are in: reads every receipt from `tip` down to
 /// version 1, decoding them in `threads` threads, and writes each resource's totals and the
-/// [`SUPPLY_FROM_GENESIS`] mark, which are left out when a receipt is missing (a pruned node), and
-/// the validators' epochs. The badges and their marks need every receipt too. Rows and marks a seed
+/// [`SUPPLY_FROM_GENESIS`] mark, which are left out when a receipt is missing (a pruned node), the
+/// validators' epochs, and when each id first entered each vault. The badges and their marks need every receipt too. Rows and marks a seed
 /// cut short left are removed first.
 ///
 /// # Errors

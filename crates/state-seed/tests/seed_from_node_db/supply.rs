@@ -94,6 +94,9 @@ fn genesis_totals_seeded_from_receipts_is_what_the_follower_writes() {
                 // Compared with the follower's in `badges`; without raw transactions, no more.
                 role_badges: done.role_badges,
                 implicit_badges: 0,
+                // Nothing told what the vaults hold: every id is one that left.
+                vault_ids: 0,
+                left_vault_ids: done.left_vault_ids,
             }
         );
         assert_eq!(rows(&store), last, "{threads} threads");
@@ -142,6 +145,8 @@ fn a_missing_receipt_leaves_no_totals_and_clears_a_cut_short_seed() {
             uptime_rows: 0,
             role_badges: 0,
             implicit_badges: 0,
+            vault_ids: 0,
+            left_vault_ids: done.left_vault_ids,
         }
     );
     assert!(rows(&store).is_empty());

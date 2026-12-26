@@ -7,8 +7,6 @@
 //! The pass reads newest first, so an older sighting takes the place of a newer one, in memory
 //! or on disk; how many had asked for a badge by each is counted at the end, in order.
 
-use std::collections::HashMap;
-
 use radixd_index_store::{
     BADGES_FROM_GENESIS, IMPLICIT_FROM_GENESIS, Store, Table, decode_first_seen,
     decode_role_badge_order_key, first_seen_order_key, first_seen_value, u64_value,
@@ -21,11 +19,8 @@ use radixd_ledger_types::{
 use crate::SeedFailure;
 use crate::chunked::{Chunked, pieces};
 use crate::node_db::{NodeDb, RawBack, Receipts};
+use crate::oldest::Oldest;
 use crate::rules::{SeedError, SeedRow};
-
-/// Sightings held before they go to disk: the few signers of most transactions are written once
-/// for all the ones they sent among these. Some 200 bytes each.
-const HELD: usize = 200_000;
 
 /// Bytes of an entity's address.
 const ENTITY: usize = 30;
@@ -105,11 +100,8 @@ impl BadgeReader<'_> {
 
 /// The oldest sightings so far.
 pub(crate) struct Badges<'s> {
-    store: &'s Store,
     pub(crate) reads: BadgeReads,
-    /// Those not written yet, each older than the one on disk.
-    held: HashMap<(Table, Vec<u8>), Vec<u8>>,
-    limit: usize,
+    seen: Oldest<'s>,
 }
 
 impl<'s> Badges<'s> {
@@ -132,38 +124,22 @@ impl<'s> Badges<'s> {
             implicit: roles && node.raw_transaction(1)?.is_some(),
         };
         Ok(Self {
-            store,
             reads,
-            held: HashMap::new(),
-            limit: HELD,
+            seen: Oldest::new(store),
         })
     }
 
     /// One transaction's sightings, older than every one added before.
     pub(crate) fn add(&mut self, known: Known) -> Result<(), SeedFailure> {
         self.reads.implicit &= !known.no_raw;
-        for (table, key, value) in known.rows {
-            self.held.insert((table, key), value);
-        }
-        if self.held.len() >= self.limit {
-            self.write()?;
-        }
-        Ok(())
-    }
-
-    fn write(&mut self) -> Result<(), SeedFailure> {
-        let mut out = Chunked::new(self.store);
-        for ((table, key), value) in self.held.drain() {
-            out.push((table, key, value))?;
-        }
-        Ok(out.flush()?)
+        self.seen.add(known.rows)
     }
 
     /// Writes the rest and the marks of what was read whole, `from_genesis`, and removes the rows
     /// of what was not. How many of each there are: asked for, and implicit.
     pub(crate) fn finish(mut self, from_genesis: bool) -> Result<(u64, u64), SeedFailure> {
-        self.write()?;
-        let store = self.store;
+        self.seen.write()?;
+        let store = self.seen.store;
         let (mut asked, mut implicit) = (0, 0);
         if from_genesis && self.reads.roles {
             asked = write_order(store)?;

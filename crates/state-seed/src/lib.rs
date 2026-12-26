@@ -20,6 +20,7 @@ mod kv_seed;
 mod lockers_seed;
 mod markers_seed;
 mod mints;
+mod oldest;
 mod pending;
 mod receipt_pass;
 mod report;
@@ -29,6 +30,7 @@ mod subintents_seed;
 mod tip;
 mod totals_seed;
 mod uptime_seed;
+mod vault_ids_seed;
 mod verify_versions;
 
 pub use holders_seed::seed_holders;
@@ -52,8 +54,8 @@ use crate::rows::{
 use crate::rules::{SeedError, VaultFact, ancestry_rows, balance_leaf, creation_leaf, vault_fact};
 use crate::tip::{find_epoch_start, last_round};
 
-/// Places given to ids that entered a vault in the same transaction when that receipt is
-/// pruned: after any known place, in id order (their order among themselves is unknown).
+/// Places given to a vault's ids until a receipt tells theirs: after any known place, in id order
+/// (their order among themselves is unknown).
 const UNKNOWN_ID_PLACE: u32 = 0x8000_0000;
 
 /// A non-fungible vault, its resource (read from its `TypeInfo`, which a node's substates give
@@ -147,7 +149,7 @@ pub fn seed_with_limits(
             None => return Ok(()),
             Some(VaultFact::Id { vault, id, sort }) => {
                 if let Some(done) = gather_id(&mut ids, last_resource, vault, (id, sort)) {
-                    write_vault_ids(node, tip, done, &mut out, &mut report)?;
+                    write_vault_ids((node, tip), done, &mut out, &mut report)?;
                 }
                 return Ok(());
             }
@@ -192,7 +194,7 @@ pub fn seed_with_limits(
         Ok(())
     })?;
     if let Some(last) = ids.take() {
-        write_vault_ids(node, tip, last, &mut out, &mut report)?;
+        write_vault_ids((node, tip), last, &mut out, &mut report)?;
     }
     counting.finish(tip, &mut out, &mut report)?;
     schemas.finish(node, &mut out, &mut report)?;
