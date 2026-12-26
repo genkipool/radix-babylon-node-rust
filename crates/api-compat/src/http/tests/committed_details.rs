@@ -113,7 +113,8 @@ async fn transactions_are_told_as_by_the_gateway() {
     }
 }
 
-/// Each opt-in brings its member and no other; only the output comes without being asked for.
+/// Each opt-in brings its member and no other; only the output comes without being asked for,
+/// and only when there are no `opt_ins` at all: so does the mainnet Gateway.
 #[tokio::test]
 async fn only_what_is_asked_for_is_told_and_asked_of_the_node() {
     let recorded = recorded();
@@ -138,7 +139,7 @@ async fn only_what_is_asked_for_is_told_and_asked_of_the_node() {
             (answer["transaction"].take(), request)
         }
     };
-    let least = json!({"receipt_output": false});
+    let least = json!({});
     let (bare, request) = asked_for(least.clone()).await;
     for name in ["manifest", "balance_changes"] {
         assert_eq!(request["transaction_format_options"][name], false);
@@ -146,6 +147,8 @@ async fn only_what_is_asked_for_is_told_and_asked_of_the_node() {
     assert_eq!(request["substate_format_options"]["typed"], false);
     assert_eq!(bare["receipt"], json!({"status": "CommittedSuccess"}));
     assert!(bare["subintent_details"][0]["manifest_instructions"].is_null());
+    let (refused, _) = asked_for(json!({"receipt_output": false})).await;
+    assert_eq!(refused, bare);
     let (absent, _) = asked_for(Value::Null).await;
     assert_eq!(absent["receipt"]["output"], full["receipt"]["output"]);
     assert_eq!(absent["receipt"].as_object().unwrap().len(), 2);

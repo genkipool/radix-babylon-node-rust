@@ -40,10 +40,10 @@ pub(crate) struct OptIns {
 }
 
 impl OptIns {
-    /// The request's `opt_ins`: every one is off unless asked for, but the receipt's output.
+    /// The request's `opt_ins`: every one is off unless asked for. Without any, the receipt's
+    /// output is on.
     pub(crate) fn of(request: &Value) -> Self {
-        let given = |name: &str| request["opt_ins"].get(name).and_then(Value::as_bool);
-        let on = |name: &str| given(name) == Some(true);
+        let on = |name: &str| request["opt_ins"][name] == true;
         Self {
             raw_hex: on("raw_hex"),
             state_changes: on("receipt_state_changes"),
@@ -53,7 +53,7 @@ impl OptIns {
             costing_parameters: on("receipt_costing_parameters"),
             events: on("receipt_events"),
             detailed_events: on("detailed_events"),
-            output: given("receipt_output") != Some(false),
+            output: request["opt_ins"].is_null() || on("receipt_output"),
             affected_global_entities: on("affected_global_entities"),
             manifest_instructions: on("manifest_instructions"),
             balance_changes: on("balance_changes"),
