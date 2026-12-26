@@ -311,6 +311,10 @@ pub fn router(state: Arc<ApiState>) -> Router {
             post(extensions::role_requirement_lookup),
         )
         .route(
+            "/extensions/implicit-requirements/lookup",
+            post(extensions::implicit_requirements),
+        )
+        .route(
             "/extensions/resource-holders/page",
             post(extensions::resource_holders),
         )

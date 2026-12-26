@@ -45,6 +45,30 @@ request!(
     }
 );
 
+/// The Gateway's `NonFungibleGlobalId`: both must be there, null or not.
+const GLOBAL_ID: Class = Class {
+    name: "NonFungibleGlobalId",
+    creator: false,
+    fields: &[
+        required("resource_address", STR),
+        required("non_fungible_id", STR),
+    ],
+};
+
+request!(
+    /// `/extensions/implicit-requirements/lookup` (`ImplicitRequirementsLookupRequestValidator`).
+    ImplicitRequirementsLookupRequest,
+    &[required("requirements", Ty::List(&Ty::Obj(&GLOBAL_ID)))],
+    |r, cx, f| {
+        f.list(
+            r,
+            ("requirements", "Requirements", "Requirements"),
+            MAX_PAGE_SIZE,
+            |f, path, item| f.implicit_requirement(path, item, cx),
+        );
+    }
+);
+
 request!(
     /// `/extensions/resource-holders/page` (`ResourceHoldersRequestValidator`).
     ResourceHoldersRequest,

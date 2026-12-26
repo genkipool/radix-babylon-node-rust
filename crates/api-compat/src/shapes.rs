@@ -175,7 +175,7 @@ mod transactions;
 mod validators;
 pub(crate) use extensions::{
     EntitiesByRoleRequirementLookupRequest, EntitiesByRoleRequirementPageRequest,
-    ResourceHoldersRequest,
+    ImplicitRequirementsLookupRequest, ResourceHoldersRequest,
 };
 pub(crate) use non_fungibles::{
     StateEntityNonFungibleIdsPageRequest, StateEntityNonFungibleResourceVaultsPageRequest,

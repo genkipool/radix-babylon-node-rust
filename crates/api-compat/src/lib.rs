@@ -19,6 +19,7 @@ pub mod guard;
 pub(crate) mod holders;
 pub mod host;
 pub mod http;
+pub(crate) mod implicit;
 pub(crate) mod kv;
 pub mod ledger;
 pub(crate) mod location;

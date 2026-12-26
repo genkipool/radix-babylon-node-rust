@@ -26,6 +26,7 @@ mod committed_details;
 mod deposit_check;
 mod details;
 mod ids;
+mod implicit_requirements;
 mod kv;
 mod left_ids;
 mod locations;

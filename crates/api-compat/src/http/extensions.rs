@@ -1,5 +1,5 @@
 //! The `/extensions` routes' handlers: requests checked as the Gateway's validators check them,
-//! then read with [`crate::role_badges`] and [`crate::holders`].
+//! then read with [`crate::role_badges`], [`crate::holders`] and [`crate::implicit`].
 
 use std::sync::Arc;
 
@@ -7,7 +7,7 @@ use axum::body::Bytes;
 use axum::extract::State;
 use axum::response::Response;
 use radix_common::types::NodeId;
-use radixd_index_store::{BADGES_FROM_GENESIS, HOLDERS_KNOWN, Rows, Table};
+use radixd_index_store::{BADGES_FROM_GENESIS, HOLDERS_KNOWN, IMPLICIT_FROM_GENESIS, Rows, Table};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -18,6 +18,7 @@ use crate::http::at_state::pinned;
 use crate::http::errors::{entity_not_found, invalid, invalid_entity, one, other_error, unread};
 use crate::http::parse::{RESOURCE_ADDRESS, parse_address, parse_body};
 use crate::http::reads::{Answer, Reading, blocking, ok_page};
+use crate::implicit::{Resolved, resolved};
 use crate::metadata::{Lookup, lookup};
 use crate::role_badges::{AskingPage, asked_badge, asking_page, read_start};
 use crate::shapes;
@@ -49,6 +50,19 @@ struct Items {
     items: Vec<Asked>,
 }
 
+/// `ImplicitRequirementsLookupCollectionItem`.
+#[derive(Serialize)]
+struct Implicit {
+    requirement: Requirement,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    resolved: Option<Resolved>,
+}
+
+#[derive(Serialize)]
+struct ImplicitItems {
+    resolved_requirements: Vec<Implicit>,
+}
+
 /// `limit_per_page` as `ResolvePageSize` takes it: the default when absent, else at most the
 /// maximum. `None` for a negative one: -1 gives the Gateway's empty page, and so do the others
 /// here, which fail there (see docs/OFFICIAL-ISSUES.md).
@@ -70,6 +84,18 @@ fn parse_requirement(value: &Value, api: &ApiState) -> Result<(NodeId, Requireme
     Ok((entity, requirement))
 }
 
+/// Each of a request's `requirements`.
+fn parse_requirements(
+    value: &Value,
+    api: &ApiState,
+) -> Result<Vec<(NodeId, Requirement)>, Response> {
+    let requirements = value.get("requirements").and_then(Value::as_array);
+    let requirements = requirements.into_iter().flatten();
+    requirements
+        .map(|one| parse_requirement(one, api))
+        .collect()
+}
+
 /// What an index may lack: the mark it has when it does not, and what it says when it does.
 type Kept = (&'static [u8], &'static str);
 
@@ -82,6 +108,12 @@ const BADGES: Kept = (
 const HOLDERS: Kept = (
     HOLDERS_KNOWN,
     "this index does not hold who holds each resource: it was made before it kept them",
+);
+
+const IMPLICIT: Kept = (
+    IMPLICIT_FROM_GENESIS,
+    "this index does not hold what each implicit badge stands for from genesis: it was made from \
+     a node's state, or before it kept them",
 );
 
 /// That the index is up to date and holds what is `kept`, and that `asked` are all entities on the
@@ -133,12 +165,7 @@ pub(super) async fn role_requirement_lookup(
     body: Bytes,
 ) -> Answer {
     let value = parse_body::<shapes::EntitiesByRoleRequirementLookupRequest>(&body, &api.network)?;
-    let requirements = value.get("requirements").and_then(Value::as_array);
-    let asked = requirements
-        .into_iter()
-        .flatten()
-        .map(|requirement| parse_requirement(requirement, &api))
-        .collect::<Result<Vec<_>, _>>()?;
+    let asked = parse_requirements(&value, &api)?;
     blocking(api, move |index| -> Answer {
         let entities = asked
             .iter()
@@ -156,6 +183,32 @@ pub(super) async fn role_requirement_lookup(
             .collect::<Result<_, crate::nf_data::DataError>>()
             .map_err(unread)?;
         ok_page(Items { items })
+    })
+    .await
+}
+
+/// What each of some of the engine's own badges stands for.
+pub(super) async fn implicit_requirements(State(api): State<Arc<ApiState>>, body: Bytes) -> Answer {
+    let value = parse_body::<shapes::ImplicitRequirementsLookupRequest>(&body, &api.network)?;
+    let asked = parse_requirements(&value, &api)?;
+    blocking(api, move |index| -> Answer {
+        ready_for(index, IMPLICIT, [])?;
+        let encoder = index.encoder();
+        let resolved_requirements = asked
+            .into_iter()
+            .map(|(resource, requirement)| {
+                let id = requirement.non_fungible_id.as_deref();
+                let resolved = resolved(&index.store, &encoder, &resource, id)?;
+                Ok(Implicit {
+                    requirement,
+                    resolved,
+                })
+            })
+            .collect::<Result<_, crate::nf_data::DataError>>()
+            .map_err(unread)?;
+        ok_page(ImplicitItems {
+            resolved_requirements,
+        })
     })
     .await
 }
