@@ -35,7 +35,7 @@ pub(crate) const fn how_kept(table: Table) -> Kept {
         | Table::AuthorizedDepositorEntry
         | Table::LockerTouch
         | Table::ResourceSupply => Kept::LastOfEntry,
-        Table::EntityTx => Kept::AfterFloor,
+        Table::EntityTx | Table::TxMarker => Kept::AfterFloor,
         Table::Round | Table::TxFee | Table::VaultHistory | Table::HistoryByVersion => {
             Kept::ByVersion
         }

@@ -6,6 +6,9 @@ pub use packages::{
     decode_code_touch, decode_package_touch_key, package_touch_key, schema_row_key,
 };
 
+mod markers;
+pub use markers::{Marker, VaultEvent, decode_marker_version, marker_key, marker_prefix};
+
 mod subintents;
 pub use subintents::{decode_subintent, subintent_value};
 

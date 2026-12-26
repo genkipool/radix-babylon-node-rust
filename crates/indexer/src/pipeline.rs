@@ -7,7 +7,7 @@ use std::sync::Arc;
 use radix_common::prelude::*;
 use radixd_index_store::{
     Applied, Batch, Rows, SEEDED_AT, Store, StoreError, Table, decode_u64_value,
-    decode_version_key, u64_value, version_key,
+    decode_version_key, marker_key, u64_value, version_key,
 };
 use radixd_ingest::Ancestry;
 use radixd_ledger_source::Transaction;
@@ -15,6 +15,7 @@ use radixd_ledger_types::{
     LedgerHashes, LedgerTransactionReceipt, RoundInfo, StreamVerifier, VerifyError, round_update,
 };
 
+use crate::markers::transaction_markers;
 use crate::prune::{Cuts, fees_to_prune, history_floor, history_to_prune, rounds_to_prune};
 use crate::subintents::finalized_subintents;
 use crate::sweep::Sweep;
@@ -291,6 +292,7 @@ impl Pipeline {
         let mut epoch_start = None;
         let mut rounds = Vec::new();
         let mut subintents = Vec::new();
+        let mut markers = Vec::new();
         for t in page {
             let v = self
                 .verifier
@@ -306,6 +308,8 @@ impl Pipeline {
                 rounds.push(round_row(t.state_version, &r));
             }
             subintents.extend(finalized_subintents(&v));
+            let of_transaction = transaction_markers(&t.raw, &v.receipt.outcome).into_iter();
+            markers.extend(of_transaction.map(|marker| marker_key(marker, v.state_version)));
             fresh.push((v.state_version, v.receipt));
         }
         let written = fresh.len();
@@ -332,6 +336,9 @@ impl Pipeline {
         }
         for (key, value) in subintents {
             batch.put(Table::Subintent, key, value);
+        }
+        for key in markers {
+            batch.put(Table::TxMarker, key, Vec::new());
         }
         if let Some(&(last, _)) = fresh.last() {
             self.prune_window(&mut batch, last)?;

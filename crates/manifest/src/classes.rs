@@ -215,6 +215,27 @@ const SETTINGS: [&str; 5] = [
 ];
 
 impl ManifestClass {
+    /// The class as the index's keys hold it: a code never given to another class.
+    #[must_use]
+    pub const fn code(self) -> u8 {
+        match self {
+            Self::General => 0,
+            Self::Transfer => 1,
+            Self::ValidatorStake => 2,
+            Self::ValidatorUnstake => 3,
+            Self::ValidatorClaim => 4,
+            Self::PoolContribution => 5,
+            Self::PoolRedemption => 6,
+            Self::AccountDepositSettingsUpdate => 7,
+        }
+    }
+
+    /// The class of this name in the Gateway API.
+    #[must_use]
+    pub fn named(name: &str) -> Option<Self> {
+        CLASSES.into_iter().find(|class| class.name() == name)
+    }
+
     /// The class's name in the Gateway API.
     #[must_use]
     pub fn name(self) -> &'static str {

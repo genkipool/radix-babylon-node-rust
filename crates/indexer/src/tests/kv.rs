@@ -14,7 +14,7 @@ fn kv_entries_keep_their_history_first_sighting_and_the_store_s_count() {
     let e = |v: Option<u8>| kv_entry(v);
     let stretch = |receipts: &[(u64, LedgerTransactionReceipt)]| {
         store
-            .commit(&stretch_batch(receipts, &mut Ancestry::default(), &store).unwrap())
+            .commit(&stretch_batch(receipts, &mut owning_all(receipts), &store).unwrap())
             .unwrap();
     };
     stretch(&[
@@ -167,8 +167,9 @@ fn a_new_key_value_store_s_types_are_kept() {
             radixd_ledger_types::SubstateChangeAction::Create { new: info },
         ),
     );
+    let receipts = [(10, r)];
     store
-        .commit(&stretch_batch(&[(10, r)], &mut Ancestry::default(), &store).unwrap())
+        .commit(&stretch_batch(&receipts, &mut owning_all(&receipts), &store).unwrap())
         .unwrap();
     assert_eq!(
         store.lookup(Table::KvType, kv.as_bytes()).unwrap(),

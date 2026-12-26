@@ -46,6 +46,15 @@ fn seeded() -> Ancestry {
             ancestry.seed_vault(parent, owner(root), root);
         }
     }
+    let owners = radixd_testdata::read(radixd_testdata::mainnet("kv-owners")).unwrap();
+    let owners: HashMap<String, String> = serde_json::from_slice(&owners).unwrap();
+    for (store, owner) in &owners {
+        let parent = Parent {
+            node: node_of(&decoder, owner),
+            partition: main,
+        };
+        ancestry.restore_parent(node_of(&decoder, store), parent);
+    }
     ancestry
 }
 

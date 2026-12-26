@@ -6,12 +6,14 @@ mod account_rules;
 mod links;
 mod lockers;
 mod maps;
+mod markers;
 pub use links::{RowError, StoreLookup, stored_parent};
 pub use lockers::{Pair as LockerPair, locker_pair};
 pub use maps::{
     AUTHORIZED_DEPOSITORS_MAP, KV_MAP, METADATA_MAP, MapTables, RESOURCE_PREFERENCES_MAP,
     account_rules_map,
 };
+pub use markers::{receipt_markers, transaction_markers};
 mod metadata;
 mod pipeline;
 mod prune;
@@ -28,9 +30,10 @@ use radix_common::prelude::*;
 use radixd_index_store::{
     Batch, CREATION_ORDER_UNKNOWN, Rows, SUPPLY_FROM_GENESIS, Store, Table, blueprint_type_key,
     blueprint_type_value, decode_nf_entry, decode_u64_value, entity_vault_key, entity_vault_value,
-    first_seen_order_key, first_seen_value, history_by_version_key, map_entry_key, nf_data_value,
-    nf_entry_value, nf_location_value, nf_order_key, nf_order_value, node_entry_key, parent_value,
-    schema_row_key, tx_fee_value, u64_value, vault_balance_value, version_key, versioned_key,
+    first_seen_order_key, first_seen_value, history_by_version_key, map_entry_key, marker_key,
+    nf_data_value, nf_entry_value, nf_location_value, nf_order_key, nf_order_value, node_entry_key,
+    parent_value, schema_row_key, tx_fee_value, u64_value, vault_balance_value, version_key,
+    versioned_key,
 };
 use radixd_ingest::{
     Ancestry, AncestryError, ChangeError, FeeError, blueprint_type_writes, burned_ids,

@@ -34,7 +34,7 @@ pub struct EntityChanges {
 pub enum ChangeError {
     Balance(BalanceError),
     Fee(FeeError),
-    /// A vault whose global owner is not known (not seen created, not seeded).
+    /// A node whose global owner is not known (not seen created, not seeded).
     UnknownOwner(NodeId),
     /// A vault whose resource is not known.
     UnknownResource(NodeId),

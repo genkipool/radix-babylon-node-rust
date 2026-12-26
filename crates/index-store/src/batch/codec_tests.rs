@@ -254,3 +254,52 @@ fn a_subintent_row_matches_its_hand_written_bytes_and_decodes_back() {
     assert_eq!(decode_subintent(&[&row[..], &[0]].concat()), None);
     assert_eq!(decode_subintent(&[0; 7]), None);
 }
+
+#[test]
+fn a_marker_key_matches_its_hand_written_bytes_and_none_starts_another_s() {
+    let (a, b) = ([7; 30], [8; 30]);
+    let vault = |event, emitter, resource| Marker::VaultEvent {
+        event,
+        emitter,
+        resource,
+    };
+    let (out, into) = (VaultEvent::Withdrawal, VaultEvent::Deposit);
+    let expected: Vec<(Marker, Vec<u8>)> = vec![
+        (Marker::User, vec![0]),
+        (Marker::EpochChange, vec![1]),
+        (Marker::System, vec![2]),
+        (Marker::Failed, vec![3]),
+        (Marker::Affected(a), [&[4][..], &a].concat()),
+        (Marker::Emitter(a), [&[5][..], &a].concat()),
+        (Marker::DepositedInto(a), [&[6][..], &a].concat()),
+        (Marker::WithdrawnFrom(a), [&[7][..], &a].concat()),
+        (Marker::Badge(a), [&[8][..], &a].concat()),
+        (Marker::Resource(a), [&[9][..], &a].concat()),
+        (Marker::OwnerCall(a), [&[10][..], &a].concat()),
+        (Marker::BalanceChange(a), [&[11][..], &a].concat()),
+        (Marker::Class(1), vec![12, 1]),
+        (Marker::MostSpecificClass(1), vec![13, 1]),
+        (vault(out, None, None), vec![14]),
+        (vault(out, Some(a), None), [&[15][..], &a].concat()),
+        (vault(out, None, Some(b)), [&[16][..], &b].concat()),
+        (vault(out, Some(a), Some(b)), [&[17][..], &a, &b].concat()),
+        (vault(into, None, None), vec![18]),
+        (vault(into, Some(a), None), [&[19][..], &a].concat()),
+        (vault(into, None, Some(b)), [&[20][..], &b].concat()),
+        (vault(into, Some(a), Some(b)), [&[21][..], &a, &b].concat()),
+    ];
+    for (i, (marker, prefix)) in expected.iter().enumerate() {
+        assert_eq!(&marker_prefix(*marker), prefix);
+        let key = marker_key(*marker, 0x0102);
+        assert_eq!(key, [&prefix[..], &[0, 0, 0, 0, 0, 0, 1, 2]].concat());
+        assert_eq!(decode_marker_version(prefix, &key), Some(0x0102));
+        assert_eq!(decode_marker_version(prefix, &key[..key.len() - 1]), None);
+        assert_eq!(
+            decode_marker_version(prefix, &[&key[..], &[0]].concat()),
+            None
+        );
+        for (j, (_, other)) in expected.iter().enumerate() {
+            assert_eq!(key.starts_with(other), i == j);
+        }
+    }
+}

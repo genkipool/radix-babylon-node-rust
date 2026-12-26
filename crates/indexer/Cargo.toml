@@ -12,8 +12,11 @@ publish.workspace = true
 radixd-ingest.workspace = true
 radixd-index-store.workspace = true
 radixd-ledger-types.workspace = true
+radixd-manifest.workspace = true
 radixd-ledger-source.workspace = true
 radix-common.workspace = true
+radix-engine-interface.workspace = true
+radix-transactions.workspace = true
 
 [features]
 # Test helpers other crates' tests use; never on in a build.
@@ -24,10 +27,8 @@ radixd-ledger-types = { workspace = true, features = ["test-support"] }
 radixd-indexer = { path = ".", features = ["test-support"] }
 radixd-ingest = { workspace = true, features = ["test-support"] }
 radixd-testdata.workspace = true
-radix-engine-interface.workspace = true
 dhat.workspace = true
 hex.workspace = true
-radix-transactions.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 

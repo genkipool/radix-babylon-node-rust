@@ -43,12 +43,17 @@ impl RoundInfo {
     }
 }
 
+/// Whether a raw ledger transaction starts as every round update does.
+pub(crate) fn is_round_update(raw: &[u8]) -> bool {
+    raw.starts_with(&ROUND_UPDATE_PREFIX)
+}
+
 /// The round a raw ledger transaction sets, when it is a round update; `None` for any other
 /// transaction (or bytes that do not decode as one: the stream verifier has prepared every
 /// transaction before this is asked).
 #[must_use]
 pub fn round_update(raw: &[u8]) -> Option<RoundInfo> {
-    if !raw.starts_with(&ROUND_UPDATE_PREFIX) {
+    if !is_round_update(raw) {
         return None;
     }
     let raw = RawLedgerTransaction::from_slice(raw);

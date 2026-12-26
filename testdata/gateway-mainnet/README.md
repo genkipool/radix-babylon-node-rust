@@ -51,3 +51,6 @@ a crate (`scripts/qa/anti-stubs.sh`).
   manifest uses gave (the accounts withdrawn from, deposited into, with and without calls of their
   owner, the badges and the resources), then the 570 transactions in them (`raw_hex`, and whether
   they succeeded: a failed one is under no use) (2026-12-26).
+- `tx-markers.jsonl.zst`: 410 questions to `/stream/transactions`, one filter each, over the
+  versions of the mainnet corpus' `epoch-<i>` and `n10a-<i>` pages (`from`, `to`, `filter`), with
+  every version the Gateway listed (2026-12-26).

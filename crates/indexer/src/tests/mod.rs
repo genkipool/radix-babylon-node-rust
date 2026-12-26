@@ -12,6 +12,27 @@ use radixd_ledger_types::test_support::{
     add_change, empty_receipt, receipt_with, test_node as node,
 };
 
+/// An ancestry where one account owns every internal node `receipts` write, as an index knows
+/// the owner of each node a real receipt writes.
+pub(crate) fn owning_all(receipts: &[(u64, LedgerTransactionReceipt)]) -> Ancestry {
+    let mut ancestry = Ancestry::default();
+    let owner = radixd_ingest::Parent {
+        node: node(EntityType::GlobalAccount, 0xee),
+        partition: PartitionNumber(64),
+    };
+    for (_, receipt) in receipts {
+        let nodes = receipt
+            .state_changes
+            .substate_level_changes
+            .by_node_id
+            .keys();
+        for node in nodes.filter(|node| node.is_internal() && !node.is_internal_vault()) {
+            ancestry.restore_parent(*node, owner);
+        }
+    }
+    ancestry
+}
+
 /// A receipt moving ids `(n, deposited)` in and out of `vault`.
 fn ids(vault: NodeId, changes: &[(u64, bool)]) -> LedgerTransactionReceipt {
     use radixd_ledger_types::SubstateChangeAction::{Create, Delete};

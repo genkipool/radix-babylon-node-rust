@@ -16,6 +16,7 @@ use radix_transactions::model::LedgerTransactionHashesV2;
 use sbor::{define_single_versioned, define_versioned};
 
 mod accumulator;
+mod kind;
 mod merkle;
 mod proofs;
 mod round;
@@ -24,6 +25,7 @@ pub mod test_support;
 mod verify;
 
 pub use accumulator::EpochAccumulator;
+pub use kind::{TransactionKind, transaction_kind};
 pub use merkle::merkle_root;
 pub use proofs::{
     CheckedProof, ProofError, Validator, ValidatorSet, announced_set, check_proof, quorum,

@@ -18,6 +18,7 @@ mod nf_changes;
 mod nf_schema;
 mod package_code;
 mod partition;
+mod reached;
 mod substates;
 mod supply;
 mod versioned;
@@ -58,6 +59,7 @@ pub use package_code::{
     original_code, original_codes, vm_type_name,
 };
 pub use partition::{vault_balance_writes, vault_balance_written};
+pub use reached::{VaultMovement, affected_entities, event_emitters, vault_movements};
 pub use substates::{
     MAIN_FIELDS_PARTITION, OWNER_ROLE_PARTITION, PACKAGE_AUTH_TEMPLATE_PARTITION,
     PACKAGE_VM_TYPE_PARTITION, ROLE_RULES_PARTITION, ROYALTY_CONFIG_PARTITION,

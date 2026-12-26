@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use std::str::FromStr;
 use std::sync::Arc;
 
-use radix_common::address::{AddressBech32Decoder, AddressBech32Encoder};
+use radix_common::address::AddressBech32Decoder;
 use radix_common::crypto::Hash;
 use radix_common::network::NetworkDefinition;
 use radix_common::types::NodeId;
@@ -21,6 +21,8 @@ use radixd_index_store::{Applied, Rows, Store, Table, split_versioned_key};
 use radixd_indexer::{Pipeline, restore_ancestry, round_at, seed_end, stretch_batch};
 use radixd_ledger_source::Transaction;
 use radixd_ledger_types::{LedgerHashes, RoundInfo, round_update};
+
+mod to_record;
 
 /// The partition a seeded vault is owned from, as in the other mainnet tests' seeds.
 const MAIN: u8 = 64;
@@ -96,6 +98,15 @@ fn seeded(dir: &std::path::Path) -> Arc<Store> {
         }
         let resource = get("resource").as_bytes().to_vec();
         batch.put(Table::VaultResource, vault.as_bytes().to_vec(), resource);
+    }
+    let owners = radixd_testdata::read(radixd_testdata::mainnet("kv-owners")).unwrap();
+    let owners: HashMap<String, String> = serde_json::from_slice(&owners).unwrap();
+    for (store, owner) in &owners {
+        link(
+            &mut batch,
+            node_of(&decoder, store),
+            node_of(&decoder, owner),
+        );
     }
     let store = Arc::new(Store::open(dir, false).unwrap());
     assert_eq!(store.commit(&batch).unwrap(), Applied::Written);
@@ -323,8 +334,31 @@ fn a_malformed_ancestry_row_is_refused_not_guessed() {
     }
 }
 
-/// Lists the vaults the epoch pages touch without making them (`VAULT <address>` lines), for
-/// `scripts/testdata/epoch-vault-seed.py` to record from a Gateway.
+/// Following, the pipeline writes what the transactions themselves say too: the users' and the
+/// epoch changes the mainnet Gateway lists over these versions, and nothing before the window.
+#[test]
+fn following_marks_the_transactions_and_forgets_those_before_the_window() {
+    use radixd_index_store::{Marker, decode_marker_version, marker_prefix};
+    let txs = transactions();
+    let last = txs.last().unwrap().state_version;
+    let marked = |window, marker| {
+        let dir = tempfile::tempdir().unwrap();
+        let store = seeded(dir.path());
+        let pipeline = Pipeline::resume(store.clone(), 4096).unwrap();
+        run(&mut pipeline.with_round_window(window), &txs, last);
+        let prefix = marker_prefix(marker);
+        let rows = store.scan_prefix(Table::TxMarker, &prefix).unwrap();
+        let versions = rows
+            .iter()
+            .map(|(key, _)| decode_marker_version(&prefix, key));
+        versions.collect::<Option<Vec<u64>>>().unwrap()
+    };
+    assert_eq!(marked(None, Marker::User).len(), 20);
+    let epochs = [278_732_591, 278_735_251];
+    assert_eq!(marked(None, Marker::EpochChange), epochs);
+    assert_eq!(marked(Some(1000), Marker::EpochChange), epochs[1..]);
+}
+
 /// With a short window, `substate` keeps each entry's last row before it, and none before that.
 #[test]
 fn real_pages_leave_no_substate_row_the_window_does_not_need() {
@@ -344,57 +378,4 @@ fn real_pages_leave_no_substate_row_the_window_does_not_need() {
         .windows(2)
         .filter(|w| w[0].0 == w[1].0 && w[1].1 <= floor);
     assert_eq!((rows.len(), stale.count()), (106, 0));
-}
-
-#[test]
-#[ignore = "lists what to record; run by hand when the epoch pages change"]
-#[allow(
-    clippy::print_stdout,
-    reason = "the list is the output, piped to the recording script"
-)]
-fn lists_the_vaults_to_record() {
-    use radixd_ingest::{Ancestry, Parent};
-    let receipts: Vec<_> = transactions()
-        .iter()
-        .map(|t| {
-            (
-                t.state_version,
-                radixd_ledger_types::decode_receipt(&t.receipt).unwrap(),
-            )
-        })
-        .collect();
-    let any = radix_common::constants::CONSENSUS_MANAGER.into_node_id();
-    let mut unknown: Vec<NodeId> = Vec::new();
-    let empty_dir = tempfile::tempdir().expect("a temporary directory");
-    let empty = Store::open(empty_dir.path(), false).expect("an empty index");
-    loop {
-        let mut ancestry = Ancestry::default();
-        for v in &unknown {
-            let owner = Parent {
-                node: any,
-                partition: radix_common::types::PartitionNumber(MAIN),
-            };
-            ancestry.seed_vault(*v, owner, radix_common::constants::XRD.into_node_id());
-        }
-        let Err(e) = radixd_indexer::stretch_batch(&receipts, &mut ancestry, &empty) else {
-            break;
-        };
-        // UnknownOwner(NodeId("…")) or UnknownResource(NodeId("…")): the vault to record.
-        let text = format!("{e:?}");
-        let hex = text
-            .split("Unknown")
-            .nth(1)
-            .and_then(|x| x.split("(NodeId(\"").nth(1))
-            .and_then(|x| x.split('"').next())
-            .unwrap_or_else(|| panic!("{text}"));
-        let bytes: Vec<u8> = (0..hex.len())
-            .step_by(2)
-            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
-            .collect();
-        unknown.push(NodeId(bytes.try_into().unwrap()));
-    }
-    let encoder = AddressBech32Encoder::new(&NetworkDefinition::mainnet());
-    for v in &unknown {
-        println!("VAULT {}", encoder.encode(v.as_bytes()).unwrap());
-    }
 }

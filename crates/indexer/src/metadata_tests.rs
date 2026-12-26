@@ -66,7 +66,7 @@ pub(crate) fn receipt(
 
 pub(crate) fn commit(store: &Store, receipts: &[(u64, LedgerTransactionReceipt)]) {
     store
-        .commit(&stretch_batch(receipts, &mut Ancestry::default(), store).unwrap())
+        .commit(&stretch_batch(receipts, &mut crate::tests::owning_all(receipts), store).unwrap())
         .unwrap();
 }
 

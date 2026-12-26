@@ -111,14 +111,17 @@ pub(super) fn index_one(
     account_rules::index_account_rules(batch, version, receipt)?;
     super::supply::index_supply(batch, version, receipt, entries)?;
     let mut touched: IndexSet<NodeId> = index_set_new();
-    for c in entity_changes(receipt, ancestry).map_err(|e| IndexError::Changes(version, e))? {
-        touched.insert(c.entity);
-    }
-    for c in non_fungible_changes(receipt, ancestry).map_err(|e| IndexError::Changes(version, e))? {
-        touched.insert(c.entity);
-    }
+    let changes = |e| IndexError::Changes(version, e);
+    let fungible = entity_changes(receipt, ancestry).map_err(changes)?;
+    let non_fungible = non_fungible_changes(receipt, ancestry).map_err(changes)?;
+    touched.extend(fungible.iter().map(|c| c.entity));
+    touched.extend(non_fungible.iter().map(|c| c.entity));
     for entity in touched {
         batch.put(Table::EntityTx, entity_tx_key(&entity, version), Vec::new());
+    }
+    let markers = receipt_markers(receipt, &fungible, &non_fungible, ancestry).map_err(changes)?;
+    for marker in markers {
+        batch.put(Table::TxMarker, marker_key(marker, version), Vec::new());
     }
     Ok(())
 }

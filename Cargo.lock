@@ -1569,6 +1569,7 @@ dependencies = [
  "radixd-ingest",
  "radixd-ledger-source",
  "radixd-ledger-types",
+ "radixd-manifest",
  "radixd-testdata",
  "serde_json",
  "tempfile",
