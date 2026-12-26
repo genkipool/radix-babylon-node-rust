@@ -129,3 +129,46 @@ fn without_rounds_nothing_but_a_version_resolves() {
         Err(Unresolved::NoRounds)
     );
 }
+
+/// Where a `from_ledger_state` starts, against a scan of every version.
+#[test]
+fn a_start_is_the_first_version_at_or_after_what_it_names() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = store(dir.path());
+    let from = |from| resolve_from(&store.view(), from, TIP);
+    let round_ms = |v: u64| ROUNDS.iter().rev().find(|r| r.0 <= v).map(|r| r.3).unwrap();
+    for ms in 1001..=3000 {
+        let scanned = (10..=TIP).find(|&v| round_ms(v) >= ms);
+        assert_eq!(from(At::Timestamp(ms)), Ok(scanned), "{ms}");
+    }
+    let beyond = Err(Unresolved::Gateway(
+        "Timestamp is beyond the end of the known ledger".into(),
+    ));
+    assert_eq!(from(At::Timestamp(3001)), beyond);
+    assert_eq!(from(At::Timestamp(i64::MAX)), beyond);
+
+    assert_eq!(from(At::Version(1)), Ok(Some(1)));
+    assert_eq!(from(At::Version(TIP)), Ok(Some(TIP)));
+    assert!(matches!(
+        from(At::Version(TIP + 1)),
+        Err(Unresolved::Gateway(_))
+    ));
+    assert_eq!(from(At::Epoch(6)), Ok(Some(25)));
+    assert_eq!(from(At::EpochRound(5, 2)), Ok(Some(13)));
+}
+
+/// What is before the first round kept leaves nothing out.
+#[test]
+fn a_start_before_the_rounds_kept_is_no_bound() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = store(dir.path());
+    for from in [
+        At::Timestamp(1000),
+        At::Timestamp(1),
+        At::Timestamp(i64::MIN),
+        At::Epoch(4),
+        At::EpochRound(4, 9),
+    ] {
+        assert_eq!(resolve_from(&store.view(), from, TIP), Ok(None));
+    }
+}

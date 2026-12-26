@@ -1,7 +1,7 @@
 //! `last_versioned` against a plain search of every row, on many random tables.
 
 use super::versions_end;
-use crate::{Batch, Rows, Store, Table};
+use crate::{Batch, Marker, Rows, Store, Table, marker_key};
 use radixd_testdata::fuzz::Rng;
 
 /// Prefixes of one length (as a table's nodes are), the all-0xff one included.
@@ -82,6 +82,41 @@ fn a_row_at_the_end_is_past_it_and_a_row_too_short_for_a_version_is_none() {
     );
     // Under another prefix nothing is found at all.
     assert_eq!(store.last_versioned(Table::KvCount, &[0], 9).unwrap(), None);
+}
+
+/// `marked` against a plain search of every row, on many random tables.
+#[test]
+fn marked_is_the_markers_nearest_version_on_the_side_asked_for() {
+    // Neighbours in the table, whose rows a seek past an end falls on.
+    let markers = [
+        Marker::User,
+        Marker::EpochChange,
+        Marker::Affected([0xff; 30]),
+        Marker::Emitter([0; 30]),
+    ];
+    let mut rng = Rng(0x2545_f491_4f6c_dd1d);
+    for round in 0..200u32 {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path(), false).unwrap();
+        let rows: Vec<(Marker, u64)> = (0..rng.next_u64() % 12)
+            .map(|_| (rng.pick(&markers), rng.pick(&VERSIONS)))
+            .collect();
+        let mut batch = Batch::new(1, 1);
+        for (marker, version) in &rows {
+            batch.put(Table::TxMarker, marker_key(*marker, *version), Vec::new());
+        }
+        store.commit(&batch).unwrap();
+        let mut seeker = store.seeker(Table::TxMarker);
+        for marker in markers {
+            let of = || rows.iter().filter(|(m, _)| *m == marker).map(|(_, v)| *v);
+            for from in VERSIONS {
+                let after = seeker.marked(marker, from, true).unwrap();
+                assert_eq!(after, of().filter(|v| *v >= from).min(), "round {round}");
+                let before = seeker.marked(marker, from, false).unwrap();
+                assert_eq!(before, of().filter(|v| *v <= from).max(), "round {round}");
+            }
+        }
+    }
 }
 
 #[test]

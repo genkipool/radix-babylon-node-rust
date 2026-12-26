@@ -39,6 +39,7 @@ mod status;
 mod subintent_status;
 mod submit;
 mod tip;
+mod tx_stream;
 mod while_following;
 
 pub(super) use radixd_ledger_types::test_support::test_node_be as node;

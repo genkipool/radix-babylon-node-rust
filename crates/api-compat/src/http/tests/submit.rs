@@ -15,11 +15,14 @@ use tokio::time::Instant;
 use super::*;
 use crate::http::CoreApi;
 
+/// A request to the node: its path, its body and how long its answer is waited for.
+pub(super) type Asked = (String, Value, Duration);
+
 /// Gives the answers in order, the last one for good, and tells of each request.
 #[derive(Debug)]
 struct FakeNode {
     answers: Mutex<Vec<Option<(u16, Value)>>>,
-    asked: mpsc::UnboundedSender<(String, Value, Duration)>,
+    asked: mpsc::UnboundedSender<Asked>,
 }
 
 impl CoreApi for FakeNode {
@@ -41,7 +44,7 @@ pub(super) type TableRow = (Table, Vec<u8>, Vec<u8>);
 
 pub(super) struct Api {
     app: axum::Router,
-    pub(super) asked: mpsc::UnboundedReceiver<(String, Value, Duration)>,
+    pub(super) asked: mpsc::UnboundedReceiver<Asked>,
     _dir: tempfile::TempDir,
 }
 
@@ -63,9 +66,24 @@ impl Api {
     /// The same with `rows` in the index.
     pub(super) fn over(
         rows: &[TableRow],
-        (version, epoch): (u64, u64),
+        ledger: (u64, u64),
         network: NetworkDefinition,
         answers: &[Option<(u16, Value)>],
+    ) -> Self {
+        Self::with_node(rows, ledger, network, |asked| {
+            Arc::new(FakeNode {
+                answers: Mutex::new(answers.to_vec()),
+                asked,
+            })
+        })
+    }
+
+    /// The same with the node `node` makes, which tells what it is asked.
+    pub(super) fn with_node(
+        rows: &[TableRow],
+        (version, epoch): (u64, u64),
+        network: NetworkDefinition,
+        node: impl FnOnce(mpsc::UnboundedSender<Asked>) -> Arc<dyn CoreApi>,
     ) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(dir.path(), false).unwrap();
@@ -91,10 +109,7 @@ impl Api {
             max_lag: None,
             now_ms: || 0,
             node_tip: None,
-            node: Some(Arc::new(FakeNode {
-                answers: Mutex::new(answers.to_vec()),
-                asked: tell,
-            })),
+            node: Some(node(tell)),
         }));
         Self {
             app,
@@ -109,6 +124,15 @@ impl Api {
     }
 
     pub(super) async fn post(&self, route: &str, body: String) -> (u16, Value) {
+        let (status, _, answer) = self.post_for_headers(route, body).await;
+        (status, answer)
+    }
+
+    pub(super) async fn post_for_headers(
+        &self,
+        route: &str,
+        body: String,
+    ) -> (u16, axum::http::HeaderMap, Value) {
         let request = axum::http::Request::post(route)
             .body(axum::body::Body::from(body))
             .unwrap();
@@ -116,10 +140,11 @@ impl Api {
             .await
             .unwrap();
         let status = answer.status().as_u16();
+        let headers = answer.headers().clone();
         let bytes = axum::body::to_bytes(answer.into_body(), usize::MAX)
             .await
             .unwrap();
-        (status, serde_json::from_slice(&bytes).unwrap())
+        (status, headers, serde_json::from_slice(&bytes).unwrap())
     }
 }
 

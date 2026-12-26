@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "tests")]
 
-use radixd_index_store::{Batch, Rows, Store, Table};
+use radixd_index_store::{Batch, MARKERS_FROM, Marker, Rows, Store, Table, marker_key, u64_value};
 use radixd_ledger_types::RoundInfo;
 
 use radixd_index_store::{version_key, versioned_key};
@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use super::{Cuts, fees_to_prune, history_floor, history_to_prune, rounds_to_prune};
 use crate::Pipeline;
-use crate::pipeline::{round_at, round_row, rounds_known_from};
+use crate::pipeline::{markers_from, round_at, round_row, rounds_known_from};
 
 fn round(n: u64) -> RoundInfo {
     RoundInfo {
@@ -284,6 +284,48 @@ fn history_is_never_cut_past_the_first_version_still_readable() {
     assert_eq!(fees, [(31u64.to_be_bytes().to_vec(), vec![1])]);
     let entries = store.scan_prefix(Table::HistoryByVersion, b"").unwrap();
     assert_eq!(entries.len(), 1, "31's entry stays");
+}
+
+/// The mark says where the markers are all there: it goes up with what the pruning cuts, in the
+/// same write, and never down to versions a seed left out.
+#[test]
+fn the_first_version_with_all_its_markers_goes_up_with_the_floor() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(store_with_rounds(dir.path()));
+    let mut batch = Batch::new(41, 45);
+    for version in [5, 9, 10, 29, 30, 31] {
+        batch.put(
+            Table::TxMarker,
+            marker_key(Marker::User, version),
+            Vec::new(),
+        );
+    }
+    store.commit(&batch).unwrap();
+    let marked = || {
+        let mut seeker = store.seeker(Table::TxMarker);
+        let first = seeker.marked(Marker::User, 0, true).unwrap();
+        (markers_from(&*store).unwrap(), first)
+    };
+    assert_eq!(marked(), (0, Some(5)));
+    let resume = || Pipeline::resume(store.clone(), 16).unwrap();
+    // Without a window nothing is cut.
+    prune_page(&mut resume(), &store, (46, 49));
+    assert_eq!(marked(), (0, Some(5)));
+    // The floor is 10 until the rounds before 30 are gone, then 30.
+    let mut pipeline = resume().with_round_window(Some(18));
+    for (page, want) in [
+        ((50u64, 50u64), (10, Some(10))),
+        ((51, 51), (30, Some(30))),
+        ((52, 52), (30, Some(30))),
+    ] {
+        prune_page(&mut pipeline, &store, page);
+        assert_eq!(marked(), want, "page {page:?}");
+    }
+    let mut batch = Batch::new(53, 53);
+    batch.put(Table::Checkpoint, MARKERS_FROM.to_vec(), u64_value(31));
+    store.commit(&batch).unwrap();
+    prune_page(&mut pipeline, &store, (54, 54));
+    assert_eq!(marked().0, 31, "a seed's own start stays");
 }
 
 /// Pieces of a cut go on from where the last one began: past what is already gone, and never past

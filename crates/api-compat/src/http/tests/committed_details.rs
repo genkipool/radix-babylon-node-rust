@@ -9,15 +9,15 @@ mod internal_emitter;
 const ROUTE: &str = "/transaction/committed-details";
 
 /// Past every version of the recorded answers.
-const LATE: u64 = 600_000_000;
+pub(super) const LATE: u64 = 600_000_000;
 
 /// The recorded index rows, and the cases.
-struct Recorded {
-    rows: Vec<TableRow>,
-    cases: Vec<Value>,
+pub(super) struct Recorded {
+    pub(super) rows: Vec<TableRow>,
+    pub(super) cases: Vec<Value>,
 }
 
-fn recorded() -> Recorded {
+pub(super) fn recorded() -> Recorded {
     let path = radixd_testdata::mainnet_dir().join("../gateway-mainnet/committed-details.json.zst");
     let mut all: Value = serde_json::from_slice(&radixd_testdata::read(path).unwrap()).unwrap();
     let rows = all["rows"].as_array().unwrap().iter().map(|row| {
@@ -49,7 +49,7 @@ fn api_at(version: u64, rows: &[TableRow], answers: &[Option<(u16, Value)>]) -> 
 }
 
 /// `value` without its null members, which this API leaves out.
-fn given(value: &Value) -> Value {
+pub(super) fn given(value: &Value) -> Value {
     match value {
         Value::Object(members) => members
             .iter()
@@ -62,7 +62,7 @@ fn given(value: &Value) -> Value {
     }
 }
 
-fn version_of(case: &Value) -> u64 {
+pub(super) fn version_of(case: &Value) -> u64 {
     case["gateway"]["state_version"].as_u64().unwrap()
 }
 
