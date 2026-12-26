@@ -65,20 +65,12 @@ curl -X POST -H 'content-type: application/json' -d '{}' \
   http://127.0.0.1:5208/status/gateway-status
 ```
 
-`DIR` is a build of the Java node fork ([how to build it](docs/ARCHITECTURE.md#the-java-node-fork));
-`--version=VERSION` downloads the official release instead, which cannot feed the index, so `init`
-turns the index off (`[index] enabled = false`). `status` and `doctor` need `sudo`: the
-configuration is readable by root and the node's user only (0640). Until the first seed of the index
-ends ([measured in F3](docs/phases/F3.md#4-measurements-before-and-after)) every API route answers
-`NotSyncedUpError` (500); the service log (`journalctl -u radixd`) says when the seed starts and
-ends. `radix-cli help` lists every command and option.
+`DIR` is a build of the Java node fork ([how to build it](docs/ARCHITECTURE.md#the-java-node-fork)).
+Until the index is filled for the first time, every API route answers `NotSyncedUpError` (500).
+`radix-cli help` lists every command and option.
 
-To move a node that `babylon-nodecli` runs, `import` prints a `radixd.toml` whose first lines give
-the remaining steps: install the unit, stop the old service, start `radixd`, and how to go back.
-
-```sh
-radix-cli import > radixd.toml && head -8 radixd.toml
-```
+The [installation guide](docs/guides/install.md) explains each step, the other options, how to move a
+node that `babylon-nodecli` runs and how to go back.
 
 ## Configuration
 
@@ -98,9 +90,9 @@ node_type = "full"
 api_read_threads = 2   # default: half of the cores
 ```
 
-Every key, what it does and its default: [Configuration reference](docs/CONFIGURATION.md).
+Every key, what it does and its default: [Configuration reference](docs/guides/configuration.md).
 The API listens only on this machine unless `public_http = true`, which opens a second address with
-limits for each client. `iroh.*`, `archive.*` and `snapshots.enabled` are accepted and checked today
+limits for each client: [how to open it](docs/guides/open-the-api.md). `iroh.*`, `archive.*` and `snapshots.enabled` are accepted and checked today
 so that files written now keep working, but they do nothing yet (F4–F5).
 
 ## Licence

@@ -102,7 +102,7 @@ flowchart LR
 | Prometheus (Java) | `127.0.0.1:3335` | `radixd` adds it to its own metrics | Yes, as above. |
 | Engine State API (Java) | `127.0.0.1:3336` | nothing in radixd; tools that read the ledger's current state | Yes, as above. |
 | Gateway-compatible API | `127.0.0.1:5208` (`[index] api_bind`) | wallets, dApps and tools on this machine | Not this address: the configuration check refuses any that is not loopback. Other machines get the one below. |
-| Gateway-compatible API for others | closed; `[::]:5209` (`[public] bind`) with `public_http = true` | wallets, dApps and reverse proxies on other machines | Yes: that is what `public_http` does. Each client has a [share of the work](CONFIGURATION.md#public-the-api-for-other-machines). HTTPS with your certificate; without one, in clear. |
+| Gateway-compatible API for others | closed; `[::]:5209` (`[public] bind`) with `public_http = true` | wallets, dApps and reverse proxies on other machines | Yes: that is what `public_http` does. Each client has a [share of the work](guides/configuration.md#public-the-api-for-other-machines). HTTPS with your certificate; without one, in clear. |
 | metrics | `127.0.0.1:3338` (`[metrics] bind`) | Prometheus on this machine | Not yet: loopback only, until the endpoint can ask for a token. |
 | admin socket | `/run/radixd/admin.sock` | `radix-cli`, `radix-cli mcp` | No. It is a Unix socket: never on the network. Mode 0600; the caller's identity comes from the kernel (`SO_PEERCRED`). |
 

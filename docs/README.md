@@ -7,7 +7,9 @@
 | Page | What it answers | For |
 |---|---|---|
 | [Architecture](ARCHITECTURE.md) | Which processes run, which ports listen, how a ledger transaction becomes an API answer, and what the Java node fork adds. | operators, reviewers, contributors |
-| [Configuration reference](CONFIGURATION.md) | Every key of `radixd.toml`, what it does and its default; which keys have no effect yet. | operators |
+| [Install a node](guides/install.md) | How to put a node to work: from nothing, or from one `babylon-nodecli` runs. | operators |
+| [Open the API to other machines](guides/open-the-api.md) | How to let wallets, dApps and web pages elsewhere use the node, with HTTPS. | operators |
+| [Configuration reference](guides/configuration.md) | Every key of `radixd.toml`, what it does and its default; which keys have no effect yet. | operators |
 | [Architecture decisions](adr/README.md) | Why each choice that shapes the code was taken, what was rejected, and what it costs. | reviewers, contributors |
 | [Threat model](security/threat-model.md) | Every input radixd accepts, who controls it, and how it is limited and tested, phase by phase. | security reviewers, operators |
 | [Security policy](../SECURITY.md) | How to report a vulnerability and what is in scope. | security reviewers |

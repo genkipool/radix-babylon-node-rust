@@ -103,7 +103,7 @@ flowchart LR
 | Prometheus (Java) | `127.0.0.1:3335` | `radixd` la añade a sus métricas | Sí, igual que la anterior. |
 | Engine State API (Java) | `127.0.0.1:3336` | nada de radixd; herramientas que leen el estado actual del ledger | Sí, igual que la anterior. |
 | API compatible con el Gateway | `127.0.0.1:5208` (`[index] api_bind`) | billeteras, dApps y herramientas de esta máquina | Esta dirección, no: la comprobación de la configuración rechaza cualquiera que no sea loopback. Para otras máquinas está la siguiente. |
-| API compatible con el Gateway para otros | cerrada; `[::]:5209` (`[public] bind`) con `public_http = true` | billeteras, dApps y proxies inversos de otras máquinas | Sí: eso es lo que hace `public_http`. Cada cliente tiene una [parte del trabajo](CONFIGURATION.es.md#public-la-api-para-otras-máquinas). HTTPS con tu certificado; sin él, sin cifrar. |
+| API compatible con el Gateway para otros | cerrada; `[::]:5209` (`[public] bind`) con `public_http = true` | billeteras, dApps y proxies inversos de otras máquinas | Sí: eso es lo que hace `public_http`. Cada cliente tiene una [parte del trabajo](guides/configuration.es.md#public-la-api-para-otras-máquinas). HTTPS con tu certificado; sin él, sin cifrar. |
 | métricas | `127.0.0.1:3338` (`[metrics] bind`) | Prometheus de esta máquina | Todavía no: solo loopback hasta que el punto de métricas pueda pedir un token. |
 | socket de administración | `/run/radixd/admin.sock` | `radix-cli`, `radix-cli mcp` | No. Es un socket Unix: nunca está en la red. Modo 0600; la identidad de quien llama la da el núcleo (`SO_PEERCRED`). |
 

@@ -1,4 +1,4 @@
-//! The configuration reference (`docs/CONFIGURATION.md` and its Spanish twin) against the values
+//! The configuration reference (`docs/guides/configuration.md` and its Spanish twin) against the values
 //! the code really uses: every row's default is compared with what [`radixd_config::effective`]
 //! gives for the smallest `full` file and the smallest `validator` file. Defaults computed in
 //! functions (per node type, from another key, from the machine) are covered too, which the
@@ -19,7 +19,7 @@ struct Forms {
 }
 
 const EN: Forms = Forms {
-    page: "docs/CONFIGURATION.md",
+    page: "docs/guides/configuration.md",
     required: "required",
     per_type: "for",
     same_as: "same as `",
@@ -42,7 +42,7 @@ const EN: Forms = Forms {
 };
 
 const ES: Forms = Forms {
-    page: "docs/CONFIGURATION.es.md",
+    page: "docs/guides/configuration.es.md",
     required: "obligatoria",
     per_type: "en",
     same_as: "igual que `",

@@ -1,0 +1,89 @@
+# Install a node
+
+[Español](install.es.md) · [Docs index](../README.md)
+
+How to put a node to work with `radixd` on a Linux machine with systemd: from nothing, or from one
+that `babylon-nodecli` already runs. `radixd` is experimental: do not use it on a validator or on
+any node you cannot afford to resync.
+
+## What you need
+
+- `radixd`, and a link to it named `radix-cli`, in a folder of root's `PATH`:
+  [how to build them](../../README.md#build-and-check).
+- A build of the Java node, in a folder called `DIR` here:
+  [how to build the fork](../ARCHITECTURE.md#the-java-node-fork). The official release works too, but
+  it cannot feed the index, so that node has no Gateway-compatible API.
+
+## A new node
+
+```sh
+sudo radix-cli init --network=stokenet --dist=DIR
+sudo radix-cli systemd start
+```
+
+`init` makes the user, the files, the password of the node's key and the service; it never replaces
+an installation. `systemd start` waits until the node answers. The node makes its key on the first
+start and syncs from the network's own nodes.
+
+| Option of `init` | What it changes |
+|---|---|
+| `--network=mainnet` | The network. |
+| `--version=VERSION` | Downloads that official release and checks it, instead of `--dist`. It turns the index off. |
+| `--type=validator` | A validator, which only takes part in consensus: no index and no API. |
+| `--dir=DIR` | Where the node lives, instead of `/srv/radixd`. |
+| `--tpm2`, `--ask-password` | The key's password is sealed to the machine's TPM2, or typed at each start and never kept. |
+
+## Check that it works
+
+```sh
+sudo radix-cli status
+sudo radix-cli doctor
+curl -X POST -H 'content-type: application/json' -d '{}' \
+  http://127.0.0.1:5208/status/gateway-status
+```
+
+`status` says how the node is, and `doctor` what to fix in the machine or the installation; it
+changes nothing. Both need `sudo`, because only root and the node's user can read the configuration.
+
+Until the index is filled for the first time
+([how long it takes](../phases/F3.md#4-measurements-before-and-after)), every route of the API
+answers `NotSyncedUpError` (500). The service log says when that starts and ends:
+
+```sh
+journalctl -u radixd -f
+```
+
+## Move a node that `babylon-nodecli` runs
+
+`import` reads the old installation and changes nothing in it. The node keeps its key and its data.
+
+```sh
+sudo radix-cli import > radixd.toml
+head -8 radixd.toml
+```
+
+The first lines of the file are the steps that remain, written for your machine: save the file,
+install the service, stop the old one, start `radixd`, and how to go back. Follow them in that order:
+two processes must never run the same key.
+
+The API of the imported node needs the fork, as in a new one.
+
+## A second node on the same machine
+
+`init --type=` with the type the machine does not have yet adds a second node, which shares the
+ledger of the first. Only one runs at a time: starting one stops the other.
+
+```sh
+sudo radix-cli init --network=stokenet --dist=DIR --type=validator
+sudo radix-cli systemd start --type=validator
+```
+
+After a reboot the first node comes back.
+
+## What to do next
+
+- Change a setting: [configuration reference](configuration.md).
+- Let other machines use the API: [open the API](open-the-api.md).
+- Update the node: `sudo radix-cli update check` says what there is, and `sudo radix-cli update apply
+  VERSION --yes` installs it, going back by itself if the node does not come back healthy. It
+  installs official releases, which replace the fork.

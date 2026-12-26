@@ -1,6 +1,6 @@
 # Referencia de configuración
 
-[English](CONFIGURATION.md) · [Índice de la documentación](README.es.md)
+[English](configuration.md) · [Índice de la documentación](../README.es.md)
 
 Cada clave de `radixd.toml`, qué hace y su valor por defecto. `radix-cli init` y
 `radix-cli import` escriben un fichero que funciona; esta página sirve para cambiarlo a mano.
@@ -37,7 +37,7 @@ defecto). Cualquier clave se puede cambiar con `RADIXD_<SECCIÓN>__<CLAVE>`, por
 
 `seed` lee la base del propio nodo en su versión actual y después sigue la punta. `genesis`
 transmite cada transacción por la Core API y necesita un nodo que haya guardado todo su
-historial. Siembra: medida en [F3 §4](phases/F3.es.md#4-mediciones-antes-y-después); génesis: estimada en [ADR 0005](adr/0005-seed-from-node-db.es.md).
+historial. Siembra: medida en [F3 §4](../phases/F3.es.md#4-mediciones-antes-y-después); génesis: estimada en [ADR 0005](../adr/0005-seed-from-node-db.es.md).
 Tras una actualización que cambie lo que guarda el índice, `radixd run` lo vacía y lo llena de nuevo
 de esta misma forma; hasta entonces todas las rutas contestan «no sincronizado» (500).
 
@@ -67,6 +67,8 @@ Solo se lee con `public_http` en `true`. Los programas de esta máquina siguen u
   de GiB como máximo; pasado eso, la siguiente, si no es pequeña, se rechaza con `503`.
 - **Si `public.bind` está ocupada** al arrancar `radixd`, se vuelve a intentar sola, con pausas de un
   minuto a una hora, y `radixd run` da el motivo; mientras, se contesta a los programas de esta máquina.
+- Cómo ponerlo en marcha, con un certificado propio o detrás de un proxy inverso: [abrir la
+  API](open-the-api.es.md).
 - **Un cliente** es una dirección IPv4 o un /64 de IPv6. Todos los clientes de una misma red (/24, o
   /48 en IPv6) comparten cuatro veces lo que tiene uno.
 - **HTTPS** (TLS 1.2 o 1.3) necesita `public.certificate` y `public.private_key`; el usuario con el
@@ -77,27 +79,6 @@ Solo se lee con `public_http` en `true`. Los programas de esta máquina siguen u
   la gasta ve cerradas las siguientes. `doctor` comprueba los dos ficheros, y tanto él como
   `radixd run` avisan cuando el certificado está a punto de acabar (le queda un quinto de su tiempo,
   tres semanas como mucho) o ya ha caducado.
-- **Con certbot**, cuyos ficheros solo lee root, haz que los entregue cada vez que consiga o renueve
-  el certificado. Guarda esto como `/usr/local/sbin/radixd-certificate`, ejecutable, con el usuario
-  con el que corre `radixd` en lugar de `radixdlt`, y pide el certificado una vez (certbot necesita
-  el puerto 80):
-
-  ```sh
-  #!/bin/sh
-  # Deja cada certificado nuevo donde lo lee radixd.
-  set -e
-  install -d -o radixdlt -m 700 /etc/ssl/radixd
-  cd "$RENEWED_LINEAGE"
-  install -o radixdlt -m 600 fullchain.pem privkey.pem /etc/ssl/radixd/
-  ```
-
-  ```sh
-  certbot certonly --standalone -d api.example.org \
-    --deploy-hook /usr/local/sbin/radixd-certificate
-  ```
-
-  Después, pon en `public.certificate` y `public.private_key` los dos ficheros de
-  `/etc/ssl/radixd`.
 - **Sin certificado habla HTTP sin cifrar**, y `doctor` lo avisa. En su lugar se puede poner delante
   un proxy inverso con el certificado: pon en `public.bind` una dirección a la que solo llegue el
   proxy. Solo habla HTTP/1.1; ese mismo proxy es la forma de ofrecer HTTP/2.
@@ -144,7 +125,7 @@ las dos a la vez. Sin ninguna, la contraseña está en el fichero de entorno.
 ## Claves aún sin efecto
 
 Estas claves se aceptan y se comprueban ya, para que los ficheros escritos ahora sigan valiendo,
-pero todavía nada las lee (F4–F5 de la [hoja de ruta](../ROADMAP.es.md)).
+pero todavía nada las lee (F4–F5 de la [hoja de ruta](../../ROADMAP.es.md)).
 
 | Clave | Qué hará | Por defecto |
 |---|---|---|

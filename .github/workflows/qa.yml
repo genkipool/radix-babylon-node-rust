@@ -11,12 +11,12 @@ on:
     paths:
       - "**"
       - "!**.md"
-      - "docs/CONFIGURATION*.md"
+      - "docs/guides/configuration*.md"
   pull_request:
     paths:
       - "**"
       - "!**.md"
-      - "docs/CONFIGURATION*.md"
+      - "docs/guides/configuration*.md"
   schedule:
     - cron: "17 5 * * *"
   workflow_dispatch:

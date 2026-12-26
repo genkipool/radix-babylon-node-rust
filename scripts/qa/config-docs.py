@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The configuration reference against the code: keys, defaults and the addresses the pages quote.
 
-  config-docs.py              the gate: docs/CONFIGURATION.md and its Spanish twin have one row
+  config-docs.py              the gate: docs/guides/configuration.md and its Spanish twin have one row
                               per key of radixd.toml (read from the schema's structs), no row
                               that is not a key, and each constant of defaults.rs written in its
                               key's row; every 127.0.0.1 address and radixd path a page quotes
@@ -14,8 +14,10 @@ import os, re, subprocess, sys
 
 MODEL = "crates/config/src/model.rs"
 DEFAULTS = "crates/config/src/model/defaults.rs"
-PAGES = ("docs/CONFIGURATION.md", "docs/CONFIGURATION.es.md")
+PAGES = ("docs/guides/configuration.md", "docs/guides/configuration.es.md")
 # Constants that live elsewhere but are defaults a page may quote: (file, constant).
+# Where the file itself lives, which a page may quote: no key of it, so not in KEY_OF.
+CONFIG_FILE = ("crates/cli/src/install.rs", "DEFAULT_CONFIG")
 EXTRA_CONSTANTS = (("crates/cli/src/install.rs", "CLASS_DATA_ARCHIVE"),)
 # The key whose row must show each constant's value.
 KEY_OF = {
@@ -63,9 +65,10 @@ def rows(page):
             out[m.group(1)] = line
     return out
 
-def drift(model, constants, pages, quoting):
+def drift(model, constants, pages, quoting, config_file=None):
     """model: model.rs text; constants: {name: value}; pages: {path: reference page};
-    quoting: {path: any page} whose quoted addresses and paths are checked."""
+    quoting: {path: any page} whose quoted addresses and paths are checked;
+    config_file: where radixd.toml lives, a path any page may quote."""
     found = []
     schema = keys(model)
     for name in constants:
@@ -82,6 +85,10 @@ def drift(model, constants, pages, quoting):
             if row and f"`{value}`" not in row:
                 found.append(f"{path}: row {KEY_OF[name]} does not show {name} = `{value}`")
     known = {v for v in constants.values() if "/" in v or ":" in v}
+    # The public port on loopback: the address a reverse proxy of the same machine is given.
+    public = constants.get("DEFAULT_PUBLIC_BIND")
+    known |= {"127.0.0.1:" + public.rpartition(":")[2]} if public else set()
+    known |= {config_file} if config_file else set()
     known |= {f"127.0.0.1:{p}" for p in JAVA_PORTS} | JAVA_LISTENERS
     for path, page in sorted(quoting.items()):
         for n, line in enumerate(page.splitlines(), 1):
@@ -154,9 +161,11 @@ def main():
     files = subprocess.run(["git", "ls-files", "-z", "*.md"], cwd=root, capture_output=True,
                            text=True, check=True).stdout.split("\0")
     quoting = {p: text(p) for p in filter(None, files) if not p.startswith("testdata/")}
+    path, name = CONFIG_FILE
+    config_file = dict(CONST.findall(text(path)))[name]
     for p in PAGES:
         quoting.setdefault(p, text(p))
-    found = drift(text(MODEL), read_constants(root), {p: text(p) for p in PAGES}, quoting)
+    found = drift(text(MODEL), read_constants(root), {p: text(p) for p in PAGES}, quoting, config_file)
     for line in found:
         print(f"  {line}")
     if found:

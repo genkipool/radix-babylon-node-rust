@@ -70,20 +70,12 @@ curl -X POST -H 'content-type: application/json' -d '{}' \
 ```
 
 `DIR` es una compilación del fork del nodo Java ([cómo
-compilarlo](docs/ARCHITECTURE.es.md#el-fork-del-nodo-java)); `--version=VERSIÓN` descarga en cambio
-la versión oficial, que no puede alimentar el índice, así que `init` lo apaga (`[index] enabled =
-false`). `status` y `doctor` necesitan `sudo`: la configuración solo la leen root y el usuario del
-nodo (0640). Hasta que acaba la primera siembra del índice ([medida en F3](docs/phases/F3.es.md#4-mediciones-antes-y-después)) todas las rutas de la API responden
-`NotSyncedUpError` (500); el registro del servicio (`journalctl -u radixd`) dice cuándo empieza y
-cuándo acaba la siembra. `radix-cli help` lista todas las órdenes y opciones.
+compilarlo](docs/ARCHITECTURE.es.md#el-fork-del-nodo-java)). Hasta que el índice se llena por primera
+vez, todas las rutas de la API responden `NotSyncedUpError` (500). `radix-cli help` lista todas las
+órdenes y opciones.
 
-Para pasar un nodo que gestiona `babylon-nodecli`, `import` imprime un `radixd.toml` cuyas primeras
-líneas dan los pasos que faltan: instalar la unidad, parar el servicio viejo, arrancar `radixd` y
-cómo volver atrás.
-
-```sh
-radix-cli import > radixd.toml && head -8 radixd.toml
-```
+La [guía de instalación](docs/guides/install.es.md) explica cada paso, las demás opciones, cómo pasar
+un nodo que gestiona `babylon-nodecli` y cómo volver atrás.
 
 ## Configuración
 
@@ -103,9 +95,9 @@ node_type = "full"
 api_read_threads = 2   # por defecto: la mitad de los núcleos
 ```
 
-Cada clave, qué hace y su valor por defecto: [Referencia de configuración](docs/CONFIGURATION.es.md).
+Cada clave, qué hace y su valor por defecto: [Referencia de configuración](docs/guides/configuration.es.md).
 La API escucha solo en esta máquina salvo con `public_http = true`, que abre una segunda dirección
-con límites por cliente. `iroh.*`, `archive.*` y `snapshots.enabled` se aceptan y se comprueban ya,
+con límites por cliente: [cómo abrirla](docs/guides/open-the-api.es.md). `iroh.*`, `archive.*` y `snapshots.enabled` se aceptan y se comprueban ya,
 para que los ficheros escritos hoy sigan valiendo, pero aún no hacen nada (F4–F5).
 
 ## Licencia
