@@ -103,16 +103,30 @@ fn reads_past_a_chunk_of_rows_give_each_entry_once() {
     let store = Store::open(dir.path(), false).unwrap();
     let account = node(EntityType::GlobalAccount, 3);
     let mut rows = Batch::new(1, 10_000);
+    // Key 9 is written once, first: only the last piece of rows has it.
     let writes: Vec<_> = (1..=5000u64)
-        .map(|v| (u8::try_from(v % 3).unwrap() + 1, v, 0, Some(allowed())))
+        .map(|v| {
+            let n = if v == 1 {
+                9
+            } else {
+                u8::try_from(v % 3).unwrap() + 1
+            };
+            (n, v, 0, Some(allowed()))
+        })
         .collect();
     write(&mut rows, &account, &writes);
     store.commit(&rows).unwrap();
     let got =
         order(&rules_at(&store.view(), Rules::ResourcePreferences, &account, 10_000).unwrap());
-    assert_eq!(got, vec![(key(3), 5000), (key(2), 4999), (key(1), 4998)]);
+    assert_eq!(
+        got,
+        vec![(key(3), 5000), (key(2), 4999), (key(1), 4998), (key(9), 1)]
+    );
     let got = order(&rules_at(&store.view(), Rules::ResourcePreferences, &account, 4).unwrap());
-    assert_eq!(got, vec![(key(2), 4), (key(1), 3), (key(3), 2)]);
+    assert_eq!(
+        got,
+        vec![(key(2), 4), (key(1), 3), (key(3), 2), (key(9), 1)]
+    );
 }
 
 #[test]

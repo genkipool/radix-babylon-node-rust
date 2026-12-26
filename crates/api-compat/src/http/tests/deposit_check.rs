@@ -1,8 +1,9 @@
 //! `/transaction/account-deposit-pre-validation`, against the mainnet Gateway's answers
 //! (recorded 2026-12-26), over an index that holds what those answers say of each account.
 
+use radix_common::address::AddressBech32Encoder;
 use radix_common::data::scrypto::scrypto_encode;
-use radix_common::prelude::{NonFungibleGlobalId, NonFungibleLocalId, ResourceAddress};
+use radix_common::prelude::{NonFungibleGlobalId, NonFungibleLocalId, ResourceAddress, XRD};
 use radix_engine_interface::blueprints::account::ResourcePreference;
 use radix_engine_interface::blueprints::resource::ResourceOrNonFungible;
 use radixd_index_store::{first_seen_value, kv_entry_value, map_entry_key, substate_key};
@@ -158,6 +159,59 @@ async fn accounts_with_rules_are_answered_as_by_the_gateway() {
     }
     assert_eq!(rules.len(), 3, "every default rule is among the cases");
     assert!(refused > 0 && refused < cases.len());
+}
+
+/// An account that takes what it already holds, asked about XRD and about a resource it may
+/// have a vault of.
+#[tokio::test]
+async fn an_account_that_allows_existing_takes_xrd_and_what_it_has_a_vault_of() {
+    let edges = recorded("edges");
+    let (mut request, _) = named(&edges, "nf badge");
+    let badge = request.as_object_mut().unwrap().remove("badge").unwrap();
+    let xrd = XRD.as_node_id();
+    let xrd = AddressBech32Encoder::new(&NetworkDefinition::mainnet())
+        .encode(xrd.as_bytes())
+        .unwrap();
+    let other = badge["resource_address"].clone();
+    request["resource_addresses"] = json!([xrd, other]);
+    for (vault, takes_other) in [(false, false), (true, true)] {
+        let response = json!({
+            "allows_try_deposit_batch": takes_other,
+            "resource_specific_behaviour": [
+                {"resource_address": xrd, "allows_try_deposit": true},
+                {"resource_address": other, "allows_try_deposit": takes_other},
+            ],
+            "deciding_factors": {
+                "default_deposit_rule": "AllowExisting",
+                "resource_specific_details": [
+                    {"resource_address": xrd, "vault_exists": false, "is_xrd": true},
+                    {"resource_address": other, "vault_exists": vault, "is_xrd": false},
+                ],
+            },
+        });
+        let api = api(&rows(&request, &response));
+        assert_eq!(asked(&api, request.to_string()).await, (200, response));
+    }
+}
+
+/// An id is the badge only as the ledger writes it: `[AB]` reads as an id but is not `[ab]`.
+#[tokio::test]
+async fn an_id_written_another_way_is_not_the_badge() {
+    let edges = recorded("edges");
+    let (mut request, mut response) = named(&edges, "nf badge");
+    request["badge"]["non_fungible_id"] = json!("[ab]");
+    response["deciding_factors"]["is_badge_authorized_depositor"] = json!(true);
+    let api = api(&rows(&request, &response));
+    for (id, authorized) in [("[ab]", true), ("[AB]", false)] {
+        request["badge"]["non_fungible_id"] = json!(id);
+        let (status, answer) = asked(&api, request.to_string()).await;
+        let factors = &answer["deciding_factors"];
+        assert_eq!(
+            (status, &factors["is_badge_authorized_depositor"]),
+            (200, &json!(authorized)),
+            "{id}"
+        );
+    }
 }
 
 /// A recorded odd request, and what it was answered.
