@@ -3,7 +3,18 @@
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 
-use super::{is_base64, offset_cursor, page_bounds, read_offset};
+use super::{cursor_bytes, cursor_text, is_base64, offset_cursor, page_bounds, read_offset};
+
+#[test]
+fn a_cursor_gives_back_the_bytes_it_was_made_of() {
+    assert_eq!(cursor_text(b"\x00\xffa"), "AP9h");
+    for bytes in [&b""[..], b"\x00", b"\x01\x02", b"\x00\xffa"] {
+        assert_eq!(cursor_bytes(&cursor_text(bytes)).as_deref(), Some(bytes));
+    }
+    for other in ["AP9", "AP-h", "not a cursor"] {
+        assert_eq!(cursor_bytes(other), None, "{other}");
+    }
+}
 
 #[test]
 fn base64_is_checked_as_dotnet_checks_it() {

@@ -25,6 +25,8 @@ un fallo está en la última sección, para que nadie lo vuelva a informar.
 | [G7](#g7--gateway-el-error-de-una-transacción-rechazada-lleva-el-mensaje-como-type) | Gateway | El error de una transacción rechazada lleva el mensaje donde va su `type` | `InvalidTransactionError`, como define la API |
 | [G8](#g8--gateway-una-transacción-de-dos-bytes-es-un-error-del-servidor) | Gateway | `/transaction/submit` con menos de 3 bytes da 500 | 400, como con un prefijo desconocido |
 | [G9](#g9--gateway-prevalidar-un-depósito-de-un-recurso-desconocido-es-un-error-del-servidor) | Gateway | `/transaction/account-deposit-pre-validation` con un recurso o una insignia que no está en el ledger da 500 | 404 `EntityNotFoundError`, con la dirección |
+| [G10](#g10--gateway-un-requisito-de-rol-pedido-dos-veces-repite-sus-entidades) | Gateway | `/extensions/entities-by-role-requirement/lookup` con el mismo requisito dos veces repite cada entidad, deja fuera otras y no da `next_cursor` | Cada requisito se responde como si se pidiera solo |
+| [G11](#g11--gateway-un-limit_per_page-negativo-es-un-error-del-servidor-en-los-requisitos-de-rol) | Gateway | `/extensions/entities-by-role-requirement/page` con `limit_per_page` por debajo de -1 da 500 | 200 con una página vacía, como da el Gateway con -1 |
 | [N1](#n1--nodo-memoryleakdetector-falla-con-cualquier-recolector-que-no-sea-g1) | Nodo | `MemoryLeakDetector` lanza `NullPointerException` en cada recolección con cualquier recolector que no sea G1 | Corregido en el fork del nodo |
 
 ---
@@ -242,6 +244,48 @@ dirección.
 
 **`radixd`:** 404 `EntityNotFoundError` con la dirección. (El Gateway público de Stokenet la rechaza
 con un 400.)
+
+## G10 · Gateway: un requisito de rol pedido dos veces repite sus entidades
+
+**Visto:** 26-12-2026, Gateway público de mainnet (v1.10.7),
+`/extensions/entities-by-role-requirement/lookup`, que da las 20 primeras entidades de cada
+requisito. Con XRD, que piden 60 entidades:
+
+| `requirements` | `total_count` | Entidades dadas | Distintas | `next_cursor` |
+|---|---|---|---|---|
+| XRD una vez | 60 | 20 | 20 | sí |
+| XRD dos veces | 60 (en los dos elementos) | 20 | **10**, cada una dos veces | **no hay** |
+
+Un cliente que lee la segunda respuesta no ve cursor y da la lista por completa, con 10 de las 60
+entidades.
+
+**Causa (en el código):** `EntitiesByRoleRequirementQuerier.cs` cruza las filas encontradas con la
+lista de requisitos tal como llegó, así que cada fila sale una vez por cada vez que está su
+requisito, y después las agrupa por requisito. El grupo tiene el doble de filas: las 20 primeras
+son 10 entidades, y la comprobación de que hay otra página (`Count == limit + 1`) ya no se cumple.
+
+**Arreglo:** consultar una sola vez cada requisito distinto.
+
+**`radixd`:** responde a cada requisito como si se pidiera solo, esté las veces que esté.
+
+## G11 · Gateway: un `limit_per_page` negativo es un error del servidor en los requisitos de rol
+
+**Visto:** 26-12-2026, Gateway público de mainnet (v1.10.7),
+`/extensions/entities-by-role-requirement/page`.
+
+| `limit_per_page` | Respuesta |
+|---|---|
+| 0 | 200, sin entidades, con el `total_count` y un `next_cursor` |
+| -1 | 200, sin entidades, `total_count` 0 |
+| -2, -5 | **500** `UnknownException` |
+
+**Causa (en el código):** el validador de esta petición no comprueba el límite, como sí hacen los
+de otras páginas, y la consulta pide `limit + 1` filas: un `LIMIT` negativo, que Postgres rechaza.
+
+**Arreglo:** comprobar el límite como las demás páginas.
+
+**`radixd`:** 200 con una página vacía y `total_count` 0 para cualquier límite negativo, como da el
+Gateway con -1.
 
 ## N1 · Nodo: `MemoryLeakDetector` falla con cualquier recolector que no sea G1
 

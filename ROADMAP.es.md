@@ -104,6 +104,10 @@ Límites: [F1 §5](docs/phases/F1.es.md#5-limitaciones).
     al nodo solo se le pregunta la época de un `from_ledger_state` anterior a las rondas que conserva el
     índice. Un índice sembrado desde un nodo que poda no tiene los totales desde el génesis: la petición
     que los necesita se rechaza con un 400, nunca se responde con una parte)
+  - `extensions/entities-by-role-requirement/page` y `/lookup` (del índice, que conserva cada entidad
+    cuyas reglas de acceso han pedido alguna vez una insignia. Solo las tiene todas un índice hecho desde
+    el génesis: uno sembrado con el estado de un nodo rechaza estas peticiones con un 400, nunca responde
+    con una parte; falta rellenarlas al sembrar)
   - lecturas en versiones anteriores del ledger (`at_ledger_state`).
 - Prototipo de la exportación del historial de F4, a mano (`radix-cli export run|verify`): páginas
   N10a a segmentos Parquet con manifiesto; aún no forma parte de `radixd run`

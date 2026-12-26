@@ -25,6 +25,8 @@ that turned out *not* to be a fault is in the last section, so nobody reports it
 | [G7](#g7--gateway-a-refused-transactions-error-carries-its-message-as-the-type) | Gateway | The error of a refused transaction has the message where its `type` goes | `InvalidTransactionError`, as the API defines |
 | [G8](#g8--gateway-a-transaction-of-two-bytes-is-a-server-error) | Gateway | `/transaction/submit` with fewer than 3 bytes gives 500 | 400, as for an unknown prefix |
 | [G9](#g9--gateway-a-deposit-pre-validation-of-an-unknown-resource-is-a-server-error) | Gateway | `/transaction/account-deposit-pre-validation` with a resource or badge that is not on the ledger gives 500 | 404 `EntityNotFoundError`, with the address |
+| [G10](#g10--gateway-a-role-requirement-asked-twice-repeats-its-entities) | Gateway | `/extensions/entities-by-role-requirement/lookup` with the same requirement twice repeats each entity, leaves others out and gives no `next_cursor` | Each requirement answered as if it were asked alone |
+| [G11](#g11--gateway-a-negative-limit_per_page-is-a-server-error-for-role-requirements) | Gateway | `/extensions/entities-by-role-requirement/page` with `limit_per_page` below -1 gives 500 | 200 with an empty page, as the Gateway gives for -1 |
 | [N1](#n1--node-memoryleakdetector-crashes-with-any-collector-but-g1) | Node | `MemoryLeakDetector` throws `NullPointerException` on every GC with any collector other than G1 | Fixed in the node fork |
 
 ---
@@ -238,6 +240,48 @@ dictionary by its address.
 
 **`radixd`:** 404 `EntityNotFoundError` with the address. (The public Stokenet Gateway refuses it
 with a 400.)
+
+## G10 · Gateway: a role requirement asked twice repeats its entities
+
+**Seen:** 2026-12-26, public mainnet Gateway (v1.10.7),
+`/extensions/entities-by-role-requirement/lookup`, which gives the first 20 entities of each
+requirement. For XRD, which 60 entities ask for:
+
+| `requirements` | `total_count` | Entities given | Different ones | `next_cursor` |
+|---|---|---|---|---|
+| XRD once | 60 | 20 | 20 | yes |
+| XRD twice | 60 (in both items) | 20 | **10**, each one twice | **none** |
+
+A client that reads the second answer sees no cursor and takes the list as complete, with 10 of
+the 60 entities.
+
+**Cause (in the code):** `EntitiesByRoleRequirementQuerier.cs` joins the rows found to the list of
+requirements as it was sent, so each row comes once for each time its requirement is there, and
+then groups them by requirement. The group has twice the rows: the first 20 are 10 entities, and
+the check for a next page (`Count == limit + 1`) is no longer met.
+
+**Fix:** query each different requirement once.
+
+**`radixd`:** answers each requirement as if it were asked alone, however many times it is there.
+
+## G11 · Gateway: a negative `limit_per_page` is a server error for role requirements
+
+**Seen:** 2026-12-26, public mainnet Gateway (v1.10.7),
+`/extensions/entities-by-role-requirement/page`.
+
+| `limit_per_page` | Answer |
+|---|---|
+| 0 | 200, no entities, with the `total_count` and a `next_cursor` |
+| -1 | 200, no entities, `total_count` 0 |
+| -2, -5 | **500** `UnknownException` |
+
+**Cause (in the code):** this request's validator does not check the limit, as those of other
+pages do, and the query asks for `limit + 1` rows: a negative `LIMIT`, which Postgres refuses.
+
+**Fix:** check the limit as the other pages do.
+
+**`radixd`:** 200 with an empty page and `total_count` 0 for any negative limit, as the Gateway
+gives for -1.
 
 ## N1 · Node: `MemoryLeakDetector` crashes with any collector but G1
 
