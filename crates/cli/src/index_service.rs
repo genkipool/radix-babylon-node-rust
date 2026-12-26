@@ -7,7 +7,8 @@
 //! `index_seed.rs`), or from genesis through the Core API (days on mainnet). Until the seed is
 //! in, the API answers `NotSyncedUpError`. A seed that fails or is cut short leaves no cursor: its
 //! rows are deleted and it is tried again, by itself (see `index_life.rs`); it is never followed
-//! by a silent start from genesis.
+//! by a silent start from genesis. A seeded index the node has pruned past is emptied and seeded
+//! again the same way.
 //!
 //! The follower keeps up with [`radixd_sync::follow_tip`] and tells the API the node's top from
 //! the System API, so a quiet network is not mistaken for an index that is behind. A sync error
@@ -18,7 +19,7 @@
 use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -90,7 +91,7 @@ pub(crate) struct IndexService {
     follower: Option<JoinHandle<()>>,
     server: Option<JoinHandle<()>>,
     /// Open from the start, or once a seed in another process is in.
-    store: Arc<OnceLock<Arc<Store>>>,
+    door: Arc<Door>,
     api_addr: SocketAddr,
     public_addr: Option<std::io::Result<SocketAddr>>,
 }
@@ -129,14 +130,14 @@ pub(crate) fn start(settings: &Settings) -> Result<IndexService, StartError> {
     let stop = Arc::new(AtomicBool::new(false));
     let tip = Arc::new(NodeTip::new());
     let api = Api {
-        ready: Arc::new(OnceLock::new()),
+        door: Arc::new(Door::default()),
         network: definition,
         tip: Arc::clone(&tip),
         core_api: settings.core_api.clone(),
     };
     let server = {
         let (ready, stop, events) = (
-            Arc::clone(&api.ready),
+            Arc::clone(&api.door),
             Arc::clone(&stop),
             Arc::clone(&events),
         );
@@ -157,42 +158,67 @@ pub(crate) fn start(settings: &Settings) -> Result<IndexService, StartError> {
         attempts: 5,
         system_api: Some(settings.system_api.clone()),
     };
-    let seed = match (settings.start, store.cursor()) {
-        (IndexStart::Seed, Ok(None)) => Some(settings.node_db.as_ref().map(|db| Seed {
-            node_db: db.clone(),
-            secondary: format!("{}-seed", settings.dir.trim_end_matches('/')),
-        })),
-        _ => None,
-    };
-    let opened = Arc::new(OnceLock::new());
-    if !matches!(seed, Some(Some(_))) {
-        api.open(&opened, store.clone());
+    let seeds = settings.start == IndexStart::Seed;
+    let empty = seeds && store.cursor() == Ok(None);
+    let node_db = settings.node_db.as_ref().filter(|_| seeds);
+    let seed = node_db.map(|db| Seed {
+        node_db: db.clone(),
+        secondary: format!("{}-seed", settings.dir.trim_end_matches('/')),
+    });
+    if !(empty && seed.is_some()) {
+        api.open(Arc::clone(&store));
     }
+    let door = Arc::clone(&api.door);
     let life = Life {
         dir: settings.dir.clone(),
         seeder: settings.seeder.clone(),
         source,
         api,
-        opened: Arc::clone(&opened),
+        seed,
         tip,
         stop: Arc::clone(&stop),
         events: Arc::clone(&events),
     };
-    let follower = std::thread::spawn(move || life.live(store, outdated, seed));
+    let follower = std::thread::spawn(move || life.live(store, outdated, empty));
     Ok(IndexService {
         stop,
         events,
         follower: Some(follower),
         server: Some(server),
-        store: opened,
+        door,
         api_addr,
         public_addr,
     })
 }
 
+/// The index while it is open, for the API and the service to read; closed while it is filled.
+#[derive(Default)]
+struct Door(RwLock<Option<(Arc<Store>, axum::Router)>>);
+
+impl Door {
+    fn set(&self, open: Option<(Arc<Store>, axum::Router)>) {
+        let before = std::mem::replace(
+            &mut *self.0.write().unwrap_or_else(PoisonError::into_inner),
+            open,
+        );
+        // Out of the lock: closing the database may take a while.
+        drop(before);
+    }
+
+    fn store(&self) -> Option<Arc<Store>> {
+        let open = self.0.read().unwrap_or_else(PoisonError::into_inner);
+        open.as_ref().map(|(store, _)| Arc::clone(store))
+    }
+
+    fn routes(&self) -> Option<axum::Router> {
+        let open = self.0.read().unwrap_or_else(PoisonError::into_inner);
+        open.as_ref().map(|(_, routes)| routes.clone())
+    }
+}
+
 /// What the API needs to serve once the index is open.
 struct Api {
-    ready: Arc<OnceLock<axum::Router>>,
+    door: Arc<Door>,
     network: NetworkDefinition,
     tip: Arc<NodeTip>,
     core_api: String,
@@ -200,7 +226,7 @@ struct Api {
 
 impl Api {
     /// Serves from `store` from now on, and keeps it where the service can read it.
-    fn open(&self, opened: &OnceLock<Arc<Store>>, store: Arc<Store>) {
+    fn open(&self, store: Arc<Store>) {
         let state = Arc::new(ApiState {
             store: Arc::clone(&store),
             network: self.network.clone(),
@@ -210,8 +236,12 @@ impl Api {
             node: Some(Arc::new(CoreClient::new(&self.core_api))),
             genesis_end: std::sync::OnceLock::new(),
         });
-        let _ = opened.set(store);
-        let _ = self.ready.set(router(state));
+        self.door.set(Some((store, router(state))));
+    }
+
+    /// Lets go of the index: until it is open again, the API answers `NotSyncedUpError`.
+    fn close(&self) {
+        self.door.set(None);
     }
 }
 
@@ -250,7 +280,12 @@ impl IndexService {
 
     /// The last version committed to the index, if any.
     pub(crate) fn indexed_version(&self) -> Option<u64> {
-        self.store.get()?.cursor().ok().flatten()
+        self.store()?.cursor().ok().flatten()
+    }
+
+    /// The index, while it is open; it cannot be emptied while this is held.
+    fn store(&self) -> Option<Arc<Store>> {
+        self.door.store()
     }
 }
 

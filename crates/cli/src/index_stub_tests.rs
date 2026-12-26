@@ -32,6 +32,14 @@ impl Seeder {
     }
 }
 
+/// The batch that ends a seed taken at `version`.
+pub(super) fn seeded_at(version: u64) -> radixd_index_store::Batch {
+    use radixd_index_store::{SEEDED_AT, Table, u64_value};
+    let mut batch = radixd_index_store::Batch::new(version, version);
+    batch.put(Table::Checkpoint, SEEDED_AT.to_vec(), u64_value(version));
+    batch
+}
+
 /// Not a test of its own: the body of the seed's child when this binary is started as one.
 #[test]
 fn seed_child_stub() {
@@ -49,6 +57,13 @@ fn seed_child_stub() {
             seed::say_begun();
             let store = Store::open(Path::new(&words[0]), true).unwrap();
             store.commit(&radixd_index_store::Batch::new(7, 7)).unwrap();
+            Ok(())
+        }
+        // As the real one ends: at version 7, with where it was seeded written down.
+        "at-seven" => {
+            seed::say_begun();
+            let store = Store::open(Path::new(&words[0]), true).unwrap();
+            store.commit(&seeded_at(7)).unwrap();
             Ok(())
         }
         // A node's database that is not there yet, and a seed that gets in once it is.

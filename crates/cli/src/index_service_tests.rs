@@ -23,7 +23,7 @@ pub(super) fn settings(dir: &str, api_bind: &str, node: &str) -> Settings {
 
 #[path = "index_stub_tests.rs"]
 mod stub;
-use stub::stub_seeder;
+use stub::{seeded_at, stub_seeder};
 
 /// The events until `enough` says so, or 20 s.
 pub(super) fn events_until(index: &IndexService, enough: impl Fn(&[Event]) -> bool) -> Vec<Event> {
@@ -169,7 +169,7 @@ fn assert_emptied(dir: &Path, why: Event) {
     let index = start(&s).unwrap();
     let events = events_until(&index, |e| e.len() >= 2);
     assert_eq!(events, [why, Event::NoNodeDb]);
-    let store = index.store.get().unwrap();
+    let store = index.store().unwrap();
     let table = radixd_index_store::Table::NfOrder;
     assert_eq!(store.scan_prefix(table, b"").unwrap(), []);
     assert_eq!(index.indexed_version(), None);
@@ -263,6 +263,9 @@ fn an_index_with_a_cursor_is_followed_not_seeded_again() {
 
 #[path = "index_seed_tests.rs"]
 mod seed_tests;
+
+#[path = "index_refill_tests.rs"]
+mod refill_tests;
 
 /// The status line of a raw request to the API naming `host` (none: no `Host` header).
 fn status_for_host(index: &IndexService, host: Option<&str>) -> String {

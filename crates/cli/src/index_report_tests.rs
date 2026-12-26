@@ -238,6 +238,11 @@ fn every_event_is_told_in_each_language() {
         told(Event::NoNodeDb, &["db.location"]);
         told(Event::ClearedLeftovers, &[]);
         told(Event::ClearedOtherFormat, &[]);
+        let (version, dir) = (575_632_399, "/index/here".to_owned());
+        told(
+            Event::Refilling { version, dir },
+            &["575632399", "/index/here"],
+        );
         let again = Duration::from_secs(3600);
         let reason = "busy".to_owned();
         told(Event::ClearError { reason, again }, &["busy", "60 min"]);

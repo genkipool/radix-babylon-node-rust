@@ -3,7 +3,8 @@
 //! What can pass by itself is tried again by itself. `radixd run` starts the index before the
 //! node, so on a new node there is no database yet, or no epoch in it: the seed waits for them.
 //! A seed that fails (no memory, a full disk) is tried again after a pause that grows, since
-//! each try on mainnet reads the whole node.
+//! each try on mainnet reads the whole node. A seeded index the node has pruned past is emptied
+//! and seeded again.
 
 use radixd_index_store::StoreError;
 
@@ -48,37 +49,86 @@ pub(super) struct Life {
     pub(super) seeder: Seeder,
     pub(super) source: radixd_sync::Source,
     pub(super) api: Api,
-    pub(super) opened: Arc<OnceLock<Arc<Store>>>,
+    /// How to fill the index from the node's database, if it may be.
+    pub(super) seed: Option<Seed>,
     pub(super) tip: Arc<NodeTip>,
     pub(super) stop: Arc<AtomicBool>,
     pub(super) events: Arc<Mutex<Vec<Event>>>,
 }
 
+/// Whose rows an index without a cursor holds, if any.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Leftovers {
+    /// A seed's that was cut short.
+    CutShort,
+    /// Another format's.
+    OtherFormat,
+    /// Those of an index the node has pruned past, which was told already.
+    Pruned,
+}
+
 impl Life {
-    /// Fills the index if `seed` says so (`Some(None)`: it should be, and there is nothing to
-    /// fill it from), and follows the node until the stop.
-    pub(super) fn live(&self, store: Arc<Store>, outdated: bool, seed: Option<Option<Seed>>) {
-        let store = match seed {
-            Some(Some(seed)) => match self.filled(store, outdated, &seed) {
-                Some(store) => store,
-                None => return,
-            },
-            other => {
-                let mut mends = Pauses::new(MENDS);
-                while let Err(reason) = self.clear_leftovers(&store, outdated) {
-                    self.mend(&mut mends, |again| Event::ClearError { reason, again });
-                    if self.stopped() {
-                        return;
-                    }
-                }
-                if other.is_some() {
-                    say(&self.events, Event::NoNodeDb);
-                    return;
-                }
-                store
-            }
+    /// Fills the index if it is `empty` (and to be seeded), and follows the node until the stop,
+    /// filling it again if the node prunes past it.
+    pub(super) fn live(&self, store: Arc<Store>, outdated: bool, empty: bool) {
+        let left = if outdated {
+            Leftovers::OtherFormat
+        } else {
+            Leftovers::CutShort
         };
-        self.follow(&store);
+        let first = match &self.seed {
+            Some(seed) if empty => self.filled(store, left, seed),
+            _ => self.cleared(store, left),
+        };
+        let Some(mut store) = first else { return };
+        if empty && self.seed.is_none() {
+            return say(&self.events, Event::NoNodeDb);
+        }
+        let mut again = true;
+        while let Some((seed, version)) = self.follow(&store, again) {
+            let dir = self.dir.clone();
+            say(&self.events, Event::Refilling { version, dir });
+            let Some(filled) = self.refilled(store, seed) else {
+                return;
+            };
+            store = filled;
+            // Pruned past once more before it keeps up, another filling would end the same.
+            again = false;
+        }
+    }
+
+    /// Deletes what an index without a cursor holds, however many tries it takes; `None` on the
+    /// stop.
+    fn cleared(&self, store: Arc<Store>, left: Leftovers) -> Option<Arc<Store>> {
+        let mut mends = Pauses::new(MENDS);
+        while let Err(reason) = self.clear_leftovers(&store, left) {
+            self.mend(&mut mends, |again| Event::ClearError { reason, again });
+            if self.stopped() {
+                return None;
+            }
+        }
+        Some(store)
+    }
+
+    /// Empties the index and fills it again; `None` on the stop.
+    fn refilled(&self, store: Arc<Store>, seed: &Seed) -> Option<Arc<Store>> {
+        self.api.close();
+        // The requests in hand end first: the child could not open an index they hold.
+        while Arc::strong_count(&store) > 1 {
+            if self.stopped() {
+                return None;
+            }
+            pause(Duration::from_millis(100), &self.stop);
+        }
+        let mut mends = Pauses::new(MENDS);
+        while let Err(e) = store.unfollow() {
+            let reason = format!("{e:?}");
+            self.mend(&mut mends, |again| Event::ClearError { reason, again });
+            if self.stopped() {
+                return None;
+            }
+        }
+        self.filled(store, Leftovers::Pruned, seed)
     }
 
     fn stopped(&self) -> bool {
@@ -93,7 +143,7 @@ impl Life {
     }
 
     /// Seeds the empty index until it is in, serves from it and gives it; `None` on the stop.
-    fn filled(&self, store: Arc<Store>, mut outdated: bool, seed: &Seed) -> Option<Arc<Store>> {
+    fn filled(&self, store: Arc<Store>, mut left: Leftovers, seed: &Seed) -> Option<Arc<Store>> {
         let mut held = Some(store);
         let mut took = None;
         let mut waiting = false;
@@ -106,7 +156,7 @@ impl Life {
             let store = match open.and_then(|store| Ok((store.cursor()?, store))) {
                 Ok((None, store)) => store,
                 Ok((Some(version), store)) => {
-                    self.api.open(&self.opened, Arc::clone(&store));
+                    self.api.open(Arc::clone(&store));
                     if let Some(seconds) = took {
                         say(&self.events, Event::Seeded { version, seconds });
                     }
@@ -129,11 +179,11 @@ impl Life {
                 });
                 continue;
             }
-            if let Err(reason) = self.clear_leftovers(&store, outdated) {
+            if let Err(reason) = self.clear_leftovers(&store, left) {
                 self.mend(&mut mends, |again| Event::ClearError { reason, again });
                 continue;
             }
-            outdated = false;
+            left = Leftovers::CutShort;
             // The child takes the index's lock: this process lets go of it first.
             drop(store);
             let every = (self.dir.as_str(), seed::STILL);
@@ -162,23 +212,39 @@ impl Life {
     }
 
     /// Deletes the rows of an index that has no cursor, saying so.
-    fn clear_leftovers(&self, store: &Store, outdated: bool) -> Result<(), String> {
+    fn clear_leftovers(&self, store: &Store, left: Leftovers) -> Result<(), String> {
         match store.clear_unfollowed() {
             Ok(false) | Err(StoreError::AlreadyFollowing { .. }) => {}
-            Ok(true) if outdated => say(&self.events, Event::ClearedOtherFormat),
-            Ok(true) => say(&self.events, Event::ClearedLeftovers),
+            Ok(true) => match left {
+                Leftovers::CutShort => say(&self.events, Event::ClearedLeftovers),
+                Leftovers::OtherFormat => say(&self.events, Event::ClearedOtherFormat),
+                Leftovers::Pruned => {}
+            },
             Err(e) => return Err(format!("{e:?}")),
         }
         Ok(())
     }
 
-    /// Follows the tip until the stop, starting again from the index's cursor after each error.
-    fn follow(&self, store: &Arc<Store>) {
+    /// How to fill `store` again, if it may be emptied without asking: it came from a seed, and
+    /// can come from one again.
+    fn refill(&self, store: &Store) -> Option<&Seed> {
+        let seeded = radixd_indexer::seeded_at(store).is_ok_and(|version| version > 0);
+        self.seed.as_ref().filter(|_| seeded)
+    }
+
+    /// Follows the tip, starting again from the index's cursor after each error: until the stop
+    /// (`None`), or until the node has pruned the version it gives, the next one the index needs,
+    /// and the index is to be filled again. That is so if `again`, or once it has kept up.
+    fn follow(&self, store: &Arc<Store>, again: bool) -> Option<(&Seed, u64)> {
         let events = &self.events;
         let keep_going = || !self.stopped();
         let telling = Mutex::new(telling::Telling::default());
         let telling = || telling.lock().unwrap_or_else(PoisonError::into_inner);
-        let on_top = |top| keeps_up(top, Instant::now(), &self.tip, &mut telling(), events);
+        let again = AtomicBool::new(again);
+        let on_top = |top| {
+            again.store(true, Ordering::Relaxed);
+            keeps_up(top, Instant::now(), &self.tip, &mut telling(), events);
+        };
         let on_page = |progress: &radixd_sync::Progress| {
             let version = progress.last_version;
             if let Some(rate) = telling().behind(version, Instant::now()) {
@@ -201,15 +267,22 @@ impl Life {
                 });
             if let Err(error) = result {
                 if !keep_going() {
-                    return;
+                    return None;
                 }
                 let failure = Failure::of(error, &self.dir);
+                if let Failure::Pruned { version, .. } = &failure
+                    && again.load(Ordering::Relaxed)
+                    && let Some(seed) = self.refill(store)
+                {
+                    return Some((seed, *version));
+                }
                 if telling().stopped(&failure, Instant::now()) {
                     say(events, Event::SyncError(failure));
                 }
             }
             pause(RETRY, &self.stop);
         }
+        None
     }
 }
 

@@ -32,6 +32,9 @@ pub(crate) enum Event {
     /// The index held rows but no cursor (a seed cut short): they were deleted before
     /// seeding or following, so nothing from that earlier tip stays.
     ClearedLeftovers,
+    /// The node has pruned `version`, the next the index in `dir` needs: it is emptied and
+    /// filled again.
+    Refilling { version: u64, dir: String },
     /// The index was of another `radixd`'s format: deleted, to be filled again.
     ClearedOtherFormat,
     /// Those rows could not be deleted; that is tried again after the pause `again`.
@@ -65,6 +68,7 @@ impl Event {
             Self::SyncError(_)
             | Self::ClearedLeftovers
             | Self::ClearedOtherFormat
+            | Self::Refilling { .. }
             | Self::CertificateError { kept: true, .. }
             | Self::CertificateDates(Standing::Ending(_)) => Level::Warning,
             Self::Waiting { .. }

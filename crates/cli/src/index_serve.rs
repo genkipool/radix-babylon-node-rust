@@ -1,7 +1,7 @@
 //! The API's listeners: its own, for this machine, where every request passes the `Host` check
 //! (see `radixd_api_compat::host`), and the public one, where every client has its share of the
-//! work (see `radixd_api_compat::public`). Both answer from the index once it is open,
-//! `NotSyncedUpError` before.
+//! work (see `radixd_api_compat::public`). Both answer from the index while it is open,
+//! `NotSyncedUpError` meanwhile.
 
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, TcpListener};
@@ -98,12 +98,10 @@ pub(super) fn open_public(
     }
 }
 
-type Ready = Arc<OnceLock<axum::Router>>;
-
-/// The answer to `request`: the index's once it is open.
-async fn answer(ready: &Ready, request: Request) -> Response {
-    match ready.get() {
-        Some(routes) => match routes.clone().oneshot(request).await {
+/// The answer to `request`: the index's while it is open.
+async fn answer(ready: &Door, request: Request) -> Response {
+    match ready.routes() {
+        Some(routes) => match routes.oneshot(request).await {
             Ok(answer) => answer,
             Err(never) => match never {},
         },
@@ -111,12 +109,12 @@ async fn answer(ready: &Ready, request: Request) -> Response {
     }
 }
 
-/// Serves the API until `stop`: from the index once `ready`, `NotSyncedUpError` before.
+/// Serves the API until `stop`: from the index while `ready` has it, `NotSyncedUpError` meanwhile.
 /// Index reads run on at most `read_threads` threads (`[index] api_read_threads`); more wait
 /// their turn, so a busy API cannot take the CPU the node needs.
 pub(super) fn serve(
     listeners: Listeners,
-    ready: &Ready,
+    ready: &Arc<Door>,
     stop: &Arc<AtomicBool>,
     hosts: HostRule,
     read_threads: usize,
@@ -168,7 +166,11 @@ fn public_limits(budget: Option<Budget>) -> Limits {
 }
 
 /// Serves the API to other machines until `stopped`.
-async fn serve_public(public: PublicListener, ready: &Ready, stopped: impl Future<Output = ()>) {
+async fn serve_public(
+    public: PublicListener,
+    ready: &Arc<Door>,
+    stopped: impl Future<Output = ()>,
+) {
     let PublicListener {
         listener,
         settings,

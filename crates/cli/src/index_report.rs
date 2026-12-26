@@ -119,6 +119,11 @@ pub(super) fn describe(event: Event, catalog: &Catalog) -> String {
         Event::NoNodeDb => catalog.text("run-index-no-node-db", &[]),
         Event::ClearedLeftovers => catalog.text("run-index-cleared-leftovers", &[]),
         Event::ClearedOtherFormat => catalog.text("run-index-cleared-other-format", &[]),
+        Event::Refilling { version, dir } => {
+            let version = version.to_string();
+            let args = [("version", Arg::Text(&version)), ("dir", Arg::Text(&dir))];
+            catalog.text("run-index-refilling", &args)
+        }
         Event::ClearError { reason, again } => {
             failed_for_now("run-index-clear-error", &reason, again, catalog)
         }

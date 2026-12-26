@@ -156,7 +156,7 @@ run-no-index-store = Could not open the index { $dir }: { $reason }. The node ru
 run-no-index-api = Could not listen for the API on { $bind } ({ $reason }); the node runs without its index and API.
 run-api-stopped = The API does not answer: the system did not give radixd what it needs to serve it ({ $reason }). The node runs as usual. Start radixd again.
 run-index-sync-error = The index does not follow the node now: { $reason }. radixd keeps trying, from the version the index is at; while this lasts, the same error is told at most once an hour.
-run-index-pruned = The node has already pruned version { $version }, the next one the index { $dir } needs, so the index cannot catch up. Stop radixd, delete { $dir } and start it again: with [index] start = "seed" (the default) the index is filled from the node's present state; "genesis" needs a node that keeps its whole history. Until then the API answers "not synced".
+run-index-pruned = The node has already pruned version { $version }, the next one the index { $dir } needs, so the index cannot catch up. Stop radixd, delete { $dir } and start it again: with [index] start = "seed" (the default) the index is filled from the node's present state; "genesis" needs a node that keeps its whole history. Deleting it loses the history the node no longer keeps. Until then the API answers "not synced".
 run-index-old-node = the node is an older build than this radixd needs; update the node
 run-index-no-answer = the node did not give a page ({ $detail })
 run-index-bad-page = the node's page failed a check and nothing of it was used ({ $detail })
@@ -179,6 +179,7 @@ run-submission-fault = { $count ->
 run-index-seed-error = Could not fill the index from { $node }: { $reason }. radixd deletes what was written and tries again in { $minutes } min; until it is filled the API answers "not synced".
 run-index-cleared-leftovers = The index held rows of an earlier filling that did not finish; they were deleted and it starts again.
 run-index-cleared-other-format = The index was written by a radixd that kept other tables; it was deleted and is being filled again. Until that is done the API answers "not synced".
+run-index-refilling = The node has already pruned version { $version }, the next one the index { $dir } needs: radixd empties the index and fills it again from the node's present state. What happened before then is no longer in the index. Until it is done the API answers "not synced".
 run-index-clear-error = Could not delete the rows an earlier filling that did not finish left in the index: { $reason }. radixd tries again in { $minutes } min; until the index is filled the API answers "not synced".
 run-index-reopen-error = The index does not open: { $reason }. radixd tries again in { $minutes } min; until then the API answers "not synced".
 run-index-no-node-db = The index is empty and [index] start = "seed", but the node's .config sets no db.location: there is nothing to seed from. The index does not follow the node; set db.location, or [index] start = "genesis".
@@ -252,7 +253,7 @@ doctor-password-in-env = { $path } holds the keystore password in plain text. Mo
 doctor-disk-ok = { $gb } GB free where the ledger lives ({ $path }).
 doctor-disk-low = Only { $gb } GB free where the ledger lives ({ $path }). Free space, or prune.
 doctor-disk-unknown = Could not tell how much space is free at { $path }.
-doctor-index-present = Index at { $dir }: radixd run follows it from where it stands. If the node has already pruned what the index is missing, radixd run says so and how to fill it again; this check cannot tell.
+doctor-index-present = Index at { $dir }: radixd run follows it from where it stands. If the node has already pruned what the index is missing, radixd run fills it again from the node's present state, or says how if it was not filled that way; this check cannot tell.
 doctor-index-will-seed = The index { $dir } is empty: radixd run will seed it from the node's database ({ $node }), read-only (on mainnet ~2 h and ~2.2 GiB; meanwhile the API answers "not synced").
 doctor-index-empty-genesis = The index { $dir } is empty and [index] start = "genesis": radixd run will fill it from genesis through the Core API, days on mainnet (~2000 versions/s), and only if the node keeps its whole history. Remove start to seed it from the node's database (~2 h).
 doctor-index-no-node-db = The index { $dir } is empty and the node's .config sets no db.location: radixd run will have nothing to seed it from and the index will not follow the node. Set db.location, or [index] start = "genesis".

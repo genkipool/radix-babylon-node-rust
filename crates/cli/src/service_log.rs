@@ -70,7 +70,8 @@ pub fn level_of(id: &str) -> Level {
         | "run-index-not-built"
         | "run-index-sync-error"
         | "run-index-cleared-leftovers"
-        | "run-index-cleared-other-format" => Level::Warning,
+        | "run-index-cleared-other-format"
+        | "run-index-refilling" => Level::Warning,
         _ => Level::Info,
     }
 }

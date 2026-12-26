@@ -5,7 +5,7 @@ use super::*;
 
 /// Settings that seed the empty index at `root/index` with `seeder`, from a node database
 /// directory that exists.
-fn seeding(root: &Path, seeder: Seeder) -> Settings {
+pub(super) fn seeding(root: &Path, seeder: Seeder) -> Settings {
     let node = root.join("node");
     std::fs::create_dir_all(&node).unwrap();
     let mut s = settings(
@@ -19,7 +19,7 @@ fn seeding(root: &Path, seeder: Seeder) -> Settings {
     s
 }
 
-fn post(index: &IndexService, route: &str) -> (u16, String) {
+pub(super) fn post(index: &IndexService, route: &str) -> (u16, String) {
     post_body(index, route, "{}")
 }
 
@@ -157,7 +157,7 @@ fn a_seed_that_fails_halfway_is_deleted_and_tried_again_by_itself() {
         panic!("{events:?}");
     };
     assert_eq!(*reason, seed::Reason::Said("disk full".into()));
-    let store = index.store.get().unwrap();
+    let store = index.store().unwrap();
     let table = radixd_index_store::Table::NfOrder;
     assert_eq!(store.scan_prefix(table, b"").unwrap(), []);
 }

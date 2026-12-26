@@ -2,7 +2,7 @@
 //! machine's node over its Core API, and given again while it may still be committed
 //! (`SubmissionService`, `PendingTransactionResubmissionService`).
 
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use axum::body::Bytes;
@@ -163,9 +163,10 @@ fn attempt(
 }
 
 /// Gives the transaction to the node until it is not to be given to it any more; says on
-/// `first` when the first attempt ended.
+/// `first` when the first attempt ended. Between attempts it does not hold the index open: once
+/// nobody serves from it, it ends.
 async fn keep_submitting(
-    api: Arc<ApiState>,
+    api: Weak<ApiState>,
     submissions: Arc<Submissions>,
     hash: Hash,
     first: oneshot::Sender<()>,
@@ -173,7 +174,8 @@ async fn keep_submitting(
     let mut first = Some(first);
     loop {
         let now = Instant::now();
-        let (api, submissions) = (Arc::clone(&api), Arc::clone(&submissions));
+        let Some(api) = api.upgrade() else { return };
+        let submissions = Arc::clone(&submissions);
         let next = on_its_own_thread(&SUBMISSIONS, move || {
             attempt(&api, &submissions, &hash, now)
         })
@@ -213,7 +215,8 @@ pub(super) async fn submit(
     if new {
         let (first, ended) = oneshot::channel();
         // On its own, so that it goes on when the client leaves.
-        let submitting = keep_submitting(api, Arc::clone(&submissions), hash, first);
+        let submitting =
+            keep_submitting(Arc::downgrade(&api), Arc::clone(&submissions), hash, first);
         tokio::spawn(still_paid(submitting));
         ended
             .await

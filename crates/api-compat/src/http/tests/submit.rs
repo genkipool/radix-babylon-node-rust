@@ -318,3 +318,15 @@ async fn it_goes_on_when_the_client_leaves() {
         assert!(api.asked.recv().await.is_some());
     }
 }
+
+/// An index the node has pruned past is emptied: a transaction still to be given to the node must
+/// not hold it open until its epochs end.
+#[tokio::test(start_paused = true)]
+async fn one_still_being_given_does_not_hold_an_index_nobody_serves_from() {
+    let mut api = Api::new(NetworkDefinition::stokenet(), EPOCH, &[accepted()]);
+    api.submit(&transaction(EPOCH, EPOCH + 5)).await;
+    assert!(api.asked.recv().await.is_some());
+    api.app = axum::Router::new();
+    // The node, which the API's state holds, is gone with it: its end of the channel is closed.
+    assert!(api.asked.recv().await.is_none());
+}

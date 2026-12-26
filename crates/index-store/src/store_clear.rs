@@ -30,10 +30,20 @@ impl Store {
         if self.cursor()?.is_none() || format.as_deref() == Some(format_name().as_bytes()) {
             return Ok(false);
         }
+        self.unfollow()?;
+        Ok(true)
+    }
+
+    /// Takes the cursor off, so that the store is emptied and filled again as one a seed left
+    /// half done, also if this process ends before that.
+    ///
+    /// # Errors
+    /// RocksDB's.
+    pub fn unfollow(&self) -> Result<(), StoreError> {
         let mut options = WriteOptions::default();
         options.set_sync(true);
-        self.db.delete_cf_opt(meta, CURSOR_KEY, &options)?;
-        Ok(true)
+        let meta = self.family(META);
+        Ok(self.db.delete_cf_opt(meta, CURSOR_KEY, &options)?)
     }
 
     /// Deletes every row of a store that has no cursor, in one atomic write, then compacts the
