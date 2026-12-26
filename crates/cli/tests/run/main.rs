@@ -134,7 +134,7 @@ fn a_node_that_keeps_exiting_is_restarted_with_growing_waits_and_stops_on_sigter
         "{err}"
     );
     assert!(
-        err.contains("ended on its own; radixd had not told it to stop (exit code 0)"),
+        err.contains("ended without radixd telling it to (exit code 0)"),
         "{err}"
     );
 }

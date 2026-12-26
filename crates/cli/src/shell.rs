@@ -103,6 +103,7 @@ pub(crate) fn run(
         last_probe: None,
         answered: false,
         held: false,
+        failed_start: None,
         admin,
         metrics,
         path,
@@ -139,6 +140,8 @@ struct Runner<'a> {
     answered: bool,
     /// Whether the node was held at the last look.
     held: bool,
+    /// The failed start told last, and when; none once the node has started.
+    failed_start: Option<(String, u64)>,
     admin: crate::admin_server::AdminServer,
     metrics: crate::metrics_server::SharedStatus,
     path: &'a str,

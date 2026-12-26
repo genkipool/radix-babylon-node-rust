@@ -103,6 +103,16 @@ pub const fn health_message(answered: bool, now: &Probed) -> &'static str {
     }
 }
 
+/// How often a node that cannot be started for the same reason is told again.
+pub const RETELL_MS: u64 = 3_600_000;
+
+/// Whether a failed start, told as `text` at `at`, is news: the wait between two tries is a
+/// minute at most, and each would write the same lines. `last` is the one told last, and when.
+#[must_use]
+pub fn failure_is_news(last: Option<&(String, u64)>, text: &str, at: u64) -> bool {
+    last.is_none_or(|(told, when)| told != text || at.saturating_sub(*when) >= RETELL_MS)
+}
+
 /// The catalog id of the reason the node's program could not be started.
 #[must_use]
 pub const fn start_failure_reason(kind: ErrorKind) -> &'static str {
@@ -188,6 +198,16 @@ mod tests {
             assert_eq!(health_message(true, &Probed::Health(now)), id);
             assert_eq!(health_message(false, &Probed::Health(now)), id);
         }
+    }
+
+    #[test]
+    fn the_same_failed_start_is_news_once_an_hour_and_another_at_once() {
+        let last = ("missing".to_owned(), 5_000);
+        assert!(failure_is_news(None, "missing", 0));
+        assert!(!failure_is_news(Some(&last), "missing", 65_000));
+        assert!(!failure_is_news(Some(&last), "missing", 4_999 + RETELL_MS));
+        assert!(failure_is_news(Some(&last), "missing", 5_000 + RETELL_MS));
+        assert!(failure_is_news(Some(&last), "no permission", 6_000));
     }
 
     #[test]

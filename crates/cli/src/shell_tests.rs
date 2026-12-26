@@ -31,6 +31,7 @@ fn with_runner(child: Option<Child>, test: impl FnOnce(&mut Runner<'_>)) {
         last_probe: None,
         answered: false,
         held: false,
+        failed_start: None,
         admin: crate::admin_server::AdminServer::bind(socket.to_str().unwrap()).unwrap(),
         metrics: Arc::default(),
         path: "",

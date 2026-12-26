@@ -3,6 +3,7 @@
 
 use std::process::Command;
 
+use radix_babylon_node_rust::service_log::{level_of, tell};
 use radix_babylon_node_rust::service_rules::{self, Probed};
 use radix_babylon_node_rust::wal_layout;
 use radixd_i18n::Arg;
@@ -28,11 +29,7 @@ impl Runner<'_> {
             let ids = ["run-wal-in-use", "run-wal-conflict", "run-wal-unread"];
             let reason = e.to_string();
             let args = [("path", Arg::Text(&ledger)), ("reason", Arg::Text(&reason))];
-            self.say(wal_layout::refusal(&e, ids), &args);
-            // Counts as an exit: the back-off applies, and the operator is told what to fix.
-            let _ = self.supervisor.on(Event::Started { at });
-            let action = self.supervisor.on(Event::Exited { at });
-            let _ = self.act(action, at);
+            self.start_failed(wal_layout::refusal(&e, ids), &args, at);
             return;
         }
         let spawned = Command::new(&self.launch.program)
@@ -45,6 +42,7 @@ impl Runner<'_> {
                 self.say("run-started", &[("pid", Arg::Count(u64::from(child.id())))]);
                 self.child = Some(child);
                 self.forced = false;
+                self.failed_start = None;
                 self.next_probe = service_rules::next_probe_after(at);
                 self.last_probe = None;
                 self.answered = false;
@@ -58,18 +56,27 @@ impl Runner<'_> {
                     service_rules::start_failure_reason(e.kind()),
                     &[("detail", Arg::Text(&e.to_string()))],
                 );
-                self.say(
-                    "run-cannot-start",
-                    &[
-                        ("program", Arg::Text(&self.launch.program)),
-                        ("reason", Arg::Text(&reason)),
-                    ],
-                );
-                // Counts as an exit, so the back-off applies to a missing or broken binary too.
-                let _ = self.supervisor.on(Event::Started { at });
-                let action = self.supervisor.on(Event::Exited { at });
-                let _ = self.act(action, at);
+                let args = [
+                    ("program", Arg::Text(&self.launch.program)),
+                    ("reason", Arg::Text(&reason)),
+                ];
+                self.start_failed("run-cannot-start", &args, at);
             }
+        }
+    }
+
+    /// A start that failed, for the reason `id` tells: said, unless it is the one said last.
+    /// Counts as an exit, so the back-off applies to a missing or broken binary too.
+    fn start_failed(&mut self, id: &str, args: &[(&str, Arg<'_>)], at: u64) {
+        let text = self.catalog.text(id, args);
+        let news = service_rules::failure_is_news(self.failed_start.as_ref(), &text, at);
+        let _ = self.supervisor.on(Event::Started { at });
+        let action = self.supervisor.on(Event::Exited { at });
+        if news {
+            tell(level_of(id), &text);
+            self.failed_start = Some((text, at));
+            // Tells the wait; the start itself is left to a later tick.
+            let _ = self.act(action, at);
         }
     }
 

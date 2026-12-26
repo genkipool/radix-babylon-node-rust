@@ -100,18 +100,18 @@ fn a_health_address_nobody_answers_is_named_with_the_reason() {
 }
 
 /// A node program that cannot be started counts as an exit: said, with the reason, and tried
-/// again after the back-off.
+/// again after the back-off, without repeating it at every try.
 #[test]
 fn a_node_that_cannot_start_is_said_and_tried_again() {
     let dir = tempfile::tempdir().unwrap();
     let child = radixd_with_index(dir.path(), 5, "enabled = false\n");
-    std::thread::sleep(Duration::from_millis(5000));
+    common::wait_until("the third try", || {
+        status(dir.path())["restarts"].as_u64() >= Some(3)
+    });
     term(&child);
     let (code, err) = finish(child, Duration::from_secs(5));
     assert_eq!(code, 0, "{err}");
-    assert!(
-        err.matches("Could not start the Java node (").count() >= 2,
-        "{err}"
-    );
-    assert!(err.contains("Restarting in 1 s"), "{err}");
+    let told = err.matches("Could not start the Java node (").count();
+    assert_eq!(told, 1, "{err}");
+    assert_eq!(err.matches("Restarting in").count(), 1, "{err}");
 }
