@@ -10,6 +10,7 @@ use radixd_ledger_types::LedgerTransactionReceipt;
 mod account_rules;
 mod ancestry;
 mod balances;
+mod emissions;
 mod entity_changes;
 mod lockers;
 mod map_writes;
@@ -35,6 +36,7 @@ pub use balances::{
     fungible_vault_deltas, non_fungible_vault_changes, non_fungible_vaults_touched,
     vault_creation_order,
 };
+pub use emissions::{Emission, validator_emissions};
 pub use entity_changes::{ChangeError, EntityChanges, FeeKind, entity_changes};
 pub use lockers::{
     ACCOUNT_CLAIMS_PARTITION, LockerClaim, locker_claim, locker_claims, owned_node, referenced_node,
