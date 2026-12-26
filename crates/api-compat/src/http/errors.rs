@@ -1,5 +1,6 @@
 //! The Gateway-shaped error answers: invalid requests, not synced, missing or refused entities.
 
+use std::fmt::Debug;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use axum::http::StatusCode;
@@ -66,7 +67,19 @@ pub(super) fn one(path: &str, error: impl Into<String>) -> Vec<ValidationError> 
     }]
 }
 
-pub(super) fn internal(what: &str) -> Response {
+/// The API's own failure, with nothing more known than `what`.
+pub(super) fn internal(what: &'static str) -> Response {
+    broken(what, None)
+}
+
+/// The API's own failure and the error behind it: the operator is told both, the client `what`.
+pub(super) fn failed<E: Debug>(what: &'static str, cause: E) -> Response {
+    broken(what, Some(&cause))
+}
+
+fn broken(what: &'static str, cause: Option<&dyn Debug>) -> Response {
+    let trace_id = trace_id();
+    crate::faults::record(what, cause, &trace_id);
     let body = ErrorBody {
         message: format!("Internal server error: {what}"),
         code: 500,
@@ -74,14 +87,14 @@ pub(super) fn internal(what: &str) -> Response {
             kind: "InternalServerError",
             validation_errors: Vec::new(),
         },
-        trace_id: trace_id(),
+        trace_id,
     };
     (StatusCode::INTERNAL_SERVER_ERROR, axum::Json(body)).into_response()
 }
 
 /// A read of the index that failed, whatever it failed on.
-pub(super) fn unread<E>(_: E) -> Response {
-    internal("the index does not read")
+pub(super) fn unread<E: Debug>(cause: E) -> Response {
+    failed("the index does not read", cause)
 }
 
 pub(super) fn not_synced() -> Response {

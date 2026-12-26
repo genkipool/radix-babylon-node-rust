@@ -5,10 +5,10 @@ use std::fs;
 use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _};
 use std::path::{Path, PathBuf};
 
-use radix_babylon_node_rust::Launch;
 use radix_babylon_node_rust::class_data::{
     self, ArchiveState, ClassData, FileId, add_jvm_option, decide, jvm_option,
 };
+use radix_babylon_node_rust::{Launch, service_log};
 use radixd_i18n::{Arg, Catalog};
 
 /// Decides for this run, writes the stamp when the archive is to be made, and adds the JVM
@@ -17,15 +17,20 @@ pub(crate) fn prepare(archive: &str, launch: &mut Launch, catalog: &Catalog) -> 
     let path = Path::new(archive);
     let fingerprint = fingerprint(launch);
     let state = archive_state(path);
+    let mut why = why_off(archive, fingerprint.is_some());
     let mut choice = decide(archive, fingerprint.as_deref(), &state);
     if choice == ClassData::Make {
         let stamp = fingerprint.as_deref().unwrap_or_default();
-        if radix_babylon_node_rust::write_whole(&stamp_path(path), stamp, 0o600).is_err() {
+        let ready =
+            radix_babylon_node_rust::write_whole(&stamp_path(path), stamp, 0o600).and_then(|()| {
+                match fs::remove_file(path) {
+                    Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+                    _ => Ok(()),
+                }
+            });
+        if let Err(e) = ready {
             choice = ClassData::Off;
-        } else if let Err(e) = fs::remove_file(path)
-            && e.kind() != std::io::ErrorKind::NotFound
-        {
-            choice = ClassData::Off;
+            why = ("run-class-data-not-written", e.to_string());
         }
     }
     if let Some(option) = jvm_option(choice, archive) {
@@ -37,11 +42,22 @@ pub(crate) fn prepare(archive: &str, launch: &mut Launch, catalog: &Catalog) -> 
         ClassData::Make => "run-class-data-make",
         ClassData::Off => "run-class-data-off",
     };
-    eprintln!(
-        "radixd: {}",
-        catalog.text(id, &[("path", Arg::Text(archive))])
-    );
+    let reason = catalog.text(why.0, &[("detail", Arg::Text(&why.1))]);
+    let args = [("path", Arg::Text(archive)), ("reason", Arg::Text(&reason))];
+    service_log::say(catalog, id, &args);
     choice
+}
+
+/// Why [`decide`] says no, in its own order: the message, and a detail it may name.
+fn why_off(archive: &str, known: bool) -> (&'static str, String) {
+    let id = if !known {
+        "run-class-data-no-java"
+    } else if archive.is_empty() || archive.contains(char::is_whitespace) {
+        "run-class-data-bad-path"
+    } else {
+        "run-class-data-not-private"
+    };
+    (id, String::new())
 }
 
 fn stamp_path(archive: &Path) -> PathBuf {

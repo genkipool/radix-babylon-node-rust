@@ -84,7 +84,7 @@ fn a_stale_socket_is_replaced_and_a_second_radixd_is_refused() {
     let second = radixd(dir.path(), 5);
     let (code, err) = finish(second, Duration::from_secs(5));
     assert_eq!(code, 2, "{err}");
-    assert!(err.contains("another radixd running"), "{err}");
+    assert!(err.contains("Another radixd is already running"), "{err}");
     term(&first);
     let (code, err) = finish(first, Duration::from_secs(5));
     assert_eq!(code, 0, "{err}");
@@ -183,7 +183,7 @@ fn sighup_applies_hot_settings_lists_the_rest_and_keeps_a_broken_file_out() {
         "{err}"
     );
     assert!(
-        err.contains("Reloaded: index.enabled changed in the file"),
+        err.contains("apply after a restart") && err.contains(": index.enabled."),
         "{err}"
     );
     assert!(err.contains("Stopping the Java node"), "{err}");

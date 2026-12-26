@@ -47,6 +47,7 @@ mod reload;
 mod report_cmd;
 mod safe_folder;
 mod service_cmd;
+pub mod service_log;
 pub mod service_rules;
 mod snapshot_cmd;
 mod snapshot_fetch;
@@ -78,6 +79,7 @@ pub use mcp_cmd::{HostTools, next_line};
 pub use metrics_http::{
     MAX_REQUEST_HEAD, MetricsRoute, host_allowed, http_response, metrics_body, metrics_route,
 };
+pub use node_cmd::refusal_text;
 pub use node_config::{NodeConfig, read_properties};
 pub use outcome::Outcome;
 pub use reload::{Reload, plan_reload};

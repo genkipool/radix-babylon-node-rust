@@ -14,7 +14,7 @@ use tokio::sync::Semaphore;
 
 use crate::cost::measured;
 use crate::http::at_state::current_state;
-use crate::http::errors::internal;
+use crate::http::errors::{failed, internal};
 use crate::http::node::{CoreApi, on_its_own_thread};
 use crate::http::parse::{decode_intent, parse_body};
 use crate::http::reads::{Answer, Reading, ok_page};
@@ -85,7 +85,7 @@ pub(super) async fn status(
         current_state(&index)
     }))
     .await
-    .map_err(|_| internal("the read stopped"))??;
+    .map_err(|e| failed("the read stopped", e))??;
     let asked = request["intent_hash"].as_str().unwrap_or_default();
     let (committed, submitted) = match decode_intent(asked, &api.network) {
         Some(intent) => (

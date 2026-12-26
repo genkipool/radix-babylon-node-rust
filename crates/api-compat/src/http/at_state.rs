@@ -6,7 +6,7 @@ use radix_common::types::NodeId;
 
 use crate::at_ledger::At;
 use crate::http::check_lag;
-use crate::http::errors::{entity_not_found, internal, invalid, not_synced, one};
+use crate::http::errors::{entity_not_found, failed, invalid, not_synced, one};
 use crate::http::parse::resolve_at;
 use crate::http::reads::Reading;
 use crate::ledger::{ledger_state, ledger_state_at};
@@ -28,7 +28,7 @@ pub(super) fn current_state(api: &Reading<'_>) -> Result<LedgerState, Response> 
     match ledger_state(&api.store, &api.network.logical_name) {
         Ok(Some(state)) => Ok(state),
         Ok(None) => Err(not_synced()),
-        Err(_) => Err(internal("the ledger state does not read")),
+        Err(e) => Err(failed("the ledger state does not read", e)),
     }
 }
 
@@ -47,7 +47,7 @@ pub(super) fn pinned(
             current.clone()
         }
         Some(at) => ledger_state_at(&api.store, &api.network.logical_name, at)
-            .map_err(|_| internal("the ledger state does not read"))?
+            .map_err(|e| failed("the ledger state does not read", e))?
             .ok_or_else(|| refused(api, asked, at))?,
     };
     Ok(Pinned { state, current })

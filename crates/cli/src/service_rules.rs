@@ -3,6 +3,10 @@
 //! they are tested here; the loop only does the I/O.
 
 use std::io::ErrorKind;
+use std::os::unix::process::ExitStatusExt as _;
+use std::process::ExitStatus;
+
+use radixd_supervisor::Health;
 
 /// How often the node's health is probed while it runs, in milliseconds.
 pub const PROBE_EVERY_MS: u64 = 10_000;
@@ -53,6 +57,21 @@ pub fn health_changed<T: PartialEq>(last: Option<&T>, now: &T) -> bool {
     last != Some(now)
 }
 
+/// The catalog id of what a changed health is told as. No answer is normal from a node that has
+/// not answered since it started (`before` is `None`), and not from one that had.
+#[must_use]
+pub const fn health_message(before: Option<Health>, now: Health) -> &'static str {
+    match now {
+        Health::Up => "run-health-up",
+        Health::Syncing => "run-health-syncing",
+        Health::OutOfSync => "run-health-out-of-sync",
+        Health::BootingPreGenesis => "run-health-pre-genesis",
+        Health::Unknown => "run-health-unknown",
+        Health::Unreachable if before.is_none() => "run-health-starting",
+        Health::Unreachable => "run-health-unreachable",
+    }
+}
+
 /// The catalog id of the reason the node's program could not be started.
 #[must_use]
 pub const fn start_failure_reason(kind: ErrorKind) -> &'static str {
@@ -60,6 +79,19 @@ pub const fn start_failure_reason(kind: ErrorKind) -> &'static str {
         ErrorKind::NotFound => "run-reason-missing",
         ErrorKind::PermissionDenied => "run-reason-permission",
         _ => "run-reason-other",
+    }
+}
+
+/// How the node's process ended: the catalog id of the words for it and the number they name.
+/// `forced` when it was radixd that killed it; any other SIGKILL is most often the system's,
+/// out of memory.
+#[must_use]
+pub fn ending(status: ExitStatus, forced: bool) -> (&'static str, u64) {
+    let number = |n: i32| u64::from(n.unsigned_abs());
+    match (status.code(), status.signal()) {
+        (Some(code), _) => ("run-end-code", number(code)),
+        (None, Some(9)) if !forced => ("run-end-killed", 9),
+        (None, signal) => ("run-end-signal", number(signal.unwrap_or(0))),
     }
 }
 
@@ -95,11 +127,31 @@ mod tests {
     }
 
     #[test]
+    fn no_answer_is_only_alarming_from_a_node_that_had_answered() {
+        let none = Health::Unreachable;
+        assert_eq!(health_message(None, none), "run-health-starting");
+        let was = Some(Health::Up);
+        assert_eq!(health_message(was, none), "run-health-unreachable");
+        assert_eq!(health_message(None, Health::Up), "run-health-up");
+        assert_eq!(health_message(was, Health::Syncing), "run-health-syncing");
+    }
+
+    #[test]
     fn times_are_converted_in_whole_units() {
         assert_eq!(uptime_seconds(2_999), 2);
         assert_eq!(uptime_seconds(3_000), 3);
         assert_eq!(grace_ms(60), 60_000);
         assert_eq!(grace_ms(u32::MAX), u64::from(u32::MAX) * 1000);
+    }
+
+    #[test]
+    fn an_ending_is_a_code_a_signal_or_somebody_elses_kill() {
+        let of = |raw, forced| ending(ExitStatus::from_raw(raw), forced);
+        assert_eq!(of(0, false), ("run-end-code", 0));
+        assert_eq!(of(143 << 8, false), ("run-end-code", 143));
+        assert_eq!(of(11, false), ("run-end-signal", 11));
+        assert_eq!(of(9, false), ("run-end-killed", 9));
+        assert_eq!(of(9, true), ("run-end-signal", 9));
     }
 
     #[test]

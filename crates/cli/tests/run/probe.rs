@@ -56,7 +56,8 @@ fn the_node_s_health_is_probed_said_and_shown_in_the_status() {
     assert_eq!(code, 0, "{err}");
     assert_eq!(seen["health"], "syncing", "{seen} {err}");
     assert_eq!(
-        err.matches("Java node health: syncing.").count(),
+        err.matches("The Java node answers and is catching up with the network.")
+            .count(),
         1,
         "{err}"
     );

@@ -24,7 +24,7 @@ use tower::layer::util::{Identity, Stack};
 
 use crate::cost::{measured, still_paid};
 use crate::http::at_state::current_state;
-use crate::http::errors::{internal, invalid_transaction};
+use crate::http::errors::{failed, internal, invalid_transaction};
 use crate::http::node::on_its_own_thread;
 use crate::http::parse::parse_body;
 use crate::http::reads::{Answer, Reading, ok_page};
@@ -191,7 +191,7 @@ pub(super) async fn submit(
     body: Bytes,
 ) -> Answer {
     let request = parse_body::<shapes::TransactionSubmitRequest>(&body, &api.network)?;
-    let stopped = |_| internal("the submission stopped");
+    let stopped = |e| failed("the submission stopped", e);
     let hex = request["notarized_transaction_hex"].as_str();
     let payload = hex::decode(hex.unwrap_or_default())
         .map_err(|_| internal("a transaction's hex does not read"))?;
@@ -215,7 +215,7 @@ pub(super) async fn submit(
         tokio::spawn(still_paid(submitting));
         ended
             .await
-            .map_err(|_| internal("the submission stopped"))?;
+            .map_err(|e| failed("the submission stopped", e))?;
     }
     match submissions.never(&hash) {
         Some(why) => Err(invalid_transaction(why)),

@@ -104,7 +104,7 @@ fn decode_checkpoint(row: &[u8]) -> Option<(u64, LedgerHashes)> {
 /// `roots` (the transactions after it up to `version` are then verified again, not re-indexed).
 /// `None` when `epoch_start` is after `version`.
 /// `round` is the last round update at or before `version`, taken at `round_version`; the versions
-/// from there to `version` stay unreadable ([`seeded_at`]).
+/// from there to `version` stay unreadable (`seeded_at` row).
 #[must_use]
 pub fn seed_end(
     version: u64,

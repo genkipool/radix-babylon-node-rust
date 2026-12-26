@@ -191,7 +191,7 @@ fn stop_start_restart_and_settings_are_carried_out_and_recorded() {
 
     let err = stop_service(child);
     assert!(
-        err.contains("Done over the administration socket: node_stop"),
+        err.contains("over the administration socket by user") && err.contains(": node_stop."),
         "{err}"
     );
 

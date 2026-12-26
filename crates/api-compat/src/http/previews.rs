@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 use tokio::sync::Semaphore;
 
 use crate::http::ApiState;
-use crate::http::errors::{internal, other_error};
+use crate::http::errors::{failed, internal, other_error};
 use crate::http::node::on_its_own_thread;
 use crate::http::parse::parse_body;
 use crate::http::reads::{Answer, ok_page};
@@ -144,6 +144,8 @@ fn gateway_answer_v2(mut core: Map<String, Value>) -> Value {
     )
 }
 
+const SILENT: &str = "the node did not answer the preview";
+
 /// Asks the node and gives its answer through `form`. What the node says is wrong with the
 /// request is the client's error, in the node's words.
 async fn ask(
@@ -152,7 +154,7 @@ async fn ask(
     request: Value,
     form: fn(Map<String, Value>) -> Value,
 ) -> Answer {
-    let silent = || internal("the node did not answer the preview");
+    let silent = || internal(SILENT);
     let node = api.node.clone().ok_or_else(silent)?;
     let body = request.to_string();
     let answer =
@@ -167,7 +169,7 @@ async fn ask(
             Some(why) => Err(other_error(why.to_owned())),
             None => Err(silent()),
         },
-        _ => Err(silent()),
+        _ => Err(failed(SILENT, (status, said.get("message")))),
     }
 }
 

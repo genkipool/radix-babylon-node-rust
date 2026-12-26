@@ -120,9 +120,11 @@ pub(super) fn serve(
     stop: &Arc<AtomicBool>,
     hosts: HostRule,
     read_threads: usize,
+    events: &Mutex<Vec<Event>>,
 ) {
-    let Ok(runtime) = api_runtime(read_threads) else {
-        return;
+    let runtime = match api_runtime(read_threads) {
+        Ok(runtime) => runtime,
+        Err(e) => return say(events, Event::ApiStopped(e.to_string())),
     };
     let stopped = || {
         let stop = Arc::clone(stop);
@@ -133,8 +135,9 @@ pub(super) fn serve(
         }
     };
     let own = async {
-        let Ok(listener) = tokio::net::TcpListener::from_std(listeners.own) else {
-            return;
+        let listener = match tokio::net::TcpListener::from_std(listeners.own) {
+            Ok(listener) => listener,
+            Err(e) => return say(events, Event::ApiStopped(e.to_string())),
         };
         let ready = Arc::clone(ready);
         let app = axum::Router::new().fallback(move |request: Request| {
@@ -171,8 +174,9 @@ async fn serve_public(public: PublicListener, ready: &Ready, stopped: impl Futur
         settings,
         events,
     } = public;
-    let Ok(listener) = tokio::net::TcpListener::from_std(listener) else {
-        return;
+    let listener = match tokio::net::TcpListener::from_std(listener) {
+        Ok(listener) => listener,
+        Err(e) => return say(&events, Event::ApiStopped(e.to_string())),
     };
     let guarded = GuardedListener::new(listener, public_limits(settings.budget))
         .behind(settings.proxies.clone());

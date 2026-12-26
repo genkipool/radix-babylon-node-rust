@@ -32,7 +32,6 @@ use radixd_api_compat::tls::{Standing, TlsError};
 use radixd_config::{IndexStart, Network};
 use radixd_i18n::{Arg, Catalog};
 use radixd_index_store::{Rows, Store};
-use report::describe;
 pub(crate) use report::start_reported;
 use seed::{Seed, fill};
 pub(crate) use seed::{Seeder, seed_child};
@@ -82,37 +81,6 @@ pub(crate) enum StartError {
     Store(String),
     /// The API address could not be taken.
     Listen(std::io::Error),
-}
-
-/// What happened since the caller last asked.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Event {
-    /// The follower stopped on an error and will start again after [`RETRY`].
-    SyncError(Failure),
-    /// The index is empty and is being seeded from the node's database.
-    Seeding { node_db: String },
-    /// The seed is in, at this version, after this many seconds; following starts.
-    Seeded { version: u64, seconds: u64 },
-    /// The seed failed; the index is not followed until the next start, which deletes
-    /// whatever this seed wrote before anything else.
-    SeedError { node_db: String, reason: String },
-    /// The index held rows but no cursor (a seed cut short): they were deleted before
-    /// seeding or following, so nothing from that earlier tip stays.
-    ClearedLeftovers,
-    /// The index was of another `radixd`'s format: deleted, to be filled again.
-    ClearedOtherFormat,
-    /// Those rows could not be deleted; the index is not followed until the next start.
-    ClearError(String),
-    /// The index is empty, a seed was asked for and the node's `.config` names no database.
-    NoNodeDb,
-    /// The seed is in but the index does not open again; not followed until the next start.
-    ReopenError(String),
-    /// The public address uses a new certificate from now on.
-    NewCertificate,
-    /// The certificate's files cannot be used; `kept` if an earlier one still answers.
-    CertificateError { error: TlsError, kept: bool },
-    /// The dates of the certificate in use: it is ending, over, or not good yet.
-    CertificateDates(Standing),
 }
 
 /// The running index; dropping it stops it.
@@ -167,14 +135,18 @@ pub(crate) fn start(settings: &Settings) -> Result<IndexService, StartError> {
         core_api: settings.core_api.clone(),
     };
     let server = {
-        let (ready, stop) = (Arc::clone(&api.ready), Arc::clone(&stop));
+        let (ready, stop, events) = (
+            Arc::clone(&api.ready),
+            Arc::clone(&stop),
+            Arc::clone(&events),
+        );
         let hosts = HostRule::new(&settings.api_hosts);
         let read_threads = settings.api_read_threads;
         let listeners = Listeners {
             own: listener,
             public,
         };
-        std::thread::spawn(move || serve(listeners, &ready, &stop, hosts, read_threads))
+        std::thread::spawn(move || serve(listeners, &ready, &stop, hosts, read_threads, &events))
     };
     let source = radixd_sync::Source {
         core_api: settings.core_api.clone(),
@@ -296,8 +268,14 @@ fn follow(
     events: &Mutex<Vec<Event>>,
 ) {
     let keep_going = || !stop.load(Ordering::Relaxed);
-    let on_top = |top: radixd_sync::NodeTop| tip.record(top.top, top.target, system_now_ms());
-    let mut told = report::Told::default();
+    let telling = Mutex::new(telling::Telling::default());
+    let telling = || telling.lock().unwrap_or_else(PoisonError::into_inner);
+    let on_top = |top: radixd_sync::NodeTop| {
+        tip.record(top.top, top.target, system_now_ms());
+        if telling().in_step(Instant::now()) {
+            say(events, Event::InStep { version: top.top });
+        }
+    };
     while keep_going() {
         let result = radixd_indexer::Pipeline::resume(Arc::clone(store), PIPELINE_CACHE)
             .map_err(radixd_sync::SyncError::Pipeline)
@@ -309,7 +287,7 @@ fn follow(
                 return;
             }
             let failure = Failure::of(error, dir);
-            if told.due(&failure, Instant::now()) {
+            if telling().stopped(&failure, Instant::now()) {
                 say(events, Event::SyncError(failure));
             }
         }
@@ -335,9 +313,7 @@ impl IndexService {
 
     /// Says, in the operator's language, what happened since the last call.
     pub(crate) fn report(&self, catalog: &Catalog) {
-        for event in self.take_events() {
-            eprintln!("radixd: {}", describe(event, catalog));
-        }
+        report::tell_all(self.take_events(), catalog);
     }
 
     /// Where the API listens (the port chosen, if the settings said 0).
@@ -376,11 +352,18 @@ impl Drop for IndexService {
     }
 }
 
+#[path = "index_event.rs"]
+mod event;
+pub(crate) use event::Event;
+
 #[path = "index_failure.rs"]
 mod failure;
 
 #[path = "index_report.rs"]
 mod report;
+
+#[path = "index_telling.rs"]
+mod telling;
 
 #[path = "index_node.rs"]
 mod node;

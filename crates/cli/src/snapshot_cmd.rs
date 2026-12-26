@@ -161,12 +161,22 @@ pub(crate) fn snapshot_create(
     let down = host.now_unix().saturating_sub(started);
     if let Some(Err(e)) = packed {
         let _ = host.command("rm", &["-f", &archive_path]);
-        let id = refusal(&e, "snapshot-wal-in-use", "snapshot-wal-conflict");
+        let id = refusal(
+            &e,
+            [
+                "snapshot-wal-in-use",
+                "snapshot-wal-conflict",
+                "snapshot-wal-unread",
+            ],
+        );
         return Outcome::refused(
             exit::CRITICAL,
             catalog,
             id,
-            &[("path", Arg::Text(&t.ledger))],
+            &[
+                ("path", Arg::Text(&t.ledger)),
+                ("reason", Arg::Text(&e.to_string())),
+            ],
         );
     }
     let Some(Ok(Some((sha, archive_bytes)))) = packed else {

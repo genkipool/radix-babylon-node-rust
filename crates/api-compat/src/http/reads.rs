@@ -16,7 +16,7 @@ use crate::at_ledger::At;
 use crate::fungibles::{VaultRow, unchanged_since, vault_rows, vault_rows_at};
 use crate::http::at_state::{AskedEntities, Pinned, not_readable, pinned};
 use crate::http::details;
-use crate::http::errors::{internal, invalid, one, unread};
+use crate::http::errors::{failed, internal, invalid, one, unread};
 use crate::http::{ApiState, NodeTip};
 use crate::model::LedgerState;
 
@@ -159,5 +159,5 @@ pub(super) async fn blocking<R: IntoResponse + Send + 'static>(
     tokio::task::spawn_blocking(crate::cost::measured(move || read(&Reading::new(&api))))
         .await
         .map(IntoResponse::into_response)
-        .map_err(|_| internal("the read stopped"))
+        .map_err(|e| failed("the read stopped", e))
 }

@@ -127,6 +127,30 @@ fn a_node_that_keeps_exiting_is_restarted_with_growing_waits_and_stops_on_sigter
         err.contains("Restarting in 1 s") && err.contains("Restarting in 2 s"),
         "{err}"
     );
+    assert!(
+        err.contains("ended on its own; radixd had not told it to stop (exit code 0)"),
+        "{err}"
+    );
+}
+
+/// A node killed from outside (what the system does when memory runs out) is told as that, and
+/// not as an ordinary end.
+#[test]
+fn a_node_killed_by_the_system_is_told_with_its_most_likely_cause() {
+    let dir = tempfile::tempdir().unwrap();
+    let up = dir.path().join("up");
+    let script = format!(": > {}; kill -KILL $$", up.display());
+    common::fake_core(dir.path(), &script);
+    let child = radixd_with_index(dir.path(), 5, "enabled = false\n");
+    common::wait_until("the first start", || up.exists());
+    std::thread::sleep(Duration::from_millis(1500));
+    term(&child);
+    let (code, err) = finish(child, Duration::from_secs(5));
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        err.contains("signal 9") && err.contains("ran out of memory"),
+        "{err}"
+    );
 }
 
 #[test]
@@ -143,6 +167,11 @@ fn a_node_that_stops_when_asked_ends_the_run_cleanly() {
         err.contains("Stopping the Java node") && !err.contains("killed"),
         "{err}"
     );
+    // From the first line to the last: which radixd, how the node ended, and that all is over.
+    let version = format!("radixd: radixd {} starts.", env!("CARGO_PKG_VERSION"));
+    assert!(err.starts_with(&version), "{err}");
+    assert!(err.contains("as radixd told it to (exit code 0)"), "{err}");
+    assert!(err.ends_with("radixd: radixd has stopped.\n"), "{err}");
     // A full node keeps its index and serves the API from the same process.
     #[cfg(feature = "index")]
     {
@@ -207,7 +236,10 @@ fn a_node_that_ignores_sigterm_is_killed_after_the_grace() {
     let (code, err) = finish(child, Duration::from_secs(6));
     assert_eq!(code, 0, "{err}");
     assert!(asked.elapsed() >= Duration::from_millis(900), "{err}");
-    assert!(err.contains("was killed"), "{err}");
+    assert!(
+        err.contains("did not stop within 1 s") && err.contains("as radixd told it to (signal 9)"),
+        "{err}"
+    );
 }
 
 #[test]

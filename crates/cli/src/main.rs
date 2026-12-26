@@ -20,7 +20,7 @@ use radix_babylon_node_rust::export_args::{export_run_args, export_verify_args};
 use radix_babylon_node_rust::{
     DEFAULT_CONFIG, KEYSTORE_PASSWORD_FILE_VAR, KEYSTORE_PASSWORD_VAR, Outcome, PasswordSource,
     exit, hand_over_password, launch_refusal, load_config, plan_launch, prompted_password_file,
-    run,
+    run, service_log,
 };
 use radixd_i18n::{Arg, Catalog, Lang};
 
@@ -60,7 +60,11 @@ fn main() -> ExitCode {
     };
     // A closed pipe is not worth a panic; the exit status still says what happened.
     let _ = std::io::stdout().write_all(outcome.stdout.as_bytes());
-    let _ = std::io::stderr().write_all(outcome.stderr.as_bytes());
+    let level = match outcome.code {
+        exit::OK => service_log::Level::Info,
+        _ => service_log::Level::Error,
+    };
+    service_log::write(level, &outcome.stderr);
     ExitCode::from(outcome.code)
 }
 

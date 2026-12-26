@@ -8,7 +8,7 @@ use std::path::Path;
 use radix_babylon_node_rust::admin_actions::{
     Caller, append_audit, audit_line, authorize, prepare_config,
 };
-use radix_babylon_node_rust::replace_atomically;
+use radix_babylon_node_rust::{refusal_text, replace_atomically};
 use radixd_admin_core::{Done, Refusal, Request, SCHEMA, encode, phase_name, refuse_with};
 use radixd_i18n::Arg;
 use radixd_supervisor::Event;
@@ -58,7 +58,10 @@ impl Runner<'_> {
                 &[
                     ("method", Arg::Text(request.method())),
                     ("uid", Arg::Text(&uid)),
-                    ("code", Arg::Text(&refusal.error)),
+                    (
+                        "reason",
+                        Arg::Text(&refusal_text(&refusal.error, runner.catalog)),
+                    ),
                 ],
             );
             Err(refusal)
@@ -67,8 +70,10 @@ impl Runner<'_> {
             Ok(text) => text,
             Err(refusal) => return refuse(self, refusal),
         };
-        if record("accepted").is_err() {
-            self.say("run-no-audit", &[("path", Arg::Text(&audit))]);
+        if let Err(e) = record("accepted") {
+            let reason = e.to_string();
+            let args = [("path", Arg::Text(&audit)), ("reason", Arg::Text(&reason))];
+            self.say("run-no-audit", &args);
             return Err(refuse_with("no-audit"));
         }
         let event = match request {

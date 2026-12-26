@@ -105,14 +105,14 @@ fn is_wal_name(name: &str) -> bool {
         .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
-/// Which of a caller's two messages says why [`stock_wal_layout`] moved nothing: `in_use`
-/// while another process has the database open, `conflict` otherwise.
+/// Which of a caller's three messages says why [`stock_wal_layout`] stopped: another process has
+/// the database open, a log is in both places, or the files could not be looked at or moved.
 #[must_use]
-pub fn refusal<'a>(error: &io::Error, in_use: &'a str, conflict: &'a str) -> &'a str {
-    if error.kind() == io::ErrorKind::ResourceBusy {
-        in_use
-    } else {
-        conflict
+pub fn refusal<'a>(error: &io::Error, [in_use, conflict, unread]: [&'a str; 3]) -> &'a str {
+    match error.kind() {
+        io::ErrorKind::ResourceBusy => in_use,
+        io::ErrorKind::AlreadyExists => conflict,
+        _ => unread,
     }
 }
 

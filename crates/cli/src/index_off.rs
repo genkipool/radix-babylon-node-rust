@@ -29,7 +29,7 @@ pub(crate) fn start_reported(
     catalog: &Catalog,
 ) -> Option<IndexService> {
     if config.index_enabled() {
-        eprintln!("radixd: {}", catalog.text("run-index-not-built", &[]));
+        radix_babylon_node_rust::service_log::say(catalog, "run-index-not-built", &[]);
     }
     None
 }

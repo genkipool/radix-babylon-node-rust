@@ -20,13 +20,17 @@ fn seeding(root: &Path, seeder: Seeder) -> Settings {
 }
 
 fn post(index: &IndexService, route: &str) -> (u16, String) {
+    post_body(index, route, "{}")
+}
+
+fn post_body(index: &IndexService, route: &str, body: &str) -> (u16, String) {
     let url = format!("http://{}{route}", index.api_addr());
     let answer = ureq::post(&url)
         .config()
         .http_status_as_error(false)
         .build()
         .header("Content-Type", "application/json")
-        .send("{}")
+        .send(body)
         .unwrap();
     let status = answer.status().as_u16();
     (status, answer.into_body().read_to_string().unwrap())
@@ -196,4 +200,46 @@ fn a_real_seed_from_an_empty_node_database_is_reported() {
         "{events:?}"
     );
     assert_eq!(index.indexed_version(), None);
+}
+
+/// A client that gets a status 500 has a `trace_id` in hand: the log names that same one, with
+/// what failed and what the node had said.
+#[test]
+fn a_500_of_the_api_leaves_its_trace_id_and_its_cause_for_the_log() {
+    let dir = tempfile::tempdir().unwrap();
+    let node = node_answering("503 Service Unavailable", r#"{"message":"starting up"}"#);
+    let s = settings(dir.path().to_str().unwrap(), "127.0.0.1:0", &node);
+    let index = start(&s).unwrap();
+    let preview = r#"{"manifest":"DROP_ALL_PROOFS;","start_epoch_inclusive":5,
+        "end_epoch_exclusive":9,"nonce":7,"tip_percentage":0,"signer_public_keys":[],
+        "flags":{"use_free_credit":true}}"#;
+    let (status, body) = post_body(&index, "/transaction/preview", preview);
+    assert_eq!(status, 500, "{body}");
+    let answer: serde_json::Value = serde_json::from_str(&body).unwrap();
+    let faults = radixd_api_compat::faults::due(Instant::now());
+    let fault = (faults.iter())
+        .find(|f| f.what.contains("preview"))
+        .unwrap_or_else(|| panic!("{faults:?}"));
+    assert_eq!(answer["trace_id"], fault.trace_id.as_str());
+    assert!(
+        fault.cause.contains("503") && fault.cause.contains("starting up"),
+        "{fault:?}"
+    );
+}
+
+#[test]
+fn a_seed_that_goes_on_is_told_with_its_time_and_what_it_has_written() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("a.sst"), vec![0_u8; 3 << 20]).unwrap();
+    std::fs::write(dir.path().join("b.sst"), vec![0_u8; 1 << 20]).unwrap();
+    let told = seed::still(Duration::from_secs(1259), dir.path());
+    assert_eq!(
+        told,
+        Event::StillSeeding {
+            minutes: 20,
+            mib: 4
+        }
+    );
+    let gone = seed::still(Duration::from_secs(60), Path::new("/nowhere/at/all"));
+    assert_eq!(gone, Event::StillSeeding { minutes: 1, mib: 0 });
 }

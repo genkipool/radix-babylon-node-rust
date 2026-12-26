@@ -17,6 +17,9 @@ use super::*;
 pub(crate) const SEED_COMMAND: &str = "index-seed";
 /// How often a waiting parent looks at the child and at the stop flag.
 const LOOK: Duration = Duration::from_millis(100);
+/// How often a seed that goes on is told, with what it has written: on mainnet it takes over an
+/// hour, and silence reads as a hang.
+const STILL: Duration = Duration::from_secs(600);
 /// The most of the child's error output kept for the operator.
 const REASON_BYTES: usize = 4096;
 
@@ -65,7 +68,14 @@ pub(crate) fn fill(
         node_db: seed.node_db.clone(),
     });
     let started = Instant::now();
-    let result = run_child(dir, seed, seeder, stop);
+    let mut next = STILL;
+    let result = run_child(dir, seed, seeder, stop, &mut || {
+        let gone = started.elapsed();
+        if gone >= next {
+            next = gone + STILL;
+            say(still(gone, Path::new(dir)));
+        }
+    });
     // The secondary's scratch files are of no use once the seed is over, whichever way.
     let _ = std::fs::remove_dir_all(&seed.secondary);
     match result {
@@ -87,6 +97,7 @@ fn run_child(
     seed: &Seed,
     seeder: &Seeder,
     stop: &AtomicBool,
+    look: &mut dyn FnMut(),
 ) -> Result<(), Option<String>> {
     let mut child = Command::new(&seeder.program)
         .args(&seeder.args)
@@ -104,7 +115,7 @@ fn run_child(
             text
         })
     });
-    let status = wait(&mut child, stop);
+    let status = wait(&mut child, stop, look);
     let said = said
         .and_then(|reader| reader.join().ok())
         .unwrap_or_default();
@@ -128,8 +139,28 @@ fn run_child(
     }
 }
 
-/// The child's exit, or `None` once `stop` killed it.
-fn wait(child: &mut Child, stop: &AtomicBool) -> Option<std::io::Result<std::process::ExitStatus>> {
+/// What is said of a seed that has run for `gone`: how long, and how much is in `dir`.
+pub(super) fn still(gone: Duration, dir: &Path) -> Event {
+    // Files come and go while the database writes: one that is gone counts nothing.
+    let bytes: u64 = std::fs::read_dir(dir).map_or(0, |files| {
+        (files.flatten())
+            .filter_map(|f| f.metadata().ok())
+            .filter(std::fs::Metadata::is_file)
+            .map(|m| m.len())
+            .sum()
+    });
+    Event::StillSeeding {
+        minutes: gone.as_secs() / 60,
+        mib: bytes >> 20,
+    }
+}
+
+/// The child's exit, or `None` once `stop` killed it; calls `look` while it waits.
+fn wait(
+    child: &mut Child,
+    stop: &AtomicBool,
+    look: &mut dyn FnMut(),
+) -> Option<std::io::Result<std::process::ExitStatus>> {
     loop {
         if stop.load(Ordering::Relaxed) {
             let _ = child.kill();
@@ -138,7 +169,10 @@ fn wait(child: &mut Child, stop: &AtomicBool) -> Option<std::io::Result<std::pro
         }
         match child.try_wait() {
             Ok(Some(status)) => return Some(Ok(status)),
-            Ok(None) => std::thread::sleep(LOOK),
+            Ok(None) => {
+                look();
+                std::thread::sleep(LOOK);
+            }
             Err(e) => return Some(Err(e)),
         }
     }

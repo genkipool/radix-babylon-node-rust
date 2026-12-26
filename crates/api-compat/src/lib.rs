@@ -15,6 +15,7 @@ pub(crate) mod cost;
 pub mod details;
 pub(crate) mod details_state;
 pub(crate) mod entity_schemas;
+pub mod faults;
 pub mod fungibles;
 pub mod guard;
 pub(crate) mod holders;

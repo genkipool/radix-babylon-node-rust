@@ -16,7 +16,7 @@ use tokio::sync::Semaphore;
 
 use crate::http::ApiState;
 use crate::http::at_state::pinned;
-use crate::http::errors::{internal, transaction_not_found, unread};
+use crate::http::errors::{failed, internal, transaction_not_found, unread};
 use crate::http::node::on_its_own_thread;
 use crate::http::node_rounds::NodeRounds;
 use crate::http::parse::{decode_intent, parse_at_version, parse_body};
@@ -43,8 +43,8 @@ pub(super) enum Untold {
 }
 
 /// The answer to a client whose transactions the node did not give.
-pub(super) fn not_told(_: Untold) -> Response {
-    internal("the node did not give the transaction")
+pub(super) fn not_told(why: Untold) -> Response {
+    failed("the node did not give the transaction", why)
 }
 
 /// The first version a node that has pruned still has, as its `410 Gone` tells it: the only
@@ -92,7 +92,7 @@ pub(super) async fn read<R: Send + 'static>(
     let api = Arc::clone(api);
     tokio::task::spawn_blocking(crate::cost::measured(move || work(&Reading::new(&api))))
         .await
-        .map_err(|_| internal("the read stopped"))?
+        .map_err(|e| failed("the read stopped", e))?
 }
 
 /// `/transaction/committed-details`.
@@ -137,7 +137,7 @@ pub(super) async fn committed_details(State(api): State<Arc<ApiState>>, body: By
         let top = index.store.cursor().map_err(unread)?.unwrap_or(version);
         Context::new(&index.store, index.network, top)
             .committed_info(transaction, round, opt_ins)
-            .map_err(|_| internal("the transaction does not read"))
+            .map_err(|e| failed("the transaction does not read", e))
     })
     .await?;
     ok_page(Body {

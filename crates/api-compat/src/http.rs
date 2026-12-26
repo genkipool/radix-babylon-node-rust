@@ -54,7 +54,7 @@ use crate::http::at_state::current_state;
 use crate::http::entity_routes::{
     fungible_vaults, fungibles, non_fungible_ids, non_fungible_vaults, non_fungibles,
 };
-use crate::http::errors::{internal, not_synced, trace_id};
+use crate::http::errors::{failed, internal, not_synced, trace_id};
 use crate::http::nf_routes::{minted_ids, non_fungible_data, non_fungible_location};
 use crate::http::reads::{Answer, Reading, blocking, ok_page};
 use crate::status::{gateway_status, network_configuration};
@@ -164,7 +164,7 @@ fn check_lag(api: &Reading<'_>, request_type: &'static str) -> Result<(), Respon
     let tip = match tip_round_ms(&api.store) {
         Ok(Some(ms)) => ms,
         Ok(None) => return Err(not_synced()),
-        Err(_) => return Err(internal("the ledger state does not read")),
+        Err(e) => return Err(failed("the ledger state does not read", e)),
     };
     let now = (api.now_ms)();
     let behind = now.saturating_sub(tip);

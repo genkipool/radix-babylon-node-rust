@@ -1,0 +1,70 @@
+//! What happens to the index of `radixd run`, for its loop to tell, and how much each matters.
+
+use radix_babylon_node_rust::service_log::Level;
+
+use super::*;
+
+/// What happened since the caller last asked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Event {
+    /// The follower stopped on an error and will start again after [`RETRY`].
+    SyncError(Failure),
+    /// The index is empty and is being seeded from the node's database.
+    Seeding { node_db: String },
+    /// The seed goes on after this many minutes, with this many MiB written so far.
+    StillSeeding { minutes: u64, mib: u64 },
+    /// The index has everything the node has, at this version, and has kept up for a while:
+    /// the first time, or again after a [`Event::SyncError`].
+    InStep { version: u64 },
+    /// The seed is in, at this version, after this many seconds; following starts.
+    Seeded { version: u64, seconds: u64 },
+    /// The seed failed; the index is not followed until the next start, which deletes
+    /// whatever this seed wrote before anything else.
+    SeedError { node_db: String, reason: String },
+    /// The index held rows but no cursor (a seed cut short): they were deleted before
+    /// seeding or following, so nothing from that earlier tip stays.
+    ClearedLeftovers,
+    /// The index was of another `radixd`'s format: deleted, to be filled again.
+    ClearedOtherFormat,
+    /// Those rows could not be deleted; the index is not followed until the next start.
+    ClearError(String),
+    /// The index is empty, a seed was asked for and the node's `.config` names no database.
+    NoNodeDb,
+    /// The seed is in but the index does not open again; not followed until the next start.
+    ReopenError(String),
+    /// The API's threads could not be started: nobody is answered (the system's words).
+    ApiStopped(String),
+    /// The public address uses a new certificate from now on.
+    NewCertificate,
+    /// The certificate's files cannot be used; `kept` if an earlier one still answers.
+    CertificateError { error: TlsError, kept: bool },
+    /// The dates of the certificate in use: it is ending, over, or not good yet.
+    CertificateDates(Standing),
+}
+
+impl Event {
+    /// The severity its line carries in the log.
+    pub(super) fn level(&self) -> Level {
+        match self {
+            Self::SyncError(Failure::Pruned { .. })
+            | Self::SeedError { .. }
+            | Self::ClearError(_)
+            | Self::NoNodeDb
+            | Self::ReopenError(_)
+            | Self::ApiStopped(_)
+            | Self::CertificateError { kept: false, .. }
+            | Self::CertificateDates(Standing::Early | Standing::Over) => Level::Error,
+            Self::SyncError(_)
+            | Self::ClearedLeftovers
+            | Self::ClearedOtherFormat
+            | Self::CertificateError { kept: true, .. }
+            | Self::CertificateDates(Standing::Ending(_)) => Level::Warning,
+            Self::Seeding { .. }
+            | Self::StillSeeding { .. }
+            | Self::Seeded { .. }
+            | Self::InStep { .. }
+            | Self::NewCertificate
+            | Self::CertificateDates(Standing::Good(_)) => Level::Info,
+        }
+    }
+}

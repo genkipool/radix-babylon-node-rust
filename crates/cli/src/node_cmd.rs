@@ -27,7 +27,8 @@ pub(crate) fn ask_action(
 }
 
 /// The sentence for a refusal code from the service.
-pub(crate) fn refusal_text(code: &str, catalog: &Catalog) -> String {
+#[must_use]
+pub fn refusal_text(code: &str, catalog: &Catalog) -> String {
     let known = [
         "not-root",
         "no-audit",

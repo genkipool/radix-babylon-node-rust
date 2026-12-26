@@ -4,15 +4,18 @@
 //! process, probes its health, forwards SIGTERM/SIGINT and reports. The child's own output goes
 //! where `radixd`'s goes (the journal under systemd).
 
-use std::process::{Child, Command};
+use std::process::Child;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use radix_babylon_node_rust::{Launch, Outcome, ReadError, exit, service_rules, wal_layout};
+use radix_babylon_node_rust::service_log::say;
+use radix_babylon_node_rust::{Launch, Outcome, ReadError, exit, service_rules};
 use radixd_i18n::{Arg, Catalog};
 use radixd_supervisor::{Action, Event, Health, Policy, Supervisor, parse_health};
 
+#[path = "shell_node.rs"]
+mod node;
 #[path = "shell_ops.rs"]
 mod ops;
 
@@ -26,6 +29,8 @@ pub(crate) fn run(
     path: &str,
     catalog: &Catalog,
 ) -> Outcome {
+    let version = Arg::Text(env!("CARGO_PKG_VERSION"));
+    say(catalog, "run-version", &[("version", version)]);
     let socket = config.admin_socket();
     let stop = Arc::new(AtomicBool::new(false));
     let reload = Arc::new(AtomicBool::new(false));
@@ -35,15 +40,25 @@ pub(crate) fn run(
         (signal_hook::consts::SIGHUP, &reload),
     ];
     for (signal, flag) in signals {
-        if signal_hook::flag::register(signal, Arc::clone(flag)).is_err() {
-            return Outcome::refused(exit::CRITICAL, catalog, "run-no-signals", &[]);
+        if let Err(e) = signal_hook::flag::register(signal, Arc::clone(flag)) {
+            let reason = e.to_string();
+            let args = [("reason", Arg::Text(&reason))];
+            return Outcome::refused(exit::CRITICAL, catalog, "run-no-signals", &args);
         }
     }
     let admin = match crate::admin_server::AdminServer::bind(socket) {
         Ok(a) => a,
-        Err(_) => {
-            let args = [("socket", Arg::Text(socket))];
-            return Outcome::refused(exit::CRITICAL, catalog, "run-no-socket", &args);
+        Err(e) => {
+            let reason = e.to_string();
+            let args = [
+                ("socket", Arg::Text(socket)),
+                ("reason", Arg::Text(&reason)),
+            ];
+            let id = match e.kind() {
+                std::io::ErrorKind::AddrInUse => "run-socket-taken",
+                _ => "run-no-socket",
+            };
+            return Outcome::refused(exit::CRITICAL, catalog, id, &args);
         }
     };
     // The node's `.config` names its API ports; unreadable, the node's defaults apply.
@@ -55,12 +70,14 @@ pub(crate) fn run(
         let bind = config.metrics_bind();
         let url = radix_babylon_node_rust::read_properties(&node_config).metrics_url();
         let hosts = radixd_admin_core::HostRule::new(config.metrics_hosts());
-        let id = match crate::metrics_server::start(bind, url, Arc::clone(&metrics), hosts) {
-            Ok(()) => "run-metrics",
-            // Not fatal: supervising the node matters more than being scraped.
-            Err(_) => "run-no-metrics",
-        };
-        eprintln!("radixd: {}", catalog.text(id, &[("bind", Arg::Text(bind))]));
+        let (id, reason) =
+            match crate::metrics_server::start(bind, url, Arc::clone(&metrics), hosts) {
+                Ok(()) => ("run-metrics", String::new()),
+                // Not fatal: supervising the node matters more than being scraped.
+                Err(e) => ("run-no-metrics", e.to_string()),
+            };
+        let args = [("bind", Arg::Text(bind)), ("reason", Arg::Text(&reason))];
+        say(catalog, id, &args);
     }
     let index = crate::index_service::start_reported(config, &node_config, catalog);
     let agent: ureq::Agent = ureq::Agent::config_builder()
@@ -71,14 +88,14 @@ pub(crate) fn run(
         stop_grace_ms: launch.stop_grace_ms,
         ..Policy::default()
     };
-    // Declared before the runner, so the index stops (when dropped) after the node.
-    Runner {
+    let outcome = Runner {
         launch,
         catalog,
         index: index.as_ref(),
         agent,
         supervisor: Supervisor::new(policy),
         child: None,
+        forced: false,
         epoch: Instant::now(),
         next_probe: 0,
         last_health: None,
@@ -90,7 +107,11 @@ pub(crate) fn run(
         pending_restart: Vec::new(),
         health_url: launch.health_url.clone(),
     }
-    .run(&stop, &reload)
+    .run(&stop, &reload);
+    // The index stops after the node.
+    drop(index);
+    say(catalog, "run-stopped", &[]);
+    outcome
 }
 
 fn done() -> Outcome {
@@ -104,6 +125,8 @@ struct Runner<'a> {
     agent: ureq::Agent,
     supervisor: Supervisor,
     child: Option<Child>,
+    /// Whether radixd has killed this child, past the stop's grace.
+    forced: bool,
     epoch: Instant,
     next_probe: u64,
     last_health: Option<Health>,
@@ -138,7 +161,7 @@ impl Runner<'_> {
     }
 
     fn say(&self, id: &str, args: &[(&str, Arg<'_>)]) {
-        eprintln!("radixd: {}", self.catalog.text(id, args));
+        say(self.catalog, id, args);
     }
 
     fn run(mut self, stop: &AtomicBool, reload: &AtomicBool) -> Outcome {
@@ -220,10 +243,10 @@ impl Runner<'_> {
 
     /// The child's exit, or a health probe when one is due.
     fn observe(&mut self, at: u64) -> Option<Event> {
-        if let Some(child) = self.child.as_mut()
-            && matches!(child.try_wait(), Ok(Some(_)))
-        {
+        let ended = self.child.as_mut().map(Child::try_wait);
+        if let Some(Ok(Some(status))) = ended {
             self.child = None;
+            self.tell_ending(status);
             // A node that is not running has no health: the last answer belonged to it.
             self.last_health = None;
             // An earlier fork build has just written its logs in its own folder. Whatever opens
@@ -238,11 +261,9 @@ impl Runner<'_> {
         self.next_probe = service_rules::next_probe_after(at);
         let health = self.probe();
         if service_rules::health_changed(self.last_health.as_ref(), &health) {
+            let id = service_rules::health_message(self.last_health, health);
             self.last_health = Some(health);
-            self.say(
-                "run-health",
-                &[("status", Arg::Text(radixd_admin_core::health_name(health)))],
-            );
+            self.say(id, &[]);
         }
         Some(Event::Probe { at, health })
     }
@@ -277,7 +298,8 @@ impl Runner<'_> {
                 }
             }
             Action::StopHung => {
-                self.say("run-hung", &[]);
+                let minutes = Policy::default().hang_after_ms / 60_000;
+                self.say("run-hung", &[("minutes", Arg::Count(minutes))]);
                 self.signal_term();
             }
             Action::Stop => {
@@ -288,84 +310,13 @@ impl Runner<'_> {
                 if let Some(child) = self.child.as_mut()
                     && child.kill().is_ok()
                 {
-                    self.say("run-killed", &[]);
+                    self.forced = true;
+                    let seconds = u64::from(self.current.stop_grace_seconds());
+                    self.say("run-killed", &[("seconds", Arg::Count(seconds))]);
                 }
             }
             Action::Exit => return true,
         }
         false
-    }
-
-    fn start(&mut self, at: u64) {
-        if let Err((e, ledger)) = self.stock_wal_layout() {
-            let id = wal_layout::refusal(&e, "run-wal-in-use", "run-wal-conflict");
-            self.say(id, &[("path", Arg::Text(&ledger))]);
-            // Counts as an exit: the back-off applies, and the operator is told what to fix.
-            let _ = self.supervisor.on(Event::Started { at });
-            let action = self.supervisor.on(Event::Exited { at });
-            let _ = self.act(action, at);
-            return;
-        }
-        let spawned = Command::new(&self.launch.program)
-            .args(&self.launch.args)
-            .current_dir(&self.launch.cwd)
-            .envs(self.launch.env.iter().map(|(k, v)| (k, v)))
-            .spawn();
-        match spawned {
-            Ok(child) => {
-                self.say("run-started", &[("pid", Arg::Count(u64::from(child.id())))]);
-                self.child = Some(child);
-                self.next_probe = service_rules::next_probe_after(at);
-                self.last_health = None;
-                let _ = self.supervisor.on(Event::Started { at });
-            }
-            Err(e) => {
-                // The reason, so the operator knows what to fix: a missing file or folder, or
-                // one the service user may not open (as in a distribution inside another
-                // node's private folder).
-                let reason = self
-                    .catalog
-                    .text(service_rules::start_failure_reason(e.kind()), &[]);
-                self.say(
-                    "run-cannot-start",
-                    &[
-                        ("program", Arg::Text(&self.launch.program)),
-                        ("reason", Arg::Text(&reason)),
-                    ],
-                );
-                // Counts as an exit, so the back-off applies to a missing or broken binary too.
-                let _ = self.supervisor.on(Event::Started { at });
-                let action = self.supervisor.on(Event::Exited { at });
-                let _ = self.act(action, at);
-            }
-        }
-    }
-
-    /// Moves write-ahead logs an earlier fork build left in `state_manager/wal` back to where
-    /// every build replays them (see `wal_layout`), and says how many. The ledger and why not,
-    /// when a log is in both places or another process has the database open.
-    fn stock_wal_layout(&self) -> Result<(), (std::io::Error, String)> {
-        let Some(ledger) = self
-            .current
-            .java
-            .config_file()
-            .and_then(|p| std::fs::read_to_string(p).ok())
-            .and_then(|text| wal_layout::ledger_of(&text))
-        else {
-            return Ok(()); // no ledger named: the node itself will say what is missing
-        };
-        match wal_layout::stock_wal_layout(std::path::Path::new(&ledger)) {
-            Ok(0) => {}
-            Ok(n) => self.say("run-wal-moved", &[("count", Arg::Count(n as u64))]),
-            Err(e) => return Err((e, ledger)),
-        }
-        Ok(())
-    }
-
-    fn signal_term(&self) {
-        if let Some(child) = self.child.as_ref() {
-            let pid = rustix::process::Pid::from_child(child);
-            let _ = rustix::process::kill_process(pid, rustix::process::Signal::TERM);
-        }
     }
 }

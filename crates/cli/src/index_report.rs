@@ -2,9 +2,38 @@
 
 use radixd_api_compat::public::{Budget, Proxies};
 
-use radix_babylon_node_rust::{describe_dates, describe_tls};
+use radix_babylon_node_rust::{describe_dates, describe_tls, service_log};
+use radixd_api_compat::faults::{self, Fault};
 
 use super::*;
+use service_log::Level;
+
+/// Says what happened, and the API's own failures since the last call, in the operator's
+/// language.
+pub(super) fn tell_all(events: Vec<Event>, catalog: &Catalog) {
+    for event in events {
+        let level = event.level();
+        service_log::tell(level, &describe(event, catalog));
+    }
+    for fault in faults::due(Instant::now()) {
+        service_log::tell(Level::Error, &describe_fault(&fault, catalog));
+    }
+}
+
+/// Answers of the API with status 500: what failed, how often and the first one's `trace_id`.
+fn describe_fault(fault: &Fault, catalog: &Catalog) -> String {
+    let why = if fault.cause.is_empty() {
+        fault.what.to_owned()
+    } else {
+        format!("{}: {}", fault.what, fault.cause)
+    };
+    let args = [
+        ("count", Arg::Count(fault.count)),
+        ("why", Arg::Text(&why)),
+        ("trace", Arg::Text(&fault.trace_id)),
+    ];
+    catalog.text("run-api-fault", &args)
+}
 
 /// What `event` means, in the catalog's language.
 pub(super) fn describe(event: Event, catalog: &Catalog) -> String {
@@ -13,6 +42,17 @@ pub(super) fn describe(event: Event, catalog: &Catalog) -> String {
         Event::Seeding { node_db } => {
             catalog.text("run-index-seeding", &[("node", Arg::Text(&node_db))])
         }
+        Event::StillSeeding { minutes, mib } => catalog.text(
+            "run-index-still-seeding",
+            &[
+                ("minutes", Arg::Text(&minutes.to_string())),
+                ("mib", Arg::Text(&mib.to_string())),
+            ],
+        ),
+        Event::InStep { version } => catalog.text(
+            "run-index-in-step",
+            &[("version", Arg::Text(&version.to_string()))],
+        ),
         Event::Seeded { version, seconds } => catalog.text(
             "run-index-seeded",
             &[
@@ -35,6 +75,9 @@ pub(super) fn describe(event: Event, catalog: &Catalog) -> String {
         }
         Event::ReopenError(reason) => {
             catalog.text("run-index-reopen-error", &[("reason", Arg::Text(&reason))])
+        }
+        Event::ApiStopped(reason) => {
+            catalog.text("run-api-stopped", &[("reason", Arg::Text(&reason))])
         }
         Event::NewCertificate => catalog.text("run-public-new-certificate", &[]),
         Event::CertificateError { error, kept } => {
@@ -141,9 +184,14 @@ pub(crate) fn start_reported(
                 ("version", Arg::Text(&version)),
                 ("core", Arg::Text(&settings.core_api)),
             ];
-            eprintln!("radixd: {}", catalog.text("run-index", &args));
+            service_log::say(catalog, "run-index", &args);
             if let Some(public) = index.public_addr() {
-                eprintln!("radixd: {}", describe_public(public, config, catalog));
+                let level = match public {
+                    Ok(_) if config.public_limits() => Level::Info,
+                    Ok(_) => Level::Warning,
+                    Err(_) => Level::Error,
+                };
+                service_log::tell(level, &describe_public(public, config, catalog));
             }
             Some(index)
         }
@@ -157,101 +205,10 @@ pub(crate) fn start_reported(
                 ("bind", Arg::Text(&settings.api_bind)),
                 ("reason", Arg::Text(&reason)),
             ];
-            eprintln!("radixd: {}", catalog.text(id, &args));
+            service_log::say(catalog, id, &args);
             None
         }
     }
-}
-
-/// How often the same sync error is told again while it lasts. The follower retries every
-/// [`RETRY`]; a node that keeps refusing filled the log with 720 identical lines an hour
-/// (`radixd run` on mainnet against a node build of radixd F1, 2026-12-17).
-pub(super) const RETELL: Duration = Duration::from_secs(3600);
-
-/// How many distinct sync errors [`Told`] remembers; past that, the one told longest ago is
-/// forgotten (and told again at once if it comes back).
-const TOLD_KEPT: usize = 8;
-
-/// The sync errors told, and when: an error is told at once, and the same one again only after
-/// [`RETELL`], also when errors alternate (two that alternate were told on every retry,
-/// every 5 s, while only the last one was remembered).
-#[derive(Default)]
-pub(super) struct Told(Vec<(Failure, Instant)>);
-
-impl Told {
-    /// Whether `error`, met at `now`, is to be told; if so, it is remembered as told.
-    pub(super) fn due(&mut self, error: &Failure, now: Instant) -> bool {
-        let seen = self.0.iter().position(|(known, _)| known == error);
-        if let Some(i) = seen
-            && now.saturating_duration_since(self.0[i].1) < RETELL
-        {
-            return false;
-        }
-        match seen {
-            Some(i) => self.0[i].1 = now,
-            None => {
-                if self.0.len() == TOLD_KEPT
-                    && let Some(oldest) = (0..self.0.len()).min_by_key(|&i| self.0[i].1)
-                {
-                    self.0.swap_remove(oldest);
-                }
-                self.0.push((error.clone(), now));
-            }
-        }
-        true
-    }
-}
-
-#[cfg(test)]
-fn no_answer(text: &str) -> Failure {
-    Failure::NoAnswer(text.to_owned())
-}
-
-#[test]
-fn the_same_error_is_told_once_an_hour_and_a_new_one_at_once() {
-    let t0 = Instant::now();
-    let mut told = Told::default();
-    assert!(told.due(&no_answer("hex"), t0));
-    assert!(!told.due(&no_answer("hex"), t0 + RETRY));
-    assert!(!told.due(&no_answer("hex"), t0 + RETELL - RETRY));
-    assert!(told.due(&no_answer("hex"), t0 + RETELL));
-    assert!(!told.due(&no_answer("hex"), t0 + RETELL + RETRY));
-    // Another error is told at once; the first one, told less than an hour ago, is not.
-    assert!(told.due(&no_answer("gap"), t0 + RETELL + RETRY));
-    assert!(!told.due(&no_answer("hex"), t0 + RETELL + RETRY + RETRY));
-}
-
-#[test]
-fn two_errors_that_alternate_are_each_told_once_an_hour() {
-    let t0 = Instant::now();
-    let mut told = Told::default();
-    let mut times = 0;
-    for i in 0..(RETELL.as_secs() / RETRY.as_secs()) {
-        let now = t0 + RETRY * u32::try_from(i).unwrap_or(u32::MAX);
-        let error = no_answer(if i % 2 == 0 { "hex" } else { "gap" });
-        times += usize::from(told.due(&error, now));
-    }
-    assert_eq!(times, 2);
-    assert!(told.due(&no_answer("hex"), t0 + RETELL));
-    assert!(told.due(&no_answer("gap"), t0 + RETELL + RETRY));
-}
-
-#[test]
-fn past_the_kept_errors_the_one_told_longest_ago_is_forgotten() {
-    let t0 = Instant::now();
-    let mut told = Told::default();
-    let names: Vec<Failure> = (0..=TOLD_KEPT)
-        .map(|i| no_answer(&format!("e{i}")))
-        .collect();
-    for (i, name) in names.iter().enumerate() {
-        assert!(told.due(name, t0 + RETRY * u32::try_from(i).unwrap_or(u32::MAX)));
-    }
-    assert_eq!(told.0.len(), TOLD_KEPT);
-    let later = t0 + RETRY * 20;
-    // e0 was dropped for the last one, so it is told again; the others are still quiet.
-    assert!(told.due(&names[0], later));
-    assert!(!told.due(&names[TOLD_KEPT], later));
-    assert!(!told.due(&names[2], later));
 }
 
 /// Every event reads in each language with its values in place: no message missing, no
@@ -302,11 +259,43 @@ fn every_event_is_told_in_each_language() {
             },
             &["/db/y", "locked"],
         );
+        told(
+            Event::StillSeeding {
+                minutes: 20,
+                mib: 1234,
+            },
+            &["20 min", "1234 MiB"],
+        );
+        told(
+            Event::InStep {
+                version: 42_835_765,
+            },
+            &["42835765"],
+        );
         told(Event::NoNodeDb, &["db.location"]);
         told(Event::ClearedLeftovers, &[]);
         told(Event::ClearedOtherFormat, &[]);
         told(Event::ClearError("busy".into()), &["busy"]);
         told(Event::ReopenError("gone".into()), &["gone"]);
+        told(Event::ApiStopped("no threads".into()), &["no threads"]);
+    }
+}
+
+#[test]
+fn an_api_failure_is_told_with_its_cause_its_count_and_its_trace_id() {
+    let fault = |cause: &str, count| Fault {
+        what: "index unread",
+        cause: cause.into(),
+        trace_id: "00-ab-01-00".into(),
+        count,
+    };
+    for lang in radixd_i18n::Lang::ALL {
+        let catalog = Catalog::new(lang).unwrap();
+        let text = describe_fault(&fault("Corruption", 1), &catalog);
+        assert!(text.contains(": Corruption"), "{text}");
+        assert!(text.contains("00-ab-01-00"), "{text}");
+        let text = describe_fault(&fault("", 37), &catalog);
+        assert!(text.contains("37") && !text.contains("unread:"), "{text}");
     }
 }
 
