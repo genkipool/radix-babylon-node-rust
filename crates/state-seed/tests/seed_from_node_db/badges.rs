@@ -69,6 +69,30 @@ fn genesis_badges_are_those_the_follower_keeps() {
     }
 }
 
+/// A raw transaction that is not there counts also when its receipt adds nothing to any total.
+#[test]
+fn a_raw_transaction_lacking_from_an_idle_version_is_noticed() {
+    let txs = twice();
+    let tip = txs.len() as u64;
+    let idle = txs.iter().rfind(|t| {
+        let receipt = decode_receipt(&t.receipt).unwrap();
+        let kind = transaction_kind(&t.raw);
+        let hashes = transaction_hashes(&t.raw).unwrap();
+        let told = implicit_rows(t.state_version, &receipt, kind.as_ref(), hashes.as_user());
+        let told = told.unwrap();
+        let supply = radixd_ingest::supply_changes(&receipt).unwrap();
+        let emissions = radixd_ingest::validator_emissions(&receipt).unwrap();
+        let named = named_badges(t.state_version, &receipt).unwrap();
+        supply.is_empty() && emissions.is_empty() && named.is_empty() && told.is_empty()
+    });
+    let idle = idle.unwrap().state_version;
+    let dir = tempfile::tempdir().unwrap();
+    let node = node_with(dir.path(), &txs, &[idle]);
+    let (store, done) = seeded(&node, dir.path(), (tip, 2));
+    assert_eq!(marks(&store), [true, false], "without version {idle}");
+    assert_eq!(done.implicit_badges, 0);
+}
+
 /// Mainnet's genesis and then users' transactions, twice over, as one ledger: every badge of the
 /// second round was seen before. Only those that burn nothing but the XRD of their fees, which
 /// genesis minted: the ledger that minted the rest is not here.
