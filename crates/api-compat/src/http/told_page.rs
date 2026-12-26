@@ -13,7 +13,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use serde_json::value::{RawValue, to_raw_value};
 use tokio::sync::{Semaphore, SemaphorePermit};
-use tokio::task::JoinHandle;
+use tokio::task::JoinSet;
 
 use crate::http::ApiState;
 use crate::http::errors::{internal, unread};
@@ -103,14 +103,9 @@ async fn transactions_from(
 /// with the request.
 struct Ahead<'v> {
     places: &'v [Place],
-    answer: JoinHandle<Result<Vec<Transaction>, Untold>>,
+    /// Of one task, stopped when this is dropped.
+    answer: JoinSet<Result<Vec<Transaction>, Untold>>,
     _held: SemaphorePermit<'static>,
-}
-
-impl Drop for Ahead<'_> {
-    fn drop(&mut self) {
-        self.answer.abort();
-    }
 }
 
 /// The transactions of a page told so far.
@@ -199,9 +194,7 @@ pub(super) async fn told(
     let mut ahead: VecDeque<Ahead<'_>> = VecDeque::new();
     let mut told = Told::default();
     while !told.full() {
-        while ahead.len() < AT_ONCE
-            && let Some(&places) = parts.front()
-        {
+        while let Some(&places) = parts.front() {
             // With an answer to tell there is no waiting for a place: telling it leaves one.
             let held = if ahead.is_empty() {
                 HELD.acquire().await.ok()
@@ -212,8 +205,8 @@ pub(super) async fn told(
             let api = Arc::clone(api);
             let from = places.iter().map(|&(version, _)| version).min();
             let (from, count) = (from.unwrap_or_default(), places.len());
-            let answer =
-                tokio::spawn(async move { transactions_from(&api, opt_ins, from, count).await });
+            let mut answer = JoinSet::new();
+            answer.spawn(async move { transactions_from(&api, opt_ins, from, count).await });
             ahead.push_back(Ahead {
                 places,
                 answer,
@@ -225,9 +218,12 @@ pub(super) async fn told(
             break;
         };
         let places = next.places;
-        let mut answer = (&mut next.answer).await.map_err(|_| Untold::Silent)??;
+        let mut answer = match next.answer.join_next().await {
+            Some(Ok(answer)) => answer?,
+            _ => return Err(Untold::Silent.into()),
+        };
         if answer.len() == places.len() {
-            if places.first().map(|p| p.0) > places.last().map(|p| p.0) {
+            if !places.is_sorted_by_key(|&(version, _)| version) {
                 answer.reverse();
             }
             told.add(api, rounds, opt_ins, (places, answer)).await?;
