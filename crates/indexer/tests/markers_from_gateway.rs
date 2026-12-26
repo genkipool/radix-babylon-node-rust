@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 
 use radixd_index_store::{Marker, Rows, Store, Table, VaultEvent, decode_marker_version};
 use radixd_index_store::{marker_key, marker_prefix};
-use radixd_indexer::{stretch_batch, transaction_markers};
+use radixd_indexer::{all_markers, stretch_batch, transaction_markers};
 use radixd_ledger_types::{LedgerTransactionReceipt, decode_receipt};
 use radixd_manifest::ManifestClass;
 use serde_json::Value;
@@ -81,10 +81,12 @@ fn marker(filter: &Value) -> Option<Marker> {
     }
 }
 
-/// The rows a stretch of pages leaves, in an index of their own.
+/// The rows a stretch of pages leaves, in an index of their own. A reader that takes each
+/// transaction's markers at once finds the same ones.
 fn index(paths: &str, dir: &std::path::Path) -> Store {
     let mut receipts: Vec<(u64, LedgerTransactionReceipt)> = Vec::new();
     let mut keys = Vec::new();
+    let mut raws = Vec::new();
     for path in paths.split(',') {
         let body = radixd_testdata::read(path).unwrap();
         let page: Value = serde_json::from_slice(&body).unwrap();
@@ -95,14 +97,23 @@ fn index(paths: &str, dir: &std::path::Path) -> Store {
             let markers = transaction_markers(&t.raw, &receipt.outcome);
             keys.extend(markers.into_iter().map(|m| marker_key(m, t.state_version)));
             receipts.push((t.state_version, receipt));
+            raws.push(t.raw);
         }
     }
     let store = Store::open(dir, false).unwrap();
-    let mut batch = stretch_batch(&receipts, &mut seeded(), &store).unwrap();
+    let mut links = seeded();
+    let mut batch = stretch_batch(&receipts, &mut links, &store).unwrap();
     for key in keys {
         batch.put(Table::TxMarker, key, Vec::new());
     }
     store.commit(&batch).unwrap();
+    let mut at_once = std::collections::BTreeSet::new();
+    for ((version, receipt), raw) in receipts.iter().zip(&raws) {
+        let markers = all_markers(raw, receipt, &links).unwrap().into_iter();
+        at_once.extend(markers.map(|marker| marker_key(marker, *version)));
+    }
+    let rows = store.scan_prefix(Table::TxMarker, b"").unwrap();
+    assert!(rows.into_iter().map(|(key, _)| key).eq(at_once), "{paths}");
     store
 }
 

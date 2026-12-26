@@ -1,0 +1,21 @@
+//! The keys of the `checkpoint` table: what the index knows of itself.
+
+/// The `checkpoint` key, empty value, set when `resource_supply` holds every resource's totals
+/// from genesis: the index was filled from the first transaction, or a seed read every receipt
+/// back to genesis. Without it supply rows are not written (a total from part of the ledger would
+/// be wrong) and entity details read the supply from the resource's own state.
+pub const SUPPLY_FROM_GENESIS: &[u8] = b"supply_from_genesis";
+
+/// The `checkpoint` key that holds the version (8 bytes, big-endian) a seed took the state at.
+/// The round row before it may start earlier, but what those earlier versions held is not known.
+pub const SEEDED_AT: &[u8] = b"seeded_at";
+
+/// The `checkpoint` key that holds a version (8 bytes, big-endian) no round row is before: the
+/// one after the last round pruned. A search of the rounds stops there and does not walk the
+/// rows deleted below, which stay as marks until RocksDB compacts them.
+pub const ROUNDS_FROM: &[u8] = b"rounds_from";
+
+/// The `checkpoint` key that holds the first version (8 bytes, big-endian) all of whose markers
+/// are there: the first a seed wrote, or the pruning kept. `tx_marker` misses transactions before
+/// it. An index filled from genesis and never pruned has none.
+pub const MARKERS_FROM: &[u8] = b"markers_from";

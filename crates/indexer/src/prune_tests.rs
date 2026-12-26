@@ -1,6 +1,8 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "tests")]
 
-use radixd_index_store::{Batch, MARKERS_FROM, Marker, Rows, Store, Table, marker_key, u64_value};
+use radixd_index_store::{
+    Batch, MARKERS_FROM, Marker, ROUNDS_FROM, Rows, Store, Table, marker_key, u64_value,
+};
 use radixd_ledger_types::RoundInfo;
 
 use radixd_index_store::{version_key, versioned_key};
@@ -9,7 +11,7 @@ use std::sync::Arc;
 
 use super::{Cuts, fees_to_prune, history_floor, history_to_prune, rounds_to_prune};
 use crate::Pipeline;
-use crate::pipeline::{markers_from, round_at, round_row, rounds_known_from};
+use crate::rounds::{first_round, markers_from, round_at, round_row, rounds_known_from};
 
 fn round(n: u64) -> RoundInfo {
     RoundInfo {
@@ -352,4 +354,36 @@ fn a_piece_that_was_not_written_is_found_again() {
         [version_key(12), version_key(13)]
     );
     assert_eq!(cuts.fees, version_key(12));
+}
+
+/// The mark moves with each piece of rounds cut, and no search of the rounds looks before it.
+#[test]
+fn rounds_are_not_looked_for_among_the_pruned_ones() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(store_with_rounds(dir.path()));
+    let mark = || store.lookup(Table::Checkpoint, ROUNDS_FROM).unwrap();
+    let starts = |found: Option<(u64, RoundInfo)>| found.map(|(start, _)| start);
+    let resume = || Pipeline::resume(store.clone(), 16).unwrap();
+    // Nothing cut, no mark.
+    prune_page(&mut resume(), &store, (41, 49));
+    assert_eq!(mark(), None);
+    assert_eq!(starts(first_round(&*store).unwrap()), Some(10));
+    // 10 and 20 go; 30 gives the round of every version from 32 on.
+    let mut pipeline = resume().with_round_window(Some(18));
+    prune_page(&mut pipeline, &store, (50, 50));
+    assert_eq!(mark(), Some(u64_value(21)));
+    // A page that cuts none leaves it.
+    prune_page(&mut pipeline, &store, (51, 51));
+    assert_eq!(mark(), Some(u64_value(21)));
+    // A row before the mark, which no index has, tells whether a search goes there.
+    let mut batch = Batch::new(52, 52);
+    for v in [15u64, 21] {
+        let (key, value) = round_row(v, &round(v));
+        batch.put(Table::Round, key, value);
+    }
+    store.commit(&batch).unwrap();
+    assert_eq!(starts(first_round(&*store).unwrap()), Some(21));
+    assert_eq!(starts(round_at(&*store, 20).unwrap()), None);
+    assert_eq!(starts(round_at(&*store, 21).unwrap()), Some(21));
+    assert_eq!(starts(round_at(&*store, 35).unwrap()), Some(30));
 }

@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use radix_common::prelude::*;
 use radixd_index_store::{
-    Applied, Batch, MARKERS_FROM, Rows, SEEDED_AT, Store, StoreError, Table, decode_u64_value,
-    decode_version_key, marker_key, u64_value, version_key,
+    Applied, Batch, MARKERS_FROM, ROUNDS_FROM, Rows, SEEDED_AT, Store, StoreError, Table,
+    decode_version_key, marker_key, u64_value,
 };
 use radixd_ingest::Ancestry;
 use radixd_ledger_source::Transaction;
@@ -17,106 +17,12 @@ use radixd_ledger_types::{
 
 use crate::markers::transaction_markers;
 use crate::prune::{Cuts, fees_to_prune, history_floor, history_to_prune, rounds_to_prune};
+use crate::rounds::{markers_from, round_row};
 use crate::subintents::finalized_subintents;
 use crate::sweep::Sweep;
 use crate::{IndexError, store_backed_ancestry, stretch_batch};
 
 const EPOCH_START: &[u8] = b"epoch_start";
-
-/// The round the ledger stood in at `version` (the last round update at or before it), with the
-/// version it starts at, as far back as the index has taken round updates: `None` before the
-/// first one.
-///
-/// # Errors
-/// The store's, or a malformed row.
-pub fn round_at(
-    store: &impl Rows,
-    version: u64,
-) -> Result<Option<(u64, RoundInfo)>, PipelineError> {
-    store
-        .last_at_or_before(Table::Round, &version_key(version))
-        .map_err(PipelineError::Store)?
-        .map(read_round)
-        .transpose()
-}
-
-/// The first round the index knows, with the version it starts at; `None` before any.
-///
-/// # Errors
-/// The store's, or a malformed row.
-pub fn first_round(store: &impl Rows) -> Result<Option<(u64, RoundInfo)>, PipelineError> {
-    first_round_from(store, &[])
-}
-
-/// [`first_round`], looked for from the key `from`: no round row is before it.
-pub(crate) fn first_round_from(
-    store: &impl Rows,
-    from: &[u8],
-) -> Result<Option<(u64, RoundInfo)>, PipelineError> {
-    store
-        .first_at_or_after(Table::Round, from)
-        .map_err(PipelineError::Store)?
-        .map(read_round)
-        .transpose()
-}
-
-/// The first version whose round the index knows (its first round update), `None` before any.
-///
-/// # Errors
-/// The store's, or a malformed row.
-pub fn rounds_known_from(store: &Store) -> Result<Option<u64>, PipelineError> {
-    Ok(first_round(store)?.map(|(start, _)| start))
-}
-
-/// The version the index was seeded at, the first one it can answer for: 0 when it was filled
-/// from genesis.
-///
-/// # Errors
-/// The store's, or a malformed row.
-pub fn seeded_at(store: &impl Rows) -> Result<u64, PipelineError> {
-    checkpoint(store, SEEDED_AT)
-}
-
-/// The first version all of whose markers the index has (see [`MARKERS_FROM`]); 0 when it has
-/// every one's.
-///
-/// # Errors
-/// The store's, or a malformed row.
-pub fn markers_from(store: &impl Rows) -> Result<u64, PipelineError> {
-    checkpoint(store, MARKERS_FROM)
-}
-
-/// The version `checkpoint` holds under `key`; 0 when it holds none.
-fn checkpoint(store: &impl Rows, key: &[u8]) -> Result<u64, PipelineError> {
-    store
-        .lookup(Table::Checkpoint, key)
-        .map_err(PipelineError::Store)?
-        .map_or(Ok(0), |row| {
-            decode_u64_value(&row).ok_or(PipelineError::BadCheckpoint)
-        })
-}
-
-/// The round the index stands in: the round at its cursor.
-///
-/// # Errors
-/// The store's, or a malformed row.
-pub fn ledger_round(store: &Store) -> Result<Option<RoundInfo>, PipelineError> {
-    match store.cursor().map_err(PipelineError::Store)? {
-        Some(cursor) => Ok(round_at(store, cursor)?.map(|(_, round)| round)),
-        None => Ok(None),
-    }
-}
-
-pub(crate) fn round_row(version: u64, round: &RoundInfo) -> (Vec<u8>, Vec<u8>) {
-    (version_key(version), round.to_bytes().to_vec())
-}
-
-/// A [`round_row`] back into the version the round starts at and the round.
-fn read_round((key, row): (Vec<u8>, Vec<u8>)) -> Result<(u64, RoundInfo), PipelineError> {
-    decode_version_key(&key)
-        .zip(RoundInfo::from_bytes(&row))
-        .ok_or(PipelineError::BadCheckpoint)
-}
 
 /// Why a page could not be taken. After any of them, drop the pipeline and open it again.
 #[derive(Debug)]
@@ -267,7 +173,13 @@ impl Pipeline {
         cursor: u64,
     ) -> Result<(), PipelineError> {
         let window = self.round_window;
-        for key in rounds_to_prune(&self.store, &mut self.cuts, window, cursor, PRUNE_PER_PAGE)? {
+        let rounds = rounds_to_prune(&self.store, &mut self.cuts, window, cursor, PRUNE_PER_PAGE)?;
+        if let Some(last) = rounds.last() {
+            let last = decode_version_key(last).ok_or(PipelineError::BadCheckpoint)?;
+            let from = u64_value(last.saturating_add(1));
+            batch.put(Table::Checkpoint, ROUNDS_FROM.to_vec(), from);
+        }
+        for key in rounds {
             batch.delete(Table::Round, key);
         }
         let Some(floor) = history_floor(&self.store, &self.cuts, window, cursor)? else {

@@ -24,7 +24,7 @@ use radixd_index_store::{
 };
 
 use crate::PipelineError;
-use crate::pipeline::first_round_from;
+use crate::rounds::first_round_from;
 
 /// Where the last piece cut from the start of each table cut by version began. Until RocksDB
 /// compacts them, deleted rows stay as marks a read from the table's start walks one by one:
