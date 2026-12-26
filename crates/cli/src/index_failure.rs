@@ -73,22 +73,19 @@ mod tests {
                 vec!["575632399", "/index/here", "[index] start"],
             ),
             (page(PageError::HexFields), vec!["radixd"]),
-            (
-                of(SyncError::Http("refused".into())),
-                vec!["refused", "5 s"],
-            ),
-            (page(PageError::BadVersion(-3)), vec!["-3", "5 s"]),
+            (of(SyncError::Http("refused".into())), vec!["refused"]),
+            (page(PageError::BadVersion(-3)), vec!["-3"]),
             (
                 of(SyncError::Request(
                     radixd_ledger_source::RequestError::BadLimit(0),
                 )),
-                vec!["BadLimit", "5 s"],
+                vec!["BadLimit"],
             ),
             (
                 of(SyncError::Pipeline(radixd_indexer::PipelineError::Store(
                     radixd_index_store::StoreError::BadCursor,
                 ))),
-                vec!["BadCursor", "5 s"],
+                vec!["BadCursor"],
             ),
         ] {
             for lang in radixd_i18n::Lang::ALL {

@@ -6,6 +6,24 @@ use crate::SeedFailure;
 use crate::node_db::NodeDb;
 use crate::rules::epoch_start_roots;
 
+/// Whether `node` has what a seed starts from: a transaction, and an epoch start and a round
+/// update in its last `epoch_search` versions. A node that has just been made has not, and will.
+///
+/// # Errors
+/// Any other [`SeedFailure`]: a database that does not read.
+pub fn ready(node: &NodeDb, epoch_search: u64) -> Result<bool, SeedFailure> {
+    let Some(tip) = node.tip()? else {
+        return Ok(false);
+    };
+    let found =
+        find_epoch_start(node, tip, epoch_search).and_then(|_| last_round(node, tip, epoch_search));
+    match found {
+        Ok(_) => Ok(true),
+        Err(SeedFailure::NoEpochStart { .. } | SeedFailure::NoRoundUpdate { .. }) => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
 /// The last round update at or before `tip`, searching back at most `search` versions (an
 /// epoch start is a round update too, so the epoch search bounds this one).
 pub(super) fn last_round(

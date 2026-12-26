@@ -21,84 +21,9 @@ pub(super) fn settings(dir: &str, api_bind: &str, node: &str) -> Settings {
     }
 }
 
-/// The name of [`seed_child_stub`] as the test harness knows it.
-const STUB: &str = "index_service::tests::seed_child_stub";
-/// What [`seed_child_stub`] does in the child: the real seed, or a stand-in.
-const STUB_MODE: &str = "RADIXD_SEED_STUB";
-
-/// This test binary run as the seed's child, doing `mode` (empty: the real seed).
-fn stub_seeder(mode: &str) -> Seeder {
-    // Run as `<program> <args> <dir> <node db> <secondary> <pid>`: the harness takes the four
-    // after `--` as name filters too, which match no test.
-    Seeder {
-        program: std::env::current_exe().unwrap().into_os_string(),
-        args: ["--exact", STUB, "--nocapture", "--test-threads=1", "--"]
-            .iter()
-            .map(Into::into)
-            .collect(),
-    }
-    .with_mode(mode)
-}
-
-impl Seeder {
-    /// Passes `mode` through the environment of `env` (a program that sets it and runs this).
-    fn with_mode(mut self, mode: &str) -> Self {
-        let program = std::mem::replace(&mut self.program, "env".into());
-        let mut args = vec![format!("{STUB_MODE}={mode}").into(), program];
-        args.append(&mut self.args);
-        self.args = args;
-        self
-    }
-}
-
-/// Not a test of its own: the body of the seed's child when this binary is started as one.
-#[test]
-fn seed_child_stub() {
-    let Ok(mode) = std::env::var(STUB_MODE) else {
-        return;
-    };
-    let words: Vec<std::ffi::OsString> = std::env::args_os()
-        .skip_while(|a| a != "--")
-        .skip(1)
-        .collect();
-    let result = match mode.as_str() {
-        "" => seed::seed_here(&words),
-        // A seed that gets in: a cursor at version 7.
-        "seeds" => {
-            let store = Store::open(Path::new(&words[0]), true).unwrap();
-            store.commit(&radixd_index_store::Batch::new(7, 7)).unwrap();
-            Ok(())
-        }
-        // A seed that takes far longer than any test.
-        "hangs" => {
-            let _store = Store::open(Path::new(&words[0]), true).unwrap();
-            std::thread::sleep(Duration::from_secs(120));
-            Ok(())
-        }
-        // A parent that is not the one named.
-        "orphan" => {
-            let mut words = words;
-            words[3] = "1".into();
-            seed::seed_here(&words)
-        }
-        // A seed that leaves something that is not an index where the index was.
-        "breaks" => {
-            std::fs::remove_dir_all(&words[0]).unwrap();
-            std::fs::write(&words[0], "not an index").unwrap();
-            Ok(())
-        }
-        // A seed that fails without a word.
-        "silent" => std::process::exit(3),
-        other => Err(format!("unknown mode {other}")),
-    };
-    match result {
-        Ok(()) => std::process::exit(0),
-        Err(reason) => {
-            eprintln!("{reason}");
-            std::process::exit(1);
-        }
-    }
-}
+#[path = "index_stub_tests.rs"]
+mod stub;
+use stub::stub_seeder;
 
 /// The events until `enough` says so, or 20 s.
 pub(super) fn events_until(index: &IndexService, enough: impl Fn(&[Event]) -> bool) -> Vec<Event> {
@@ -214,11 +139,12 @@ fn an_empty_index_without_a_node_database_is_neither_seeded_nor_followed() {
 }
 
 #[test]
-fn a_seed_that_fails_leaves_the_index_empty_unfollowed_and_no_scratch_files() {
+fn a_seed_that_fails_is_tried_again_and_leaves_no_scratch_files() {
     let root = tempfile::tempdir().unwrap();
     let dir = root.path().join("index");
-    let node = root.path().join("node-without-a-database");
+    let node = root.path().join("node-with-a-broken-database");
     std::fs::create_dir(&node).unwrap();
+    std::fs::write(node.join("CURRENT"), "no manifest\n").unwrap();
     // Left by an earlier seed that was cut short.
     std::fs::create_dir(root.path().join("index-seed")).unwrap();
     std::fs::write(root.path().join("index-seed/LOG"), "old").unwrap();
@@ -227,14 +153,12 @@ fn a_seed_that_fails_leaves_the_index_empty_unfollowed_and_no_scratch_files() {
     s.node_db = Some(node.to_str().unwrap().to_owned());
     let index = start(&s).unwrap();
     let events = events_until(&index, |e| e.len() >= 2);
-    let node_db = node.to_str().unwrap().to_owned();
-    assert!(
-        matches!(events.as_slice(), [Event::Seeding { node_db: a }, Event::SeedError { node_db: b, .. }] if *a == node_db && *b == node_db),
-        "{events:?}"
-    );
-    std::thread::sleep(Duration::from_millis(500));
-    assert_eq!(index.take_events(), []);
+    let node = node.to_str().unwrap();
+    // Never told as being filled: it did not get that far.
+    let failed = |e: &Event| matches!(e, Event::SeedError { node_db, .. } if node_db == node);
+    assert!(events.len() >= 2 && events.iter().all(failed), "{events:?}");
     assert_eq!(index.indexed_version(), None);
+    drop(index);
     assert!(!root.path().join("index-seed").exists());
 }
 

@@ -150,3 +150,99 @@ fn the_public_address_is_told_with_its_scheme_its_limits_or_why_it_is_closed() {
         &["127.0.0.1:5209", "address in use"],
     );
 }
+
+/// Every event reads in each language with its values in place: no message missing, no
+/// variable left unfilled, and a seed's seconds rounded up to whole minutes.
+#[test]
+fn every_event_is_told_in_each_language() {
+    for lang in radixd_i18n::Lang::ALL {
+        let catalog = Catalog::new(lang).unwrap();
+        let told = |event: Event, ids: &[&str]| {
+            let text = describe(event, &catalog);
+            assert!(!text.starts_with("run-index-"), "{lang:?}: {text}");
+            assert!(
+                !text.contains("{$") && !text.contains("{ $"),
+                "{lang:?}: {text}"
+            );
+            for id in ids {
+                assert!(text.contains(id), "{lang:?}: {id} not in {text}");
+            }
+        };
+        told(
+            Event::SyncError(Failure::NoAnswer("refused".into())),
+            &["refused"],
+        );
+        told(
+            Event::Seeding {
+                node_db: "/db/x".into(),
+            },
+            &["/db/x"],
+        );
+        told(
+            Event::Seeded {
+                version: 575_632_398,
+                seconds: 61,
+            },
+            &["575632398", "2 min"],
+        );
+        told(
+            Event::Seeded {
+                version: 7,
+                seconds: 120,
+            },
+            &["7", "2 min"],
+        );
+        told(
+            Event::SeedError {
+                node_db: "/db/y".into(),
+                reason: seed::Reason::Said("locked".into()),
+                again: Duration::from_secs(121),
+            },
+            &["/db/y", "locked", "3 min"],
+        );
+        // Killed by the system: said as the node's own end is.
+        told(
+            Event::SeedError {
+                node_db: "/db/y".into(),
+                reason: seed::Reason::Ended(std::os::unix::process::ExitStatusExt::from_raw(9)),
+                again: Duration::from_secs(60),
+            },
+            &["9", "journalctl -k", "1 min"],
+        );
+        told(
+            Event::Waiting {
+                node_db: "/db/z".into(),
+            },
+            &["/db/z"],
+        );
+        told(
+            Event::CatchingUp {
+                version: 1_234_567,
+                rate: 2_045,
+            },
+            &["1234567", "2045"],
+        );
+        told(
+            Event::StillSeeding {
+                minutes: 20,
+                mib: 1234,
+            },
+            &["20 min", "1234 MiB"],
+        );
+        told(
+            Event::InStep {
+                version: 42_835_765,
+            },
+            &["42835765"],
+        );
+        told(Event::NoNodeDb, &["db.location"]);
+        told(Event::ClearedLeftovers, &[]);
+        told(Event::ClearedOtherFormat, &[]);
+        let again = Duration::from_secs(3600);
+        let reason = "busy".to_owned();
+        told(Event::ClearError { reason, again }, &["busy", "60 min"]);
+        let reason = "gone".to_owned();
+        told(Event::ReopenError { reason, again }, &["gone", "60 min"]);
+        told(Event::ApiStopped("no threads".into()), &["no threads"]);
+    }
+}

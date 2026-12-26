@@ -60,6 +60,28 @@ fn a_seed_in_its_own_process_is_followed_from_where_it_ended() {
     assert_eq!(status, 200, "{body}");
 }
 
+/// `radixd run` starts the index before the node: on a new node the database comes later.
+#[test]
+fn an_index_that_starts_before_the_nodes_database_is_filled_once_there_is_one() {
+    let root = tempfile::tempdir().unwrap();
+    let index = start(&seeding(root.path(), stub_seeder("late"))).unwrap();
+    std::thread::sleep(Duration::from_millis(700));
+    // Looked at several times by now, and said once.
+    let events = index.take_events();
+    assert!(
+        matches!(events.as_slice(), [Event::Waiting { .. }]),
+        "{events:?}"
+    );
+    assert_eq!(index.indexed_version(), None);
+    std::fs::write(root.path().join("node/CURRENT"), "").unwrap();
+    let events = events_until(&index, |e| !e.is_empty());
+    assert!(
+        matches!(events.as_slice(), [Event::Seeded { version: 7, .. }, ..]),
+        "{events:?}"
+    );
+    assert_eq!(index.indexed_version(), Some(7));
+}
+
 #[test]
 fn while_the_child_seeds_the_api_waits_and_a_stop_ends_the_child() {
     let root = tempfile::tempdir().unwrap();
@@ -88,22 +110,63 @@ fn while_the_child_seeds_the_api_waits_and_a_stop_ends_the_child() {
 fn a_child_whose_parent_is_not_the_one_named_does_not_seed() {
     let root = tempfile::tempdir().unwrap();
     let index = start(&seeding(root.path(), stub_seeder("orphan"))).unwrap();
-    let events = events_until(&index, |e| e.len() >= 2);
+    let reason = first_failure(&index);
     assert!(
-        matches!(events.as_slice(), [Event::Seeding { .. }, Event::SeedError { reason, .. }] if reason.starts_with("ParentGone(")),
-        "{events:?}"
+        matches!(&reason, seed::Reason::Said(why) if why.starts_with("ParentGone(")),
+        "{reason:?}"
     );
 }
 
+/// Why the first seed failed, which was never told to have begun.
+fn first_failure(index: &IndexService) -> seed::Reason {
+    let events = events_until(index, |e| !e.is_empty());
+    match events.first() {
+        Some(Event::SeedError { reason, .. }) => reason.clone(),
+        _ => panic!("{events:?}"),
+    }
+}
+
 #[test]
-fn a_child_that_fails_without_a_word_is_reported_by_its_exit_status() {
+fn a_child_that_ends_without_a_word_is_reported_by_how_it_ended() {
+    use std::os::unix::process::ExitStatusExt as _;
+    for (mode, code, signal) in [("silent", Some(3), None), ("killed", None, Some(9))] {
+        let root = tempfile::tempdir().unwrap();
+        let index = start(&seeding(root.path(), stub_seeder(mode))).unwrap();
+        let seed::Reason::Ended(status) = first_failure(&index) else {
+            panic!("{mode}: told as if it had said something");
+        };
+        assert_eq!((status.code(), status.signal()), (code, signal), "{mode}");
+    }
+}
+
+/// What failed may pass: the rows of the seed cut short go, and the next one gets in.
+#[test]
+fn a_seed_that_fails_halfway_is_deleted_and_tried_again_by_itself() {
     let root = tempfile::tempdir().unwrap();
-    let index = start(&seeding(root.path(), stub_seeder("silent"))).unwrap();
-    let events = events_until(&index, |e| e.len() >= 2);
-    assert!(
-        matches!(events.as_slice(), [Event::Seeding { .. }, Event::SeedError { reason, .. }] if reason.contains('3')),
-        "{events:?}"
-    );
+    let index = start(&seeding(root.path(), stub_seeder("halfway"))).unwrap();
+    let events = events_until(&index, |e| e.len() >= 5);
+    let [
+        Event::Seeding { .. },
+        Event::SeedError { reason, .. },
+        Event::ClearedLeftovers,
+        Event::Seeding { .. },
+        Event::Seeded { version: 7, .. },
+        ..,
+    ] = events.as_slice()
+    else {
+        panic!("{events:?}");
+    };
+    assert_eq!(*reason, seed::Reason::Said("disk full".into()));
+    let store = index.store.get().unwrap();
+    let table = radixd_index_store::Table::NfOrder;
+    assert_eq!(store.scan_prefix(table, b"").unwrap(), []);
+}
+
+#[test]
+fn a_seed_that_is_done_and_left_nothing_is_a_failure() {
+    let root = tempfile::tempdir().unwrap();
+    let index = start(&seeding(root.path(), stub_seeder("nothing"))).unwrap();
+    assert_eq!(first_failure(&index), seed::Reason::Said("NoCursor".into()));
 }
 
 #[test]
@@ -114,31 +177,27 @@ fn a_seeder_that_does_not_start_is_reported() {
         args: Vec::new(),
     };
     let index = start(&seeding(root.path(), missing)).unwrap();
-    let events = events_until(&index, |e| e.len() >= 2);
-    assert!(
-        matches!(
-            events.as_slice(),
-            [Event::Seeding { .. }, Event::SeedError { .. }]
-        ),
-        "{events:?}"
-    );
+    assert!(matches!(first_failure(&index), seed::Reason::Said(_)));
     assert_eq!(index.indexed_version(), None);
 }
 
 #[test]
-fn an_index_that_does_not_open_after_the_seed_is_reported_not_followed() {
+fn an_index_that_does_not_open_after_the_seed_is_reported_and_tried_again() {
     let root = tempfile::tempdir().unwrap();
     let index = start(&seeding(root.path(), stub_seeder("breaks"))).unwrap();
-    let events = events_until(&index, |e| e.len() >= 2);
+    let events = events_until(&index, |e| e.len() >= 3);
     assert!(
         matches!(
             events.as_slice(),
-            [Event::Seeding { .. }, Event::ReopenError(_)]
+            [
+                Event::Seeding { .. },
+                Event::ReopenError { .. },
+                Event::ReopenError { .. },
+                ..
+            ]
         ),
         "{events:?}"
     );
-    std::thread::sleep(Duration::from_millis(300));
-    assert_eq!(index.take_events(), []);
     assert_eq!(index.indexed_version(), None);
 }
 
@@ -146,7 +205,9 @@ fn an_index_that_does_not_open_after_the_seed_is_reported_not_followed() {
 fn the_seed_command_wants_its_four_words() {
     assert_eq!(
         seed::seed_here(&[]),
-        Err("expected 4 arguments, got 0".to_owned())
+        Err(seed::NotSeeded::Failed(
+            "expected 4 arguments, got 0".to_owned()
+        ))
     );
 }
 
@@ -163,20 +224,25 @@ fn the_seed_command_is_told_apart_and_a_failed_seed_exits_with_failure() {
     );
 }
 
-#[test]
-fn a_real_seed_from_a_folder_that_is_no_node_database_is_reported() {
-    let root = tempfile::tempdir().unwrap();
-    let index = start(&seeding(root.path(), stub_seeder(""))).unwrap();
-    let events = events_until(&index, |e| e.len() >= 2);
+/// Looks at the index for a while: that it waits is all it says, once.
+fn assert_waits(index: &IndexService) {
+    std::thread::sleep(Duration::from_secs(1));
+    let events = index.take_events();
     assert!(
-        matches!(events.as_slice(), [Event::Seeding { .. }, Event::SeedError { reason, .. }] if reason.contains("node/CURRENT")),
+        matches!(events.as_slice(), [Event::Waiting { .. }]),
         "{events:?}"
     );
     assert_eq!(index.indexed_version(), None);
 }
 
 #[test]
-fn a_real_seed_from_an_empty_node_database_is_reported() {
+fn a_real_seed_waits_for_a_node_that_has_no_database_yet() {
+    let root = tempfile::tempdir().unwrap();
+    assert_waits(&start(&seeding(root.path(), stub_seeder(""))).unwrap());
+}
+
+#[test]
+fn a_real_seed_waits_for_a_node_whose_database_is_empty() {
     let root = tempfile::tempdir().unwrap();
     let settings = seeding(root.path(), stub_seeder(""));
     // The node's families, all empty: the database opens, the seed finds no ledger.
@@ -193,13 +259,7 @@ fn a_real_seed_from_an_empty_node_database_is_reported() {
         radixd_state_seed::node_db::SUBINTENTS,
     ];
     drop(rocksdb::DB::open_cf(&options, root.path().join("node"), families).unwrap());
-    let index = start(&settings).unwrap();
-    let events = events_until(&index, |e| e.len() >= 2);
-    assert!(
-        matches!(events.as_slice(), [Event::Seeding { .. }, Event::SeedError { reason, .. }] if reason == "EmptyNode"),
-        "{events:?}"
-    );
-    assert_eq!(index.indexed_version(), None);
+    assert_waits(&start(&settings).unwrap());
 }
 
 /// A client that gets a status 500 has a `trace_id` in hand: the log names that same one, with
@@ -262,13 +322,13 @@ fn a_seed_that_takes_long_is_told_again_and_again_until_it_is_stopped() {
     let seeder = stub_seeder("hangs");
     let every = (dir.to_str().unwrap(), Duration::from_millis(150));
     std::thread::scope(|scope| {
-        let seed = scope.spawn(|| fill(every, &from, &seeder, &stop, &events));
+        let seed = scope.spawn(|| seed::fill(every, &from, &seeder, &stop, &events));
         let until = Instant::now() + Duration::from_secs(20);
         while still() < 2 && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(20));
         }
         stop.store(true, Ordering::Relaxed);
-        assert_eq!(seed.join().unwrap(), None);
+        assert_eq!(seed.join().unwrap(), seed::Filled::Stopped);
     });
     assert!(still() >= 2, "{events:?}");
 }
@@ -284,7 +344,7 @@ fn an_index_that_keeps_up_tells_the_api_the_top_and_the_operator_once() {
     let start = Instant::now();
     for seconds in [0, 3600, 3601] {
         let now = start + Duration::from_secs(seconds);
-        keeps_up(top, now, &tip, &mut telling, &events);
+        life::keeps_up(top, now, &tip, &mut telling, &events);
     }
     let events = events.into_inner().unwrap();
     assert_eq!(events, [Event::InStep { version: 9 }]);

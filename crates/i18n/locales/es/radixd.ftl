@@ -155,7 +155,7 @@ doctor-certificate = El certificado de la API para otras máquinas no sirve: { $
 run-no-index-store = No se pudo abrir el índice { $dir }: { $reason }. El nodo sigue sin su índice ni su API.
 run-no-index-api = No se pudo escuchar la API en { $bind } ({ $reason }); el nodo sigue sin su índice ni su API.
 run-api-stopped = La API no contesta: el sistema no dio a radixd lo que necesita para servirla ({ $reason }). El nodo sigue como siempre. Arranca radixd de nuevo.
-run-index-sync-error = El índice ha dejado de seguir al nodo: { $reason }. radixd lo vuelve a intentar cada 5 s, desde la versión en la que está el índice; el mismo error se repite aquí como mucho una vez por hora.
+run-index-sync-error = El índice no sigue ahora al nodo: { $reason }. radixd lo sigue intentando desde la versión en la que está el índice; mientras dure, el mismo error se repite aquí como mucho una vez por hora.
 run-index-pruned = El nodo ya ha podado la versión { $version }, la siguiente que necesita el índice { $dir }, así que el índice no puede ponerse al día. Para radixd, borra { $dir } y arráncalo de nuevo: con [index] start = "seed" (lo predeterminado) el índice se llena desde el estado actual del nodo; "genesis" necesita un nodo que guarde toda su historia. Hasta entonces la API responde «no sincronizado».
 run-index-old-node = el nodo es de una compilación más antigua de la que necesita este radixd; actualiza el nodo
 run-index-no-answer = el nodo no ha dado una página ({ $detail })
@@ -163,9 +163,11 @@ run-index-bad-page = la página del nodo no ha pasado una comprobación y no se 
 run-index-own-error = el índice no ha podido guardar la página del nodo ({ $detail })
 run-index-not-built = [index] enabled está puesto, pero este radixd se compiló sin el índice (feature «index»); el nodo sigue sin su índice ni su API.
 run-index-seeding = El índice está vacío: se llena desde la base de datos del nodo ({ $node }), que solo se lee. En mainnet tarda entre 1 y 2 h y usa hasta 2,5 GiB de memoria. Hasta que acabe, la API contesta «no sincronizado».
+run-index-waiting = El índice espera: la base de datos del nodo ({ $node }) aún no tiene con qué llenarlo. Se llenará en cuanto lo tenga; hasta entonces la API contesta «no sincronizado».
+run-index-catching-up = El índice se está poniendo al día con el nodo: versión { $version }, { $rate } versiones/s.
 run-index-seeded = Índice lleno en { $minutes } min, en la versión { $version }; ahora sigue al nodo.
 run-index-still-seeding = El índice se sigue llenando: van { $minutes } min y { $mib } MiB escritos.
-run-index-in-step = El índice tiene todo lo que tiene el nodo (versión { $version }) y sigue a su ritmo.
+run-index-in-step = El índice tiene todo lo que tiene el nodo (versión { $version }) y se mantiene al día con él.
 run-api-fault = { $count ->
     [one] Una respuesta de la API falló con estado 500
    *[other] { $count } respuestas de la API fallaron con estado 500
@@ -174,11 +176,11 @@ run-submission-fault = { $count ->
     [one] No se pudo entregar una transacción al nodo
    *[other] No se pudieron entregar transacciones al nodo { $count } veces
 }: { $why }. radixd vuelve a entregar cada una mientras sea válida. El mismo fallo se repite aquí como mucho una vez por minuto.
-run-index-seed-error = No se pudo llenar el índice desde { $node }: { $reason }. El índice no sigue al nodo y la API contesta «no sincronizado». Corrígelo y arranca radixd de nuevo (antes se borra lo que se escribió), o pon [index] start = "genesis".
+run-index-seed-error = No se pudo llenar el índice desde { $node }: { $reason }. radixd borra lo que se escribió y lo vuelve a intentar dentro de { $minutes } min; hasta que se llene, la API contesta «no sincronizado».
 run-index-cleared-leftovers = El índice tenía filas de un llenado anterior que no terminó; se han borrado y se empieza de nuevo.
 run-index-cleared-other-format = El índice lo escribió un radixd que guardaba otras tablas; se ha borrado y se está llenando de nuevo. Hasta que termine, la API contesta «no sincronizado».
-run-index-clear-error = No se pudieron borrar las filas que dejó en el índice un llenado anterior que no terminó: { $reason }. El índice no sigue al nodo y la API contesta «no sincronizado». Corrígelo y arranca radixd de nuevo.
-run-index-reopen-error = El índice se llenó, pero no se vuelve a abrir: { $reason }. La API contesta «no sincronizado» hasta que se arranque radixd de nuevo.
+run-index-clear-error = No se pudieron borrar las filas que dejó en el índice un llenado anterior que no terminó: { $reason }. radixd lo vuelve a intentar dentro de { $minutes } min; hasta que el índice se llene, la API contesta «no sincronizado».
+run-index-reopen-error = El índice no se abre: { $reason }. radixd lo vuelve a intentar dentro de { $minutes } min; hasta entonces la API contesta «no sincronizado».
 run-index-no-node-db = El índice está vacío y [index] start = "seed", pero el .config del nodo no dice db.location: no hay de dónde sembrar. El índice no sigue al nodo; pon db.location, o [index] start = "genesis".
 systemd-absolute-path = { $path } es una ruta relativa: indica la ruta absoluta de la configuración, porque systemd arranca el servicio desde /.
 export-usage = Uso: export run --core-api=URL --network=RED --out=DIR [--max-segments=N] [--retries=N] | export verify --out=DIR [--core-api=URL --network=RED [--allow-pruning=FICHERO]] [--sample=N]
@@ -254,7 +256,7 @@ doctor-index-present = Índice en { $dir }: radixd run lo sigue desde donde est�
 doctor-index-will-seed = El índice { $dir } está vacío: radixd run lo sembrará desde la base del nodo ({ $node }), solo leyendo (en mainnet ~2 h y ~2,2 GiB; la API contesta «no sincronizado» mientras).
 doctor-index-empty-genesis = El índice { $dir } está vacío y [index] start = "genesis": radixd run lo llenará desde la génesis por la Core API, días en mainnet (~2000 versiones/s), y solo si el nodo guarda todo su historial. Quita start para sembrarlo desde la base del nodo (~2 h).
 doctor-index-no-node-db = El índice { $dir } está vacío y el .config del nodo no dice db.location: radixd run no tendrá de dónde sembrarlo y el índice no seguirá al nodo. Pon db.location, o [index] start = "genesis".
-doctor-index-node-db-missing = El índice { $dir } está vacío y no hay base del nodo en { $node } (¿el nodo no ha arrancado nunca, o db.location está mal?): la siembra fallará hasta que exista.
+doctor-index-node-db-missing = El índice { $dir } está vacío y no hay base del nodo en { $node } (¿el nodo no ha arrancado nunca, o db.location está mal?): el índice espera hasta que exista.
 doctor-index-not-built = [index] enabled está puesto, pero este radixd se compiló sin el índice (feature «index»): no habrá índice ni API.
 doctor-health-up = El nodo responde y está al día con la red.
 doctor-health-other = El nodo responde, pero su salud es { $status }.

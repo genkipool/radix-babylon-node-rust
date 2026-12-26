@@ -46,6 +46,13 @@ impl Told {
 /// must not fill the log with recoveries.
 const STEADY: Duration = Duration::from_secs(60);
 
+/// How often an index that is behind is told how far it has come.
+const BEHIND: Duration = Duration::from_secs(600);
+
+/// How long a node that has not answered yet may take before that is told: `radixd run` starts
+/// the index before the node, whose API opens some time after it starts.
+const FIRST_ANSWER: Duration = Duration::from_secs(120);
+
 /// What the operator has been told about the following: errors, and that it goes well again.
 #[derive(Default)]
 pub(super) struct Telling {
@@ -54,11 +61,18 @@ pub(super) struct Telling {
     since: Option<Instant>,
     /// Whether the last thing told is that it keeps up.
     in_step: bool,
+    /// Whether the node has answered at all, and when it was first found not to.
+    answered: bool,
+    unanswered: Option<Instant>,
+    /// When and at which version the index was when it fell behind, or that was last told.
+    behind: Option<(Instant, u64)>,
 }
 
 impl Telling {
     /// The index has everything the node has at `now`; whether to tell it.
     pub(super) fn in_step(&mut self, now: Instant) -> bool {
+        self.answered = true;
+        self.behind = None;
         let since = *self.since.get_or_insert(now);
         if self.in_step || now.saturating_duration_since(since) < STEADY {
             return false;
@@ -69,9 +83,33 @@ impl Telling {
         true
     }
 
+    /// The index took a page up to `version` at `now`, and the node may have more; the versions a
+    /// second it advances, when it is time to tell them.
+    pub(super) fn behind(&mut self, version: u64, now: Instant) -> Option<u64> {
+        self.answered = true;
+        let (since, from) = *self.behind.get_or_insert((now, version));
+        let gone = now.saturating_duration_since(since);
+        if gone < BEHIND {
+            return None;
+        }
+        self.behind = Some((now, version));
+        self.since = None;
+        self.in_step = false;
+        Some(version.saturating_sub(from) / gone.as_secs())
+    }
+
     /// The following stopped at `now` on `error`; whether to tell it.
     pub(super) fn stopped(&mut self, error: &Failure, now: Instant) -> bool {
         self.since = None;
+        self.behind = None;
+        if !matches!(error, Failure::NoAnswer(_)) {
+            self.answered = true;
+        } else if !self.answered {
+            let first = *self.unanswered.get_or_insert(now);
+            if now.saturating_duration_since(first) < FIRST_ANSWER {
+                return false;
+            }
+        }
         let tell = self.told.due(error, now);
         self.in_step &= !tell;
         tell
@@ -96,6 +134,52 @@ fn keeping_up_is_told_once_it_lasts_and_again_only_after_an_error() {
     assert!(telling.in_step(t1 + STEADY * 2));
     // The same error after a recovery told is told at once, within the hour too.
     assert!(telling.stopped(&no_answer("gone"), t1 + STEADY * 3));
+}
+
+#[test]
+fn an_index_that_stays_behind_is_told_with_its_rate_and_so_is_its_recovery() {
+    let t0 = Instant::now();
+    let mut telling = Telling::default();
+    assert!(!telling.in_step(t0));
+    assert!(telling.in_step(t0 + STEADY));
+    // Pages that come and are taken, with the index on top between them, are no delay.
+    let t1 = t0 + STEADY * 2;
+    assert_eq!(telling.behind(100, t1), None);
+    assert!(!telling.in_step(t1 + RETRY));
+    assert_eq!(telling.behind(1_000, t1 + BEHIND), None);
+    assert_eq!(telling.behind(2_000, t1 + BEHIND * 2 - RETRY), None);
+    assert_eq!(telling.behind(601_000, t1 + BEHIND * 2), Some(1_000));
+    // The next one counts from there.
+    assert_eq!(telling.behind(601_500, t1 + BEHIND * 2 + RETRY), None);
+    assert_eq!(telling.behind(661_000, t1 + BEHIND * 3), Some(100));
+    // That it keeps up again is news, once it lasts.
+    let t2 = t1 + BEHIND * 3 + RETRY;
+    assert!(!telling.in_step(t2));
+    assert!(telling.in_step(t2 + STEADY));
+    // An error is told by itself: the time it lasts is not counted as advancing.
+    assert_eq!(telling.behind(700_000, t2 + STEADY * 2), None);
+    assert!(telling.stopped(&no_answer("gone"), t2 + STEADY * 3));
+    assert_eq!(telling.behind(700_001, t2 + BEHIND * 2), None);
+}
+
+#[test]
+fn a_node_that_has_not_answered_yet_is_given_time_and_one_that_had_is_not() {
+    let t0 = Instant::now();
+    let mut new = Telling::default();
+    assert!(!new.stopped(&no_answer("refused"), t0));
+    assert!(!new.stopped(&no_answer("refused"), t0 + FIRST_ANSWER - RETRY));
+    assert!(new.stopped(&no_answer("refused"), t0 + FIRST_ANSWER));
+    // Any answer counts: a page, the top, or one that is no good.
+    let answers: [fn(&mut Telling, Instant); 3] = [
+        |t, now| assert_eq!(t.behind(1, now), None),
+        |t, now| assert!(!t.in_step(now)),
+        |t, now| assert!(t.stopped(&Failure::OldNode, now)),
+    ];
+    for answer in answers {
+        let mut known = Telling::default();
+        answer(&mut known, t0);
+        assert!(known.stopped(&no_answer("refused"), t0 + RETRY));
+    }
 }
 
 #[cfg(test)]

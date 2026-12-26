@@ -40,6 +40,7 @@ pub use markers_seed::{MarkerSeed, seed_markers};
 pub use pending::DEFAULT_PENDING_BUDGET;
 pub use report::{SeedFailure, SeedReport, VerifyStep};
 pub use supply_seed::{Burned, supply_from_state};
+pub use tip::ready;
 pub use totals_seed::{TotalsSeed, seed_totals};
 
 use std::time::Instant;

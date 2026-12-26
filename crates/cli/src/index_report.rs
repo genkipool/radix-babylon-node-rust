@@ -2,6 +2,7 @@
 
 use radixd_api_compat::public::{Budget, Proxies};
 
+use radix_babylon_node_rust::service_rules::ending;
 use radix_babylon_node_rust::{describe_dates, describe_tls, service_log};
 use radixd_api_compat::faults::{self, About, Fault};
 
@@ -46,10 +47,28 @@ fn describe_fault(fault: &Fault, catalog: &Catalog) -> String {
     catalog.text(id, &args)
 }
 
+/// `time` in minutes, rounded up.
+fn minutes(time: Duration) -> String {
+    time.as_secs().div_ceil(60).to_string()
+}
+
+/// The message `id` of a failure that is tried again after the pause `again`.
+fn failed_for_now(id: &str, reason: &str, again: Duration, catalog: &Catalog) -> String {
+    let again = minutes(again);
+    let args = [
+        ("reason", Arg::Text(reason)),
+        ("minutes", Arg::Text(&again)),
+    ];
+    catalog.text(id, &args)
+}
+
 /// What `event` means, in the catalog's language.
 pub(super) fn describe(event: Event, catalog: &Catalog) -> String {
     match event {
         Event::SyncError(failure) => failure.describe(catalog),
+        Event::Waiting { node_db } => {
+            catalog.text("run-index-waiting", &[("node", Arg::Text(&node_db))])
+        }
         Event::Seeding { node_db } => {
             catalog.text("run-index-seeding", &[("node", Arg::Text(&node_db))])
         }
@@ -58,6 +77,13 @@ pub(super) fn describe(event: Event, catalog: &Catalog) -> String {
             &[
                 ("minutes", Arg::Text(&minutes.to_string())),
                 ("mib", Arg::Text(&mib.to_string())),
+            ],
+        ),
+        Event::CatchingUp { version, rate } => catalog.text(
+            "run-index-catching-up",
+            &[
+                ("version", Arg::Text(&version.to_string())),
+                ("rate", Arg::Text(&rate.to_string())),
             ],
         ),
         Event::InStep { version } => catalog.text(
@@ -71,21 +97,33 @@ pub(super) fn describe(event: Event, catalog: &Catalog) -> String {
                 ("minutes", Arg::Text(&seconds.div_ceil(60).to_string())),
             ],
         ),
-        Event::SeedError { node_db, reason } => catalog.text(
-            "run-index-seed-error",
-            &[
+        Event::SeedError {
+            node_db,
+            reason,
+            again,
+        } => {
+            let reason = match reason {
+                seed::Reason::Said(text) => text,
+                seed::Reason::Ended(status) => {
+                    let (id, number) = ending(status, false);
+                    catalog.text(id, &[("number", Arg::Text(&number.to_string()))])
+                }
+            };
+            let args = [
                 ("node", Arg::Text(&node_db)),
                 ("reason", Arg::Text(&reason)),
-            ],
-        ),
+                ("minutes", Arg::Text(&minutes(again))),
+            ];
+            catalog.text("run-index-seed-error", &args)
+        }
         Event::NoNodeDb => catalog.text("run-index-no-node-db", &[]),
         Event::ClearedLeftovers => catalog.text("run-index-cleared-leftovers", &[]),
         Event::ClearedOtherFormat => catalog.text("run-index-cleared-other-format", &[]),
-        Event::ClearError(reason) => {
-            catalog.text("run-index-clear-error", &[("reason", Arg::Text(&reason))])
+        Event::ClearError { reason, again } => {
+            failed_for_now("run-index-clear-error", &reason, again, catalog)
         }
-        Event::ReopenError(reason) => {
-            catalog.text("run-index-reopen-error", &[("reason", Arg::Text(&reason))])
+        Event::ReopenError { reason, again } => {
+            failed_for_now("run-index-reopen-error", &reason, again, catalog)
         }
         Event::ApiStopped(reason) => {
             catalog.text("run-api-stopped", &[("reason", Arg::Text(&reason))])
@@ -224,76 +262,6 @@ pub(crate) fn start_reported(
             service_log::say(catalog, id, &args);
             None
         }
-    }
-}
-
-/// Every event reads in each language with its values in place: no message missing, no
-/// variable left unfilled, and a seed's seconds rounded up to whole minutes.
-#[test]
-fn every_event_is_told_in_each_language() {
-    for lang in radixd_i18n::Lang::ALL {
-        let catalog = Catalog::new(lang).unwrap();
-        let told = |event: Event, ids: &[&str]| {
-            let text = describe(event, &catalog);
-            assert!(!text.starts_with("run-index-"), "{lang:?}: {text}");
-            assert!(
-                !text.contains("{$") && !text.contains("{ $"),
-                "{lang:?}: {text}"
-            );
-            for id in ids {
-                assert!(text.contains(id), "{lang:?}: {id} not in {text}");
-            }
-        };
-        told(
-            Event::SyncError(Failure::NoAnswer("refused".into())),
-            &["refused"],
-        );
-        told(
-            Event::Seeding {
-                node_db: "/db/x".into(),
-            },
-            &["/db/x"],
-        );
-        told(
-            Event::Seeded {
-                version: 575_632_398,
-                seconds: 61,
-            },
-            &["575632398", "2 min"],
-        );
-        told(
-            Event::Seeded {
-                version: 7,
-                seconds: 120,
-            },
-            &["7", "2 min"],
-        );
-        told(
-            Event::SeedError {
-                node_db: "/db/y".into(),
-                reason: "locked".into(),
-            },
-            &["/db/y", "locked"],
-        );
-        told(
-            Event::StillSeeding {
-                minutes: 20,
-                mib: 1234,
-            },
-            &["20 min", "1234 MiB"],
-        );
-        told(
-            Event::InStep {
-                version: 42_835_765,
-            },
-            &["42835765"],
-        );
-        told(Event::NoNodeDb, &["db.location"]);
-        told(Event::ClearedLeftovers, &[]);
-        told(Event::ClearedOtherFormat, &[]);
-        told(Event::ClearError("busy".into()), &["busy"]);
-        told(Event::ReopenError("gone".into()), &["gone"]);
-        told(Event::ApiStopped("no threads".into()), &["no threads"]);
     }
 }
 

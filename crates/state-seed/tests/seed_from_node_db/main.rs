@@ -48,7 +48,7 @@ use radixd_state_seed::node_db::{
 use radixd_state_seed::rules::{
     AncestryRecordV1, SeedError, SubstateReference, VersionedAncestryRecord,
 };
-use radixd_state_seed::{SeedFailure, seed};
+use radixd_state_seed::{SeedFailure, ready, seed};
 use rocksdb::{DB, Options};
 
 mod account_rules;

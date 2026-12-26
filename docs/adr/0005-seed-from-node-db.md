@@ -16,8 +16,10 @@ When the index is empty, `radixd run` starts a child process, `radixd index-seed
 the node's RocksDB once as a read-only secondary instance (with its write-ahead log), reads the
 current state at one version, writes the index at that version, and exits. radixd then follows
 the stream from that version. A failed seed leaves no cursor, so the index is not followed, and
-is reported; the next start deletes its rows and seeds again. It never falls back to genesis by
-itself. `start = "genesis"` keeps the slow path.
+is reported; radixd deletes its rows and seeds again by itself, after a pause that doubles from
+1 minute up to 6 hours. A node that has no database yet, or no epoch in it, is not a failure: the
+index waits for it, looking every 5 to 60 seconds. It never falls back to genesis by itself.
+`start = "genesis"` keeps the slow path.
 
 An index written by a radixd that kept other tables, or other rows in them, is not followed on:
 its new tables would lack everything before the upgrade. The next start empties it and fills it
@@ -45,6 +47,6 @@ again as an empty one. What the node has pruned by then does not come back.
 
 `crates/state-seed/tests/seed_from_node_db/` builds node databases with the node's column
 families and checks every table the seed writes, and that a malformed node row is refused. A
-failed seed leaving no cursor, and its rows deleted at the next start:
-`cli/src/index_service_tests.rs`. An index of another format emptied:
+failed seed leaving no cursor, its rows deleted and the seed tried again, and the wait for a new
+node: `cli/src/index_service_tests.rs` and `cli/src/index_seed_tests.rs`. An index of another format emptied:
 `index-store/src/store_format_tests.rs`.

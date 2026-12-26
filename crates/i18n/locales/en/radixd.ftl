@@ -155,7 +155,7 @@ doctor-certificate = The certificate of the API for other machines cannot be use
 run-no-index-store = Could not open the index { $dir }: { $reason }. The node runs without its index and API.
 run-no-index-api = Could not listen for the API on { $bind } ({ $reason }); the node runs without its index and API.
 run-api-stopped = The API does not answer: the system did not give radixd what it needs to serve it ({ $reason }). The node runs as usual. Start radixd again.
-run-index-sync-error = The index has stopped following the node: { $reason }. radixd tries again every 5 s, from the version the index is at; the same error is told at most once an hour.
+run-index-sync-error = The index does not follow the node now: { $reason }. radixd keeps trying, from the version the index is at; while this lasts, the same error is told at most once an hour.
 run-index-pruned = The node has already pruned version { $version }, the next one the index { $dir } needs, so the index cannot catch up. Stop radixd, delete { $dir } and start it again: with [index] start = "seed" (the default) the index is filled from the node's present state; "genesis" needs a node that keeps its whole history. Until then the API answers "not synced".
 run-index-old-node = the node is an older build than this radixd needs; update the node
 run-index-no-answer = the node did not give a page ({ $detail })
@@ -163,6 +163,8 @@ run-index-bad-page = the node's page failed a check and nothing of it was used (
 run-index-own-error = the index could not take the node's page ({ $detail })
 run-index-not-built = [index] enabled is set, but this radixd was built without the index (feature "index"); the node runs without its index and API.
 run-index-seeding = The index is empty: it is being filled from the node's database ({ $node }), which is only read. On mainnet this takes from 1 to 2 h and up to 2.5 GiB of memory. Until it is done the API answers "not synced".
+run-index-waiting = The index waits: the node's database ({ $node }) has nothing to fill it from yet. It is filled as soon as there is; until then the API answers "not synced".
+run-index-catching-up = The index is catching up with the node: version { $version }, { $rate } versions/s.
 run-index-seeded = Index filled in { $minutes } min, at version { $version }; now it follows the node.
 run-index-still-seeding = The index is still being filled: { $minutes } min so far, { $mib } MiB written.
 run-index-in-step = The index has everything the node has (version { $version }) and keeps up with it.
@@ -174,11 +176,11 @@ run-submission-fault = { $count ->
     [one] A transaction could not be given to the node
    *[other] Transactions could not be given to the node { $count } times
 }: { $why }. radixd gives each one again while it is valid. The same failure is told again at most once a minute.
-run-index-seed-error = Could not fill the index from { $node }: { $reason }. The index does not follow the node, and the API answers "not synced". Put it right and start radixd again (whatever was written is deleted first), or set [index] start = "genesis".
+run-index-seed-error = Could not fill the index from { $node }: { $reason }. radixd deletes what was written and tries again in { $minutes } min; until it is filled the API answers "not synced".
 run-index-cleared-leftovers = The index held rows of an earlier filling that did not finish; they were deleted and it starts again.
 run-index-cleared-other-format = The index was written by a radixd that kept other tables; it was deleted and is being filled again. Until that is done the API answers "not synced".
-run-index-clear-error = Could not delete the rows an earlier filling that did not finish left in the index: { $reason }. The index does not follow the node, and the API answers "not synced". Put it right and start radixd again.
-run-index-reopen-error = The index was filled, but it does not open again: { $reason }. The API answers "not synced" until radixd is started again.
+run-index-clear-error = Could not delete the rows an earlier filling that did not finish left in the index: { $reason }. radixd tries again in { $minutes } min; until the index is filled the API answers "not synced".
+run-index-reopen-error = The index does not open: { $reason }. radixd tries again in { $minutes } min; until then the API answers "not synced".
 run-index-no-node-db = The index is empty and [index] start = "seed", but the node's .config sets no db.location: there is nothing to seed from. The index does not follow the node; set db.location, or [index] start = "genesis".
 systemd-absolute-path = { $path } is relative: give the configuration's absolute path, because systemd starts the service from /.
 export-usage = Usage: export run --core-api=URL --network=NAME --out=DIR [--max-segments=N] [--retries=N] | export verify --out=DIR [--core-api=URL --network=NAME [--allow-pruning=FILE]] [--sample=N]
@@ -254,7 +256,7 @@ doctor-index-present = Index at { $dir }: radixd run follows it from where it st
 doctor-index-will-seed = The index { $dir } is empty: radixd run will seed it from the node's database ({ $node }), read-only (on mainnet ~2 h and ~2.2 GiB; meanwhile the API answers "not synced").
 doctor-index-empty-genesis = The index { $dir } is empty and [index] start = "genesis": radixd run will fill it from genesis through the Core API, days on mainnet (~2000 versions/s), and only if the node keeps its whole history. Remove start to seed it from the node's database (~2 h).
 doctor-index-no-node-db = The index { $dir } is empty and the node's .config sets no db.location: radixd run will have nothing to seed it from and the index will not follow the node. Set db.location, or [index] start = "genesis".
-doctor-index-node-db-missing = The index { $dir } is empty and there is no node database at { $node } (has the node never started, or is db.location wrong?): the seed will fail until it exists.
+doctor-index-node-db-missing = The index { $dir } is empty and there is no node database at { $node } (has the node never started, or is db.location wrong?): the index waits until it exists.
 doctor-index-not-built = [index] enabled is set, but this radixd was built without the index (feature "index"): there will be no index and no API.
 doctor-health-up = The node answers and is up to date with the network.
 doctor-health-other = The node answers, but its health is { $status }.

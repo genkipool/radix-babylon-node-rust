@@ -9,29 +9,37 @@ use super::*;
 pub(crate) enum Event {
     /// The follower stopped on an error and will start again after [`RETRY`].
     SyncError(Failure),
+    /// The index is empty and the node has nothing to seed it from yet; it is looked at again.
+    Waiting { node_db: String },
     /// The index is empty and is being seeded from the node's database.
     Seeding { node_db: String },
     /// The seed goes on after this many minutes, with this many MiB written so far.
     StillSeeding { minutes: u64, mib: u64 },
+    /// The index is behind the node, at this version, and advances this many a second.
+    CatchingUp { version: u64, rate: u64 },
     /// The index has everything the node has, at this version, and has kept up for a while:
     /// the first time, or again after a [`Event::SyncError`].
     InStep { version: u64 },
     /// The seed is in, at this version, after this many seconds; following starts.
     Seeded { version: u64, seconds: u64 },
-    /// The seed failed; the index is not followed until the next start, which deletes
-    /// whatever this seed wrote before anything else.
-    SeedError { node_db: String, reason: String },
+    /// The seed failed; it is tried again after the pause `again`, once whatever it wrote is
+    /// deleted.
+    SeedError {
+        node_db: String,
+        reason: seed::Reason,
+        again: Duration,
+    },
     /// The index held rows but no cursor (a seed cut short): they were deleted before
     /// seeding or following, so nothing from that earlier tip stays.
     ClearedLeftovers,
     /// The index was of another `radixd`'s format: deleted, to be filled again.
     ClearedOtherFormat,
-    /// Those rows could not be deleted; the index is not followed until the next start.
-    ClearError(String),
+    /// Those rows could not be deleted; that is tried again after the pause `again`.
+    ClearError { reason: String, again: Duration },
     /// The index is empty, a seed was asked for and the node's `.config` names no database.
     NoNodeDb,
-    /// The seed is in but the index does not open again; not followed until the next start.
-    ReopenError(String),
+    /// The index, let go of for the seed, does not open; tried again after the pause `again`.
+    ReopenError { reason: String, again: Duration },
     /// The API's threads could not be started: nobody is answered (the system's words).
     ApiStopped(String),
     /// The public address uses a new certificate from now on.
@@ -48,9 +56,9 @@ impl Event {
         match self {
             Self::SyncError(Failure::Pruned { .. })
             | Self::SeedError { .. }
-            | Self::ClearError(_)
+            | Self::ClearError { .. }
             | Self::NoNodeDb
-            | Self::ReopenError(_)
+            | Self::ReopenError { .. }
             | Self::ApiStopped(_)
             | Self::CertificateError { kept: false, .. }
             | Self::CertificateDates(Standing::Early | Standing::Over) => Level::Error,
@@ -59,9 +67,11 @@ impl Event {
             | Self::ClearedOtherFormat
             | Self::CertificateError { kept: true, .. }
             | Self::CertificateDates(Standing::Ending(_)) => Level::Warning,
-            Self::Seeding { .. }
+            Self::Waiting { .. }
+            | Self::Seeding { .. }
             | Self::StillSeeding { .. }
             | Self::Seeded { .. }
+            | Self::CatchingUp { .. }
             | Self::InStep { .. }
             | Self::NewCertificate
             | Self::CertificateDates(Standing::Good(_)) => Level::Info,

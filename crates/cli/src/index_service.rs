@@ -5,9 +5,9 @@
 //! database at its current version (read-only, as a RocksDB secondary; measured on mainnet:
 //! 1 h 41 min, 2.2 GiB peak) in a child process, so that memory leaves with it (see
 //! `index_seed.rs`), or from genesis through the Core API (days on mainnet). Until the seed is
-//! in, the API answers `NotSyncedUpError`. A seed that fails or is cut short leaves no cursor,
-//! so the next start deletes its rows and seeds again; it is never followed by a silent start
-//! from genesis.
+//! in, the API answers `NotSyncedUpError`. A seed that fails or is cut short leaves no cursor: its
+//! rows are deleted and it is tried again, by itself (see `index_life.rs`); it is never followed
+//! by a silent start from genesis.
 //!
 //! The follower keeps up with [`radixd_sync::follow_tip`] and tells the API the node's top from
 //! the System API, so a quiet network is not mistaken for an index that is behind. A sync error
@@ -33,7 +33,7 @@ use radixd_config::{IndexStart, Network};
 use radixd_i18n::{Arg, Catalog};
 use radixd_index_store::{Rows, Store};
 pub(crate) use report::start_reported;
-use seed::{Seed, fill};
+use seed::Seed;
 pub(crate) use seed::{Seeder, seed_child};
 use tower::ServiceExt as _;
 
@@ -168,42 +168,17 @@ pub(crate) fn start(settings: &Settings) -> Result<IndexService, StartError> {
     if !matches!(seed, Some(Some(_))) {
         api.open(&opened, store.clone());
     }
-    let follower = {
-        let (opened, stop, events) = (Arc::clone(&opened), Arc::clone(&stop), Arc::clone(&events));
-        let (dir, seeder) = (settings.dir.clone(), settings.seeder.clone());
-        std::thread::spawn(move || {
-            if !clear_leftovers(&store, outdated, &events) {
-                return;
-            }
-            let store = match seed {
-                None => store,
-                Some(None) => {
-                    say(&events, Event::NoNodeDb);
-                    return;
-                }
-                Some(Some(seed)) => {
-                    // The child takes the index's lock: this process lets go of it first.
-                    drop(store);
-                    let Some(seconds) = fill((&dir, seed::STILL), &seed, &seeder, &stop, &events)
-                    else {
-                        return;
-                    };
-                    let store = match Store::open(Path::new(&dir), false) {
-                        Ok(store) => Arc::new(store),
-                        Err(e) => {
-                            say(&events, Event::ReopenError(format!("{e:?}")));
-                            return;
-                        }
-                    };
-                    let version = store.cursor().ok().flatten().unwrap_or(0);
-                    api.open(&opened, Arc::clone(&store));
-                    say(&events, Event::Seeded { version, seconds });
-                    store
-                }
-            };
-            follow((&store, &dir), &source, &tip, &stop, &events);
-        })
+    let life = Life {
+        dir: settings.dir.clone(),
+        seeder: settings.seeder.clone(),
+        source,
+        api,
+        opened: Arc::clone(&opened),
+        tip,
+        stop: Arc::clone(&stop),
+        events: Arc::clone(&events),
     };
+    let follower = std::thread::spawn(move || life.live(store, outdated, seed));
     Ok(IndexService {
         stop,
         events,
@@ -245,74 +220,6 @@ fn say(events: &Mutex<Vec<Event>>, event: Event) {
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .push(event);
-}
-
-/// Deletes the rows of an index that has no cursor; whether seeding or following may start.
-fn clear_leftovers(store: &Store, outdated: bool, events: &Mutex<Vec<Event>>) -> bool {
-    let event = match store.clear_unfollowed() {
-        Ok(false) | Err(radixd_index_store::StoreError::AlreadyFollowing { .. }) => return true,
-        Ok(true) if outdated => Event::ClearedOtherFormat,
-        Ok(true) => Event::ClearedLeftovers,
-        Err(e) => Event::ClearError(format!("{e:?}")),
-    };
-    let go_on = !matches!(event, Event::ClearError(_));
-    say(events, event);
-    go_on
-}
-
-/// The index has all the node has: the API is told the node's top, and the operator once it lasts.
-fn keeps_up(
-    top: radixd_sync::NodeTop,
-    now: Instant,
-    tip: &NodeTip,
-    telling: &mut telling::Telling,
-    events: &Mutex<Vec<Event>>,
-) {
-    tip.record(top.top, top.target, system_now_ms());
-    if telling.in_step(now) {
-        say(events, Event::InStep { version: top.top });
-    }
-}
-
-/// Follows the tip until `stop`, starting again from the index's cursor after each error.
-fn follow(
-    (store, dir): (&Arc<Store>, &str),
-    source: &radixd_sync::Source,
-    tip: &NodeTip,
-    stop: &AtomicBool,
-    events: &Mutex<Vec<Event>>,
-) {
-    let keep_going = || !stop.load(Ordering::Relaxed);
-    let telling = Mutex::new(telling::Telling::default());
-    let telling = || telling.lock().unwrap_or_else(PoisonError::into_inner);
-    let on_top = |top| keeps_up(top, Instant::now(), tip, &mut telling(), events);
-    while keep_going() {
-        let result = radixd_indexer::Pipeline::resume(Arc::clone(store), PIPELINE_CACHE)
-            .map_err(radixd_sync::SyncError::Pipeline)
-            .and_then(|mut pipeline| {
-                radixd_sync::follow_tip(&mut pipeline, source, POLL, &keep_going, &on_top, |_| {})
-            });
-        if let Err(error) = result {
-            if !keep_going() {
-                return;
-            }
-            let failure = Failure::of(error, dir);
-            if telling().stopped(&failure, Instant::now()) {
-                say(events, Event::SyncError(failure));
-            }
-        }
-        pause(RETRY, stop);
-    }
-}
-
-/// Sleeps `total`, waking early on `stop`.
-fn pause(total: Duration, stop: &AtomicBool) {
-    let until = Instant::now() + total;
-    while !stop.load(Ordering::Relaxed) && Instant::now() < until {
-        std::thread::sleep(
-            Duration::from_millis(100).min(until.saturating_duration_since(Instant::now())),
-        );
-    }
 }
 
 impl IndexService {
@@ -373,6 +280,10 @@ pub(crate) use event::Event;
 
 #[path = "index_failure.rs"]
 mod failure;
+
+#[path = "index_life.rs"]
+mod life;
+use life::Life;
 
 #[path = "index_report.rs"]
 mod report;

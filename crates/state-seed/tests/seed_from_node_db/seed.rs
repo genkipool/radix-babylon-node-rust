@@ -16,8 +16,9 @@ fn a_seed_reads_a_fixed_view_and_the_pipeline_resumes_at_the_epoch_start() {
         .unwrap();
 
     let store = Arc::new(Store::open(&dir.path().join("index"), true).unwrap());
+    let ready = ready(&view, 100).unwrap();
     let report = seed(&view, &store, 100).unwrap();
-    assert_eq!((report.tip, report.epoch_start), (5, 3));
+    assert_eq!((ready, report.tip, report.epoch_start), (true, 5, 3));
     assert_eq!(report.epoch_start_roots, Some(roots(3)));
     assert_eq!((report.vault_balances, report.vault_resources), (3, 3));
     assert_eq!((report.parents, report.entity_vaults), (4, 3));
@@ -230,6 +231,8 @@ fn a_pruned_receipt_or_transaction_ends_the_search_back_before_any_cursor() {
         let store = Store::open(&dir.path().join("index"), true).unwrap();
         let failure = seed(&view, &store, 100).unwrap_err();
         assert_eq!(store.cursor(), Ok(None));
+        // Known beforehand, as what the node will have in time.
+        assert!(!ready(&view, 100).unwrap());
         failure
     };
     // The epoch ends at 3, but its receipt is pruned: the search stops at 3, two read.
