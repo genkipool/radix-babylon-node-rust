@@ -12,7 +12,6 @@ use radix_common::constants::{
     PACKAGE_OF_DIRECT_CALLER_RESOURCE, PACKAGE_OWNER_BADGE, SECP256K1_SIGNATURE_RESOURCE,
     SYSTEM_EXECUTION_RESOURCE, VALIDATOR_OWNER_BADGE, XRD,
 };
-use radix_common::data::scrypto::ScryptoValue;
 use radix_common::math::{CheckedDiv, CheckedMul, Decimal, U256};
 use radix_common::prelude::{NodeId, ResourceAddress};
 use radix_common::types::EntityType;
@@ -20,8 +19,9 @@ use radixd_index_store::{Rows, Table, View};
 use radixd_ingest::{token_string, unversion};
 use serde_json::{Value, json};
 
+use super::access_controller::access_controller_state;
 use super::named::NamedValues;
-use super::state_json::{node_of, pool_parts};
+use super::state_json::pool_parts;
 use super::validator::ValidatorState;
 use super::vaults::vault_amount_at;
 use super::{MAIN_FIELDS, encode};
@@ -94,9 +94,9 @@ fn issued_by(
     let address = encode(enc, issuer)?;
     let (vaults, issuer_field) = match blueprint {
         "AccessController" => {
-            let badge = recovery_badge(&row).ok_or(DataError::Malformed)?;
+            let state = access_controller_state(&row).ok_or(DataError::Malformed)?;
             let told = json!({"kind": kind, "access_controller_address": address});
-            return Ok((badge == *resource).then_some(told));
+            return Ok((state.recovery_badge.as_node_id() == resource).then_some(told));
         }
         "Validator" => {
             let state: ValidatorState = field(&row).ok_or(DataError::Malformed)?;
@@ -172,23 +172,6 @@ fn per_unit(balance: Decimal, supply: Decimal) -> Option<String> {
         .checked_mul(one)?
         .checked_div(attos(supply)?)?;
     Some(token_string(worth))
-}
-
-/// The recovery badge in an access controller's state, of either version: the last field but
-/// one of both (the second added a vault for fees before it).
-fn recovery_badge(row: &[u8]) -> Option<NodeId> {
-    let ScryptoValue::Enum {
-        discriminator: 0 | 1,
-        fields,
-    } = field_payload(row)?
-    else {
-        return None;
-    };
-    let [ScryptoValue::Tuple { fields }] = fields.as_slice() else {
-        return None;
-    };
-    let badge = fields.len().checked_sub(2)?;
-    node_of(fields.get(badge)?)
 }
 
 #[cfg(test)]

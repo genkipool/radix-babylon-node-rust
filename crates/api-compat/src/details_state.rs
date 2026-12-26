@@ -5,17 +5,16 @@
 //! - every entity: its role assignments (`RoleAssignmentsMapper`): the owner role, then the
 //!   blueprint auth template's main roles and the attached native modules' roles, each with the
 //!   rule set for it (`Explicit`) or left to the owner.
-//! - a component: its blueprint, its state (the Core API's JSON for the account, validator and
-//!   pool blueprints; programmatic JSON of a Scrypto component's state with its blueprint's
+//! - a component: its blueprint, its state (the Core API's JSON for the account, validator, pool
+//!   and access controller blueprints; programmatic JSON of a Scrypto component's state with its blueprint's
 //!   schema), its royalty config and royalty vault's balance.
 //! - a package: the first of its codes, blueprints and schemas, and its royalty vault's balance.
 //! - a resource: its divisibility or id type and data's mutable fields, its supply, and what it
 //!   is to the network (XRD, a system badge, the units of a pool or a validator…).
 //! - any of them: its two-way dApp links.
 //!
-//! Left out (the index does not hold them yet): a fungible resource's total minted and burned
-//! (the Gateway counts mint and burn events since genesis; a seeded index has no receipts that
-//! old), and the access controller's state.
+//! Left out (the index does not hold it yet): a fungible resource's total minted and burned (the
+//! Gateway counts mint and burn events since genesis; a seeded index has no receipts that old).
 
 use radix_common::address::AddressBech32Encoder;
 use radix_common::math::{CheckedSub, Decimal};
@@ -37,6 +36,7 @@ use native_resources::native_resource_details;
 use package::package_details;
 use vaults::royalty_balance;
 
+mod access_controller;
 mod component;
 mod dapp_links;
 mod named;
@@ -105,7 +105,7 @@ pub(crate) fn account_substate(
 }
 
 /// The details of a global entity at `at`: `None` when the index does not hold its `TypeInfo`
-/// then (the consensus manager and transaction tracker, whose substates it does not keep).
+/// then.
 ///
 /// # Errors
 /// [`DataError`].

@@ -116,7 +116,14 @@ fn type_info_row_with(
 
 /// The records of `two-way-links.jsonl.zst`.
 pub(super) fn linked_records() -> Vec<Value> {
-    let path = radixd_testdata::mainnet_dir().join("../gateway-mainnet/two-way-links.jsonl.zst");
+    records("two-way-links.jsonl.zst")
+}
+
+/// The records of one of the Gateway's recorded files.
+pub(super) fn records(file: &str) -> Vec<Value> {
+    let path = radixd_testdata::mainnet_dir()
+        .join("../gateway-mainnet")
+        .join(file);
     let text = String::from_utf8(radixd_testdata::read(path).unwrap()).unwrap();
     text.lines()
         .map(|l| serde_json::from_str(l).unwrap())
@@ -125,7 +132,21 @@ pub(super) fn linked_records() -> Vec<Value> {
 
 /// The node of a mainnet address.
 pub(super) fn mainnet_node(address: &Value) -> NodeId {
-    let dec = radix_common::address::AddressBech32Decoder::new(&NetworkDefinition::mainnet());
+    node_in(&NetworkDefinition::mainnet(), address)
+}
+
+/// The network a record says it is from.
+pub(super) fn network_of(record: &Value) -> NetworkDefinition {
+    match record["network"].as_str().unwrap() {
+        "mainnet" => NetworkDefinition::mainnet(),
+        "stokenet" => NetworkDefinition::stokenet(),
+        other => panic!("{other}"),
+    }
+}
+
+/// The node of an address of `network`.
+pub(super) fn node_in(network: &NetworkDefinition, address: &Value) -> NodeId {
+    let dec = radix_common::address::AddressBech32Decoder::new(network);
     let (_, bytes) = dec.validate_and_decode(address.as_str().unwrap()).unwrap();
     NodeId(bytes.try_into().unwrap())
 }

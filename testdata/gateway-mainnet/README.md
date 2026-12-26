@@ -38,6 +38,11 @@ a crate (`scripts/qa/anti-stubs.sh`).
   their links name among them: each one's metadata about dApps and about who issues it
   (`raw_hex`), the state of the pools and validators, the supply of their units, and the dApp
   links and `native_resource_details` the Gateway gave; then their 216 vaults' balances.
+- `access-controllers.jsonl.zst`: 100 states of the 59 access controllers of mainnet (36) and
+  Stokenet (23), `network` says which: the substate as a node keeps it, at the version that wrote
+  it, and the `state` the Gateway gives then; then each one's recovery badge, with its
+  `access_controller` metadata (`raw_hex`) and its `native_resource_details` (2026-12-26). Of
+  Stokenet's, only what a pruned node still had.
 - `metadata-values.jsonl.zst`: up to three distinct metadata item values of each of the 32
   types (`raw_hex`, `programmatic_json`, `typed`) from the metadata pages recorded on 5 December
   2026 on mainnet and, for the types mainnet pages did not show, on Stokenet (`network` says

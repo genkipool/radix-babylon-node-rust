@@ -5,9 +5,10 @@
 //! code's VM types (fields, blueprint definitions and dependencies, royalties, auth templates
 //! and VM types). Each is kept as the node stores it (the field or entry substate's SBOR).
 //!
-//! Of the consensus manager only the active validator set is kept, written at each epoch change.
+//! Of the consensus manager's main fields only the active validator set is kept, written at each
+//! epoch change.
 //!
-//! Left out: its other fields and the transaction tracker (written every round), the
+//! Left out: its other main fields and the transaction tracker's (written every round), the
 //! collections of other entities (an account's vaults, a resource's non-fungible data...) and
 //! packages' code.
 
@@ -40,17 +41,17 @@ pub fn kept(node: &NodeId, partition: u8, key: &SubstateKey) -> bool {
     let Some(kind) = node.entity_type() else {
         return false;
     };
-    if kind == EntityType::GlobalConsensusManager {
-        return partition == MAIN_FIELDS_PARTITION
-            && *key == SubstateKey::Field(VALIDATOR_SET_FIELD);
-    }
-    if !kind.is_global() || kind == EntityType::GlobalTransactionTracker {
+    if !kind.is_global() {
         return false;
     }
     let field = matches!(key, SubstateKey::Field(_));
     let map = matches!(key, SubstateKey::Map(_));
     match partition {
         TYPE_INFO_PARTITION => *key == SubstateKey::Field(0),
+        MAIN_FIELDS_PARTITION if kind == EntityType::GlobalConsensusManager => {
+            *key == SubstateKey::Field(VALIDATOR_SET_FIELD)
+        }
+        MAIN_FIELDS_PARTITION if kind == EntityType::GlobalTransactionTracker => false,
         // Partition 64 holds a blueprint's fields, or its first collection when it has none
         // (an account locker's): only fields are kept.
         ROYALTY_FIELDS_PARTITION | OWNER_ROLE_PARTITION | MAIN_FIELDS_PARTITION => field,

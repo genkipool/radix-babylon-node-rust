@@ -6,9 +6,10 @@ use rocksdb::{IteratorMode, WriteBatch, WriteOptions};
 use super::{CURSOR_KEY, FORMAT_KEY, META, Store, StoreError};
 use crate::{Rows, Table};
 
-/// Raised when rows already in a table change their meaning or bytes. A table added, removed or
+/// Raised when rows already in a table change their meaning or bytes, or a table must hold rows
+/// that an index already made lacks. A table added, removed or
 /// renamed needs nothing: the tables are part of the format too.
-const FORMAT: u32 = 1;
+const FORMAT: u32 = 2;
 
 /// The format of the rows this build writes: [`FORMAT`] and the tables' names.
 pub(super) fn format_name() -> String {

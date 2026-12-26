@@ -35,7 +35,11 @@ fn this_builds_index_goes_on() {
 #[test]
 fn an_index_of_another_format_is_emptied_and_can_be_filled_again() {
     let fewer = format_name().rsplit_once(',').unwrap().0.to_owned();
-    let raised = format_name().replacen("1:", "2:", 1);
+    let raised = format!(
+        "{}:{}",
+        FORMAT + 1,
+        format_name().split_once(':').unwrap().1
+    );
     for format in [None, Some(fewer.as_str()), Some(raised.as_str())] {
         let dir = tempfile::tempdir().unwrap();
         let store = written_as(dir.path(), format);

@@ -20,6 +20,7 @@ fn only_the_details_substates_of_global_entities_are_kept() {
     let vault = node(EntityType::InternalFungibleVault, 3);
     let consensus = node(EntityType::GlobalConsensusManager, 4);
     let account = node(EntityType::GlobalAccount, 5);
+    let tracker = node(EntityType::GlobalTransactionTracker, 6);
     let f = SubstateKey::Field;
     for (n, p, k, keep) in [
         (component, 0, f(0), true),
@@ -39,11 +40,17 @@ fn only_the_details_substates_of_global_entities_are_kept() {
         (package, 69, SubstateKey::Map(vec![1]), true),
         (package, 70, SubstateKey::Map(vec![1]), false),
         (vault, 64, f(0), false),
-        (consensus, 0, f(0), false),
+        (consensus, 0, f(0), true),
+        (consensus, 5, f(0), true),
+        (consensus, 6, SubstateKey::Map(vec![1]), true),
         (consensus, 64, f(2), false),
         (consensus, 64, f(3), true),
         (consensus, 64, f(4), false),
         (consensus, 65, f(3), false),
+        (tracker, 0, f(0), true),
+        (tracker, 5, f(0), true),
+        (tracker, 64, f(0), false),
+        (tracker, 65, SubstateKey::Map(vec![1]), false),
     ] {
         assert_eq!(kept(&n, p, &k), keep, "{n:?} {p} {k:?}");
     }

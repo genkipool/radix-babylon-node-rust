@@ -1,7 +1,9 @@
-//! The `state` of native components (validators, pools) and of Scrypto components.
+//! The `state` of native components (validators, pools, access controllers) and of Scrypto components.
 
 use radix_common::address::AddressBech32Encoder;
-use radix_common::constants::{ACCOUNT_PACKAGE, CONSENSUS_MANAGER_PACKAGE, POOL_PACKAGE};
+use radix_common::constants::{
+    ACCESS_CONTROLLER_PACKAGE, ACCOUNT_PACKAGE, CONSENSUS_MANAGER_PACKAGE, POOL_PACKAGE,
+};
 use radix_common::data::scrypto::{ScryptoCustomValue, ScryptoValue, scrypto_encode};
 use radix_common::prelude::NodeId;
 use radix_engine_interface::blueprints::package::{BlueprintPayloadDef, BlueprintVersionKey};
@@ -10,6 +12,7 @@ use radixd_index_store::View;
 use radixd_ingest::{blueprint_definition, unversion};
 use serde_json::{Value, json};
 
+use super::access_controller::{access_controller_json, access_controller_state};
 use super::validator::{ValidatorState, validator_json};
 use super::vaults::vault_reference;
 use super::{BLUEPRINT_DEFINITIONS, encode};
@@ -120,6 +123,10 @@ pub(super) fn native_state(
         }
         (POOL_PACKAGE, "OneResourcePool" | "TwoResourcePool" | "MultiResourcePool") => {
             Some(pool_json(enc, name, value()?)?)
+        }
+        (ACCESS_CONTROLLER_PACKAGE, "AccessController") => {
+            let state = access_controller_state(row).ok_or(DataError::Malformed)?;
+            Some(access_controller_json(enc, &state)?)
         }
         _ => None,
     })

@@ -19,8 +19,8 @@ use crate::sbor_json::programmatic_json_schemaless;
 
 /// The earliest and latest instants the Gateway writes as dates (`ClampDateTimeFormatter`):
 /// 1583-01-01T00:00:00Z and 9999-12-31T23:59:59Z, in Unix seconds.
-const INSTANT_MIN: i64 = -12_212_553_600;
-const INSTANT_MAX: i64 = 253_402_300_799;
+pub(crate) const INSTANT_MIN: i64 = -12_212_553_600;
+pub(crate) const INSTANT_MAX: i64 = 253_402_300_799;
 
 /// An instant as the Gateway writes it: to the second, clamped to the years 1583 to 9999.
 #[must_use]

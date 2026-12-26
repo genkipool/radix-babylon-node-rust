@@ -2,16 +2,19 @@
 
 use std::collections::BTreeMap;
 
+use radix_common::data::scrypto::model::Own;
 use radix_common::data::scrypto::scrypto_encode;
-use radix_common::data::scrypto::{ScryptoCustomValue, model::Own};
 use radix_common::math::I192;
 use radix_common::network::NetworkDefinition;
-use radix_common::prelude::{GlobalAddress, Reference, Secp256k1PublicKey};
+use radix_common::prelude::{GlobalAddress, Secp256k1PublicKey};
 use radix_engine_interface::object_modules::metadata::MetadataValue;
 use radixd_index_store::{Store, kv_entry_value, node_entry_key, vault_balance_value};
 use radixd_ledger_types::test_support::test_node as node;
 
-use super::super::tests::{field_row, linked_records, mainnet_node as id, pool_state, row};
+use super::super::access_controller::tests::controller_records;
+use super::super::tests::{
+    field_row, linked_records, mainnet_node as id, network_of, node_in, pool_state, row,
+};
 use super::*;
 
 type Row = (Table, Vec<u8>, Vec<u8>);
@@ -123,59 +126,42 @@ fn mainnet_resources_are_what_the_gateway_tells() {
     assert_eq!((checked, native), (312, 148));
 }
 
-/// An access controller's badge, from its state of either version.
+/// The recovery badges of 59 access controllers, with states of both versions, are told as the
+/// Gateway tells them; a resource that only says it is one is not.
 #[test]
 fn an_access_controller_s_badge_is_the_one_its_state_names() {
-    let controller = node(EntityType::GlobalAccessController, 1);
-    let badge = node(EntityType::GlobalNonFungibleResourceManager, 2);
     let other = node(EntityType::GlobalNonFungibleResourceManager, 3);
-    let none = || ScryptoValue::Enum {
-        discriminator: 0,
-        fields: vec![],
-    };
-    let custom = |value| ScryptoValue::Custom { value };
-    let vault = ScryptoValue::Tuple {
-        fields: vec![custom(ScryptoCustomValue::Own(Own(node(
-            EntityType::InternalFungibleVault,
-            4,
-        ))))],
-    };
-    let named = custom(ScryptoCustomValue::Reference(Reference(badge)));
-    let machine = ScryptoValue::Tuple { fields: vec![] };
-    let first = vec![vault.clone(), none(), named.clone(), machine.clone()];
-    let second = vec![vault, none(), none(), named, machine];
-    for (version, fields) in [(0, first), (1, second)] {
-        // `V1 { payload: <version>(state), lock }`.
-        let payload = ScryptoValue::Enum {
-            discriminator: version,
-            fields: vec![ScryptoValue::Tuple { fields }],
-        };
-        let state = scrypto_encode(&ScryptoValue::Enum {
-            discriminator: 0,
-            fields: vec![ScryptoValue::Tuple {
-                fields: vec![payload, none()],
-            }],
-        })
-        .unwrap();
-        let says = MetadataValue::GlobalAddress(GlobalAddress::new_or_panic(controller.0));
-        let says = scrypto_encode(&says).unwrap();
+    let records = controller_records();
+    let mut checked = 0;
+    for record in records.iter().filter(|r| r.get("badge").is_some()) {
+        let network = network_of(record);
+        let id = |address: &Value| node_in(&network, address);
+        let controller = id(&record["controller"]);
+        let last = records
+            .iter()
+            .rfind(|r| r.get("address") == Some(&record["controller"]))
+            .unwrap();
+        let state = hex::decode(last["substate"].as_str().unwrap()).unwrap();
+        let says = hex::decode(record["metadata"].as_str().unwrap()).unwrap();
+        let badge = id(&record["badge"]);
         let rows = [
             row(&controller, MAIN_FIELDS, &[0], 1, state),
             metadata_row(&badge, "access_controller", &says),
             metadata_row(&other, "access_controller", &says),
         ];
-        let enc = AddressBech32Encoder::new(&NetworkDefinition::mainnet());
-        let want = json!({
-            "kind": "AccessControllerRecoveryBadge",
-            "access_controller_address": encode(&enc, &controller).unwrap(),
-        });
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path(), false).unwrap();
+        store.seed(&rows).unwrap();
+        let enc = AddressBech32Encoder::new(&network);
+        let told = |badge| native_resource_details(&store.view(), &enc, badge, 1).unwrap();
         assert_eq!(
-            told(&rows, &badge).unwrap(),
-            Some(want),
-            "version {version}"
+            told(&badge).as_ref(),
+            Some(&record["native_resource_details"])
         );
-        assert_eq!(told(&rows, &other).unwrap(), None, "version {version}");
+        assert_eq!(told(&other), None);
+        checked += 1;
     }
+    assert_eq!(checked, 59);
 }
 
 /// A vault the index does not know is an error, not a unit worth nothing.
