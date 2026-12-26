@@ -62,7 +62,9 @@ Solo se lee con `public_http` en `true`. Los programas de esta máquina siguen u
 - **El coste de una petición se mide**, no se estima: es el tiempo que ocupa hilos leyendo el índice
   o esperando al nodo. Quien ha gastado su parte recibe `429` y, en `Retry-After`, los segundos que
   debe esperar. Se trabaja como mucho en tres peticiones suyas a la vez, aunque cuelgue; las demás
-  esperan su propio turno, nunca delante de las de otros.
+  esperan su propio turno, nunca delante de las de otros. El turno dura hasta que la respuesta se
+  ha enviado. Con límites o sin ellos, las respuestas a medio enviar ocupan un cuarto
+  de GiB como máximo; pasado eso, la siguiente, si no es pequeña, se rechaza con `503`.
 - **Un cliente** es una dirección IPv4 o un /64 de IPv6. Todos los clientes de una misma red (/24, o
   /48 en IPv6) comparten cuatro veces lo que tiene uno.
 - **HTTPS** (TLS 1.2 o 1.3) necesita `public.certificate` y `public.private_key`; el usuario con el

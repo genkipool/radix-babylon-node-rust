@@ -5,6 +5,7 @@
 mod address;
 mod budget;
 mod cors;
+mod sending;
 
 use std::net::IpAddr;
 use std::sync::Arc;
@@ -19,7 +20,8 @@ use tower::ServiceExt as _;
 pub use address::Proxies;
 pub(crate) use address::subscriber;
 pub use budget::Budget;
-use budget::Budgets;
+use budget::{Account, Budgets};
+use sending::Memory;
 
 /// The longest a request may take, from its head to its answer: a body sent a byte at a time
 /// trips no idle limit.
@@ -32,6 +34,7 @@ pub struct Public {
     /// What clients spend on opening encrypted connections.
     connections: Option<Budgets>,
     proxies: Proxies,
+    sending: Memory,
     answer_time: Duration,
 }
 
@@ -43,6 +46,7 @@ impl Public {
             budgets: budget.map(Budgets::new),
             connections: budget.map(|b| Budgets::new(b.of_connections())),
             proxies,
+            sending: Memory::default(),
             answer_time: ANSWER_TIME,
         }
     }
@@ -59,7 +63,8 @@ impl Public {
     }
 
     /// The answer of `app` to a request that came from `peer`: `429` when its client has spent
-    /// its budget, `408` when the request takes too long.
+    /// its budget, `408` when the request takes too long, `503` when too many answers are still
+    /// being sent.
     pub async fn answer(&self, peer: IpAddr, request: Request, app: Router) -> Response {
         let client = self.proxies.client(peer, request.headers());
         let admitted = (self.budgets.as_ref()).map(|b| b.admit(client, Instant::now()));
@@ -70,33 +75,48 @@ impl Public {
         if let Some(answer) = cors::preflight(&request) {
             return answer;
         }
-        let answer = async {
-            match account {
-                Some(account) => match account.in_turn().await {
-                    Ok(account) => {
-                        crate::cost::paid_by(Arc::new(account), app.oneshot(request)).await
-                    }
-                    Err(wait) => Ok(spent(wait)),
-                },
-                None => app.oneshot(request).await,
-            }
-        };
+        let answer = self.in_turn(account, request, app);
         let answer = match tokio::time::timeout(self.answer_time, answer).await {
-            Ok(Ok(answer)) => answer,
-            Ok(Err(never)) => match never {},
+            Ok(answer) => answer,
             Err(_) => turned_away(StatusCode::REQUEST_TIMEOUT, "The request took too long"),
         };
         cors::open_to_pages(answer)
+    }
+
+    /// The answer of `app` once the client of `account` has a turn, which it keeps until the
+    /// answer is sent.
+    async fn in_turn(&self, account: Option<Account>, request: Request, app: Router) -> Response {
+        let account = match account {
+            Some(account) => match account.in_turn().await {
+                Ok(account) => Some(Arc::new(account)),
+                Err(wait) => return spent(wait),
+            },
+            None => None,
+        };
+        let answer = app.oneshot(request);
+        let answer = match account.clone() {
+            Some(payer) => crate::cost::paid_by(payer, answer).await,
+            None => answer.await,
+        };
+        let Ok(answer) = answer;
+        let sent = self.sending.send(answer, account);
+        sent.unwrap_or_else(|| {
+            let message = "This node is sending too many answers now";
+            come_back(StatusCode::SERVICE_UNAVAILABLE, message, 1)
+        })
     }
 }
 
 /// The answer to a client that has spent its budget: when to come back, in whole seconds.
 fn spent(wait: Duration) -> Response {
-    let mut answer = turned_away(
-        StatusCode::TOO_MANY_REQUESTS,
-        "This client has used up its share of this node for now",
-    );
+    let message = "This client has used up its share of this node for now";
     let seconds = wait.as_millis().div_ceil(1000).max(1);
+    come_back(StatusCode::TOO_MANY_REQUESTS, message, seconds)
+}
+
+/// A refusal that ends in `seconds`.
+fn come_back(status: StatusCode, message: &str, seconds: u128) -> Response {
+    let mut answer = turned_away(status, message);
     if let Ok(seconds) = HeaderValue::from_str(&seconds.to_string()) {
         answer.headers_mut().insert(header::RETRY_AFTER, seconds);
     }

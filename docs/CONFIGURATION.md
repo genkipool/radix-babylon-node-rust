@@ -62,7 +62,9 @@ has none of these limits.
 - **What a request costs is measured**, not estimated: the time it keeps threads reading the index or
   waiting for the node. A client that has spent its share gets `429` and, in `Retry-After`, the
   seconds to wait. At most three of its requests are worked on at once, even if it hangs up; the
-  others wait for its own turn, never before anyone else's.
+  others wait for its own turn, never before anyone else's. A turn lasts until the answer is sent.
+  With or without limits, the answers still being sent take a quarter of a GiB at most; past that
+  the next one, unless it is small, is refused with `503`.
 - **A client** is an IPv4 address or an IPv6 /64. All the clients of one network (/24, or /48 in
   IPv6) share four times what one client gets.
 - **HTTPS** (TLS 1.2 or 1.3) needs `public.certificate` and `public.private_key`; both files must be
