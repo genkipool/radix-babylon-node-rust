@@ -10,6 +10,7 @@ use axum::response::Response;
 use radixd_index_store::Rows as _;
 use radixd_indexer::round_at;
 use serde::Serialize;
+use serde::de::DeserializeOwned;
 use serde_json::Value;
 use tokio::sync::Semaphore;
 
@@ -30,7 +31,7 @@ const WITHIN: Duration = Duration::from_secs(10);
 
 /// How many transactions the node is asked for at once for this API; more wait, holding no
 /// thread.
-const AT_ONCE: usize = 8;
+pub(super) const AT_ONCE: usize = 8;
 static TRANSACTIONS: Semaphore = Semaphore::const_new(AT_ONCE);
 
 /// Why the node's stream gave no transactions.
@@ -60,11 +61,11 @@ pub(super) async fn stream(api: &ApiState, request: Value) -> Result<Value, Unto
 }
 
 /// What the node answers `request` with at `path`.
-pub(super) async fn ask(
+pub(super) async fn ask<R: DeserializeOwned + Send + 'static>(
     api: &ApiState,
     path: &'static str,
     request: Value,
-) -> Result<Value, Untold> {
+) -> Result<R, Untold> {
     let node = api.node.clone().ok_or(Untold::Silent)?;
     let request = request.to_string();
     let said = on_its_own_thread(&TRANSACTIONS, move || {

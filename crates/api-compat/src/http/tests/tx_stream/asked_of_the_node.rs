@@ -3,7 +3,7 @@
 use super::*;
 
 /// The versions the node was asked for, with how many from each.
-fn stretches_asked(api: &mut Api) -> Vec<(u64, u64)> {
+pub(super) fn stretches_asked(api: &mut Api) -> Vec<(u64, u64)> {
     let mut asked = Vec::new();
     while let Ok((path, body, within)) = api.asked.try_recv() {
         assert_eq!(path, "/core/stream/transactions");
@@ -18,8 +18,8 @@ fn stretches_asked(api: &mut Api) -> Vec<(u64, u64)> {
     asked
 }
 
-/// Versions that follow one another are asked of the node together, and what an answer leaves
-/// out is asked for again.
+/// Versions that follow one another are asked of the node together, and one by one when they do
+/// not fit in an answer.
 #[tokio::test]
 async fn neighbours_are_asked_for_together_until_all_are_given() {
     let recorded = recorded();
@@ -39,7 +39,15 @@ async fn neighbours_are_asked_for_together_until_all_are_given() {
         (100, vec![(first, 5), (far, 1)]),
         (
             2,
-            vec![(first, 5), (first + 2, 3), (first + 4, 1), (far, 1)],
+            vec![
+                (first, 1),
+                (first, 5),
+                (first + 1, 1),
+                (first + 2, 1),
+                (first + 3, 1),
+                (first + 4, 1),
+                (far, 1),
+            ],
         ),
     ] {
         ledger.at_most = at_most;

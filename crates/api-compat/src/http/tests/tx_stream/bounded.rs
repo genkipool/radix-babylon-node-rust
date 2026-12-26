@@ -1,0 +1,133 @@
+//! What a page may hold: a few transactions of the ledger are megabytes each.
+
+use super::*;
+
+const MIB: usize = 1 << 20;
+
+/// A ledger of `count` users' transactions, one after another, each with `padding` more bytes
+/// than the recorded one it copies; an answer holds `at_most`. With the index that marks them,
+/// and the first of them.
+fn heavy(count: u64, padding: usize, at_most: usize) -> (Vec<TableRow>, Ledger, u64) {
+    let recorded = recorded();
+    let first = version_of(&recorded.cases[0]);
+    let mut ledger = ledger_of(&recorded);
+    let mut rows = recorded.rows.clone();
+    (ledger.padding, ledger.at_most) = (padding, at_most);
+    for version in first..first + count {
+        let mut copy = ledger.transactions[&first].clone();
+        copy["resultant_state_identifiers"]["state_version"] = json!(version);
+        ledger.transactions.insert(version, copy);
+        rows.push(marked(Marker::User, version));
+    }
+    for case in &recorded.cases {
+        rows.push((
+            Table::Round,
+            version_of(case).to_be_bytes().to_vec(),
+            RoundInfo {
+                epoch: EPOCH,
+                round: 1,
+                proposer_timestamp_ms: ROUND_MS,
+            }
+            .to_bytes()
+            .to_vec(),
+        ));
+    }
+    (rows, ledger, first)
+}
+
+/// The pages of `count` transactions of `padding` MiB, told or not, hold `by_page` each, and the
+/// next goes on where one ends: every transaction is told once, in both orders.
+async fn paged(count: u64, padding: usize, told: bool, by_page: usize) {
+    let (rows, mut ledger, first) = heavy(count, padding * MIB, 1);
+    ledger.padding_told = told;
+    let api = api(&rows, ledger);
+    let mut want: Vec<u64> = (first..first + count).collect();
+    for order in ["Asc", "Desc"] {
+        let mut request = json!({"order": order});
+        for part in want.chunks(by_page) {
+            let answer = page(&api, request.clone()).await;
+            assert_eq!(versions_in(&answer), part, "{order}");
+            match answer.get("next_cursor") {
+                Some(next) => request["cursor"] = next.clone(),
+                None => assert_eq!(part.last(), want.last(), "{order}"),
+            }
+        }
+        want.reverse();
+    }
+}
+
+#[tokio::test]
+async fn a_page_ends_with_the_transaction_that_takes_its_answer_past_32_mib() {
+    paged(9, 10, true, 4).await;
+}
+
+#[tokio::test]
+async fn a_transaction_larger_than_an_answer_may_be_is_told_alone() {
+    paged(2, 33, true, 1).await;
+}
+
+#[tokio::test]
+async fn a_page_ends_once_it_has_read_96_mib_of_the_node() {
+    paged(4, 33, false, 3).await;
+}
+
+/// Going down, the versions a page that ended early leaves out are not missing from the node.
+#[tokio::test]
+async fn a_page_that_ends_early_going_down_misses_none() {
+    let (mut rows, mut ledger, first) = heavy(5, 10 * MIB, 1);
+    ledger.padding_told = true;
+    rows.push((Table::Checkpoint, MARKERS_FROM.to_vec(), u64_value(first)));
+    let api = api(&rows, ledger);
+    let mut request = json!({"order": "Desc"});
+    for said in [false, true] {
+        let (status, headers, answer) = api.post_for_headers(ROUTE, request.to_string()).await;
+        assert_eq!(status, 200);
+        assert_eq!(headers.contains_key("radixd-history-from"), said);
+        request["cursor"] = answer["next_cursor"].clone();
+    }
+}
+
+/// Neighbours are asked for eight at a time, and no further ahead than eight answers.
+#[tokio::test]
+async fn a_long_stretch_is_asked_for_by_parts() {
+    let (rows, ledger, first) = heavy(20, 0, 100);
+    for (order, parts) in [
+        ("Asc", [(first, 8), (first + 8, 8), (first + 16, 4)]),
+        ("Desc", [(first, 4), (first + 4, 8), (first + 12, 8)]),
+    ] {
+        let mut api = api(&rows, ledger.clone());
+        let answer = page(&api, json!({"order": order})).await;
+        assert_eq!(versions_in(&answer).len(), 20);
+        assert_eq!(asked_of_the_node::stretches_asked(&mut api), parts);
+    }
+    // Of a page that ends at its fourth transaction, little more is read.
+    let (rows, mut ledger, _) = heavy(100, 10 * MIB, 1);
+    ledger.padding_told = true;
+    let mut api = api(&rows, ledger);
+    assert_eq!(versions_in(&page(&api, json!({})).await).len(), 4);
+    let asked = asked_of_the_node::stretches_asked(&mut api).len();
+    assert!(asked <= 8 + 4, "{asked}");
+}
+
+/// Many pages at once, each longer than what may be held, are all told.
+#[tokio::test(flavor = "multi_thread")]
+async fn many_long_pages_at_once_all_end() {
+    let (rows, ledger, first) = heavy(200, 0, 100);
+    // One in two, so that each is asked for alone.
+    let rows: Vec<TableRow> = rows
+        .into_iter()
+        .enumerate()
+        .filter_map(|(n, row)| (row.0 != Table::TxMarker || n % 2 == 0).then_some(row))
+        .collect();
+    let api = Arc::new(api(&rows, ledger));
+    let mut pages = tokio::task::JoinSet::new();
+    for _ in 0..16 {
+        let api = Arc::clone(&api);
+        pages.spawn(async move { versions_in(&page(&api, json!({"order": "Asc"})).await) });
+    }
+    while let Some(versions) = pages.join_next().await {
+        let versions = versions.unwrap();
+        assert_eq!(versions.len(), 100);
+        assert!(versions.is_sorted() && versions[0] - first < 2);
+    }
+}

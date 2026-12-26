@@ -16,15 +16,18 @@ fn node(status: &str, body: &'static str) -> (String, std::thread::JoinHandle<(S
         let (mut stream, _) = listener.accept().unwrap();
         let mut lines = BufReader::new(stream.try_clone().unwrap());
         let (mut first, mut line, mut length) = (String::new(), String::new(), 0);
+        let mut closes = false;
         lines.read_line(&mut first).unwrap();
         while line != "\r\n" {
             line.clear();
             lines.read_line(&mut line).unwrap();
             let lower = line.to_ascii_lowercase();
+            closes |= lower == "connection: close\r\n";
             if let Some(n) = lower.strip_prefix("content-length:") {
                 length = n.trim().parse().unwrap();
             }
         }
+        assert!(closes, "the end of a large answer would wait");
         let mut sent = vec![0; length];
         lines.read_exact(&mut sent).unwrap();
         stream.write_all(head.as_bytes()).unwrap();

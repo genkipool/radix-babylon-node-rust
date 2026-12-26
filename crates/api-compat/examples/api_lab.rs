@@ -24,6 +24,8 @@ impl CoreApi for Node {
             .timeout_global(Some(within))
             .build()
             .header("Content-Type", "application/json")
+            // As `radixd` itself: the end of a large answer would wait 40 ms.
+            .header("Connection", "close")
             .send(body)
             .ok()?;
         let status = answer.status().as_u16();

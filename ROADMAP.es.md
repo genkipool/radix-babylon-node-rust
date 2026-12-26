@@ -96,8 +96,8 @@ Límites: [F1 §5](docs/phases/F1.es.md#5-limitaciones).
   - `stream/transactions` (se buscan en el índice y se leen del nodo; con todos los filtros, cursores y
     opciones `opt_ins`. Solo se encuentra lo que el índice tiene marcado y el nodo no ha podado: cuando pueden
     faltar transacciones más antiguas, la cabecera `radixd-history-from` da la primera versión desde la
-    que puede encontrarlas. Una página cuyos filtros coinciden pocas veces puede acabar antes, con un
-    `next_cursor` que sigue desde ahí)
+    que puede encontrarlas. Una página cuyos filtros coinciden pocas veces, o cuyas transacciones son muy
+    grandes, puede acabar antes, con un `next_cursor` que sigue desde ahí)
   - lecturas en versiones anteriores del ledger (`at_ledger_state`).
 - Prototipo de la exportación del historial de F4, a mano (`radix-cli export run|verify`): páginas
   N10a a segmentos Parquet con manifiesto; aún no forma parte de `radixd run`

@@ -160,7 +160,7 @@ impl<'a> NodeRounds<'a> {
             return Ok(genesis);
         }
         let network = json!({"network": self.api.network.logical_name});
-        let status = ask(self.api, "/core/status/network-status", network).await?;
+        let status: Value = ask(self.api, "/core/status/network-status", network).await?;
         let end = status["post_genesis_state_identifier"]["state_version"].as_u64();
         let second = self.stretch(2, 1, true).await?;
         let genesis = Genesis {

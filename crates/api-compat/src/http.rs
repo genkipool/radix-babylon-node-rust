@@ -42,6 +42,7 @@ mod previews;
 mod reads;
 mod subintent_status;
 mod submit;
+mod told_page;
 mod tx_details;
 mod tx_status;
 mod tx_stream;

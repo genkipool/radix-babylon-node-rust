@@ -14,9 +14,13 @@ use crate::http::CoreApi;
 use crate::tx_stream::cursor_of;
 
 mod asked_of_the_node;
+mod bounded;
 mod old_rounds;
 
 const ROUTE: &str = "/stream/transactions";
+
+/// Where a transaction's padding goes, put in once it is text: megabytes are slow to write.
+const PADDING: &str = "<padding>";
 
 /// A node that has the recorded transactions, and the rounds before each.
 #[derive(Debug, Clone, Default)]
@@ -27,6 +31,9 @@ struct Ledger {
     at_most: usize,
     /// The first version it has: what is before is pruned.
     kept_from: u64,
+    /// Bytes each whole transaction has besides the recorded ones, in what is told of it or not.
+    padding: usize,
+    padding_told: bool,
 }
 
 #[derive(Debug)]
@@ -40,6 +47,7 @@ impl CoreApi for LedgerNode {
         let body: Value = serde_json::from_slice(body).unwrap();
         let number = |name: &str| body[name].as_u64().unwrap();
         let (from, limit) = (number("from_state_version"), number("limit"));
+        let whole = body["sbor_format_options"]["raw"] == true;
         let _ = self.asked.send((path.to_owned(), body, within));
         if from < self.ledger.kept_from {
             let (status, answer) = pruned(self.ledger.kept_from);
@@ -50,11 +58,25 @@ impl CoreApi for LedgerNode {
             _ => {
                 let held = (from..from + limit)
                     .map_while(|version| self.ledger.transactions.get(&version))
-                    .take(self.ledger.at_most);
+                    .take(self.ledger.at_most)
+                    .cloned()
+                    .map(|mut transaction| {
+                        if whole && self.ledger.padding > 0 {
+                            let padding = json!(PADDING);
+                            if self.ledger.padding_told {
+                                transaction["receipt"]["output"] = json!([padding]);
+                            } else {
+                                transaction["padding"] = padding;
+                            }
+                        }
+                        transaction
+                    });
                 json!({"transactions": held.collect::<Vec<_>>()})
             }
         };
-        Some((200, answer.to_string().into_bytes()))
+        let padding = "0".repeat(self.ledger.padding);
+        let answer = answer.to_string().replace(PADDING, &padding);
+        Some((200, answer.into_bytes()))
     }
 }
 

@@ -36,6 +36,9 @@ impl CoreApi for CoreClient {
             .timeout_global(Some(within))
             .build()
             .header("Content-Type", "application/json")
+            // The node keeps the end of an answer of over 64 KB until the rest is acknowledged,
+            // which takes 40 ms; closing sends it at once, and a connection costs 0.1.
+            .header("Connection", "close")
             .send(body)
             .ok()?;
         let status = answer.status().as_u16();
