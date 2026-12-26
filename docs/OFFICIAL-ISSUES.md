@@ -28,6 +28,8 @@ that turned out *not* to be a fault is in the last section, so nobody reports it
 | [G10](#g10--gateway-a-role-requirement-asked-twice-repeats-its-entities) | Gateway | `/extensions/entities-by-role-requirement/lookup` with the same requirement twice repeats each entity, leaves others out and gives no `next_cursor` | Each requirement answered as if it were asked alone |
 | [G11](#g11--gateway-a-negative-limit_per_page-is-a-server-error-for-role-requirements) | Gateway | `/extensions/entities-by-role-requirement/page` with `limit_per_page` below -1 gives 500 | 200 with an empty page, as the Gateway gives for -1 |
 | [G12](#g12--gateway-a-resource-holders-cursor-whose-amount-is-no-number-is-a-server-error) | Gateway | `/extensions/resource-holders/page` with a cursor whose amount is no number gives 500 | 400, on `Cursor` |
+| [G13](#g13--gateway-an-implicit-requirements-id-in-brackets-is-not-resolved) | Gateway | `/extensions/implicit-requirements/lookup` resolves no id written in brackets, as an id of bytes is written everywhere else | Resolved, with or without brackets |
+| [G14](#g14--gateway-a-null-id-of-the-system-execution-badge-is-a-server-error) | Gateway | `/extensions/implicit-requirements/lookup` with `non_fungible_id: null` of the system execution resource gives 500 | 200 without `resolved`, as the Gateway gives for the other four resources |
 | [N1](#n1--node-memoryleakdetector-crashes-with-any-collector-but-g1) | Node | `MemoryLeakDetector` throws `NullPointerException` on every GC with any collector other than G1 | Fixed in the node fork |
 
 ---
@@ -303,6 +305,48 @@ that is no number, an infinity and a number of more than 1,000 digits.
 
 **`radixd`:** 400 `'Cursor' holds no number under 'b'.` for what is no number. One that is larger
 than any amount starts at the first holder, as shorter ones do in the Gateway.
+
+## G13 · Gateway: an implicit requirement's id in brackets is not resolved
+
+**Seen:** 2026-12-26, public mainnet Gateway (v1.10.7). The same badge of the global caller
+resource, whose hash is `2717d433a563f48654be0dfe3f050a7ad9473c4843c2ebca27f51b64aa079b15`, asked
+for in two routes:
+
+| `non_fungible_id` | `/extensions/implicit-requirements/lookup` | `/extensions/entities-by-role-requirement/lookup` |
+|---|---|---|
+| `[2717d433…9b15]` | 200 **without `resolved`** | 2 entities |
+| `2717d433…9b15` | 200, resolved to its component | 0 entities |
+
+An id of bytes is written in brackets, and so the Gateway itself gives it in an entity's access
+rules. Taken from there to this route, which exists to explain those rules, it is answered as a
+badge that stands for nothing known, with no error to tell otherwise.
+
+**Cause (in the code):** `ImplicitRequirementsProcessor.cs` stores the hash as plain hexadecimal
+(`ToHex()`), and `ImplicitRequirementsQuerier.cs` compares it with the text of the request as it
+came (`ir.hash = variables.hash`).
+
+**Fix:** take the brackets off the id before the query.
+
+**`radixd`:** resolves both forms.
+
+## G14 · Gateway: a null id of the system execution badge is a server error
+
+**Seen:** 2026-12-26, public mainnet Gateway (v1.10.7), `/extensions/implicit-requirements/lookup`
+with one requirement whose `non_fungible_id` is `null`:
+
+| `resource_address` | Answer |
+|---|---|
+| the system execution resource | **500** `UnknownException` |
+| the global caller resource | 200 without `resolved` |
+
+**Cause (in the code):** the validator lets a null id through. `ImplicitRequirementsQuerier.cs`
+keeps the system's badges in a dictionary by their id (`TryAdd(item.NonFungibleId, …)`), and a .NET
+dictionary takes no null key. The other resources go by a key that holds the resource's kind too,
+which is never null.
+
+**Fix:** refuse a null id with 400 in the validator, or answer it without `resolved` here too.
+
+**`radixd`:** 200 without `resolved`, for the five resources.
 
 ## N1 · Node: `MemoryLeakDetector` crashes with any collector but G1
 

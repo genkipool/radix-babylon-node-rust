@@ -110,6 +110,10 @@ Limits: [F1 §5](docs/phases/F1.md#5-limitations).
     resource, whether it was made from genesis or seeded from a node's state; one made before it kept
     them refuses these requests with 400. Holders of the same amount go by the age of their global
     entity and then by address, not by the Gateway's internal row number)
+  - `extensions/implicit-requirements/lookup` (from the index, which keeps the first transaction that
+    made known what each implicit badge stands for: a signer's key, a global entity, a blueprint or a
+    package. Only an index made from genesis has them all: one seeded from a node's state refuses
+    these requests with 400, never answers with a part; filling them in when seeding is still to do)
   - reads at past ledger versions (`at_ledger_state`).
 - Prototype of the F4 history export, run by hand (`radix-cli export run|verify`): N10a pages to
   Parquet segments with a manifest; not part of `radixd run` yet

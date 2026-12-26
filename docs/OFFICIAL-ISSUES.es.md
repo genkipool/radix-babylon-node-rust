@@ -28,6 +28,8 @@ un fallo está en la última sección, para que nadie lo vuelva a informar.
 | [G10](#g10--gateway-un-requisito-de-rol-pedido-dos-veces-repite-sus-entidades) | Gateway | `/extensions/entities-by-role-requirement/lookup` con el mismo requisito dos veces repite cada entidad, deja fuera otras y no da `next_cursor` | Cada requisito se responde como si se pidiera solo |
 | [G11](#g11--gateway-un-limit_per_page-negativo-es-un-error-del-servidor-en-los-requisitos-de-rol) | Gateway | `/extensions/entities-by-role-requirement/page` con `limit_per_page` por debajo de -1 da 500 | 200 con una página vacía, como da el Gateway con -1 |
 | [G12](#g12--gateway-un-cursor-de-titulares-cuya-cantidad-no-es-un-número-es-un-error-del-servidor) | Gateway | `/extensions/resource-holders/page` con un cursor cuya cantidad no es un número da 500 | 400, en `Cursor` |
+| [G13](#g13--gateway-un-id-entre-corchetes-de-un-requisito-implícito-no-se-resuelve) | Gateway | `/extensions/implicit-requirements/lookup` no resuelve ningún id escrito entre corchetes, como se escribe en el resto de sitios un id de bytes | Se resuelve, con corchetes o sin ellos |
+| [G14](#g14--gateway-un-id-nulo-de-la-insignia-de-ejecución-del-sistema-es-un-error-del-servidor) | Gateway | `/extensions/implicit-requirements/lookup` con `non_fungible_id: null` del recurso de ejecución del sistema da 500 | 200 sin `resolved`, como da el Gateway con los otros cuatro recursos |
 | [N1](#n1--nodo-memoryleakdetector-falla-con-cualquier-recolector-que-no-sea-g1) | Nodo | `MemoryLeakDetector` lanza `NullPointerException` en cada recolección con cualquier recolector que no sea G1 | Corregido en el fork del nodo |
 
 ---
@@ -308,6 +310,49 @@ responder 400 si no lo es.
 
 **`radixd`:** 400 `'Cursor' holds no number under 'b'.` con lo que no es un número. Uno mayor que
 cualquier cantidad empieza en el primer titular, como los más cortos en el Gateway.
+
+## G13 · Gateway: un id entre corchetes de un requisito implícito no se resuelve
+
+**Visto:** 26-12-2026, Gateway público de mainnet (v1.10.7). La misma insignia del recurso
+*global caller*, cuyo hash es `2717d433a563f48654be0dfe3f050a7ad9473c4843c2ebca27f51b64aa079b15`,
+pedida en dos rutas:
+
+| `non_fungible_id` | `/extensions/implicit-requirements/lookup` | `/extensions/entities-by-role-requirement/lookup` |
+|---|---|---|
+| `[2717d433…9b15]` | 200 **sin `resolved`** | 2 entidades |
+| `2717d433…9b15` | 200, resuelta a su componente | 0 entidades |
+
+Un id de bytes se escribe entre corchetes, y así lo da el propio Gateway en las reglas de acceso de
+una entidad. Llevado de ahí a esta ruta, que existe para explicar esas reglas, se responde como una
+insignia que no corresponde a nada conocido, sin ningún error que avise de lo contrario.
+
+**Causa (en el código):** `ImplicitRequirementsProcessor.cs` guarda el hash en hexadecimal sin más
+(`ToHex()`), y `ImplicitRequirementsQuerier.cs` lo compara con el texto de la petición tal como
+llegó (`ir.hash = variables.hash`).
+
+**Arreglo:** quitar los corchetes del id antes de la consulta.
+
+**`radixd`:** resuelve las dos formas.
+
+## G14 · Gateway: un id nulo de la insignia de ejecución del sistema es un error del servidor
+
+**Visto:** 26-12-2026, Gateway público de mainnet (v1.10.7), `/extensions/implicit-requirements/lookup`
+con un requisito cuyo `non_fungible_id` es `null`:
+
+| `resource_address` | Respuesta |
+|---|---|
+| el recurso de ejecución del sistema | **500** `UnknownException` |
+| el recurso *global caller* | 200 sin `resolved` |
+
+**Causa (en el código):** el validador deja pasar un id nulo. `ImplicitRequirementsQuerier.cs`
+guarda las insignias del sistema en un diccionario por su id (`TryAdd(item.NonFungibleId, …)`), y un
+diccionario de .NET no admite una clave nula. Los otros recursos van por una clave que lleva también
+el tipo de recurso, y que nunca es nula.
+
+**Arreglo:** rechazar un id nulo con un 400 en el validador, o responderlo sin `resolved` también
+aquí.
+
+**`radixd`:** 200 sin `resolved`, con los cinco recursos.
 
 ## N1 · Nodo: `MemoryLeakDetector` falla con cualquier recolector que no sea G1
 

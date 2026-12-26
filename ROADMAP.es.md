@@ -113,6 +113,11 @@ Límites: [F1 §5](docs/phases/F1.es.md#5-limitaciones).
     antes de que los conservara rechaza estas peticiones con un 400. Los titulares con la misma cantidad
     van por la antigüedad de su entidad global y después por dirección, no por el número de fila interno
     del Gateway)
+  - `extensions/implicit-requirements/lookup` (del índice, que conserva la primera transacción que dio a
+    conocer a qué corresponde cada insignia implícita: la clave de un firmante, una entidad global, un
+    *blueprint* o un paquete. Solo las tiene todas un índice hecho desde el génesis: uno sembrado con el
+    estado de un nodo rechaza estas peticiones con un 400, nunca responde con una parte; falta
+    rellenarlas al sembrar)
   - lecturas en versiones anteriores del ledger (`at_ledger_state`).
 - Prototipo de la exportación del historial de F4, a mano (`radix-cli export run|verify`): páginas
   N10a a segmentos Parquet con manifiesto; aún no forma parte de `radixd run`
