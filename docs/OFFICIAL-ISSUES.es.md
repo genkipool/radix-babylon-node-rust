@@ -27,6 +27,7 @@ un fallo está en la última sección, para que nadie lo vuelva a informar.
 | [G9](#g9--gateway-prevalidar-un-depósito-de-un-recurso-desconocido-es-un-error-del-servidor) | Gateway | `/transaction/account-deposit-pre-validation` con un recurso o una insignia que no está en el ledger da 500 | 404 `EntityNotFoundError`, con la dirección |
 | [G10](#g10--gateway-un-requisito-de-rol-pedido-dos-veces-repite-sus-entidades) | Gateway | `/extensions/entities-by-role-requirement/lookup` con el mismo requisito dos veces repite cada entidad, deja fuera otras y no da `next_cursor` | Cada requisito se responde como si se pidiera solo |
 | [G11](#g11--gateway-un-limit_per_page-negativo-es-un-error-del-servidor-en-los-requisitos-de-rol) | Gateway | `/extensions/entities-by-role-requirement/page` con `limit_per_page` por debajo de -1 da 500 | 200 con una página vacía, como da el Gateway con -1 |
+| [G12](#g12--gateway-un-cursor-de-titulares-cuya-cantidad-no-es-un-número-es-un-error-del-servidor) | Gateway | `/extensions/resource-holders/page` con un cursor cuya cantidad no es un número da 500 | 400, en `Cursor` |
 | [N1](#n1--nodo-memoryleakdetector-falla-con-cualquier-recolector-que-no-sea-g1) | Nodo | `MemoryLeakDetector` lanza `NullPointerException` en cada recolección con cualquier recolector que no sea G1 | Corregido en el fork del nodo |
 
 ---
@@ -286,6 +287,27 @@ de otras páginas, y la consulta pide `limit + 1` filas: un `LIMIT` negativo, qu
 
 **`radixd`:** 200 con una página vacía y `total_count` 0 para cualquier límite negativo, como da el
 Gateway con -1.
+
+## G12 · Gateway: un cursor de titulares cuya cantidad no es un número es un error del servidor
+
+**Visto:** 26-12-2026, Gateway público de mainnet (v1.10.7), `/extensions/resource-holders/page`. El
+cursor es JSON en Base64, y su `b` es la cantidad por la que empieza la página:
+
+| `b` del cursor | Respuesta |
+|---|---|
+| `"3000000000000000000"`, `"3e18"`, `"-5"`, `"NaN"` | 200 |
+| `""`, `"0x10"`, `"3_000"`, `"Infinity"`, `"-Infinity"`, `true` | **500** `UnknownException` |
+| un número de 1100 cifras | **500** `UnknownException` |
+
+**Causa (en el código):** `ResourceHoldersQuerier.cs` pasa `b` a la consulta tal como llegó, y la
+consulta lo convierte en número: `Cast(@balanceBoundary AS numeric(1000,0))`. Postgres rechaza un
+texto que no es un número, un infinito y un número de más de 1000 cifras.
+
+**Arreglo:** comprobar antes de la consulta que `b` es un número de 1000 cifras como máximo, y
+responder 400 si no lo es.
+
+**`radixd`:** 400 `'Cursor' holds no number under 'b'.` con lo que no es un número. Uno mayor que
+cualquier cantidad empieza en el primer titular, como los más cortos en el Gateway.
 
 ## N1 · Nodo: `MemoryLeakDetector` falla con cualquier recolector que no sea G1
 

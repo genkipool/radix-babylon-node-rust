@@ -106,6 +106,10 @@ Limits: [F1 §5](docs/phases/F1.md#5-limitations).
     entity whose access rules ever asked for a badge. Only an index made from genesis has them all:
     one seeded from a node's state refuses these requests with 400, never answers with a part; filling
     them in when seeding is still to do)
+  - `extensions/resource-holders/page` (from the index, which keeps what each holder has of each
+    resource. Only an index made from genesis has them all: one seeded from a node's state refuses
+    these requests with 400; filling them in when seeding is still to do. Holders of the same amount
+    go by the age of their global entity and then by address, not by the Gateway's internal row number)
   - reads at past ledger versions (`at_ledger_state`).
 - Prototype of the F4 history export, run by hand (`radix-cli export run|verify`): N10a pages to
   Parquet segments with a manifest; not part of `radixd run` yet

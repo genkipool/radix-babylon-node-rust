@@ -108,6 +108,11 @@ Límites: [F1 §5](docs/phases/F1.es.md#5-limitaciones).
     cuyas reglas de acceso han pedido alguna vez una insignia. Solo las tiene todas un índice hecho desde
     el génesis: uno sembrado con el estado de un nodo rechaza estas peticiones con un 400, nunca responde
     con una parte; falta rellenarlas al sembrar)
+  - `extensions/resource-holders/page` (del índice, que conserva cuánto tiene cada titular de cada
+    recurso. Solo los tiene todos un índice hecho desde el génesis: uno sembrado con el estado de un
+    nodo rechaza estas peticiones con un 400; falta rellenarlos al sembrar. Los titulares con la misma
+    cantidad van por la antigüedad de su entidad global y después por dirección, no por el número de
+    fila interno del Gateway)
   - lecturas en versiones anteriores del ledger (`at_ledger_state`).
 - Prototipo de la exportación del historial de F4, a mano (`radix-cli export run|verify`): páginas
   N10a a segmentos Parquet con manifiesto; aún no forma parte de `radixd run`

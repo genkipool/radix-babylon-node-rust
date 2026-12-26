@@ -27,6 +27,7 @@ that turned out *not* to be a fault is in the last section, so nobody reports it
 | [G9](#g9--gateway-a-deposit-pre-validation-of-an-unknown-resource-is-a-server-error) | Gateway | `/transaction/account-deposit-pre-validation` with a resource or badge that is not on the ledger gives 500 | 404 `EntityNotFoundError`, with the address |
 | [G10](#g10--gateway-a-role-requirement-asked-twice-repeats-its-entities) | Gateway | `/extensions/entities-by-role-requirement/lookup` with the same requirement twice repeats each entity, leaves others out and gives no `next_cursor` | Each requirement answered as if it were asked alone |
 | [G11](#g11--gateway-a-negative-limit_per_page-is-a-server-error-for-role-requirements) | Gateway | `/extensions/entities-by-role-requirement/page` with `limit_per_page` below -1 gives 500 | 200 with an empty page, as the Gateway gives for -1 |
+| [G12](#g12--gateway-a-resource-holders-cursor-whose-amount-is-no-number-is-a-server-error) | Gateway | `/extensions/resource-holders/page` with a cursor whose amount is no number gives 500 | 400, on `Cursor` |
 | [N1](#n1--node-memoryleakdetector-crashes-with-any-collector-but-g1) | Node | `MemoryLeakDetector` throws `NullPointerException` on every GC with any collector other than G1 | Fixed in the node fork |
 
 ---
@@ -282,6 +283,26 @@ pages do, and the query asks for `limit + 1` rows: a negative `LIMIT`, which Pos
 
 **`radixd`:** 200 with an empty page and `total_count` 0 for any negative limit, as the Gateway
 gives for -1.
+
+## G12 · Gateway: a resource holders cursor whose amount is no number is a server error
+
+**Seen:** 2026-12-26, public mainnet Gateway (v1.10.7), `/extensions/resource-holders/page`. The
+cursor is JSON in Base64, and its `b` is the amount the page starts at:
+
+| `b` in the cursor | Answer |
+|---|---|
+| `"3000000000000000000"`, `"3e18"`, `"-5"`, `"NaN"` | 200 |
+| `""`, `"0x10"`, `"3_000"`, `"Infinity"`, `"-Infinity"`, `true` | **500** `UnknownException` |
+| a number of 1,100 digits | **500** `UnknownException` |
+
+**Cause (in the code):** `ResourceHoldersQuerier.cs` gives `b` to the query as it came, and the
+query turns it into a number: `Cast(@balanceBoundary AS numeric(1000,0))`. Postgres refuses a text
+that is no number, an infinity and a number of more than 1,000 digits.
+
+**Fix:** check that `b` is a number of at most 1,000 digits before the query, and answer 400 if not.
+
+**`radixd`:** 400 `'Cursor' holds no number under 'b'.` for what is no number. One that is larger
+than any amount starts at the first holder, as shorter ones do in the Gateway.
 
 ## N1 · Node: `MemoryLeakDetector` crashes with any collector but G1
 
