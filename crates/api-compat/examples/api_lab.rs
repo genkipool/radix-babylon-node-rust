@@ -27,7 +27,9 @@ impl CoreApi for Node {
             .send(body)
             .ok()?;
         let status = answer.status().as_u16();
-        Some((status, answer.body_mut().read_to_vec().ok()?))
+        // As much as `radixd` itself reads: genesis alone fills an answer of 16 MB.
+        let body = answer.body_mut().with_config().limit(64 << 20);
+        Some((status, body.read_to_vec().ok()?))
     }
 }
 
