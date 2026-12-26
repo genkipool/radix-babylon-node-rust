@@ -23,7 +23,7 @@ pub(super) const MAX_BODY: usize = 4 * 1024 * 1024;
 
 /// How many previews the node runs at once for this API; more wait, holding no thread. A
 /// preview runs the engine, so it costs the node far more than a read.
-const AT_ONCE: usize = 4;
+pub(crate) const AT_ONCE: usize = 4;
 /// The longest answer waited for: the Gateway's client gives up sooner or at the same time.
 const WITHIN: Duration = Duration::from_secs(10);
 static PREVIEWS: Semaphore = Semaphore::const_new(AT_ONCE);

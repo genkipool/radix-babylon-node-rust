@@ -72,9 +72,12 @@ impl Public {
         }
         let answer = async {
             match account {
-                Some(account) => {
-                    crate::cost::paid_by(Arc::new(account), app.oneshot(request)).await
-                }
+                Some(account) => match account.in_turn().await {
+                    Ok(account) => {
+                        crate::cost::paid_by(Arc::new(account), app.oneshot(request)).await
+                    }
+                    Err(wait) => Ok(spent(wait)),
+                },
                 None => app.oneshot(request).await,
             }
         };

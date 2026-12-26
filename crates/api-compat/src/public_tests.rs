@@ -1,5 +1,7 @@
 #![allow(clippy::unwrap_used, reason = "test")]
 
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use axum::body::Body;
 use axum::http::Method;
 use axum::routing::post;
@@ -9,7 +11,22 @@ use super::*;
 const CLIENT: IpAddr = IpAddr::V4(std::net::Ipv4Addr::new(192, 0, 2, 7));
 const WORK: Duration = Duration::from_millis(30);
 
-/// A route whose read takes [`WORK`], and one that never answers.
+/// How many [`LONG`] works are being done now, also those nobody waits for any more.
+static WORKING: AtomicUsize = AtomicUsize::new(0);
+const LONG: Duration = Duration::from_millis(400);
+
+/// A work as a preview: on a thread of its own, which goes on when the client is gone.
+async fn long() -> &'static str {
+    let work = crate::cost::measured(|| {
+        WORKING.fetch_add(1, Ordering::SeqCst);
+        std::thread::sleep(LONG);
+        WORKING.fetch_sub(1, Ordering::SeqCst);
+    });
+    tokio::task::spawn_blocking(work).await.unwrap();
+    "long"
+}
+
+/// A route whose read takes [`WORK`], a long one, and one that never answers.
 fn app() -> Router {
     let read = || async {
         let work = crate::cost::measured(|| std::thread::sleep(WORK));
@@ -18,6 +35,7 @@ fn app() -> Router {
     };
     Router::new()
         .route("/read", post(read))
+        .route("/long", post(long))
         .route("/never", post(std::future::pending::<()>))
 }
 
@@ -169,5 +187,44 @@ async fn opening_connections_is_charged_apart_and_not_to_the_proxies() {
     for _ in 0..3 {
         let waited = public.opened(patient, tokio::time::sleep(WORK)).await;
         assert_eq!(waited, Some(()));
+    }
+}
+
+/// Once `count` long works are being done; and that no more are a while later.
+async fn working(count: usize) {
+    while WORKING.load(Ordering::SeqCst) != count {
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    tokio::time::sleep(LONG / 8).await;
+    assert_eq!(WORKING.load(Ordering::SeqCst), count);
+}
+
+/// The one test that asks for `/long`: [`WORKING`] is everyone's.
+#[tokio::test]
+async fn a_client_has_three_requests_worked_on_at_once_even_if_it_hangs_up() {
+    let mut public = public(LONG);
+    public.answer_time = Duration::from_secs(20);
+    let public = Arc::new(public);
+    let ask = |client: IpAddr| {
+        let public = Arc::clone(&public);
+        tokio::spawn(async move {
+            let request = request(Method::POST, "/long", &[]);
+            public.answer(client, request, app()).await.status()
+        })
+    };
+    let first: Vec<_> = (0..3).map(|_| ask(CLIENT)).collect();
+    working(3).await;
+    for gone in &first {
+        gone.abort();
+    }
+    let next: Vec<_> = (0..20).map(|_| ask(CLIENT)).collect();
+    // Those it hung up on still have its turns, and nobody else waits for them.
+    working(3).await;
+    let other = ask(IpAddr::from([203, 0, 113, 1]));
+    working(4).await;
+    assert_eq!(other.await.unwrap(), 200);
+    // The first to end cost all it had: the twenty, admitted before, are not worked on.
+    for answer in next {
+        assert_eq!(answer.await.unwrap(), 429);
     }
 }

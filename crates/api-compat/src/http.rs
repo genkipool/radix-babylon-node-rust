@@ -61,6 +61,7 @@ use crate::status::{gateway_status, network_configuration};
 use crate::submissions::Submissions;
 
 pub use crate::http::node::CoreApi;
+pub(crate) use crate::http::previews::AT_ONCE as PREVIEWS_AT_ONCE;
 
 /// What the routes read.
 #[derive(Debug)]

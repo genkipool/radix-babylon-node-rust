@@ -52,7 +52,7 @@ has none of these limits.
 | Key | What it does | Default |
 |---|---|---|
 | `public.bind` | `IP:port` the API listens on for other machines. | `[::]:5209`: every address of this machine, IPv4 and IPv6 |
-| `public.limits` | Gives each client a share of the work and at most 64 connections. `false` removes both. | `true` |
+| `public.limits` | Gives each client a share of the work, at most 64 connections and three requests worked on at once. `false` removes all three. | `true` |
 | `public.client_work_ms` | Milliseconds of read thread each client gets per second. | an eighth of `index.api_read_threads` (125 for each thread) |
 | `public.client_saved_ms` | Milliseconds of read thread an idle client saves up, to spend at once. | ten times `public.client_work_ms` |
 | `public.trusted_proxies` | Addresses or networks (`["192.0.2.0/24"]`) of your reverse proxies on other machines. | none |
@@ -61,7 +61,8 @@ has none of these limits.
 
 - **What a request costs is measured**, not estimated: the time it keeps threads reading the index or
   waiting for the node. A client that has spent its share gets `429` and, in `Retry-After`, the
-  seconds to wait.
+  seconds to wait. At most three of its requests are worked on at once, even if it hangs up; the
+  others wait for its own turn, never before anyone else's.
 - **A client** is an IPv4 address or an IPv6 /64. All the clients of one network (/24, or /48 in
   IPv6) share four times what one client gets.
 - **HTTPS** (TLS 1.2 or 1.3) needs `public.certificate` and `public.private_key`; both files must be

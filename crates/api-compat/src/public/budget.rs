@@ -3,13 +3,18 @@
 //! too, so that one with a whole network of addresses does not get a share for each.
 //!
 //! A request is admitted while there is anything left, and its cost, known only as it ends, may
-//! leave a debt; no debt is larger than a full bucket, so the longest wait is known. Memory is
+//! leave a debt; no debt is larger than a full bucket, so the longest wait is known. So that many
+//! costly requests sent together are not all admitted before the first is charged, nor stand in
+//! line before everyone else's, each client has [`AT_ONCE`] turns: past them its requests wait
+//! for its own, and are admitted again when they get one. Memory is
 //! bounded: past [`MOST`] buckets, the clients without one share a single one.
 
 use std::collections::HashMap;
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
+
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use super::address::{first_bits, subscriber};
 use crate::cost::Payer;
@@ -20,6 +25,11 @@ const MOST: usize = 1 << 16;
 /// What being answered costs at least: what is not measured (reading the request, writing the
 /// answer).
 const AT_LEAST: Duration = Duration::from_micros(200);
+
+/// How many of a client's requests are worked on at once: fewer than the node runs previews for
+/// this API, so no client ever has them all.
+const AT_ONCE: usize = 3;
+const _: () = assert!(AT_ONCE < crate::http::PREVIEWS_AT_ONCE);
 
 /// How many clients' budgets one network has.
 const CLIENTS_PER_NETWORK: u32 = 4;
@@ -72,13 +82,19 @@ struct Level {
 struct Bucket {
     budget: Budget,
     level: Mutex<Level>,
+    turns: Arc<Semaphore>,
 }
 
 impl Bucket {
     fn full(budget: Budget, now: Instant) -> Self {
         let left = nanos(budget.saved);
         let level = Mutex::new(Level { left, at: now });
-        Self { budget, level }
+        let turns = Arc::new(Semaphore::new(AT_ONCE));
+        Self {
+            budget,
+            level,
+            turns,
+        }
     }
 
     /// The level at `now`, with what time has given back since it was last looked at.
@@ -149,14 +165,33 @@ pub(super) struct Budgets {
     others: Mutex<Option<Arc<Bucket>>>,
 }
 
-/// The buckets one client's requests are charged to.
+/// The buckets one client's request is charged to, its own first, and its turn. Whatever is
+/// charged keeps the account, so the turn lasts until the work ends, also when the client is gone.
 #[derive(Debug)]
-pub(super) struct Account([Arc<Bucket>; 2]);
+pub(super) struct Account {
+    buckets: [Arc<Bucket>; 2],
+    turn: Option<OwnedSemaphorePermit>,
+}
+
+impl Account {
+    /// How long until every bucket has something left; `None` when they have.
+    fn wait(&self, now: Instant) -> Option<Duration> {
+        self.buckets.iter().filter_map(|b| b.wait(now)).max()
+    }
+
+    /// The account once its client has a turn; or how long that client has to wait, if by then
+    /// its other requests have spent what it had.
+    pub(super) async fn in_turn(mut self) -> Result<Self, Duration> {
+        let turns = Arc::clone(&self.buckets[0].turns);
+        self.turn = turns.acquire_owned().await.ok();
+        self.wait(Instant::now()).map_or(Ok(self), Err)
+    }
+}
 
 impl Payer for Account {
     fn pay(&self, spent: Duration) {
         let now = Instant::now();
-        for bucket in &self.0 {
+        for bucket in &self.buckets {
             bucket.take(spent, now);
         }
     }
@@ -183,14 +218,17 @@ impl Budgets {
     /// request costs; or how long it has to wait.
     pub(super) fn admit(&self, client: IpAddr, now: Instant) -> Result<Account, Duration> {
         let [own, network] = charged_to(client);
-        let account = Account([
-            self.bucket(own, self.budget, now),
-            self.bucket(network, self.budget.of_a_network(), now),
-        ]);
-        if let Some(wait) = account.0.iter().filter_map(|b| b.wait(now)).max() {
+        let account = Account {
+            buckets: [
+                self.bucket(own, self.budget, now),
+                self.bucket(network, self.budget.of_a_network(), now),
+            ],
+            turn: None,
+        };
+        if let Some(wait) = account.wait(now) {
             return Err(wait);
         }
-        for bucket in &account.0 {
+        for bucket in &account.buckets {
             bucket.take(AT_LEAST, now);
         }
         Ok(account)

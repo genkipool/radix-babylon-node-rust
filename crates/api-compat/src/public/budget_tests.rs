@@ -18,7 +18,7 @@ fn ip(text: &str) -> IpAddr {
 
 /// Charges `spent` at `now`, as [`super::Payer::pay`] does at the present time.
 fn charge(account: &Account, spent: Duration, now: Instant) {
-    for bucket in &account.0 {
+    for bucket in &account.buckets {
         bucket.take(spent, now);
     }
 }

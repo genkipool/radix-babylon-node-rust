@@ -52,7 +52,7 @@ Solo se lee con `public_http` en `true`. Los programas de esta máquina siguen u
 | Clave | Qué hace | Por defecto |
 |---|---|---|
 | `public.bind` | `IP:puerto` donde la API escucha para otras máquinas. | `[::]:5209`: todas las direcciones de esta máquina, IPv4 e IPv6 |
-| `public.limits` | Da a cada cliente una parte del trabajo y 64 conexiones como máximo. `false` quita las dos cosas. | `true` |
+| `public.limits` | Da a cada cliente una parte del trabajo, 64 conexiones como máximo y tres peticiones en marcha a la vez. `false` quita las tres cosas. | `true` |
 | `public.client_work_ms` | Milisegundos de hilo de lectura que tiene cada cliente por segundo. | un octavo de `index.api_read_threads` (125 por cada hilo) |
 | `public.client_saved_ms` | Milisegundos de hilo de lectura que ahorra un cliente parado, para gastarlos de golpe. | diez veces `public.client_work_ms` |
 | `public.trusted_proxies` | Direcciones o redes (`["192.0.2.0/24"]`) de tus proxies inversos de otras máquinas. | ninguno |
@@ -61,7 +61,8 @@ Solo se lee con `public_http` en `true`. Los programas de esta máquina siguen u
 
 - **El coste de una petición se mide**, no se estima: es el tiempo que ocupa hilos leyendo el índice
   o esperando al nodo. Quien ha gastado su parte recibe `429` y, en `Retry-After`, los segundos que
-  debe esperar.
+  debe esperar. Se trabaja como mucho en tres peticiones suyas a la vez, aunque cuelgue; las demás
+  esperan su propio turno, nunca delante de las de otros.
 - **Un cliente** es una dirección IPv4 o un /64 de IPv6. Todos los clientes de una misma red (/24, o
   /48 en IPv6) comparten cuatro veces lo que tiene uno.
 - **HTTPS** (TLS 1.2 o 1.3) necesita `public.certificate` y `public.private_key`; el usuario con el
