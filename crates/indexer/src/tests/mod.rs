@@ -7,6 +7,7 @@ mod malformed_rows;
 mod mints_data;
 mod seeded_at;
 mod supply;
+mod uptime;
 
 use radixd_ledger_types::test_support::{
     add_change, empty_receipt, receipt_with, test_node as node,

@@ -110,6 +110,7 @@ pub(super) fn index_one(
     substates::index_substates(batch, version, receipt)?;
     account_rules::index_account_rules(batch, version, receipt)?;
     super::supply::index_supply(batch, version, receipt, entries)?;
+    super::uptime::index_uptime(batch, version, receipt, entries)?;
     let mut touched: IndexSet<NodeId> = index_set_new();
     let changes = |e| IndexError::Changes(version, e);
     let fungible = entity_changes(receipt, ancestry).map_err(changes)?;

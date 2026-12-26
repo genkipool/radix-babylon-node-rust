@@ -22,15 +22,16 @@ mod pending;
 mod report;
 mod rows;
 mod subintents_seed;
-mod supply_seed;
 mod tip;
+mod totals_seed;
+mod uptime_seed;
 mod verify_versions;
 
 pub use kv_seed::Dated;
 pub use markers_seed::{MarkerSeed, seed_markers};
 pub use pending::DEFAULT_PENDING_BUDGET;
 pub use report::{SeedFailure, SeedReport, VerifyStep};
-pub use supply_seed::{SupplySeed, seed_supply};
+pub use totals_seed::{TotalsSeed, seed_totals};
 
 use std::time::Instant;
 

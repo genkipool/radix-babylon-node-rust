@@ -3,7 +3,7 @@
 //! missing a receipt, or holding ones that do not add up, gives none.
 use super::*;
 use radixd_index_store::Rows;
-use radixd_state_seed::{SupplySeed, seed_supply};
+use radixd_state_seed::{TotalsSeed, seed_totals};
 
 /// Mainnet's genesis (versions 1 to 9) from the corpus every `cargo test` has.
 fn genesis() -> Vec<radixd_ledger_source::Transaction> {
@@ -14,7 +14,7 @@ fn genesis() -> Vec<radixd_ledger_source::Transaction> {
 }
 
 /// A node holding `receipts` (version, bytes) and nothing else a supply pass reads.
-fn node_with(dir: &Path, receipts: &[(u64, Vec<u8>)]) -> NodeDb {
+pub(crate) fn node_with(dir: &Path, receipts: &[(u64, Vec<u8>)]) -> NodeDb {
     let mut options = Options::default();
     options.create_if_missing(true);
     options.create_missing_column_families(true);
@@ -55,7 +55,7 @@ fn marked(store: &Store) -> bool {
 }
 
 #[test]
-fn genesis_supply_seeded_from_receipts_is_what_the_follower_writes() {
+fn genesis_totals_seeded_from_receipts_is_what_the_follower_writes() {
     let txs = genesis();
     let tip = txs.last().unwrap().state_version;
     // The follower, from the first transaction: a row at every change.
@@ -83,13 +83,14 @@ fn genesis_supply_seeded_from_receipts_is_what_the_follower_writes() {
     let node = node_with(dir.path(), &receipts);
     for threads in [1, 3] {
         let store = Store::open(&dir.path().join(format!("index-{threads}")), false).unwrap();
-        let done = seed_supply(&node, &store, tip, threads).unwrap();
+        let done = seed_totals(&node, &store, tip, threads).unwrap();
         assert_eq!(
             done,
-            SupplySeed {
+            TotalsSeed {
                 receipts_read: tip,
                 resources: last.len() as u64,
                 from_genesis: true,
+                uptime_rows: 0,
             }
         );
         assert_eq!(rows(&store), last, "{threads} threads");
@@ -99,7 +100,7 @@ fn genesis_supply_seeded_from_receipts_is_what_the_follower_writes() {
         store
             .seed(&[(Table::ResourceSupply, vec![0xee; 38], vec![0; 64])])
             .unwrap();
-        seed_supply(&node, &store, tip, threads).unwrap();
+        seed_totals(&node, &store, tip, threads).unwrap();
         assert_eq!(rows(&store), last);
     }
 }
@@ -128,13 +129,14 @@ fn a_missing_receipt_leaves_no_totals_and_clears_a_cut_short_seed() {
             ),
         ])
         .unwrap();
-    let done = seed_supply(&node, &store, tip, 2).unwrap();
+    let done = seed_totals(&node, &store, tip, 2).unwrap();
     assert_eq!(
         done,
-        SupplySeed {
+        TotalsSeed {
             receipts_read: tip - 1,
             resources: 0,
             from_genesis: false,
+            uptime_rows: 0,
         }
     );
     assert!(rows(&store).is_empty());
@@ -145,7 +147,7 @@ fn a_missing_receipt_leaves_no_totals_and_clears_a_cut_short_seed() {
 type Receipts = Vec<(u64, Vec<u8>)>;
 
 /// A receipt whose only event is `name` from `resource`'s main module, with `data`.
-fn receipt_with_event(resource: NodeId, name: &str, data: Vec<u8>) -> Vec<u8> {
+pub(crate) fn receipt_with_event(resource: NodeId, name: &str, data: Vec<u8>) -> Vec<u8> {
     let receipt = LedgerTransactionReceiptV1 {
         outcome: LedgerTransactionOutcome::Success,
         state_changes: LedgerStateChanges {
@@ -214,7 +216,7 @@ fn receipts_that_do_not_add_up_stop_the_seed() {
         let dir = tempfile::tempdir().unwrap();
         let node = node_with(dir.path(), &receipts);
         let store = Store::open(&dir.path().join("index"), false).unwrap();
-        let refused = format!("{:?}", seed_supply(&node, &store, 2, 1).unwrap_err());
+        let refused = format!("{:?}", seed_totals(&node, &store, 2, 1).unwrap_err());
         assert!(refused.starts_with(&expected), "{refused}");
         assert!(!marked(&store));
     }
@@ -222,7 +224,7 @@ fn receipts_that_do_not_add_up_stop_the_seed() {
     let dir = tempfile::tempdir().unwrap();
     let node = node_with(dir.path(), &[(1, mint("1")), (2, burn("0.5"))]);
     let store = Store::open(&dir.path().join("index"), false).unwrap();
-    seed_supply(&node, &store, 2, 1).unwrap();
+    seed_totals(&node, &store, 2, 1).unwrap();
     let half = radix_common::math::U256::from(500_000_000_000_000_000u64);
     let supply = radixd_ingest::Supply {
         minted: half * radix_common::math::U256::from(2u8),

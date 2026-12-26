@@ -27,12 +27,12 @@ pub use rounds::{first_round, ledger_round, markers_from, round_at, rounds_known
 
 use radix_common::prelude::*;
 use radixd_index_store::{
-    Batch, CREATION_ORDER_UNKNOWN, Rows, SUPPLY_FROM_GENESIS, Store, Table, blueprint_type_key,
-    blueprint_type_value, decode_nf_entry, decode_u64_value, entity_vault_key, entity_vault_value,
-    first_seen_order_key, first_seen_value, history_by_version_key, map_entry_key, marker_key,
-    nf_data_value, nf_entry_value, nf_location_value, nf_order_key, nf_order_value, node_entry_key,
-    parent_value, schema_row_key, tx_fee_value, u64_value, vault_balance_value, version_key,
-    versioned_key,
+    Batch, CREATION_ORDER_UNKNOWN, Rows, SUPPLY_FROM_GENESIS, Store, Table, UPTIME_FROM, UptimeRow,
+    blueprint_type_key, blueprint_type_value, decode_nf_entry, decode_u64_value, entity_vault_key,
+    entity_vault_value, first_seen_order_key, first_seen_value, history_by_version_key,
+    map_entry_key, marker_key, nf_data_value, nf_entry_value, nf_location_value, nf_order_key,
+    nf_order_value, node_entry_key, parent_value, schema_row_key, tx_fee_value, u64_value,
+    uptime_key, uptime_row_of, vault_balance_value, version_key, versioned_key,
 };
 use radixd_ingest::{
     Ancestry, AncestryError, ChangeError, FeeError, blueprint_type_writes, burned_ids,
@@ -45,6 +45,7 @@ use radixd_ledger_types::LedgerTransactionReceipt;
 
 mod supply;
 mod transaction;
+mod uptime;
 use lockers::bad;
 use transaction::index_one;
 
@@ -63,6 +64,8 @@ pub enum IndexError {
     Empty,
     /// A resource's mints and burns that do not add up (see [`SupplyError`]).
     Supply(u64, SupplyError),
+    /// A validator's emission event that does not decode, or totals past 64 bits.
+    Uptime(u64, NodeId),
     /// The store did not read a row (of any table), or held a malformed one.
     Store(u64, String),
     /// A substate the receipt wrote does not decode as its partition's (a package's code).
@@ -86,6 +89,10 @@ struct StretchState<'a> {
     supplies: HashMap<NodeId, Supply>,
     /// Whether the index holds supply totals from genesis (else none are written).
     supply_known: bool,
+    /// Each validator's last epochs row after this stretch so far.
+    uptimes: HashMap<NodeId, (u64, UptimeRow)>,
+    /// Whether the index knows from which epoch it holds uptimes.
+    uptime_known: bool,
 }
 
 impl StretchState<'_> {
@@ -200,6 +207,8 @@ pub fn stretch_batch(
         lockers: lockers::Lockers::default(),
         supplies: HashMap::new(),
         supply_known: supply::known(store, &mut batch, *first)?,
+        uptimes: HashMap::new(),
+        uptime_known: uptime::from_genesis(&mut batch, *first),
     };
     for (expected, (version, receipt)) in (*first..).zip(receipts) {
         if *version != expected {

@@ -11,7 +11,7 @@ mod store;
 
 pub use batch::{
     Batch, CREATION_ORDER_UNKNOWN, EPOCHS_PER_ROW, MARKERS_FROM, Marker, PLACE_UNKNOWN,
-    ROUNDS_FROM, SEEDED_AT, SUPPLY_FROM_GENESIS, Table, Uptime, UptimeRow, VaultEvent,
+    ROUNDS_FROM, SEEDED_AT, SUPPLY_FROM_GENESIS, Table, UPTIME_FROM, Uptime, UptimeRow, VaultEvent,
     blueprint_type_key, blueprint_type_value, code_touch_value, decode_blueprint_type,
     decode_code_touch, decode_entity_vault, decode_entity_vault_key, decode_first_seen,
     decode_first_seen_order_key, decode_history_by_version_key, decode_kv_entry,

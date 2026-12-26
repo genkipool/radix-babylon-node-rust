@@ -25,7 +25,7 @@ pub enum Table {
     VaultResource,
     /// `epoch_start` → state version (8 bytes, big-endian) ‖ state, transaction and receipt roots
     /// (32 each): where stream verification restarts after a restart.
-    /// [`SUPPLY_FROM_GENESIS`] → empty.
+    /// [`SUPPLY_FROM_GENESIS`] → empty; [`UPTIME_FROM`] → the first epoch of `validator_epoch`.
     /// [`SEEDED_AT`], [`MARKERS_FROM`] and [`ROUNDS_FROM`] → state version (8, big-endian).
     Checkpoint,
     /// state version (8, big-endian) of a round update → epoch (8) ‖ round (8) ‖ proposer

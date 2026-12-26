@@ -19,3 +19,9 @@ pub const ROUNDS_FROM: &[u8] = b"rounds_from";
 /// are there: the first a seed wrote, or the pruning kept. `tx_marker` misses transactions before
 /// it. An index filled from genesis and never pruned has none.
 pub const MARKERS_FROM: &[u8] = b"markers_from";
+
+/// The `checkpoint` key that holds the first epoch (8 bytes, big-endian) `validator_epoch` holds
+/// every active validator of, as it holds every one after: 0 when from genesis. Totals start
+/// there, so only a difference between two epochs from it on is a true count. None until the
+/// index sees an epoch change.
+pub const UPTIME_FROM: &[u8] = b"uptime_from";

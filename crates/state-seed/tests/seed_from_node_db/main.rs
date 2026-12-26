@@ -66,6 +66,7 @@ mod receipts_scan;
 mod seed;
 mod subintents;
 mod supply;
+mod uptime;
 mod vault_ids;
 mod verify_rows;
 
@@ -309,7 +310,7 @@ fn assert_verify_steps(report: &radixd_state_seed::SeedReport) {
             "mint order",
             "history base",
             "subintents",
-            "supply totals",
+            "receipt totals",
             "transaction markers"
         ]
     );

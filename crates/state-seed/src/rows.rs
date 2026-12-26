@@ -21,7 +21,7 @@ use crate::rules::{
 use crate::verify_versions::{verify_balance_versions, verify_location_versions};
 use crate::{
     SeedFailure, SeedLimits, SeedReport, UNKNOWN_ID_PLACE, VaultIds, blueprints_seed, codes_seed,
-    decoded_receipt, kv_seed, lockers_seed, scan_threads, seed_markers, seed_supply,
+    decoded_receipt, kv_seed, lockers_seed, scan_threads, seed_markers, seed_totals,
     subintents_seed,
 };
 
@@ -124,8 +124,8 @@ pub(super) fn check_and_derive(
     verify_step(report, "subintents", |r| {
         subintents_seed::write_subintents(node, store, r)
     })?;
-    verify_step(report, "supply totals", |r| {
-        r.supply = seed_supply(node, store, r.tip, scan_threads(threads))?;
+    verify_step(report, "receipt totals", |r| {
+        r.totals = seed_totals(node, store, r.tip, scan_threads(threads))?;
         Ok(())
     })?;
     verify_step(report, "transaction markers", |r| {

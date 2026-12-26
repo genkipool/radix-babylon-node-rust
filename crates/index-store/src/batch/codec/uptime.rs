@@ -44,6 +44,15 @@ const fn place(epoch: u64) -> (u64, u8) {
 }
 
 impl UptimeRow {
+    /// A row with no epoch yet, after these totals.
+    #[must_use]
+    pub fn going_on_from(before: Uptime) -> Self {
+        Self {
+            before,
+            ..Self::default()
+        }
+    }
+
     /// Sets what the validator did in `epoch`, one of this row's.
     pub fn set(&mut self, epoch: u64, made: u64, missed: u64) {
         self.active.insert(place(epoch).1, (made, missed));
@@ -103,10 +112,7 @@ impl UptimeRow {
             missed: read_number(rest)?,
             epochs: read_number(rest)?,
         };
-        let mut row = Self {
-            before,
-            ..Self::default()
-        };
+        let mut row = Self::going_on_from(before);
         while let Some((at, after)) = rest.split_first() {
             *rest = after;
             let did = (read_number(rest)?, read_number(rest)?);
