@@ -45,7 +45,7 @@ fn unlocked() -> ScryptoValue {
 }
 
 /// A field substate as the node stores it: `V1 { payload: V1(value), lock }`.
-fn field_row(v: &impl ScryptoEncode) -> Vec<u8> {
+pub(super) fn field_row(v: &impl ScryptoEncode) -> Vec<u8> {
     let payload = ScryptoValue::Enum {
         discriminator: 0,
         fields: vec![value_of(v)],
@@ -114,7 +114,68 @@ fn type_info_row_with(
     .unwrap()
 }
 
-fn row(
+/// The records of `two-way-links.jsonl.zst`.
+pub(super) fn linked_records() -> Vec<Value> {
+    let path = radixd_testdata::mainnet_dir().join("../gateway-mainnet/two-way-links.jsonl.zst");
+    let text = String::from_utf8(radixd_testdata::read(path).unwrap()).unwrap();
+    text.lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect()
+}
+
+/// The node of a mainnet address.
+pub(super) fn mainnet_node(address: &Value) -> NodeId {
+    let dec = radix_common::address::AddressBech32Decoder::new(&NetworkDefinition::mainnet());
+    let (_, bytes) = dec.validate_and_decode(address.as_str().unwrap()).unwrap();
+    NodeId(bytes.try_into().unwrap())
+}
+
+/// A pool's state as the node keeps it: its vaults, each with its resource (that of a
+/// `OneResourcePool` is not told), and its units' resource.
+pub(super) fn pool_state(
+    name: &str,
+    vaults: &[(Option<NodeId>, NodeId)],
+    unit: NodeId,
+) -> ScryptoValue {
+    let reference = |id: NodeId| ScryptoValue::Custom {
+        value: ScryptoCustomValue::Reference(Reference(id)),
+    };
+    // `Vault(Own)` and `ResourceManager(ResourceAddress)`: newtypes, one-field tuples.
+    let newtype = |value| ScryptoValue::Tuple {
+        fields: vec![value],
+    };
+    let vault = |id: NodeId| {
+        newtype(ScryptoValue::Custom {
+            value: ScryptoCustomValue::Own(Own(id)),
+        })
+    };
+    let pairs = vaults
+        .iter()
+        .map(|(resource, v)| (resource.map(reference), vault(*v)));
+    let vaults = match name {
+        "OneResourcePool" => vault(vaults[0].1),
+        "TwoResourcePool" => ScryptoValue::Array {
+            element_value_kind: ValueKind::Tuple,
+            elements: pairs
+                .map(|(resource, vault)| ScryptoValue::Tuple {
+                    fields: vec![resource.unwrap(), vault],
+                })
+                .collect(),
+        },
+        _ => ScryptoValue::Map {
+            key_value_kind: ValueKind::Custom(ScryptoCustomValueKind::Reference),
+            value_value_kind: ValueKind::Tuple,
+            entries: pairs
+                .map(|(resource, vault)| (resource.unwrap(), vault))
+                .collect(),
+        },
+    };
+    ScryptoValue::Tuple {
+        fields: vec![vaults, newtype(reference(unit))],
+    }
+}
+
+pub(super) fn row(
     node: &NodeId,
     partition: u8,
     key: &[u8],

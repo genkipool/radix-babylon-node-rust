@@ -33,15 +33,40 @@ pub(super) fn node_of(value: &ScryptoValue) -> Option<NodeId> {
     }
 }
 
-fn pool_vault(
-    enc: &AddressBech32Encoder,
-    resource: &ScryptoValue,
-    vault: &ScryptoValue,
-) -> Result<Value, DataError> {
-    Ok(json!({
-        "vault": vault_reference(enc, &node_of(vault).ok_or(DataError::Malformed)?)?,
-        "resource_address": encode(enc, &node_of(resource).ok_or(DataError::Malformed)?)?,
-    }))
+/// A pool's vaults, each with its resource, and its units' resource.
+pub(super) type PoolParts = (Vec<(Option<NodeId>, NodeId)>, NodeId);
+
+/// A pool's vaults, each with its resource when the state says it (that of a `OneResourcePool`
+/// does not), and its units' resource.
+///
+/// # Errors
+/// [`DataError::Malformed`] for a state of another shape.
+pub(super) fn pool_parts(name: &str, state: ScryptoValue) -> Result<PoolParts, DataError> {
+    let node = |value: &ScryptoValue| node_of(value).ok_or(DataError::Malformed);
+    let ScryptoValue::Tuple { fields } = state else {
+        return Err(DataError::Malformed);
+    };
+    let [vaults, unit] = <[ScryptoValue; 2]>::try_from(fields).map_err(|_| DataError::Malformed)?;
+    let vaults = match (name, vaults) {
+        ("OneResourcePool", vault) => vec![(None, node(&vault)?)],
+        ("TwoResourcePool", ScryptoValue::Array { elements, .. }) => elements
+            .into_iter()
+            .map(|pair| {
+                let ScryptoValue::Tuple { fields } = pair else {
+                    return Err(DataError::Malformed);
+                };
+                let [resource, vault] =
+                    <[ScryptoValue; 2]>::try_from(fields).map_err(|_| DataError::Malformed)?;
+                Ok((Some(node(&resource)?), node(&vault)?))
+            })
+            .collect::<Result<_, _>>()?,
+        ("MultiResourcePool", ScryptoValue::Map { entries, .. }) => entries
+            .iter()
+            .map(|(resource, vault)| Ok((Some(node(resource)?), node(vault)?)))
+            .collect::<Result<_, DataError>>()?,
+        _ => return Err(DataError::Malformed),
+    };
+    Ok((vaults, node(&unit)?))
 }
 
 /// A pool's state (`OneResourcePool`, `TwoResourcePool`, `MultiResourcePool`).
@@ -50,37 +75,25 @@ fn pool_json(
     name: &str,
     state: ScryptoValue,
 ) -> Result<Value, DataError> {
-    let ScryptoValue::Tuple { fields } = state else {
-        return Err(DataError::Malformed);
-    };
-    let [vaults, unit] = <[ScryptoValue; 2]>::try_from(fields).map_err(|_| DataError::Malformed)?;
-    let unit = encode(enc, &node_of(&unit).ok_or(DataError::Malformed)?)?;
-    Ok(match (name, vaults) {
-        ("OneResourcePool", vault) => json!({
-            "vault": vault_reference(enc, &node_of(&vault).ok_or(DataError::Malformed)?)?,
+    let (vaults, unit) = pool_parts(name, state)?;
+    let unit = encode(enc, &unit)?;
+    if let [(None, vault)] = vaults.as_slice() {
+        return Ok(json!({
+            "vault": vault_reference(enc, vault)?,
             "pool_unit_resource_address": unit,
-        }),
-        ("TwoResourcePool", ScryptoValue::Array { elements, .. }) => {
-            let mut list = Vec::new();
-            for pair in elements {
-                let ScryptoValue::Tuple { fields } = pair else {
-                    return Err(DataError::Malformed);
-                };
-                let [resource, vault] =
-                    <[ScryptoValue; 2]>::try_from(fields).map_err(|_| DataError::Malformed)?;
-                list.push(pool_vault(enc, &resource, &vault)?);
-            }
-            json!({"vaults": list, "pool_unit_resource_address": unit})
-        }
-        ("MultiResourcePool", ScryptoValue::Map { entries, .. }) => {
-            let list = entries
-                .iter()
-                .map(|(resource, vault)| pool_vault(enc, resource, vault))
-                .collect::<Result<Vec<_>, _>>()?;
-            json!({"vaults": list, "pool_unit_resource_address": unit})
-        }
-        _ => return Err(DataError::Malformed),
-    })
+        }));
+    }
+    let vaults = vaults
+        .iter()
+        .map(|(resource, vault)| {
+            let resource = resource.as_ref().ok_or(DataError::Malformed)?;
+            Ok(json!({
+                "vault": vault_reference(enc, vault)?,
+                "resource_address": encode(enc, resource)?,
+            }))
+        })
+        .collect::<Result<Vec<_>, DataError>>()?;
+    Ok(json!({"vaults": vaults, "pool_unit_resource_address": unit}))
 }
 
 /// A native component's state in the Core API's JSON, as the Gateway keeps it; `None` for a

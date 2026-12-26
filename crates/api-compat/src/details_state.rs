@@ -9,11 +9,13 @@
 //!   pool blueprints; programmatic JSON of a Scrypto component's state with its blueprint's
 //!   schema), its royalty config and royalty vault's balance.
 //! - a package: the first of its codes, blueprints and schemas, and its royalty vault's balance.
-//! - a resource: its divisibility or id type and data's mutable fields, its supply.
+//! - a resource: its divisibility or id type and data's mutable fields, its supply, and what it
+//!   is to the network (XRD, a system badge, the units of a pool or a validator…).
+//! - any of them: its two-way dApp links.
 //!
 //! Left out (the index does not hold them yet): a fungible resource's total minted and burned
 //! (the Gateway counts mint and burn events since genesis; a seeded index has no receipts that
-//! old), the dApp two-way links and native resource details, and the access controller's state.
+//! old), and the access controller's state.
 
 use radix_common::address::AddressBech32Encoder;
 use radix_common::math::{CheckedSub, Decimal};
@@ -30,10 +32,15 @@ use crate::nf_data::{DataError, id_type_name};
 use crate::substates::{field, substate_at};
 use crate::supply::{put_supply, supply_at};
 use component::component_details;
+use dapp_links::DappLinks;
+use native_resources::native_resource_details;
 use package::package_details;
 use vaults::royalty_balance;
 
 mod component;
+mod dapp_links;
+mod named;
+mod native_resources;
 mod package;
 mod roles;
 mod state_json;
@@ -58,12 +65,14 @@ const BLUEPRINT_DEFINITIONS: u8 = 65;
 
 const AUTH_TEMPLATES: u8 = 68;
 
-/// What the asked opt-ins add to a component's details.
+/// What the asked opt-ins add to an entity's details.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct DetailsOptIns {
     pub royalty_config: bool,
     pub royalty_vault_balance: bool,
     pub package_royalty_vault_balance: bool,
+    pub dapp_two_way_links: bool,
+    pub native_resource_details: bool,
 }
 
 pub(crate) fn encode(enc: &AddressBech32Encoder, node: &NodeId) -> Result<String, DataError> {
@@ -127,6 +136,16 @@ pub(crate) fn entity_details(
     };
     if let Some(roles) = roles {
         details["role_assignments"] = roles;
+    }
+    if opt_ins.native_resource_details
+        && node.is_global_resource_manager()
+        && let Some(native) = native_resource_details(store, enc, node, at)?
+    {
+        details["native_resource_details"] = native;
+    }
+    if opt_ins.dapp_two_way_links {
+        let blueprint = &info.blueprint_info.blueprint_id;
+        DappLinks::new(store, at).put(enc, node, blueprint, &mut details)?;
     }
     Ok(Some(details))
 }

@@ -119,5 +119,4 @@ Limits: [F1 §5](docs/phases/F1.md#5-limitations).
 - Prototype of the F4 history export, run by hand (`radix-cli export run|verify`): N10a pages to
   Parquet segments with a manifest; not part of `radixd run` yet
   ([threat model](docs/security/threat-model.md#f3-added-surface)).
-- Still missing in `state/entity/details`: two-way dApp links, native resource details and access controller
-  state.
+- Still missing in `state/entity/details`: access controller state.

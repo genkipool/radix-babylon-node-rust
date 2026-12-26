@@ -59,7 +59,7 @@ pub(crate) fn royalty_vault(
 
 /// A vault's amount at `at` ([`crate::lockers::balance_at`]); `None` when the index cannot tell
 /// or the vault was deleted by then.
-fn vault_amount_at(
+pub(super) fn vault_amount_at(
     store: &View<'_>,
     vault: &NodeId,
     at: u64,

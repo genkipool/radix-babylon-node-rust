@@ -229,56 +229,29 @@ fn a_pool_s_state_is_the_gateway_s() {
         let (_, bytes) = dec.validate_and_decode(address.as_str().unwrap()).unwrap();
         NodeId(bytes.try_into().unwrap())
     };
-    let reference = |address: &Value| ScryptoValue::Custom {
-        value: ScryptoCustomValue::Reference(Reference(id(address))),
-    };
-    // `Vault(Own)` and `ResourceManager(ResourceAddress)`: newtypes, one-field tuples.
-    let vault = |reference: &Value| ScryptoValue::Tuple {
-        fields: vec![ScryptoValue::Custom {
-            value: ScryptoCustomValue::Own(Own(id(&reference["entity_address"]))),
-        }],
-    };
-    let manager = |address: &Value| ScryptoValue::Tuple {
-        fields: vec![reference(address)],
-    };
     let items = recorded["items"].as_array().unwrap();
     assert_eq!(items.len(), 3);
     for item in items {
         let name = item["blueprint_name"].as_str().unwrap();
         let state = &item["state"];
-        let vaults = match name {
-            "OneResourcePool" => vault(&state["vault"]),
-            "TwoResourcePool" => ScryptoValue::Array {
-                element_value_kind: ValueKind::Tuple,
-                elements: state["vaults"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .map(|v| ScryptoValue::Tuple {
-                        fields: vec![reference(&v["resource_address"]), vault(&v["vault"])],
-                    })
-                    .collect(),
-            },
-            _ => ScryptoValue::Map {
-                key_value_kind: ValueKind::Custom(ScryptoCustomValueKind::Reference),
-                value_value_kind: ValueKind::Tuple,
-                entries: state["vaults"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .map(|v| (reference(&v["resource_address"]), vault(&v["vault"])))
-                    .collect(),
-            },
+        let pair = |v: &Value| {
+            let resource = v.get("resource_address").map(id);
+            (resource, id(&v["vault"]["entity_address"]))
         };
-        let substate = ScryptoValue::Tuple {
-            fields: vec![vaults, manager(&state["pool_unit_resource_address"])],
+        let vaults: Vec<_> = match state["vaults"].as_array() {
+            Some(vaults) => vaults.iter().map(pair).collect(),
+            None => vec![pair(state)],
         };
+        let unit = id(&state["pool_unit_resource_address"]);
+        let substate = pool_state(name, &vaults, unit);
         let ours = native_state(&enc, POOL_PACKAGE, name, &field_row(&substate)).unwrap();
         assert_eq!(ours.as_ref(), Some(state), "{name}");
         // A state of another shape is refused, not guessed at.
-        let wrong = ScryptoValue::Tuple {
-            fields: vec![manager(&state["pool_unit_resource_address"])],
+        let ScryptoValue::Tuple { mut fields } = substate else {
+            panic!("a state is a tuple");
         };
+        fields.remove(0);
+        let wrong = ScryptoValue::Tuple { fields };
         assert!(matches!(
             native_state(&enc, POOL_PACKAGE, name, &field_row(&wrong)),
             Err(DataError::Malformed)

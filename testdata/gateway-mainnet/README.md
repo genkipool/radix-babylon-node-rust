@@ -34,6 +34,10 @@ a crate (`scripts/qa/anti-stubs.sh`).
   order) of 12 components with method royalties in the `/state/entity/details` answers recorded
   on 5 December 2026 on mainnet and Stokenet; for the one whose rules were rewritten after
   instantiation, every write its receipts made (`/stream/transactions`, 2026-12-16).
+- `two-way-links.jsonl.zst`: 646 entities at state version 580149919 (2026-12-26), everything
+  their links name among them: each one's metadata about dApps and about who issues it
+  (`raw_hex`), the state of the pools and validators, the supply of their units, and the dApp
+  links and `native_resource_details` the Gateway gave; then their 216 vaults' balances.
 - `metadata-values.jsonl.zst`: up to three distinct metadata item values of each of the 32
   types (`raw_hex`, `programmatic_json`, `typed`) from the metadata pages recorded on 5 December
   2026 on mainnet and, for the types mainnet pages did not show, on Stokenet (`network` says

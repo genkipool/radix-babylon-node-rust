@@ -333,6 +333,8 @@ pub(super) async fn details(State(api): State<Arc<ApiState>>, body: Bytes) -> An
             royalty_config: opt_in(&value, "component_royalty_config"),
             royalty_vault_balance: opt_in(&value, "component_royalty_vault_balance"),
             package_royalty_vault_balance: opt_in(&value, "package_royalty_vault_balance"),
+            dapp_two_way_links: opt_in(&value, "dapp_two_way_links"),
+            native_resource_details: opt_in(&value, "native_resource_details"),
         },
     };
     blocking(api, move |api| -> Answer {
