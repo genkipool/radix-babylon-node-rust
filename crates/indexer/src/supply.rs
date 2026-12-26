@@ -28,7 +28,7 @@ impl StretchState<'_> {
 }
 
 /// Whether a stretch from `first` writes the rows that need the whole ledger and that `mark`
-/// (`SUPPLY_FROM_GENESIS`, `BADGES_FROM_GENESIS`) tells of: the index already holds them from
+/// (`SUPPLY_KNOWN`, `BADGES_FROM_GENESIS`) tells of: the index already holds them from
 /// genesis, or the stretch starts at the first transaction (then `batch` sets the mark; a store
 /// commits it only on an index with nothing past version 0).
 pub(super) fn known(
@@ -50,7 +50,7 @@ pub(super) fn known(
     Ok(first == 1)
 }
 
-/// The supply rows of one transaction (none unless the index holds totals from genesis).
+/// The supply rows of one transaction (none unless the index holds every resource's totals).
 pub(super) fn index_supply(
     batch: &mut Batch,
     version: u64,

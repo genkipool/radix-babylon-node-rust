@@ -1,6 +1,6 @@
 //! Supply totals from every receipt: mainnet's genesis receipts give the rows the follower
-//! writes from the same transactions (whose totals match the mainnet Gateway's), and a node
-//! missing a receipt, or holding ones that do not add up, gives none.
+//! writes from the same transactions (whose totals match the mainnet Gateway's), and so does the
+//! state of a node missing a receipt; receipts that do not add up give none.
 use super::*;
 use radixd_index_store::Rows;
 use radixd_state_seed::{TotalsSeed, seed_totals};
@@ -49,7 +49,7 @@ fn rows(store: &Store) -> Vec<(Vec<u8>, Vec<u8>)> {
 
 fn marked(store: &Store) -> bool {
     store
-        .lookup(Table::Checkpoint, radixd_index_store::SUPPLY_FROM_GENESIS)
+        .lookup(Table::Checkpoint, radixd_index_store::SUPPLY_KNOWN)
         .unwrap()
         .is_some()
 }
@@ -112,7 +112,7 @@ fn genesis_totals_seeded_from_receipts_is_what_the_follower_writes() {
 }
 
 #[test]
-fn a_missing_receipt_leaves_no_totals_and_clears_a_cut_short_seed() {
+fn a_missing_receipt_leaves_the_totals_to_the_state_and_clears_a_cut_short_seed() {
     let txs = genesis();
     let tip = txs.last().unwrap().state_version;
     // Version 1 is gone, as on a pruned node.
@@ -124,13 +124,35 @@ fn a_missing_receipt_leaves_no_totals_and_clears_a_cut_short_seed() {
     let dir = tempfile::tempdir().unwrap();
     let node = node_with(dir.path(), &receipts);
     let store = Store::open(&dir.path().join("index"), false).unwrap();
+    // The rows the seed has written by then, as the follower does.
+    let followed_dir = tempfile::tempdir().unwrap();
+    let followed = Arc::new(Store::open(followed_dir.path(), false).unwrap());
+    Pipeline::resume(followed.clone(), 16)
+        .unwrap()
+        .take_page(&txs)
+        .unwrap();
+    for table in [
+        Table::VaultBalance,
+        Table::VaultResource,
+        Table::GlobalEntity,
+        Table::NfMintOrder,
+    ] {
+        let kept = followed.scan_prefix(table, &[]).unwrap().into_iter();
+        let kept: Vec<_> = kept.map(|(k, v)| (table, k, v)).collect();
+        store.seed(&kept).unwrap();
+    }
+    // Each resource's last totals, at the tip.
+    let mut last = std::collections::BTreeMap::new();
+    for (key, value) in rows(&followed) {
+        last.insert([&key[..30], &tip.to_be_bytes()[..]].concat(), value);
+    }
     // What an earlier seed from a node that still kept every receipt left.
     store
         .seed(&[
             (Table::ResourceSupply, vec![0xee; 38], vec![0; 64]),
             (
                 Table::Checkpoint,
-                radixd_index_store::SUPPLY_FROM_GENESIS.to_vec(),
+                radixd_index_store::SUPPLY_KNOWN.to_vec(),
                 Vec::new(),
             ),
         ])
@@ -140,7 +162,7 @@ fn a_missing_receipt_leaves_no_totals_and_clears_a_cut_short_seed() {
         done,
         TotalsSeed {
             receipts_read: tip - 1,
-            resources: 0,
+            resources: last.len() as u64,
             from_genesis: false,
             uptime_rows: 0,
             role_badges: 0,
@@ -149,8 +171,8 @@ fn a_missing_receipt_leaves_no_totals_and_clears_a_cut_short_seed() {
             left_vault_ids: done.left_vault_ids,
         }
     );
-    assert!(rows(&store).is_empty());
-    assert!(!marked(&store));
+    assert_eq!(rows(&store), last.into_iter().collect::<Vec<_>>());
+    assert!(marked(&store));
 }
 
 /// Receipts by version, as a node keeps them.

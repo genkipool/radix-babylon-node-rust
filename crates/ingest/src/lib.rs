@@ -73,7 +73,7 @@ pub use substates::{
     ROYALTY_FIELDS_PARTITION, SubstateWrite, TYPE_INFO_PARTITION, VALIDATOR_SET_FIELD,
     blueprint_touches, kept, substate_key_bytes, substate_writes,
 };
-pub use supply::{Supply, SupplyError, supply_changes, token_string};
+pub use supply::{ATTOS_PER_TOKEN, Supply, SupplyError, supply_changes, token_string};
 pub use versioned::{decode_versioned, unversion, unversioned};
 
 /// The event a fungible vault emits when it pays a fee at finalization (radix-engine

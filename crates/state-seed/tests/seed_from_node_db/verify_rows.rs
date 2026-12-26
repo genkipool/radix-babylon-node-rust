@@ -108,7 +108,7 @@ fn a_receipt_that_does_not_decode_stops_the_seed_before_it_is_followed() {
     let found = report.unwrap_err();
     assert!(found.starts_with("Rule(Receipt(\"1: "), "{found}");
     // No totals that look whole, and no cursor to follow the ledger from.
-    let mark = radixd_index_store::SUPPLY_FROM_GENESIS;
+    let mark = radixd_index_store::SUPPLY_KNOWN;
     assert_eq!(store.lookup(Table::Checkpoint, mark), Ok(None));
     assert_eq!(store.cursor(), Ok(None));
 }

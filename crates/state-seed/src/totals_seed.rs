@@ -1,9 +1,8 @@
 //! Each resource's supply totals at the seed's tip, summed from the mint and burn events of
-//! every receipt back to genesis (see `radixd_ingest::supply_changes`). The node's state holds
-//! a resource's total supply but not what was minted and burned, which the Gateway lists, and a
-//! total from part of the ledger would be wrong: a node that no longer keeps every receipt gets
-//! no rows and no [`SUPPLY_FROM_GENESIS`] mark, and entity details keep reading the supply
-//! from the resource's state.
+//! every receipt back to genesis (see `radixd_ingest::supply_changes`). The node's state does not
+//! hold what was minted and burned, which the Gateway lists, and a total from part of the ledger
+//! would be wrong: of a node that no longer keeps every receipt only the burns are kept here, and
+//! the totals come from its state (see `supply_seed`).
 //!
 //! One row per resource, at the version of its last mint or burn: the follower carries the
 //! totals on from there (`radixd_indexer`'s `resource_supply` rows), and a read at or after
@@ -11,13 +10,14 @@
 //!
 //! The same pass writes the epochs each validator was active in (see [`Uptimes`]), which a
 //! pruned node gives from the oldest epoch it keeps; and who first asked for each badge and what
-//! each implicit one stands for (see [`Badges`]), which it does not give either; and when each id
+//! each implicit one stands for (see [`Badges`]), which it does not give; and when each id
 //! first entered each vault (see [`VaultEntries`]), as far as the receipts tell.
 
 use std::collections::HashMap;
 
+use radix_common::math::U256;
 use radix_common::prelude::NodeId;
-use radixd_index_store::{SUPPLY_FROM_GENESIS, Store, Table, versioned_key};
+use radixd_index_store::{SUPPLY_KNOWN, Store, Table, versioned_key};
 use radixd_ingest::{Emission, Supply, supply_changes, validator_emissions};
 use radixd_ledger_types::LedgerTransactionReceipt;
 
@@ -25,6 +25,7 @@ use crate::badges_seed::{BadgeReader, BadgeReads, Badges, Known};
 use crate::chunked::Chunked;
 use crate::node_db::{NodeDb, Receipts};
 use crate::rules::{SeedError, SeedRow};
+use crate::supply_seed::{Burned, seed_supply};
 use crate::uptime_seed::Uptimes;
 use crate::vault_ids_seed::{VaultEntries, id_entries};
 use crate::{SeedFailure, decode_stored};
@@ -34,9 +35,9 @@ use crate::{SeedFailure, decode_stored};
 pub struct TotalsSeed {
     /// Receipts read, newest first from the tip.
     pub receipts_read: u64,
-    /// Resources minted or burned at least once: one row each (none when not from genesis).
+    /// Resources minted at least once: one row each.
     pub resources: u64,
-    /// Every receipt down to genesis was there: the supply rows and mark were written.
+    /// Every receipt down to genesis was there: the supply rows are the sums of all of them.
     pub from_genesis: bool,
     /// Validators' epoch rows.
     pub uptime_rows: u64,
@@ -109,7 +110,7 @@ impl Reads {
 impl<'s> Totals<'s> {
     /// None yet; what a seed cut short may have left stood at another tip, and is removed.
     pub(crate) fn start(node: &NodeDb, store: &'s Store) -> Result<Self, SeedFailure> {
-        store.seed_delete(&[(Table::Checkpoint, SUPPLY_FROM_GENESIS.to_vec())])?;
+        store.seed_delete(&[(Table::Checkpoint, SUPPLY_KNOWN.to_vec())])?;
         store.seed_clear(Table::ResourceSupply, &[])?;
         Ok(Self {
             store,
@@ -140,21 +141,30 @@ impl<'s> Totals<'s> {
         Ok(())
     }
 
-    /// Writes the rows, after `receipts_read` receipts down from `tip`: the supply's only when
-    /// they reach genesis.
-    pub(crate) fn finish(self, tip: u64, receipts_read: u64) -> Result<TotalsSeed, SeedFailure> {
+    /// Writes the rows, after `receipts_read` receipts down from `tip`. When they do not reach
+    /// genesis the supply's are left to [`seed_supply`], which needs what they say was burned.
+    pub(crate) fn finish(
+        self,
+        tip: u64,
+        receipts_read: u64,
+    ) -> Result<(TotalsSeed, Option<Burned>), SeedFailure> {
         let from_genesis = receipts_read == tip;
         let uptime_rows = self.uptimes.finish(from_genesis)?;
         let (role_badges, implicit_badges) = self.badges.finish(from_genesis)?;
         let ids = self.vault_ids.finish()?;
         if !from_genesis {
-            return Ok(TotalsSeed {
+            let fungible = self.supply.into_iter().filter(|(resource, (supply, _))| {
+                resource.is_global_fungible_resource_manager() && supply.burned != U256::ZERO
+            });
+            let burned = fungible.map(|(resource, (supply, _))| (resource, supply.burned));
+            let done = TotalsSeed {
                 receipts_read,
                 uptime_rows,
                 vault_ids: ids.held,
                 left_vault_ids: ids.left,
                 ..TotalsSeed::default()
-            });
+            };
+            return Ok((done, Some(burned.collect())));
         }
         let mut out = Chunked::new(self.store);
         for (resource, (supply, version)) in &self.supply {
@@ -172,9 +182,9 @@ impl<'s> Totals<'s> {
             ))?;
         }
         // The mark last: a seed cut short before it leaves no totals to read.
-        out.push((Table::Checkpoint, SUPPLY_FROM_GENESIS.to_vec(), Vec::new()))?;
+        out.push((Table::Checkpoint, SUPPLY_KNOWN.to_vec(), Vec::new()))?;
         out.flush()?;
-        Ok(TotalsSeed {
+        let done = TotalsSeed {
             receipts_read,
             resources: self.supply.len() as u64,
             from_genesis,
@@ -183,15 +193,16 @@ impl<'s> Totals<'s> {
             implicit_badges,
             vault_ids: ids.held,
             left_vault_ids: ids.left,
-        })
+        };
+        Ok((done, None))
     }
 }
 
 /// The totals alone, for a `store` whose other rows are in: reads every receipt from `tip` down to
-/// version 1, decoding them in `threads` threads, and writes each resource's totals and the
-/// [`SUPPLY_FROM_GENESIS`] mark, which are left out when a receipt is missing (a pruned node), the
-/// validators' epochs, and when each id first entered each vault. The badges and their marks need every receipt too. Rows and marks a seed
-/// cut short left are removed first.
+/// version 1, decoding them in `threads` threads, and writes each resource's totals (from the
+/// store's vaults and ids when a receipt is missing) and the [`SUPPLY_KNOWN`] mark, the
+/// validators' epochs, and when each id first entered each vault. The badges and their marks need
+/// every receipt. Rows and marks a seed cut short left are removed first.
 ///
 /// # Errors
 /// The node's or the store's; [`SeedError::Receipt`] for a receipt that does not decode,
@@ -220,5 +231,9 @@ pub fn seed_totals(
             Ok(false)
         },
     )?;
-    totals.finish(tip, read)
+    let (mut done, burned) = totals.finish(tip, read)?;
+    if let Some(burned) = burned {
+        done.resources = seed_supply(store, tip, &burned)?;
+    }
+    Ok(done)
 }

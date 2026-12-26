@@ -111,7 +111,7 @@ fn a_resources_totals_run_across_transactions_and_stretches() {
     );
     assert!(
         store
-            .lookup(Table::Checkpoint, SUPPLY_FROM_GENESIS)
+            .lookup(Table::Checkpoint, SUPPLY_KNOWN)
             .unwrap()
             .is_some()
     );
@@ -133,16 +133,13 @@ fn an_index_not_filled_from_genesis_writes_no_supply_rows() {
         let batch = stretch_batch(&[(2, burn())], &mut Ancestry::default(), &store).unwrap();
         store.commit(&batch).unwrap();
         assert!(rows(&store, &coin).is_empty());
-        assert_eq!(
-            store.lookup(Table::Checkpoint, SUPPLY_FROM_GENESIS),
-            Ok(None)
-        );
+        assert_eq!(store.lookup(Table::Checkpoint, SUPPLY_KNOWN), Ok(None));
     }
     // With the mark, the same burn needs its mints.
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(dir.path(), false).unwrap();
     let mut mark = Batch::new(1, 1);
-    mark.put(Table::Checkpoint, SUPPLY_FROM_GENESIS.to_vec(), Vec::new());
+    mark.put(Table::Checkpoint, SUPPLY_KNOWN.to_vec(), Vec::new());
     store.commit(&mark).unwrap();
     assert_eq!(
         stretch_batch(&[(2, burn())], &mut Ancestry::default(), &store),
@@ -181,7 +178,7 @@ fn burning_more_than_was_minted_or_a_malformed_row_stops_the_stretch() {
     );
     // A row of another resource just below is not this one's.
     let mut seed = Batch::new(1, 1);
-    seed.put(Table::Checkpoint, SUPPLY_FROM_GENESIS.to_vec(), Vec::new());
+    seed.put(Table::Checkpoint, SUPPLY_KNOWN.to_vec(), Vec::new());
     seed.put(
         Table::ResourceSupply,
         [other.as_bytes(), &5u64.to_be_bytes()[..]].concat(),

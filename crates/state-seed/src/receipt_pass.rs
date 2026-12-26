@@ -14,6 +14,7 @@ use crate::kv_seed::{Entries, EntryWrites, entry_writes};
 use crate::mints::{Mints, data_events, mint_events};
 use crate::node_db::NodeDb;
 use crate::pending::Budget;
+use crate::supply_seed::Burned;
 use crate::totals_seed::{Moved, Reader, Totals};
 use crate::verify_versions::{Balances, Locations, location_events};
 use crate::{SeedFailure, SeedReport, decode_stored};
@@ -124,12 +125,13 @@ impl Told {
 
 /// Reads every receipt from the report's tip down, decoding them in `threads` threads, newest
 /// first for the rows: the first that writes one below its leaf's version is its last real write.
+/// What they say was burned, when they do not reach genesis (see [`Totals::finish`]).
 pub(super) fn read_receipts(
     from: Source<'_, '_>,
     threads: usize,
     mut waiting: Waiting<'_>,
     report: &mut SeedReport,
-) -> Result<(), SeedFailure> {
+) -> Result<Option<Burned>, SeedFailure> {
     let Source { node, store, .. } = from;
     let mut wanted = Wanted::new();
     waiting.balances.want(&mut wanted)?;
@@ -165,8 +167,9 @@ pub(super) fn read_receipts(
     waiting.locations.finish(report)?;
     waiting.mints.finish(report)?;
     waiting.entries.finish(store, report)?;
-    report.totals = totals.finish(report.tip, read)?;
-    Ok(())
+    let burned;
+    (report.totals, burned) = totals.finish(report.tip, read)?;
+    Ok(burned)
 }
 
 #[cfg(test)]

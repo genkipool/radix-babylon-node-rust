@@ -41,7 +41,7 @@ fn totals_are_read_at_a_version_only_from_an_index_that_holds_them_from_genesis(
     // Rows without the mark (an index made before them) are not read.
     assert_eq!(supply_at(&store.view(), &a, 9).unwrap(), None);
     let mut mark = Batch::new(10, 10);
-    mark.put(Table::Checkpoint, SUPPLY_FROM_GENESIS.to_vec(), Vec::new());
+    mark.put(Table::Checkpoint, SUPPLY_KNOWN.to_vec(), Vec::new());
     store.commit(&mark).unwrap();
     assert_eq!(
         supply_at(&store.view(), &a, 4).unwrap(),

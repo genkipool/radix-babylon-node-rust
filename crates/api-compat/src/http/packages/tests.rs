@@ -53,7 +53,7 @@ fn genesis_index_with(dir: &std::path::Path, supply: bool) -> Store {
     if !supply {
         batch.delete(
             radixd_index_store::Table::Checkpoint,
-            radixd_index_store::SUPPLY_FROM_GENESIS.to_vec(),
+            radixd_index_store::SUPPLY_KNOWN.to_vec(),
         );
     }
     store.commit(&batch).unwrap();
@@ -250,7 +250,7 @@ fn genesis_entity_details_answer_as_the_mainnet_gateway() {
     genesis_details_differences(true, 0);
 }
 
-/// Without totals from genesis the supply comes from the resource's own state, as before
+/// Without every resource's totals the supply comes from the resource's own state, as before
 /// `resource_supply`: `total_minted`/`total_burned` of fungibles are then missing, and the
 /// others still answer the same.
 #[test]

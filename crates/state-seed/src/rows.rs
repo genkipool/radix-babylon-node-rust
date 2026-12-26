@@ -25,6 +25,7 @@ use crate::kv_seed::Entries;
 use crate::mints::Mints;
 use crate::pending::Budget;
 use crate::receipt_pass::{Source, Waiting, read_receipts};
+use crate::supply_seed::seed_supply;
 
 /// A global entity's row, when `key` is its `TypeInfo`: dated by that leaf (its creation).
 fn global_row(
@@ -104,7 +105,7 @@ pub(super) fn check_and_derive(
         mints,
         entries,
     };
-    verify_step(report, "receipts", |r| {
+    let burned = verify_step(report, "receipts", |r| {
         read_receipts(from, threads, waiting, r)
     })?;
     verify_step(report, "lockers", |r| lockers_seed::write_lockers(store, r))?;
@@ -115,6 +116,13 @@ pub(super) fn check_and_derive(
         codes_seed::write_code_touches(node, store, r)
     })?;
     verify_step(report, "mint order", |_| write_mint_order(store))?;
+    if let Some(burned) = burned {
+        // After the mint order, which counts the ids minted.
+        verify_step(report, "supply", |r| {
+            r.totals.resources = seed_supply(store, r.tip, &burned)?;
+            Ok(())
+        })?;
+    }
     verify_step(report, "history base", |_| write_history_base(store))?;
     verify_step(report, "subintents", |r| {
         subintents_seed::write_subintents(node, store, r)

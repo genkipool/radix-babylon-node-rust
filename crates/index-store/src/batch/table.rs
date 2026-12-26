@@ -25,7 +25,7 @@ pub enum Table {
     VaultResource,
     /// `epoch_start` → state version (8 bytes, big-endian) ‖ state, transaction and receipt roots
     /// (32 each): where stream verification restarts after a restart.
-    /// [`SUPPLY_FROM_GENESIS`], [`BADGES_FROM_GENESIS`], [`HOLDERS_KNOWN`] and
+    /// [`SUPPLY_KNOWN`], [`BADGES_FROM_GENESIS`], [`HOLDERS_KNOWN`] and
     /// [`IMPLICIT_FROM_GENESIS`] → empty; [`UPTIME_FROM`] → the first epoch of `validator_epoch`.
     /// [`SEEDED_AT`], [`MARKERS_FROM`] and [`ROUNDS_FROM`] → state version (8, big-endian).
     Checkpoint,
@@ -173,8 +173,9 @@ pub enum Table {
     /// the code's). The Gateway's `package_code_history.code`.
     PackageCode,
     /// resource (30) ‖ state version (8, big-endian) → the resource's attos minted and burned
-    /// from genesis through that transaction (32 ‖ 32, little-endian; see
-    /// `radixd_ingest::Supply`): the Gateway's `resource_entity_supply_history`.
+    /// through that transaction (32 ‖ 32, little-endian; see `radixd_ingest::Supply`): the
+    /// Gateway's `resource_entity_supply_history`. From genesis, but a fungible resource's in an
+    /// index seeded from a node that had pruned receipts, whose burns count from the oldest kept.
     ResourceSupply,
     /// subintent hash (32) → the state version whose transaction finalized it (8, big-endian) ‖
     /// that transaction's intent hash (32): the Gateway's `ledger_finalized_subintents`. Only a

@@ -2,18 +2,24 @@
 //! `total_supply`, `total_minted` and `total_burned` at the seed's tip, resources with burns
 //! first. Amounts are compared as whole attos, never through `Decimal`.
 //!
-//! Usage: `supply_check <index dir> <gateway url> <network> [max resources]`
+//! With an index alone, compares its totals, which must be from genesis, with those a node
+//! without all its receipts would get from its state (`supply_from_state`).
+//!
+//! Usage: `supply_check <index dir> [<gateway url> <network> [max resources]]`
 #![allow(clippy::print_stdout, reason = "a lab tool reports on stdout")]
 
+use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 use std::str::FromStr as _;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use radix_common::address::AddressBech32Encoder;
 use radix_common::math::{CheckedAdd, CheckedMul, U256};
 use radix_common::network::NetworkDefinition;
-use radixd_index_store::{Rows, SUPPLY_FROM_GENESIS, Store, Table};
+use radix_common::prelude::NodeId;
+use radixd_index_store::{Rows, SUPPLY_KNOWN, Store, Table};
 use radixd_ingest::Supply;
+use radixd_state_seed::{Burned, supply_from_state};
 use serde_json::json;
 
 #[path = "common/post.rs"]
@@ -68,8 +74,44 @@ fn seeded(store: &Store, enc: &AddressBech32Encoder) -> Result<Vec<Row>, String>
     Ok(rows)
 }
 
+/// The totals of an index from genesis against what its vaults and ids tell, given the burns of
+/// fungible resources.
+fn check_state(index: &str) -> Result<(), String> {
+    let store = Store::open(Path::new(index), false).map_err(|e| format!("{e:?}"))?;
+    let mut summed: HashMap<NodeId, Supply> = HashMap::new();
+    let rows = store.rows_from(Table::ResourceSupply, &[], usize::MAX);
+    for (key, value) in rows.map_err(|e| format!("{e:?}"))? {
+        let resource = key.first_chunk::<30>().ok_or("short supply row")?;
+        let supply = Supply::from_bytes(&value).ok_or("malformed supply row")?;
+        // The last row of each is the one that stays.
+        summed.insert(NodeId(*resource), supply);
+    }
+    let fungible = summed
+        .iter()
+        .filter(|(resource, _)| resource.is_global_fungible_resource_manager());
+    let burned: Burned = fungible.map(|(r, supply)| (*r, supply.burned)).collect();
+    let started = Instant::now();
+    let told = supply_from_state(&store, &burned).map_err(|e| format!("{e:?}"))?;
+    println!("{} resources in {:.2?}", told.len(), started.elapsed());
+    let resources: BTreeSet<&NodeId> = summed.keys().chain(told.keys()).collect();
+    let mut differ = 0usize;
+    for resource in &resources {
+        let of = |totals: &HashMap<NodeId, Supply>| totals.get(*resource).copied();
+        let (ours, theirs) = (of(&told), of(&summed));
+        if ours.unwrap_or_default() != theirs.unwrap_or_default() {
+            differ += 1;
+            println!("DIFFER {resource:?}: state {ours:?}, events {theirs:?}");
+        }
+    }
+    println!("checked {}: {differ} differ", resources.len());
+    Ok(())
+}
+
 fn main() -> Result<(), String> {
     let args: Vec<String> = std::env::args().collect();
+    if let [_, index] = args.as_slice() {
+        return check_state(index);
+    }
     let (index, gateway, network, max) = match args.as_slice() {
         [_, i, g, n] => (i, g.trim_end_matches('/'), n.as_str(), usize::MAX),
         [_, i, g, n, m] => (
@@ -80,7 +122,7 @@ fn main() -> Result<(), String> {
         ),
         _ => {
             return Err(
-                "usage: supply_check <index dir> <gateway url> <network> [max resources]".into(),
+                "usage: supply_check <index dir> [<gateway url> <network> [max resources]]".into(),
             );
         }
     };
@@ -93,7 +135,7 @@ fn main() -> Result<(), String> {
         .map_err(|e| format!("{e:?}"))?
         .ok_or("index not seeded")?;
     let marked = store
-        .lookup(Table::Checkpoint, SUPPLY_FROM_GENESIS)
+        .lookup(Table::Checkpoint, SUPPLY_KNOWN)
         .map_err(|e| format!("{e:?}"))?
         .is_some();
     let mut rows = seeded(&store, &enc)?;

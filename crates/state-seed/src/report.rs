@@ -215,7 +215,7 @@ pub struct SeedReport {
     pub subintents: u64,
     /// Those left out because their transaction's identifiers are pruned.
     pub subintents_unverifiable: u64,
-    /// Resources' supply totals summed from every receipt (see `totals_seed`).
+    /// Resources' supply totals (see `totals_seed` and `supply_seed`).
     pub totals: TotalsSeed,
     /// What `/stream/transactions` filters by, of the newest transactions (see `markers_seed`).
     pub markers: MarkerSeed,

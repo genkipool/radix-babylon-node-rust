@@ -1,10 +1,10 @@
 //! The keys of the `checkpoint` table: what the index knows of itself.
 
-/// The `checkpoint` key, empty value, set when `resource_supply` holds every resource's totals
-/// from genesis: the index was filled from the first transaction, or a seed read every receipt
-/// back to genesis. Without it supply rows are not written (a total from part of the ledger would
-/// be wrong) and entity details read the supply from the resource's own state.
-pub const SUPPLY_FROM_GENESIS: &[u8] = b"supply_from_genesis";
+/// The `checkpoint` key, empty value, set when `resource_supply` holds every resource's totals:
+/// the index was filled from the first transaction, or seeded. Without it supply rows are not
+/// written (a total from part of the ledger would be wrong) and entity details read the supply
+/// from the resource's own state.
+pub const SUPPLY_KNOWN: &[u8] = b"supply_known";
 
 /// The `checkpoint` key that holds the version (8 bytes, big-endian) a seed took the state at.
 /// The round row before it may start earlier, but what those earlier versions held is not known.

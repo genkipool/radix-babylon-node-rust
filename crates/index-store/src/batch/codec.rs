@@ -12,7 +12,7 @@ pub use markers::{Marker, VaultEvent, decode_marker_version, marker_key, marker_
 mod checkpoints;
 pub use checkpoints::{
     BADGES_FROM_GENESIS, HOLDERS_KNOWN, IMPLICIT_FROM_GENESIS, MARKERS_FROM, ROUNDS_FROM,
-    SEEDED_AT, SUPPLY_FROM_GENESIS, UPTIME_FROM,
+    SEEDED_AT, SUPPLY_KNOWN, UPTIME_FROM,
 };
 
 mod uptime;

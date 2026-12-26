@@ -29,13 +29,13 @@ pub use rounds::{first_round, ledger_round, markers_from, round_at, rounds_known
 
 use radix_common::prelude::*;
 use radixd_index_store::{
-    BADGES_FROM_GENESIS, Batch, CREATION_ORDER_UNKNOWN, HOLDERS_KNOWN, Rows, SUPPLY_FROM_GENESIS,
-    Store, Table, UPTIME_FROM, UptimeRow, blueprint_type_key, blueprint_type_value,
-    decode_nf_entry, decode_u64_value, entity_vault_key, entity_vault_value, first_seen_order_key,
-    first_seen_value, history_by_version_key, map_entry_key, marker_key, nf_data_value,
-    nf_entry_value, nf_location_value, nf_order_key, nf_order_value, node_entry_key, parent_value,
-    schema_row_key, tx_fee_value, u64_value, uptime_key, uptime_row_of, vault_balance_value,
-    version_key, versioned_key,
+    BADGES_FROM_GENESIS, Batch, CREATION_ORDER_UNKNOWN, HOLDERS_KNOWN, Rows, SUPPLY_KNOWN, Store,
+    Table, UPTIME_FROM, UptimeRow, blueprint_type_key, blueprint_type_value, decode_nf_entry,
+    decode_u64_value, entity_vault_key, entity_vault_value, first_seen_order_key, first_seen_value,
+    history_by_version_key, map_entry_key, marker_key, nf_data_value, nf_entry_value,
+    nf_location_value, nf_order_key, nf_order_value, node_entry_key, parent_value, schema_row_key,
+    tx_fee_value, u64_value, uptime_key, uptime_row_of, vault_balance_value, version_key,
+    versioned_key,
 };
 use radixd_ingest::{
     Ancestry, AncestryError, ChangeError, FeeError, blueprint_type_writes, burned_ids,
@@ -222,7 +222,7 @@ pub fn stretch_batch(
         metadata: maps::MapState::default(),
         lockers: lockers::Lockers::default(),
         supplies: HashMap::new(),
-        supply_known: supply::known(store, &mut batch, *first, SUPPLY_FROM_GENESIS)?,
+        supply_known: supply::known(store, &mut batch, *first, SUPPLY_KNOWN)?,
         uptimes: HashMap::new(),
         uptime_known: uptime::from_genesis(&mut batch, *first),
         badges: role_badges::Badges::default(),

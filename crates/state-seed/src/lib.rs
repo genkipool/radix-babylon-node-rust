@@ -27,6 +27,7 @@ mod report;
 mod rows;
 mod schemas_seed;
 mod subintents_seed;
+mod supply_seed;
 mod tip;
 mod totals_seed;
 mod uptime_seed;
@@ -38,6 +39,7 @@ pub use kv_seed::Dated;
 pub use markers_seed::{MarkerSeed, seed_markers};
 pub use pending::DEFAULT_PENDING_BUDGET;
 pub use report::{SeedFailure, SeedReport, VerifyStep};
+pub use supply_seed::{Burned, supply_from_state};
 pub use totals_seed::{TotalsSeed, seed_totals};
 
 use std::time::Instant;

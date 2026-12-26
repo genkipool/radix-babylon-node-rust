@@ -12,9 +12,6 @@
 //! - a resource: its divisibility or id type and data's mutable fields, its supply, and what it
 //!   is to the network (XRD, a system badge, the units of a pool or a validator…).
 //! - any of them: its two-way dApp links.
-//!
-//! Left out (the index does not hold it yet): a fungible resource's total minted and burned (the
-//! Gateway counts mint and burn events since genesis; a seeded index has no receipts that old).
 
 use radix_common::address::AddressBech32Encoder;
 use radix_common::math::{CheckedSub, Decimal};

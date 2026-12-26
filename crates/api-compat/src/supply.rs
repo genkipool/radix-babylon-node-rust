@@ -1,16 +1,16 @@
 //! A resource's supply totals as the Gateway's entity details give them (`total_supply`,
-//! `total_minted`, `total_burned`), read from the `resource_supply` rows the indexer keeps from
-//! genesis (see `radixd_ingest::supply_changes`).
+//! `total_minted`, `total_burned`), read from the `resource_supply` rows the indexer keeps (see
+//! `radixd_ingest::supply_changes`).
 
 use radix_common::prelude::NodeId;
-use radixd_index_store::{Rows, SUPPLY_FROM_GENESIS, Table, View};
+use radixd_index_store::{Rows, SUPPLY_KNOWN, Table, View};
 use radixd_ingest::{Supply, token_string};
 use serde_json::{Value, json};
 
 use crate::nf_data::DataError;
 
 /// The resource's totals at `at`: its last row at or before it, nothing minted or burned when
-/// it has none. `None` when the index does not hold totals from genesis.
+/// it has none. `None` when the index does not hold every resource's totals.
 ///
 /// # Errors
 /// The store's, or a malformed row.
@@ -19,10 +19,7 @@ pub(crate) fn supply_at(
     resource: &NodeId,
     at: u64,
 ) -> Result<Option<Supply>, DataError> {
-    if store
-        .lookup(Table::Checkpoint, SUPPLY_FROM_GENESIS)?
-        .is_none()
-    {
+    if store.lookup(Table::Checkpoint, SUPPLY_KNOWN)?.is_none() {
         return Ok(None);
     }
     match store.last_versioned(Table::ResourceSupply, resource.as_bytes(), at)? {

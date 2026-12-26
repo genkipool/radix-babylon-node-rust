@@ -65,8 +65,9 @@ Límites: [F1 §5](docs/phases/F1.es.md#5-limitaciones).
   base de datos del nodo en un proceso hijo. Cifras: [F2 §4](docs/phases/F2.es.md#4-mediciones-antes-y-después).
 - Totales de suministro de los recursos sumados de todos los eventos de acuñación y quema desde la
   génesis, iguales a los del Gateway en todos los recursos de mainnet acuñados o quemados alguna
-  vez. Un nodo que ya no guarda todos los recibos responde `total_supply` desde el estado del
-  recurso y omite `total_minted` y `total_burned` de los fungibles.
+  vez. Un nodo que ya no guarda todos los recibos da un `total_supply` exacto desde su estado, y
+  `total_minted` y `total_burned` de los fungibles sin lo que se quemó antes de su recibo más
+  antiguo.
 
 ### F3 (en curso)
 - API compatible con el Gateway en loopback, y para otras máquinas si el operador la abre

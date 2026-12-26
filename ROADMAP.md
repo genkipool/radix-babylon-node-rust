@@ -63,8 +63,8 @@ Limits: [F1 §5](docs/phases/F1.md#5-limitations).
   child process. Figures: [F2 §4](docs/phases/F2.md#4-measurements-before-and-after).
 - Resource supply totals summed from every mint and burn event since genesis, equal to the
   Gateway's for every mainnet resource ever minted or burned. A node that no longer keeps every
-  receipt answers `total_supply` from the resource's state and leaves out the fungibles'
-  `total_minted` and `total_burned`.
+  receipt gives an exact `total_supply` from its state, and the fungibles' `total_minted` and
+  `total_burned` without what was burned before its oldest receipt.
 
 ### F3 (in progress)
 - Gateway-compatible API on loopback, and for other machines if the operator opens it

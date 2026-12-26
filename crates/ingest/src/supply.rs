@@ -22,7 +22,7 @@ const MINT_NON_FUNGIBLE: &str = "MintNonFungibleResourceEvent";
 const BURN_NON_FUNGIBLE: &str = "BurnNonFungibleResourceEvent";
 
 /// Attos in one whole token: a non-fungible id counts as one.
-const ATTOS_PER_TOKEN: u64 = 1_000_000_000_000_000_000;
+pub const ATTOS_PER_TOKEN: U256 = U256::from_digits([1_000_000_000_000_000_000, 0, 0, 0]);
 
 #[derive(Debug, Clone, PartialEq, Eq, ScryptoSbor)]
 struct AmountEvent {
@@ -47,7 +47,7 @@ pub enum SupplyError {
     BurnedMoreThanMinted(NodeId),
 }
 
-/// A resource's mints and burns: in one transaction, or summed from genesis.
+/// A resource's mints and burns: in one transaction, or running totals.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Supply {
     /// Attos minted.
@@ -108,7 +108,7 @@ impl Supply {
 /// the integer part, then a point and the fraction without trailing zeros when there is one.
 #[must_use]
 pub fn token_string(attos: U256) -> String {
-    let per = U256::from(ATTOS_PER_TOKEN);
+    let per = ATTOS_PER_TOKEN;
     let whole = attos / per;
     let fraction = attos % per;
     if fraction == U256::ZERO {
@@ -170,7 +170,7 @@ fn amount(event: &ApplicationEvent, resource: NodeId, fungible: bool) -> Result<
         .map_err(|_| SupplyError::Undecodable(resource))?
         .ids;
     U256::from(ids.len() as u64)
-        .checked_mul(U256::from(ATTOS_PER_TOKEN))
+        .checked_mul(ATTOS_PER_TOKEN)
         .ok_or(SupplyError::Overflow)
 }
 
