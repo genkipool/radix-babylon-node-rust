@@ -21,7 +21,7 @@ use crate::rules::{
 use crate::verify_versions::{verify_balance_versions, verify_location_versions};
 use crate::{
     SeedFailure, SeedLimits, SeedReport, UNKNOWN_ID_PLACE, VaultIds, blueprints_seed, codes_seed,
-    decoded_receipt, kv_seed, lockers_seed, scan_threads, seed_markers, seed_totals,
+    decoded_receipt, kv_seed, lockers_seed, scan_threads, seed_holders, seed_markers, seed_totals,
     subintents_seed,
 };
 
@@ -130,6 +130,11 @@ pub(super) fn check_and_derive(
     })?;
     verify_step(report, "transaction markers", |r| {
         r.markers = seed_markers(node, store, (r.tip, markers), scan_threads(threads))?;
+        Ok(())
+    })?;
+    // After the balances' dates are checked: a holder's is the last of its vaults'.
+    verify_step(report, "holders", |r| {
+        r.holdings = seed_holders(store)?;
         Ok(())
     })?;
     report.verify_time = started.elapsed();

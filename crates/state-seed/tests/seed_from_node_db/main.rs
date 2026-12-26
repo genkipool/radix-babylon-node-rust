@@ -312,7 +312,8 @@ fn assert_verify_steps(report: &radixd_state_seed::SeedReport) {
             "history base",
             "subintents",
             "receipt totals",
-            "transaction markers"
+            "transaction markers",
+            "holders"
         ]
     );
     if cfg!(target_os = "linux") {

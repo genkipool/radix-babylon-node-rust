@@ -14,6 +14,7 @@ mod blueprints_seed;
 mod chunked;
 mod codes_seed;
 mod history;
+mod holders_seed;
 mod kv_seed;
 mod lockers_seed;
 mod markers_seed;
@@ -28,6 +29,7 @@ mod totals_seed;
 mod uptime_seed;
 mod verify_versions;
 
+pub use holders_seed::seed_holders;
 pub use kv_seed::Dated;
 pub use markers_seed::{MarkerSeed, seed_markers};
 pub use pending::DEFAULT_PENDING_BUDGET;

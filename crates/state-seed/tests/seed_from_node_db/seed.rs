@@ -1,5 +1,5 @@
 use super::*;
-use radixd_index_store::Rows;
+use radixd_index_store::{HOLDERS_KNOWN, Rows, decode_holding, holding_key, u64_value};
 
 #[test]
 fn a_seed_reads_a_fixed_view_and_the_pipeline_resumes_at_the_epoch_start() {
@@ -97,6 +97,8 @@ fn a_seed_reads_a_fixed_view_and_the_pipeline_resumes_at_the_epoch_start() {
     );
     assert_held_ids_located(&store, &w, &report);
 
+    assert_holders_seeded(&store, &w, &report);
+
     let pipeline = Pipeline::resume(store.clone(), 16).unwrap();
     assert_eq!(pipeline.wanted_from(), 4);
 
@@ -107,6 +109,30 @@ fn a_seed_reads_a_fixed_view_and_the_pipeline_resumes_at_the_epoch_start() {
             cursor: 5
         }))
     ));
+}
+
+/// The account holds what its three vaults do, since their last real change (not their leaves'),
+/// one of them in a key-value store; and the index says it knows every holder.
+fn assert_holders_seeded(store: &Store, w: &World, report: &radixd_state_seed::SeedReport) {
+    let badge = node(EntityType::GlobalNonFungibleResourceManager, 2);
+    assert_eq!(report.holdings, 2);
+    assert_eq!(
+        store.scan_prefix(Table::Holding, &[]).unwrap().len(),
+        2,
+        "nobody else"
+    );
+    let coins = w.amount.checked_add(Decimal::ONE).unwrap();
+    for (resource, amount) in [(w.xrd, coins), (badge, Decimal::from(2))] {
+        let key = holding_key(w.account.as_bytes(), resource.as_bytes());
+        let row = store.lookup(Table::Holding, &key).unwrap().unwrap();
+        let held = decode_holding(&row).unwrap();
+        assert_eq!(held.attos, amount.attos().to_le_bytes());
+        assert_eq!(held.updated, 2);
+        let count = store.lookup(Table::HolderOrder, resource.as_bytes());
+        assert_eq!(count, Ok(Some(u64_value(1))));
+    }
+    let marked = store.lookup(Table::Checkpoint, HOLDERS_KNOWN);
+    assert_eq!(marked, Ok(Some(Vec::new())));
 }
 
 #[test]

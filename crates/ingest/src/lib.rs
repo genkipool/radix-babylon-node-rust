@@ -30,7 +30,8 @@ pub use account_rules::{
     is_account,
 };
 pub use ancestry::{
-    Ancestry, AncestryError, AncestryLookup, Climb, Learned, Parent, climb, vault_resource,
+    Ancestry, AncestryError, AncestryLookup, Climb, Learned, Parent, climb, owner_above,
+    vault_resource,
 };
 pub use balances::{
     BalanceError, VaultChange, fungible_vault_amount, fungible_vault_changes,

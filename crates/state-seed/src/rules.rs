@@ -71,6 +71,9 @@ pub enum SeedError {
     /// At this version, a receipt whose markers cannot be told: a node it names has no owner, or
     /// a vault no resource, in the seeded rows.
     Markers(u64, radixd_ingest::ChangeError),
+    /// A vault whose seeded rows do not tell what it holds and for whom, or a global entity whose
+    /// row does not read.
+    Holder(NodeId),
 }
 
 /// The node, partition and sort key of a `substates` key.

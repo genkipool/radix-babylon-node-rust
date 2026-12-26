@@ -231,6 +231,8 @@ pub struct SeedReport {
     pub totals: TotalsSeed,
     /// What `/stream/transactions` filters by, of the newest transactions (see `markers_seed`).
     pub markers: MarkerSeed,
+    /// Holders' amounts of each resource (see `holders_seed`).
+    pub holdings: u64,
     /// Global entities, each dated by its `TypeInfo`'s leaf (its creation).
     pub global_entities: u64,
     /// Substates entity details read (`substate`), each dated by its leaf.

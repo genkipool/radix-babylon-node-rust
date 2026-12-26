@@ -29,6 +29,16 @@ pub struct Parent {
     pub partition: PartitionNumber,
 }
 
+impl Parent {
+    /// Whether a vault owned from here holds royalties: a component's royalty fields, or a
+    /// package (whose only vault is its royalty accumulator).
+    #[must_use]
+    pub fn keeps_royalties(&self) -> bool {
+        self.partition == ROYALTY_PARTITION
+            || self.node.entity_type() == Some(EntityType::GlobalPackage)
+    }
+}
+
 /// Where following a node's owners upwards ends (see [`climb`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Climb {
@@ -60,6 +70,28 @@ pub fn climb<E>(
         current = parent.node;
     }
     Ok(Climb::TooDeep)
+}
+
+/// The owner of a node whose direct one is `parent`, passing over the key-value stores between
+/// them: the Gateway's `owner_ancestor_id`. `None` when a store on the way has no known owner.
+///
+/// # Errors
+/// `parent_of`'s.
+pub fn owner_above<E>(
+    parent: Parent,
+    mut parent_of: impl FnMut(&NodeId) -> Result<Option<Parent>, E>,
+) -> Result<Option<NodeId>, E> {
+    let mut owner = parent.node;
+    for _ in 0..MAX_DEPTH {
+        if owner.entity_type() != Some(EntityType::InternalKeyValueStore) {
+            return Ok(Some(owner));
+        }
+        let Some(above) = parent_of(&owner)? else {
+            return Ok(None);
+        };
+        owner = above.node;
+    }
+    Ok(None)
 }
 
 /// Why a receipt cannot be followed.
@@ -317,18 +349,12 @@ impl Ancestry {
         }
     }
 
-    /// The node that owns `node`, passing over the key-value stores between them: the Gateway's
-    /// `owner_ancestor_id`.
+    /// The node that owns `node` (see [`owner_above`]).
     #[must_use]
     pub fn owner(&self, node: &NodeId) -> Option<NodeId> {
-        let mut owner = self.parent(node)?.node;
-        for _ in 0..MAX_DEPTH {
-            if owner.entity_type() != Some(EntityType::InternalKeyValueStore) {
-                return Some(owner);
-            }
-            owner = self.parent(&owner)?.node;
+        match owner_above(self.parent(node)?, |n| Ok::<_, Infallible>(self.parent(n))) {
+            Ok(owner) => owner,
         }
-        None
     }
 
     /// The resource a vault holds, if known.
@@ -338,14 +364,10 @@ impl Ancestry {
             .held_or_read(vault, || self.backing.as_ref()?.stored_resource(vault))
     }
 
-    /// Whether a vault holds royalties: owned from a component's royalty fields, or by a package
-    /// (whose only vault is its royalty accumulator).
+    /// Whether a vault holds royalties (see [`Parent::keeps_royalties`]).
     #[must_use]
     pub fn is_royalty_vault(&self, vault: &NodeId) -> bool {
-        self.parent(vault).is_some_and(|p| {
-            p.partition == ROYALTY_PARTITION
-                || p.node.entity_type() == Some(EntityType::GlobalPackage)
-        })
+        self.parent(vault).is_some_and(|p| p.keeps_royalties())
     }
 }
 
