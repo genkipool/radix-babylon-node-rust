@@ -10,10 +10,15 @@ mod markers;
 pub use markers::{Marker, VaultEvent, decode_marker_version, marker_key, marker_prefix};
 
 mod checkpoints;
-pub use checkpoints::{MARKERS_FROM, ROUNDS_FROM, SEEDED_AT, SUPPLY_FROM_GENESIS, UPTIME_FROM};
+pub use checkpoints::{
+    BADGES_FROM_GENESIS, MARKERS_FROM, ROUNDS_FROM, SEEDED_AT, SUPPLY_FROM_GENESIS, UPTIME_FROM,
+};
 
 mod uptime;
 pub use uptime::{EPOCHS_PER_ROW, Uptime, UptimeRow, decode_uptime_key, uptime_key, uptime_row_of};
+
+mod role_badges;
+pub use role_badges::decode_role_badge_order_key;
 
 mod subintents;
 pub use subintents::{decode_subintent, subintent_value};

@@ -18,6 +18,8 @@ pub(crate) const MAX_DETAILS_ADDRESSES: usize = 20;
 
 /// The Gateway's `ValidatorsUptimeMaxPageSize`.
 pub(crate) const MAX_UPTIME_VALIDATORS: usize = 200;
+/// `EntitiesByRoleRequirementLookupMaxRequestedRequirementsCount`.
+pub(crate) const MAX_ROLE_REQUIREMENTS: usize = 50;
 /// `TransactionAccountDepositPreValidationMaxResourceItems`.
 pub(crate) const MAX_DEPOSIT_RESOURCES: usize = 20;
 /// `ExplicitMetadataMaxItems`.
@@ -354,6 +356,17 @@ impl Failures {
             let at = format!("{path}.{property}");
             self.address(value, (json, &at, words), cx);
         }
+    }
+
+    /// One `requirements` item: `NotEmpty`, then `EntitiesByRoleRequirementRequestRequirementValidator`
+    /// (its resource address `NotEmpty` and a `RadixAddressValidator`).
+    pub(crate) fn requirement(&mut self, path: &str, value: &Value, cx: &Context<'_>) {
+        if value.is_null() {
+            self.add(path, "'Requirements' must not be empty.");
+            return;
+        }
+        let at = format!("{path}.ResourceAddress");
+        self.address(value, ("resource_address", &at, "Resource Address"), cx);
     }
 
     /// One item of a list of addresses (`words` its display name): `NotNull`, then

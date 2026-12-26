@@ -27,19 +27,25 @@ impl StretchState<'_> {
     }
 }
 
-/// Whether a stretch from `first` writes supply rows: the index already holds totals from
+/// Whether a stretch from `first` writes the rows that need the whole ledger and that `mark`
+/// (`SUPPLY_FROM_GENESIS`, `BADGES_FROM_GENESIS`) tells of: the index already holds them from
 /// genesis, or the stretch starts at the first transaction (then `batch` sets the mark; a store
 /// commits it only on an index with nothing past version 0).
-pub(super) fn known(store: &Store, batch: &mut Batch, first: u64) -> Result<bool, IndexError> {
+pub(super) fn known(
+    store: &Store,
+    batch: &mut Batch,
+    first: u64,
+    mark: &[u8],
+) -> Result<bool, IndexError> {
     let marked = store
-        .lookup(Table::Checkpoint, SUPPLY_FROM_GENESIS)
+        .lookup(Table::Checkpoint, mark)
         .map_err(bad(first))?
         .is_some();
     if marked {
         return Ok(true);
     }
     if first == 1 {
-        batch.put(Table::Checkpoint, SUPPLY_FROM_GENESIS.to_vec(), Vec::new());
+        batch.put(Table::Checkpoint, mark.to_vec(), Vec::new());
     }
     Ok(first == 1)
 }

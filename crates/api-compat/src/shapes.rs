@@ -6,7 +6,7 @@
 use crate::newtonsoft::{self, Class, Field, ModelErrors, Names, Ty};
 use crate::validation::{
     Context, Failures, MAX_DEPOSIT_RESOURCES, MAX_DETAILS_ADDRESSES, MAX_PAGE_SIZE,
-    MAX_UPTIME_VALIDATORS,
+    MAX_ROLE_REQUIREMENTS, MAX_UPTIME_VALIDATORS,
 };
 use serde_json::Value;
 
@@ -156,10 +156,14 @@ macro_rules! request {
     };
 }
 
+mod extensions;
 mod non_fungibles;
 mod stream;
 mod transactions;
 mod validators;
+pub(crate) use extensions::{
+    EntitiesByRoleRequirementLookupRequest, EntitiesByRoleRequirementPageRequest,
+};
 pub(crate) use non_fungibles::{
     StateEntityNonFungibleIdsPageRequest, StateEntityNonFungibleResourceVaultsPageRequest,
     StateEntityNonFungiblesPageRequest, StateNonFungibleDataRequest, StateNonFungibleIdsRequest,

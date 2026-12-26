@@ -1,0 +1,46 @@
+//! The request types of the `/extensions` routes.
+
+use super::*;
+
+const ROLE_REQUIREMENT: Class = Class {
+    name: "EntitiesByRoleRequirementRequestRequirement",
+    creator: false,
+    fields: &[
+        required("resource_address", STR),
+        field("non_fungible_id", STR),
+    ],
+};
+
+request!(
+    /// `/extensions/entities-by-role-requirement/page`
+    /// (`EntitiesByRoleRequirementPageRequestValidator`, which checks neither the cursor nor the
+    /// page's size).
+    EntitiesByRoleRequirementPageRequest,
+    &[
+        CURSOR,
+        LIMIT,
+        required("resource_address", STR),
+        field("non_fungible_id", STR),
+    ],
+    |r, cx, f| {
+        f.address(r, RESOURCE, cx);
+    }
+);
+
+request!(
+    /// `/extensions/entities-by-role-requirement/lookup`
+    /// (`EntitiesByRoleRequirementLookupRequestValidator`).
+    EntitiesByRoleRequirementLookupRequest,
+    &[required(
+        "requirements",
+        Ty::List(&Ty::Obj(&ROLE_REQUIREMENT))
+    )],
+    |r, cx, f| {
+        f.list(
+            r,
+            ("requirements", "Requirements", "Requirements"),
+            MAX_ROLE_REQUIREMENTS,
+            |f, path, item| f.requirement(path, item, cx),
+        );
+    }
+);

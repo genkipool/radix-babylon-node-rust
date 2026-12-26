@@ -27,6 +27,7 @@ mod account_rules;
 mod at_state;
 mod deposit_check;
 mod details;
+mod extensions;
 mod kv;
 mod lockers;
 mod metadata;
@@ -300,6 +301,14 @@ pub fn router(state: Arc<ApiState>) -> Router {
         .route(
             "/statistics/validators/uptime",
             post(uptime::validators_uptime),
+        )
+        .route(
+            "/extensions/entities-by-role-requirement/page",
+            post(extensions::role_requirement_page),
+        )
+        .route(
+            "/extensions/entities-by-role-requirement/lookup",
+            post(extensions::role_requirement_lookup),
         )
         .route(
             "/transaction/status",

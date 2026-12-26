@@ -72,6 +72,8 @@ pub(crate) const fn how_kept(table: Table) -> Kept {
         | Table::PackageCode
         | Table::Subintent
         | Table::ValidatorEpoch
+        | Table::RoleBadge
+        | Table::RoleBadgeOrder
         | Table::SeedPending => Kept::OnePerThing,
     }
 }

@@ -32,6 +32,7 @@ pub(crate) mod node_said;
 pub(crate) mod non_fungibles;
 pub(crate) mod package_touches;
 pub(crate) mod paging;
+pub(crate) mod role_badges;
 pub mod sbor_json;
 pub mod serve;
 pub(crate) mod shapes;

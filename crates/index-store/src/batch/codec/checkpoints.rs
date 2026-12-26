@@ -25,3 +25,8 @@ pub const MARKERS_FROM: &[u8] = b"markers_from";
 /// there, so only a difference between two epochs from it on is a true count. None until the
 /// index sees an epoch change.
 pub const UPTIME_FROM: &[u8] = b"uptime_from";
+
+/// The `checkpoint` key, empty value, set when `role_badge` holds every entity whose access rules
+/// ever asked for each badge: the index was filled from the first transaction. Without it those
+/// rows are not written (a list of some of the entities, with a count of them, would be wrong).
+pub const BADGES_FROM_GENESIS: &[u8] = b"badges_from_genesis";

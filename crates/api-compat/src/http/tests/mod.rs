@@ -34,6 +34,7 @@ mod odd_requests;
 mod previews;
 mod reads;
 mod resources;
+mod role_requirements;
 mod rules;
 mod status;
 mod subintent_status;
@@ -42,7 +43,6 @@ mod tip;
 mod tx_stream;
 mod uptime;
 mod while_following;
-
 pub(super) use radixd_ledger_types::test_support::test_node_be as node;
 
 /// An index at version 50 in epoch 9, round 4 (seeded at 47, its round's start), with
