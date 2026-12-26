@@ -158,3 +158,16 @@ fn logs_that_cannot_be_moved_back_are_told_when_the_node_stays_stopped() {
     assert!(err.contains("is in both folders"), "{err}");
     assert_eq!(std::fs::read(db.join("wal/000011.log")).unwrap(), b"last");
 }
+
+/// What is in the logs' folder cannot be told, for a reason that is only the system's.
+#[test]
+fn a_logs_folder_that_cannot_be_read_is_told_with_the_system_s_reason() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("ledger/state_manager");
+    std::fs::create_dir_all(&db).unwrap();
+    let node = format!("ln -s wal {}/wal\n", db.display());
+    let (err, started) = run_briefly_as(dir.path(), &node);
+    assert!(started, "{err}");
+    let told = err.lines().find(|l| l.contains("could not be put back in"));
+    assert!(told.unwrap_or_default().contains("symbolic links"), "{err}");
+}

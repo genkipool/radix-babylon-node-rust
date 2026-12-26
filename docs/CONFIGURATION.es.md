@@ -65,6 +65,8 @@ Solo se lee con `public_http` en `true`. Los programas de esta máquina siguen u
   esperan su propio turno, nunca delante de las de otros. El turno dura hasta que la respuesta se
   ha enviado. Con límites o sin ellos, las respuestas a medio enviar ocupan un cuarto
   de GiB como máximo; pasado eso, la siguiente, si no es pequeña, se rechaza con `503`.
+- **Si `public.bind` está ocupada** al arrancar `radixd`, se vuelve a intentar sola, con pausas de un
+  minuto a una hora, y `radixd run` da el motivo; mientras, se contesta a los programas de esta máquina.
 - **Un cliente** es una dirección IPv4 o un /64 de IPv6. Todos los clientes de una misma red (/24, o
   /48 en IPv6) comparten cuatro veces lo que tiene uno.
 - **HTTPS** (TLS 1.2 o 1.3) necesita `public.certificate` y `public.private_key`; el usuario con el

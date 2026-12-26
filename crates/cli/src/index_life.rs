@@ -246,10 +246,12 @@ impl Life {
             keeps_up(top, Instant::now(), &self.tip, &mut telling(), events);
         };
         let on_page = |progress: &radixd_sync::Progress| {
-            let version = progress.last_version;
-            if let Some(rate) = telling().behind(version, Instant::now()) {
-                say(events, Event::CatchingUp { version, rate });
-            }
+            catches_up(
+                progress.last_version,
+                Instant::now(),
+                &mut telling(),
+                events,
+            );
         };
         while keep_going() {
             let result = radixd_indexer::Pipeline::resume(Arc::clone(store), PIPELINE_CACHE)
@@ -297,6 +299,18 @@ pub(super) fn keeps_up(
     tip.record(top.top, top.target, system_now_ms());
     if telling.in_step(now) {
         say(events, Event::InStep { version: top.top });
+    }
+}
+
+/// The index took a page up to `version` at `now`: says how it advances, when it is time to.
+pub(super) fn catches_up(
+    version: u64,
+    now: Instant,
+    telling: &mut telling::Telling,
+    events: &Mutex<Vec<Event>>,
+) {
+    if let Some(rate) = telling.behind(version, now) {
+        say(events, Event::CatchingUp { version, rate });
     }
 }
 

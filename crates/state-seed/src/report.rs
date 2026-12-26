@@ -244,3 +244,30 @@ pub struct SeedReport {
     pub tree_reads: u64,
     pub leaf_time: Duration,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failure_is_told_in_the_words_of_what_failed() {
+        let store = StoreError::AlreadyFollowing { cursor: 7 };
+        let words = store.to_string();
+        assert_eq!(SeedFailure::Store(store).to_string(), words);
+        let layout = SeedFailure::NodeLayout("no family".into());
+        assert_eq!(layout.to_string(), "no family");
+        assert_eq!(SeedFailure::EmptyNode.to_string(), "EmptyNode");
+        let rule = SeedFailure::from(SeedError::BadNodeKey(vec![7]));
+        assert_eq!(rule.to_string(), "BadNodeKey([7])");
+    }
+
+    #[test]
+    fn a_node_database_that_does_not_open_is_told_in_rocksdb_s_words() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("file");
+        std::fs::write(&file, "").unwrap();
+        let error = rocksdb::DB::open_default(&file).unwrap_err();
+        let words = error.to_string();
+        assert_eq!(SeedFailure::from(error).to_string(), words);
+    }
+}

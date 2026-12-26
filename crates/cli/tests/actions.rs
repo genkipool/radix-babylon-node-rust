@@ -295,8 +295,15 @@ fn a_configuration_file_that_cannot_be_written_or_read_is_told_with_the_reason()
     assert_eq!(code, 0, "the file is whole: {out}");
     std::fs::remove_dir(&in_the_way).unwrap();
 
+    // A link is not replaced by a file: what it names would stay as it was.
     let file = d.join("radixd.toml");
     std::fs::rename(&file, d.join("kept")).unwrap();
+    std::os::unix::fs::symlink(d.join("kept"), &file).unwrap();
+    let v = raw(d, ask);
+    assert_eq!(v["error"], "config-write", "{v}");
+    assert!(v["reason"].as_str().unwrap().contains("link"), "{v}");
+    std::fs::remove_file(&file).unwrap();
+
     std::fs::create_dir(&file).unwrap();
     let v = raw(d, ask);
     assert_eq!(v["error"], "config-read", "{v}");

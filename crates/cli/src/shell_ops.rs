@@ -123,7 +123,7 @@ impl Runner<'_> {
     }
 
     /// Why the configuration file was not replaced (see `replace_atomically`).
-    fn unwritten(&self, error: &std::io::Error) -> String {
+    pub(super) fn unwritten(&self, error: &std::io::Error) -> String {
         match error.kind() {
             ErrorKind::InvalidData => self.catalog.text("admin-reason-changed", &[]),
             ErrorKind::InvalidInput => self.catalog.text("admin-reason-link", &[]),

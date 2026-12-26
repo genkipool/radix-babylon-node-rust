@@ -350,6 +350,35 @@ fn an_index_that_keeps_up_tells_the_api_the_top_and_the_operator_once() {
     assert_eq!(events, [Event::InStep { version: 9 }]);
 }
 
+#[test]
+fn an_index_that_is_behind_tells_how_it_advances_now_and_then() {
+    let events = Mutex::new(Vec::new());
+    let mut telling = telling::Telling::default();
+    let start = Instant::now();
+    for (seconds, version) in [(0, 1000), (599, 60_000), (600, 61_000), (601, 61_100)] {
+        let now = start + Duration::from_secs(seconds);
+        life::catches_up(version, now, &mut telling, &events);
+    }
+    let told = Event::CatchingUp {
+        version: 61_000,
+        rate: 100,
+    };
+    assert_eq!(events.into_inner().unwrap(), [told]);
+}
+
+/// The first page of mainnet's ledger, from a node that then has no other to give.
+#[test]
+fn the_pages_of_the_node_are_taken_as_they_come() {
+    let dir = tempfile::tempdir().unwrap();
+    let page = radixd_testdata::read(radixd_testdata::mainnet("genesis-1")).unwrap();
+    let node = node_answering("200 OK", &String::from_utf8(page).unwrap());
+    let mut s = settings(dir.path().to_str().unwrap(), "127.0.0.1:0", &node);
+    s.network = Network::Mainnet;
+    let index = start(&s).unwrap();
+    let events = events_until(&index, |e| !e.is_empty());
+    assert_eq!(index.indexed_version(), Some(9), "{events:?}");
+}
+
 /// A node with nothing on its ledger yet: followed, with nothing to say and nothing written.
 #[test]
 fn a_node_with_an_empty_ledger_is_followed_without_a_word() {

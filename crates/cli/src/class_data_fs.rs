@@ -231,11 +231,8 @@ mod tests {
         ] {
             let why = fingerprint(&launch).unwrap_err();
             let path = fs::canonicalize(d).unwrap().join(missing);
-            assert!(
-                why.starts_with(&format!("{}: ", path.display()))
-                    || why.starts_with(&format!("{}: ", d.join(missing).display())),
-                "{why}"
-            );
+            let named = [path.clone(), d.join(missing)].map(|p| format!("{}: ", p.display()));
+            assert!(named.iter().any(|n| why.starts_with(n)), "{why}");
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             if is_dir {
                 fs::create_dir(&path).unwrap();
@@ -244,6 +241,23 @@ mod tests {
             }
         }
         fingerprint(&launch).unwrap();
+        // A jar that is a link to nothing, and a java looked for on the `PATH`.
+        let jar = d.join("lib/a.jar");
+        std::os::unix::fs::symlink(d.join("gone.jar"), &jar).unwrap();
+        let why = fingerprint(&launch).unwrap_err();
+        assert!(why.starts_with(&format!("{}: ", jar.display())), "{why}");
+        fs::remove_file(&jar).unwrap();
+        let on_path = |dirs: &str| Launch {
+            env: vec![
+                ("JAVA_HOME".into(), String::new()),
+                ("PATH".into(), dirs.into()),
+            ],
+            ..launch.clone()
+        };
+        let bin = d.join("jvm/bin");
+        fingerprint(&on_path(&format!("/no/such:{}", bin.display()))).unwrap();
+        let why = fingerprint(&on_path("/no/such")).unwrap_err();
+        assert!(why.starts_with("java: "), "{why}");
         assert!(make_folder(&d.join("new/a.jsa")).is_ok());
         fs::write(d.join("file"), "").unwrap();
         assert!(make_folder(&d.join("file/a.jsa")).is_err());

@@ -72,3 +72,17 @@ fn a_stop_with_no_node_running_signals_nobody() {
         assert!(runner.child.is_none());
     });
 }
+
+/// Somebody else changed the file meanwhile, or it is a link: told as that, not by the
+/// system's name for it.
+#[test]
+fn a_configuration_file_that_is_not_replaced_is_told_why() {
+    use std::io::{Error, ErrorKind};
+    with_runner(None, |runner| {
+        let changed = runner.unwritten(&ErrorKind::InvalidData.into());
+        let link = runner.unwritten(&ErrorKind::InvalidInput.into());
+        assert_eq!(changed, runner.catalog.text("admin-reason-changed", &[]));
+        assert_eq!(link, runner.catalog.text("admin-reason-link", &[]));
+        assert_eq!(runner.unwritten(&Error::other("disk full")), "disk full");
+    });
+}

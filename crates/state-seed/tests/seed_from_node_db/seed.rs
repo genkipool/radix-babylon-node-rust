@@ -260,3 +260,16 @@ fn assert_seeded_inside_its_round(store: &Store) {
     assert_eq!(radixd_indexer::rounds_known_from(store).unwrap(), Some(4));
     assert_eq!(radixd_indexer::seeded_at(store).unwrap(), 5);
 }
+
+/// A node's database that does not read is no node still to be waited for.
+#[test]
+fn a_node_whose_last_transaction_does_not_read_is_an_error_and_not_too_soon() {
+    let dir = tempfile::tempdir().unwrap();
+    let (primary, _) = write_node(&dir.path().join("node"), Some(3));
+    let receipts = primary.cf_handle(RECEIPTS).unwrap();
+    primary
+        .put_cf(receipts, 5u64.to_be_bytes(), b"torn")
+        .unwrap();
+    let view = NodeDb::open_secondary(&dir.path().join("node"), &dir.path().join("sec")).unwrap();
+    assert!(ready(&view, 100).is_err());
+}

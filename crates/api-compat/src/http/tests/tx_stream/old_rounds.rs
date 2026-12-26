@@ -88,8 +88,22 @@ pub(in crate::http::tests) fn first_ones_and(
     rows: &[TableRow],
     ledger: (u64, u64),
 ) -> (Value, Api) {
+    first_ones_of(recorded(), kept_from, has_nothing, rows, ledger)
+}
+
+fn recorded() -> Value {
     let path = radixd_testdata::mainnet_dir().join("../gateway-mainnet/old-rounds.json.zst");
-    let recorded: Value = serde_json::from_slice(&radixd_testdata::read(path).unwrap()).unwrap();
+    serde_json::from_slice(&radixd_testdata::read(path).unwrap()).unwrap()
+}
+
+/// The same with a node that answers from `recorded`.
+fn first_ones_of(
+    recorded: Value,
+    kept_from: u64,
+    has_nothing: bool,
+    rows: &[TableRow],
+    ledger: (u64, u64),
+) -> (Value, Api) {
     let kinds = recorded["kinds"].as_array().unwrap();
     assert_eq!(kinds.len(), 2000);
     let last = kinds
@@ -272,4 +286,15 @@ async fn a_node_that_contradicts_itself_does_not_keep_a_page_going() {
         [1, kept_from],
         "looked for again once, from where it says"
     );
+}
+
+/// A genesis that does not set the clock, as no ledger's: an error, not a made-up round.
+#[tokio::test]
+async fn a_genesis_without_a_clock_is_an_error() {
+    let mut recorded = recorded();
+    recorded["genesis"] = json!({});
+    let (_, api) = first_ones_of(recorded, 1, false, &[], (LATE, EPOCH));
+    let request = first_from(&json!({"state_version": 3})).to_string();
+    let (status, answer) = api.post(ROUTE, request).await;
+    assert_eq!(status, 500, "{answer}");
 }

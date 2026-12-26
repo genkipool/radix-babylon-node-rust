@@ -156,8 +156,10 @@ fn sighup_applies_hot_settings_lists_the_rest_and_keeps_a_broken_file_out() {
     let good = std::fs::read_to_string(&config).unwrap();
     std::fs::write(&config, "schema_version = ").unwrap();
     hup(&child);
-    let changed =
-        good.replace("stop_grace_seconds = 5", "stop_grace_seconds = 7") + "enabled = false\n";
+    let changed = good
+        .replace("stop_grace_seconds = 5", "stop_grace_seconds = 7")
+        .replace("http://127.0.0.1:9/", "http://127.0.0.1:10/")
+        + "enabled = false\n";
     std::fs::write(&config, changed).unwrap();
     hup(&child);
     let out = super::common::radixd()

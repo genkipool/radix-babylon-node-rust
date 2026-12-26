@@ -107,6 +107,14 @@ impl Api {
         network: NetworkDefinition,
         node: impl FnOnce(mpsc::UnboundedSender<Asked>) -> Arc<dyn CoreApi>,
     ) -> Self {
+        Self::with_or_without((rows, version, epoch), network, |asked| Some(node(asked)))
+    }
+
+    fn with_or_without(
+        (rows, version, epoch): (&[TableRow], u64, u64),
+        network: NetworkDefinition,
+        node: impl FnOnce(mpsc::UnboundedSender<Asked>) -> Option<Arc<dyn CoreApi>>,
+    ) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(dir.path(), false).unwrap();
         let roots = LedgerHashes {
@@ -131,7 +139,7 @@ impl Api {
             max_lag: None,
             now_ms: || 0,
             node_tip: None,
-            node: Some(node(tell)),
+            node: node(tell),
             genesis_end: std::sync::OnceLock::new(),
         }));
         Self {
@@ -329,4 +337,25 @@ async fn one_still_being_given_does_not_hold_an_index_nobody_serves_from() {
     api.app = axum::Router::new();
     // The node, which the API's state holds, is gone with it: its end of the channel is closed.
     assert!(api.asked.recv().await.is_none());
+}
+
+/// A node that fails is not one that refuses: the transaction is given to it again.
+#[tokio::test(start_paused = true)]
+async fn it_is_given_again_to_a_node_that_fails() {
+    let failed = Some((500, json!({"message": "out of memory"})));
+    let mut api = Api::new(NetworkDefinition::stokenet(), EPOCH, &[failed, accepted()]);
+    let hex = transaction(EPOCH, EPOCH + 5);
+    assert_eq!(api.submit(&hex).await, (200, json!({"duplicate": false})));
+    for _ in 0..2 {
+        assert!(api.asked.recv().await.is_some());
+    }
+}
+
+/// An API with no node to give it to keeps it all the same, as when the node does not answer.
+#[tokio::test(start_paused = true)]
+async fn without_a_node_it_is_taken_and_kept() {
+    let api = Api::with_or_without((&[], 47, EPOCH), NetworkDefinition::stokenet(), |_| None);
+    let hex = transaction(EPOCH, EPOCH + 5);
+    assert_eq!(api.submit(&hex).await, (200, json!({"duplicate": false})));
+    assert_eq!(api.submit(&hex).await, (200, json!({"duplicate": true})));
 }

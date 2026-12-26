@@ -37,7 +37,7 @@ fn an_api_failure_is_told_with_its_cause_its_count_and_its_trace() {
 /// The client of a transaction the node does not take is told nothing: the line is not about an
 /// answer, nor has it a trace.
 #[test]
-fn a_transaction_the_node_does_not_take_is_told_as_such() {
+fn what_is_no_answer_of_the_api_is_told_without_a_status_or_a_trace() {
     let mut fault = Fault {
         about: About::Submission,
         what: "the node did not take the transaction",
@@ -45,8 +45,10 @@ fn a_transaction_the_node_does_not_take_is_told_as_such() {
         trace_id: String::new(),
         count: 1,
     };
-    for count in [1, 12] {
-        fault.count = count;
+    let connection = [(About::Connection, 1), (About::Connection, 12)];
+    let submission = [(About::Submission, 1), (About::Submission, 12)];
+    for (about, count) in submission.into_iter().chain(connection) {
+        (fault.about, fault.count) = (about, count);
         says(&[": \"refused\""], |c| {
             let text = describe_fault(&fault, c);
             assert!(

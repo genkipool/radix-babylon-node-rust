@@ -65,6 +65,8 @@ has none of these limits.
   others wait for its own turn, never before anyone else's. A turn lasts until the answer is sent.
   With or without limits, the answers still being sent take a quarter of a GiB at most; past that
   the next one, unless it is small, is refused with `503`.
+- **If `public.bind` is taken** when `radixd` starts, it is tried again by itself, from a minute to an
+  hour apart, and `radixd run` gives the reason; this machine's programs are answered meanwhile.
 - **A client** is an IPv4 address or an IPv6 /64. All the clients of one network (/24, or /48 in
   IPv6) share four times what one client gets.
 - **HTTPS** (TLS 1.2 or 1.3) needs `public.certificate` and `public.private_key`; both files must be

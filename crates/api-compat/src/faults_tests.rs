@@ -51,3 +51,14 @@ fn a_cause_is_one_line_of_bounded_length() {
     assert_eq!(cause.chars().count(), CAUSE_CHARS);
     assert!(!cause.contains('\n'), "{cause}");
 }
+
+/// Of this process's failures, which other tests add to.
+#[test]
+fn a_connection_the_system_does_not_hand_over_is_told_with_its_reason() {
+    record_connection(&std::io::Error::other("too many open files"));
+    let due = due(Instant::now());
+    let told = due.iter().find(|fault| fault.about == About::Connection);
+    let told = told.expect("not told");
+    assert_eq!(told.cause, "\"too many open files\"");
+    assert_eq!(told.trace_id, "");
+}

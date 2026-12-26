@@ -329,6 +329,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_failure_of_the_store_is_told_in_its_words() {
+        let store = StoreError::AlreadyFollowing { cursor: 7 };
+        let words = store.to_string();
+        assert_eq!(PipelineError::Store(store).to_string(), words);
+        assert_eq!(PipelineError::BadCheckpoint.to_string(), "BadCheckpoint");
+    }
+
+    #[test]
     fn checkpoints_round_trip_and_bad_rows_are_refused() {
         let roots = LedgerHashes {
             state_root: Hash([1; 32]),

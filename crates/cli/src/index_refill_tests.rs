@@ -124,3 +124,20 @@ fn an_index_still_being_read_is_not_emptied_under_its_reader() {
         "{events:?}"
     );
 }
+
+#[test]
+fn a_stop_does_not_wait_for_the_reader() {
+    let root = tempfile::tempdir().unwrap();
+    let s = left_behind(root.path(), true);
+    let index = start(&s).unwrap();
+    let reader = index.store();
+    let events = events_until(&index, |e| !e.is_empty());
+    assert!(
+        matches!(events.as_slice(), [Event::Refilling { .. }]),
+        "{events:?}"
+    );
+    let asked = Instant::now();
+    index.stop();
+    assert!(asked.elapsed() < Duration::from_secs(5));
+    drop(reader);
+}
