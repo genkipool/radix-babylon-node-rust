@@ -32,7 +32,7 @@ flowchart TB
 
     peers <-- "P2P 30000" --> java
     ops --> adm
-    adm ~~~ sup
+    adm -- "órdenes" --> sup
     sup --> java
     java --> db
     java -- "páginas del stream" --> sync
@@ -42,7 +42,17 @@ flowchart TB
     store -- "filas" --> api
     java <-- "simulaciones, envíos,<br/>contenido de transacciones" --> api
     api <--> clients
+
+    classDef radixd fill:#dbeafe,stroke:#1d4ed8,color:#0f172a
+    classDef node fill:#fef3c7,stroke:#b45309,color:#0f172a
+    classDef outside fill:#e5e7eb,stroke:#4b5563,color:#0f172a
+    class adm,sup,sync,seed,store,api radixd
+    class java,db node
+    class peers,ops,clients outside
+    style host fill:none,stroke:#6b7280
 ```
+
+Azul: `radixd` y su índice. Ámbar: el nodo Java y su ledger. Gris: quien los usa.
 
 | Pieza | Código | Qué hace |
 |---|---|---|
@@ -76,6 +86,13 @@ flowchart LR
     here --> lj
     here --> lr
     here --> sock
+
+    classDef radixd fill:#dbeafe,stroke:#1d4ed8,color:#0f172a
+    classDef node fill:#fef3c7,stroke:#b45309,color:#0f172a
+    classDef outside fill:#e5e7eb,stroke:#4b5563,color:#0f172a
+    class pub,lr,sock radixd
+    class p2p,lj node
+    class net,here outside
 ```
 
 | Escucha | Por defecto | Quién la usa | ¿Se puede abrir a la red? |
@@ -104,7 +121,7 @@ sequenceDiagram
     participant C as cliente
     S->>N: POST /core/stream/ledger-transactions (desde el cursor)
     N-->>S: página: transacciones, recibos, pruebas
-    S->>S: comprueba la página (sin huecos, tope de tamaño, pruebas firmadas) y decodifica el SBOR
+    Note over S: comprueba la página: sin huecos,<br/>tope de tamaño, pruebas firmadas.<br/>Decodifica el SBOR
     S->>I: un lote atómico: filas del índice + cursor nuevo
     C->>A: POST /state/entity/details
     A->>I: lee filas en la versión del ledger pedida

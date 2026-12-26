@@ -31,7 +31,7 @@ flowchart TB
 
     peers <-- "P2P 30000" --> java
     ops --> adm
-    adm ~~~ sup
+    adm -- "orders" --> sup
     sup --> java
     java --> db
     java -- "stream pages" --> sync
@@ -41,7 +41,17 @@ flowchart TB
     store -- "rows" --> api
     java <-- "previews, submissions,<br/>transaction contents" --> api
     api <--> clients
+
+    classDef radixd fill:#dbeafe,stroke:#1d4ed8,color:#0f172a
+    classDef node fill:#fef3c7,stroke:#b45309,color:#0f172a
+    classDef outside fill:#e5e7eb,stroke:#4b5563,color:#0f172a
+    class adm,sup,sync,seed,store,api radixd
+    class java,db node
+    class peers,ops,clients outside
+    style host fill:none,stroke:#6b7280
 ```
+
+Blue: `radixd` and its index. Amber: the Java node and its ledger. Grey: who uses them.
 
 | Piece | Code | What it does |
 |---|---|---|
@@ -75,6 +85,13 @@ flowchart LR
     here --> lj
     here --> lr
     here --> sock
+
+    classDef radixd fill:#dbeafe,stroke:#1d4ed8,color:#0f172a
+    classDef node fill:#fef3c7,stroke:#b45309,color:#0f172a
+    classDef outside fill:#e5e7eb,stroke:#4b5563,color:#0f172a
+    class pub,lr,sock radixd
+    class p2p,lj node
+    class net,here outside
 ```
 
 | Listener | Default | Who uses it | Can it be opened to the network? |
@@ -103,7 +120,7 @@ sequenceDiagram
     participant C as client
     S->>N: POST /core/stream/ledger-transactions (from the cursor)
     N-->>S: page: transactions, receipts, proofs
-    S->>S: check the page (no gaps, size cap, signed proofs) and decode SBOR
+    Note over S: checks the page: no gaps,<br/>size cap, signed proofs.<br/>Decodes the SBOR
     S->>I: one atomic batch: index rows + new cursor
     C->>A: POST /state/entity/details
     A->>I: read rows at the requested ledger version
