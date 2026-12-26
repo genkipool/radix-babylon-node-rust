@@ -8,7 +8,7 @@ use radixd_index_store::{MARKERS_FROM, Marker, SEEDED_AT, marker_key, u64_value}
 use tokio::sync::mpsc;
 
 use super::committed_details::{LATE, Recorded, given, pruned, recorded, version_of};
-use super::submit::{Api, Asked, EPOCH, TableRow};
+use super::submit::{Api, Asked, EPOCH, TableRow, one_genesis_transaction};
 use super::*;
 use crate::http::CoreApi;
 use crate::tx_stream::cursor_of;
@@ -44,6 +44,9 @@ struct LedgerNode {
 
 impl CoreApi for LedgerNode {
     fn post(&self, path: &str, body: &[u8], within: Duration) -> Option<(u16, Vec<u8>)> {
+        if path == "/core/status/network-status" {
+            return one_genesis_transaction();
+        }
         let body: Value = serde_json::from_slice(body).unwrap();
         let number = |name: &str| body[name].as_u64().unwrap();
         let (from, limit) = (number("from_state_version"), number("limit"));

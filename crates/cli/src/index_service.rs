@@ -253,6 +253,7 @@ impl Api {
             now_ms: system_now_ms,
             node_tip: Some(Arc::clone(&self.tip)),
             node: Some(Arc::new(CoreClient::new(&self.core_api))),
+            genesis_end: std::sync::OnceLock::new(),
         });
         let _ = opened.set(store);
         let _ = self.ready.set(router(state));

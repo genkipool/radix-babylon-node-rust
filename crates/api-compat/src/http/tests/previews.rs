@@ -41,6 +41,7 @@ fn ask(
         now_ms: || 0,
         node_tip: None,
         node: Some(Arc::clone(&node) as Arc<dyn CoreApi>),
+        genesis_end: std::sync::OnceLock::new(),
     }));
     let request = axum::http::Request::post(route)
         .header("Content-Type", "application/json")

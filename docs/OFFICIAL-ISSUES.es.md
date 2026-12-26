@@ -16,7 +16,7 @@ un fallo está en la última sección, para que nadie lo vuelva a informar.
 
 | # | Componente | Fallo | Estado en `radixd` / fork |
 |---|---|---|---|
-| [G1](#g1--gateway-at_ledger_state-por-época-y-ronda-solo-encuentra-la-ronda-1) | Gateway | `at_ledger_state` por `epoch` + `round` rechaza todas las rondas salvo la primera de la época | Responde cualquier ronda de su ventana de historial |
+| [G1](#g1--gateway-at_ledger_state-por-época-y-ronda-no-encuentra-la-mayoría-de-las-rondas) | Gateway | `at_ledger_state` por `epoch` + `round` rechaza rondas que existen: todas menos las primeras de la época | Responde cualquier ronda de su ventana de historial |
 | [G2](#g2--gateway-account_address-null-es-un-error-del-servidor) | Gateway | `account_address: null` da 500 en vez de 400 | 400 `'Account Address' must not be empty.` |
 | [G3](#g3--gateway-el-paquete-package-en-state_version-1-es-un-error-del-servidor) | Gateway | El paquete Package en `state_version` 1 da 500 | No se imita (ver entrada) |
 | [G4](#g4--gateway-una-dirección-de-cuenta-de-longitud-errónea-es-un-error-del-servidor) | Gateway | Una dirección `account_` cuyos datos no miden 30 bytes da 500 (según el código, también una `identity_`) | 404 `EntityNotFoundError`, como cualquier dirección que no nombra nada |
@@ -34,9 +34,9 @@ un fallo está en la última sección, para que nadie lo vuelva a informar.
 
 ---
 
-## G1 · Gateway: `at_ledger_state` por época y ronda solo encuentra la ronda 1
+## G1 · Gateway: `at_ledger_state` por época y ronda no encuentra la mayoría de las rondas
 
-**Visto:** 2026-12-11, Gateway público de mainnet (v1.10.7).
+**Visto:** 2026-12-11 y 2026-12-26, Gateway público de mainnet (v1.10.7 en la primera fecha).
 
 `/state/entity/details` de XRD con `"at_ledger_state": {"epoch": E, "round": R}`, en la época
 actual `E` = 365981:
@@ -49,11 +49,19 @@ actual `E` = 365981:
 
 Es decir, el Gateway rechaza un estado del ledger que él mismo acaba de informar.
 
+En otras épocas encuentra algunas rondas posteriores a la primera, y no son las mismas en todas
+(2026-12-26). En la época 370000 responde las rondas 1 y 2 y rechaza la 3, la 4 y la 5, que
+existen: si se piden por `state_version` (579766111, 579766112 y 579766113), él mismo las nombra.
+En las épocas 40000, 100000 y 200000 responde las rondas 1 a 5 y la 10; en la 300000, de esas,
+solo la 1.
+
 **Causa (en el código):** la búsqueda pide la primera transacción de la ronda,
-`IndexInRound == 0` (`DbQueryExtensions.cs:122`), pero la ingesta solo reinicia el contador al
-empezar una época, no al empezar una ronda
+`IndexInRound == 0` (`DbQueryExtensions.cs:122`), pero la ingesta solo reinicia el contador
+donde ve una época nueva, no al empezar una ronda
 (`LedgerTransactionProcessor.cs:184`: `data.NewEpochIndex.HasValue ? 0 : last.IndexInRound + 1`).
-Solo la primera ronda de cada época tiene una transacción con índice 0.
+Ve una época nueva en cada ronda cuya época no es la de la última transacción del *lote anterior*
+(línea 137). Por eso las rondas con índice 0 son la primera de la época y las siguientes que se
+leyeron en el mismo lote: cuántas, depende de cómo leyó el Gateway el ledger.
 
 **`radixd`:** responde la primera transacción de cualquier ronda dentro del historial que guarda
 su índice (las últimas 1 000 000 de versiones; una ronda más antigua recibe un 400). La misma petición da 200 para las

@@ -82,24 +82,28 @@ impl<'a> NodeRounds<'a> {
     }
 
     /// The round the ledger stands in just before `version`; `None` when what the node has does
-    /// not tell it.
+    /// not tell it. The genesis is never looked through: it has no round, and the node's answer
+    /// for one of its transactions takes megabytes.
     pub(super) async fn before(&mut self, version: u64) -> Result<Option<RoundInfo>, Untold> {
+        let first_in_a_round = self.genesis_end().await?.saturating_add(1);
         let mut before = version;
         for look in LOOK_BACK {
-            let mut from = before.saturating_sub(look).max(self.kept_from);
+            let mut from = before
+                .saturating_sub(look)
+                .max(self.kept_from)
+                .max(first_in_a_round);
             if from >= before {
                 break;
             }
-            let mut answer = self.stretch(from, before - from, false).await;
+            let mut answer = self.last_round(from, before).await;
             // Next to where a node that prunes starts, only what it still has is looked through.
             if let Err(Untold::Pruned(first)) = answer
                 && (from + 1..before).contains(&first)
             {
                 (from, self.kept_from) = (first, first);
-                answer = self.stretch(from, before - from, false).await;
+                answer = self.last_round(from, before).await;
             }
-            let transactions = answer?;
-            if let Some(round) = last_round_in(&transactions) {
+            if let Some(round) = answer? {
                 return Ok(Some(round));
             }
             before = from;
@@ -196,34 +200,46 @@ impl<'a> NodeRounds<'a> {
         if let Some(genesis) = self.genesis {
             return Ok(genesis);
         }
-        let network = json!({"network": self.api.network.logical_name});
-        let status: Value = ask(self.api, "/core/status/network-status", network).await?;
-        let end = status["post_genesis_state_identifier"]["state_version"].as_u64();
-        let second = self.stretch(2, 1, true).await?;
+        let end = self.genesis_end().await?;
+        let second = self.answer(2, 1, true).await?;
         let genesis = Genesis {
-            end: end.ok_or(Untold::Silent)?,
+            end,
             round: genesis_round_in(&second).ok_or(Untold::Silent)?,
         };
         self.genesis = Some(genesis);
         Ok(genesis)
     }
 
-    /// `limit` of the node's transactions from `from` on, with little more than their kind, and
-    /// with the substates they wrote if `typed`. All of them: the node bounds the size of an
-    /// answer, so the rest is asked for again, and only an empty one ends them.
-    async fn stretch(&self, from: u64, limit: u64, typed: bool) -> Result<Vec<Value>, Untold> {
-        let mut out = Vec::new();
-        loop {
-            let given = out.len() as u64;
-            let mut more = self.answer(from + given, limit - given, typed).await?;
-            let ended = more.is_empty();
-            out.append(&mut more);
-            if ended || out.len() as u64 >= limit {
-                return Ok(out);
-            }
+    async fn genesis_end(&self) -> Result<u64, Untold> {
+        if let Some(&end) = self.api.genesis_end.get() {
+            return Ok(end);
         }
+        let network = json!({"network": self.api.network.logical_name});
+        let status: Value = ask(self.api, "/core/status/network-status", network).await?;
+        let end = status["post_genesis_state_identifier"]["state_version"]
+            .as_u64()
+            .ok_or(Untold::Silent)?;
+        Ok(*self.api.genesis_end.get_or_init(|| end))
     }
 
+    /// The last round that starts from version `from` until `before`. The node bounds the size
+    /// of an answer, so the rest is asked for again until there is none, one answer held at a
+    /// time.
+    async fn last_round(&self, from: u64, before: u64) -> Result<Option<RoundInfo>, Untold> {
+        let (mut next, mut last) = (from, None);
+        while next < before {
+            let some = self.answer(next, before - next, false).await?;
+            if some.is_empty() {
+                break;
+            }
+            last = last_round_in(&some).or(last);
+            next += some.len() as u64;
+        }
+        Ok(last)
+    }
+
+    /// `limit` of the node's transactions from `from` on, or as many as fit in its answer, with
+    /// little more than their kind, and with the substates they wrote if `typed`.
     async fn answer(&self, from: u64, limit: u64, typed: bool) -> Result<Vec<Value>, Untold> {
         let request = json!({
             "network": self.api.network.logical_name,

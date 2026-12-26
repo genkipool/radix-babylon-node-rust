@@ -56,6 +56,7 @@ fn main() -> Result<(), String> {
         node: std::env::var("RADIXD_LAB_NODE")
             .ok()
             .map(|url| Arc::new(Node(url)) as Arc<dyn CoreApi>),
+        genesis_end: std::sync::OnceLock::new(),
     });
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)

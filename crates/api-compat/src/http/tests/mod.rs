@@ -154,14 +154,8 @@ fn with_server_at(
     node_tip: Option<Arc<super::NodeTip>>,
     client: impl FnOnce(&str) + Send + 'static,
 ) {
-    serve(
-        store,
-        NetworkDefinition::stokenet(),
-        max_lag,
-        now_ms,
-        node_tip,
-        client,
-    );
+    let network = NetworkDefinition::stokenet();
+    serve(store, network, max_lag, now_ms, node_tip, client);
 }
 
 /// [`with_server`] on `network`.
@@ -196,6 +190,7 @@ fn serve(
             now_ms,
             node_tip,
             node: None,
+            genesis_end: std::sync::OnceLock::new(),
         }));
         let server = tokio::spawn(async move { axum::serve(listener, app).await });
         tokio::task::spawn_blocking(move || client(&base))

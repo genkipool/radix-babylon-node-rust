@@ -216,6 +216,29 @@ async fn an_old_selector_is_found_with_few_questions() {
     assert!(asked <= 40, "{asked}");
 }
 
+/// Each transaction of the genesis is megabytes in the node's answer: the only one it is asked
+/// for is the one that sets the clock.
+#[tokio::test]
+async fn the_genesis_is_not_read_for_a_round() {
+    for version in [2, 3, 646, 647, 648, 650] {
+        let (_, mut api) = first_ones(1);
+        let request = first_from(&json!({"state_version": version})).to_string();
+        assert_eq!(api.post(ROUTE, request).await.0, 200, "{version}");
+        // The page itself asks for `version`, with the raw bytes.
+        while let Ok((path, body, _)) = api.asked.try_recv() {
+            let from = body["from_state_version"].as_u64();
+            let of_the_page = body["sbor_format_options"]["raw"] == true;
+            assert!(
+                path != "/core/stream/transactions"
+                    || of_the_page
+                    || from == Some(2) && body["limit"] == 1
+                    || from >= Some(648),
+                "{version}: {body}"
+            );
+        }
+    }
+}
+
 /// A node that refuses the very version it says it starts at ends the search, with an error.
 #[tokio::test]
 async fn a_node_that_contradicts_itself_does_not_keep_the_search_going() {

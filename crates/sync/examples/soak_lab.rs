@@ -114,6 +114,7 @@ fn serve(
         now_ms: system_now_ms,
         node_tip,
         node: None,
+        genesis_end: std::sync::OnceLock::new(),
     });
     let mut builder = tokio::runtime::Builder::new_multi_thread();
     builder.worker_threads(2).enable_all();

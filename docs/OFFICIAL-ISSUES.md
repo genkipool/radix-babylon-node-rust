@@ -16,7 +16,7 @@ that turned out *not* to be a fault is in the last section, so nobody reports it
 
 | # | Component | Fault | Status in `radixd` / fork |
 |---|---|---|---|
-| [G1](#g1--gateway-at_ledger_state-by-epoch-and-round-only-finds-round-1) | Gateway | `at_ledger_state` by `epoch` + `round` refuses every round except the first of the epoch | Answers every round in its history window |
+| [G1](#g1--gateway-at_ledger_state-by-epoch-and-round-misses-most-rounds) | Gateway | `at_ledger_state` by `epoch` + `round` refuses rounds that exist: all but the first ones of the epoch | Answers every round in its history window |
 | [G2](#g2--gateway-account_address-null-is-a-server-error) | Gateway | `account_address: null` gives 500 instead of 400 | 400 `'Account Address' must not be empty.` |
 | [G3](#g3--gateway-the-package-package-at-state_version-1-is-a-server-error) | Gateway | The Package package at `state_version` 1 gives 500 | Not imitated (see entry) |
 | [G4](#g4--gateway-an-account-address-of-the-wrong-length-is-a-server-error) | Gateway | An `account_` address whose data is not 30 bytes gives 500 (by the code, an `identity_` one too) | 404 `EntityNotFoundError`, as any address that names nothing |
@@ -34,9 +34,9 @@ that turned out *not* to be a fault is in the last section, so nobody reports it
 
 ---
 
-## G1 · Gateway: `at_ledger_state` by epoch and round only finds round 1
+## G1 · Gateway: `at_ledger_state` by epoch and round misses most rounds
 
-**Seen:** 2026-12-11, public mainnet Gateway (v1.10.7).
+**Seen:** 2026-12-11 and 2026-12-26, public mainnet Gateway (v1.10.7 on the first date).
 
 `/state/entity/details` for XRD with `"at_ledger_state": {"epoch": E, "round": R}`, in the
 current epoch `E` = 365981:
@@ -49,11 +49,18 @@ current epoch `E` = 365981:
 
 So the Gateway refuses a ledger state it has just reported.
 
+In other epochs it finds some of the rounds after the first, and it is not the same ones in each
+(2026-12-26). In epoch 370000 it answers rounds 1 and 2 and refuses 3, 4 and 5, which exist: asked
+by `state_version` (579766111, 579766112 and 579766113), it names them itself. In epochs 40000,
+100000 and 200000 it answers rounds 1 to 5 and 10; in 300000, only round 1 of those.
+
 **Cause (in the code):** the lookup asks for the round's first transaction,
-`IndexInRound == 0` (`DbQueryExtensions.cs:122`), but ingestion only resets the counter at
-the start of an epoch, not at the start of a round
+`IndexInRound == 0` (`DbQueryExtensions.cs:122`), but ingestion only resets the counter where
+it sees a new epoch, not at the start of a round
 (`LedgerTransactionProcessor.cs:184`: `data.NewEpochIndex.HasValue ? 0 : last.IndexInRound + 1`).
-Only the first round of each epoch has a transaction with index 0.
+It sees a new epoch in every round whose epoch is not that of the last transaction of the
+*previous batch* (line 137). So the rounds with index 0 are the first of the epoch and those
+after it that were read in the same batch: how many depends on how the Gateway read the ledger.
 
 **`radixd`:** answers the round's first transaction for any round within the history its index
 keeps (the last 1,000,000 versions; an older round gets a 400). The same request answers 200 for

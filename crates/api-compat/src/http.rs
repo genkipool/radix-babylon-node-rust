@@ -79,6 +79,8 @@ pub struct ApiState {
     pub node_tip: Option<Arc<NodeTip>>,
     /// The node, for what only it can answer (previews); without it those routes fail.
     pub node: Option<Arc<dyn CoreApi>>,
+    /// The genesis's last version, kept from the first time the node tells it: it never changes.
+    pub genesis_end: std::sync::OnceLock<u64>,
 }
 
 /// What the follower last saw of the node, shared with the API (see [`ApiState::node_tip`]).

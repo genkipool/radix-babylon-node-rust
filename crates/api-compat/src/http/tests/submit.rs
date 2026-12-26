@@ -18,6 +18,13 @@ use crate::http::CoreApi;
 /// A request to the node: its path, its body and how long its answer is waited for.
 pub(super) type Asked = (String, Value, Duration);
 
+/// What a node whose genesis is one transaction says of its network. The API asks it once for
+/// all requests, so the nodes of these tests do not tell of it.
+pub(super) fn one_genesis_transaction() -> Option<(u16, Vec<u8>)> {
+    let status = json!({"post_genesis_state_identifier": {"state_version": 1}});
+    Some((200, status.to_string().into_bytes()))
+}
+
 /// Gives the answers in order, the last one for good, and tells of each request.
 #[derive(Debug)]
 struct FakeNode {
@@ -27,6 +34,9 @@ struct FakeNode {
 
 impl CoreApi for FakeNode {
     fn post(&self, path: &str, body: &[u8], within: Duration) -> Option<(u16, Vec<u8>)> {
+        if path == "/core/status/network-status" {
+            return one_genesis_transaction();
+        }
         let body = serde_json::from_slice(body).unwrap();
         let _ = self.asked.send((path.to_owned(), body, within));
         let mut answers = self.answers.lock().unwrap();
@@ -110,6 +120,7 @@ impl Api {
             now_ms: || 0,
             node_tip: None,
             node: Some(node(tell)),
+            genesis_end: std::sync::OnceLock::new(),
         }));
         Self {
             app,
