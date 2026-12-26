@@ -11,6 +11,9 @@ a crate (`scripts/qa/anti-stubs.sh`).
   Gateway listed (in its order), or null where it read the body.
 - `key-json-found.jsonl`: real keys of each kind given as programmatic JSON and as variants of
   it, and what the Gateway found for each.
+- `role-badges.jsonl.zst`: `/extensions/entities-by-role-requirement/lookup` for 270 of the badges
+  the access rules of `genesis-1`, `schemas-0` and `schemas-1` ask for (recorded 2026-12-26), with
+  the entities first seen at those pages' versions.
 - `package-blueprints.jsonl.zst`, `package-codes.jsonl.zst`: `/state/package/page/blueprints` and
   `/state/package/page/codes` for every package genesis publishes, at version 9, and pages of the
   resource package (request, status, answer without its trace id).

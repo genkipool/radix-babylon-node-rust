@@ -41,7 +41,7 @@ pub(crate) enum Pass {
 }
 
 impl Pass {
-    const fn of(change: &SubstateChangeAction) -> Self {
+    pub(crate) const fn of(change: &SubstateChangeAction) -> Self {
         match change {
             SubstateChangeAction::Create { .. } => Self::Created,
             SubstateChangeAction::Update { .. } => Self::Updated,
