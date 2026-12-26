@@ -7,7 +7,7 @@ use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::HeaderValue;
 use axum::response::Response;
-use radixd_indexer::{first_round, markers_from, round_at};
+use radixd_indexer::{markers_from, round_at};
 use serde::Serialize;
 use serde_json::Value;
 use serde_json::value::RawValue;
@@ -17,9 +17,7 @@ use crate::http::ApiState;
 use crate::http::at_state::pinned;
 use crate::http::errors::unread;
 use crate::http::node_rounds::NodeRounds;
-use crate::http::parse::{
-    decode_address, parse_at_version, parse_body, parse_selector, resolve_from,
-};
+use crate::http::parse::{decode_address, parse_at_version, parse_body, parse_selector};
 use crate::http::reads::{Answer, Reading, ok_page};
 use crate::http::told_page::{Place, Stop, told};
 use crate::http::tx_details::{Untold, not_told, read};
@@ -123,22 +121,7 @@ pub(super) async fn transactions(State(api): State<Arc<ApiState>>, body: Bytes) 
     let at = parse_at_version(&request)?;
     let from = parse_selector(&request, "from_ledger_state")?;
     let mut node_rounds = NodeRounds::new(&api);
-    let from = match from {
-        None => None,
-        Some(from) => {
-            let (version, first) = read(&api, move |index| {
-                pinned(index, at, &[])?;
-                let version = resolve_from(index, Some(from))?;
-                let first = first_round(&index.store).map_err(unread)?;
-                Ok((version, first))
-            })
-            .await?;
-            match (version, first) {
-                (None, Some(first)) => node_rounds.first_from(from, first).await?,
-                (version, _) => version,
-            }
-        }
-    };
+    let from = node_rounds.let_in(at, from).await?;
     let request = Arc::new(request);
     let mut node_from = 1;
     let (page, told) = loop {

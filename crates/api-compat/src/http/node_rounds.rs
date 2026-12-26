@@ -1,13 +1,18 @@
 //! The rounds of the transactions before those the index keeps (an index seeded from a node's
 //! state starts at the seed), asked of the node.
 
+use std::sync::Arc;
+
+use radixd_indexer::first_round;
 use radixd_ledger_types::RoundInfo;
 use serde_json::{Value, json};
 
 use crate::at_ledger::At;
 use crate::http::ApiState;
-use crate::http::errors::other_error;
-use crate::http::tx_details::{Untold, ask, not_told, stream};
+use crate::http::at_state::pinned;
+use crate::http::errors::{other_error, unread};
+use crate::http::parse::resolve_from;
+use crate::http::tx_details::{Untold, ask, not_told, read, stream};
 use crate::tx_details::{genesis_round_in, is_genesis, last_round_in};
 use axum::response::Response;
 
@@ -17,7 +22,7 @@ const LOOK_BACK: [u64; 4] = [8, 64, 512, 1000];
 
 /// The node's rounds, for one request.
 pub(super) struct NodeRounds<'a> {
-    api: &'a ApiState,
+    api: &'a Arc<ApiState>,
     genesis: Option<Genesis>,
     /// The first version the node has, once it has refused an older one: 1 until then.
     kept_from: u64,
@@ -47,7 +52,7 @@ impl Genesis {
 }
 
 impl<'a> NodeRounds<'a> {
-    pub(super) const fn new(api: &'a ApiState) -> Self {
+    pub(super) const fn new(api: &'a Arc<ApiState>) -> Self {
         Self {
             api,
             genesis: None,
@@ -100,6 +105,38 @@ impl<'a> NodeRounds<'a> {
             before = from;
         }
         Ok(None)
+    }
+
+    /// The first version `from_ledger_state` lets in, for a request read at `at` (refused first,
+    /// as the Gateway does). `None` without one, or when the node has pruned that point.
+    pub(super) async fn let_in(
+        &mut self,
+        at: Option<At>,
+        from: Option<At>,
+    ) -> Result<Option<u64>, Response> {
+        let Some(from) = from else {
+            return Ok(None);
+        };
+        let resolved = read(self.api, move |index| {
+            pinned(index, at, &[])?;
+            let version = resolve_from(index, Some(from))?;
+            let first = first_round(&index.store).map_err(unread)?;
+            Ok((version, first))
+        })
+        .await?;
+        match resolved {
+            (None, Some(first)) => self.first_from(from, first).await,
+            (version, _) => Ok(version),
+        }
+    }
+
+    /// The epoch `version`, before the rounds the index keeps, is in.
+    pub(super) async fn epoch_of(&mut self, version: u64) -> Result<Option<u64>, Untold> {
+        if let Some(round) = self.before(version.saturating_add(1)).await? {
+            return Ok(Some(round.epoch));
+        }
+        let genesis = self.genesis().await?;
+        Ok((version <= genesis.end).then_some(genesis.round.epoch))
     }
 
     /// The first version a `from_ledger_state` selector lets in, when it is before the rounds the

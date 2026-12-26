@@ -28,12 +28,12 @@ pub(super) struct Asked {
     pub(super) details: DetailsOptIns,
 }
 
-/// `addresses`, as the request validation (see [`shapes`]) let them through: 1 to 20 valid
-/// addresses of this network. Those that name no entity (see [`decode_address`]) are left
+/// The addresses in `name`, as the request validation (see [`shapes`]) let them through: valid
+/// ones of this network. Those that name no entity (see [`decode_address`]) are left
 /// out, as the Gateway leaves them out of its answer.
-pub(super) fn parse_addresses(value: &Value, api: &ApiState) -> Vec<NodeId> {
+pub(in crate::http) fn parse_addresses(value: &Value, name: &str, api: &ApiState) -> Vec<NodeId> {
     value
-        .get("addresses")
+        .get(name)
         .and_then(Value::as_array)
         .into_iter()
         .flatten()

@@ -6,6 +6,7 @@
 use crate::newtonsoft::{self, Class, Field, ModelErrors, Names, Ty};
 use crate::validation::{
     Context, Failures, MAX_DEPOSIT_RESOURCES, MAX_DETAILS_ADDRESSES, MAX_PAGE_SIZE,
+    MAX_UPTIME_VALIDATORS,
 };
 use serde_json::Value;
 
@@ -158,6 +159,7 @@ macro_rules! request {
 mod non_fungibles;
 mod stream;
 mod transactions;
+mod validators;
 pub(crate) use non_fungibles::{
     StateEntityNonFungibleIdsPageRequest, StateEntityNonFungibleResourceVaultsPageRequest,
     StateEntityNonFungiblesPageRequest, StateNonFungibleDataRequest, StateNonFungibleIdsRequest,
@@ -169,6 +171,7 @@ pub(crate) use transactions::{
     TransactionPreviewRequest, TransactionPreviewV2Request, TransactionStatusRequest,
     TransactionSubintentStatusRequest, TransactionSubmitRequest,
 };
+pub(crate) use validators::{StateValidatorsListRequest, ValidatorsUptimeRequest};
 
 request!(
     /// `/state/entity/page/fungibles`.
@@ -290,17 +293,6 @@ request!(
         f.ledger_state(r, cx);
         f.cursor(r);
         f.limit(r);
-        f.paginable(r);
-    }
-);
-
-request!(
-    /// `/state/validators/list` (`StateValidatorsListRequestValidator`).
-    StateValidatorsListRequest,
-    &[AT, CURSOR],
-    |r, cx, f| {
-        f.ledger_state(r, cx);
-        f.cursor(r);
         f.paginable(r);
     }
 );

@@ -43,6 +43,7 @@ mod support_tests;
 pub(crate) mod tx_details;
 pub(crate) mod tx_status;
 pub(crate) mod tx_stream;
+pub(crate) mod uptime;
 pub(crate) mod validation;
 pub(crate) mod validators;
 pub(crate) mod vault_details;

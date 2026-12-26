@@ -40,8 +40,8 @@ use crate::shapes;
 use crate::vault_details::{VaultDetailsError, vault_details};
 
 mod request;
-use request::{Asked, parse_addresses};
-pub(super) use request::{Keys, opt_in, parse_explicit};
+use request::Asked;
+pub(super) use request::{Keys, opt_in, parse_addresses, parse_explicit};
 
 /// An entity of the answer.
 struct Found {
@@ -321,7 +321,7 @@ fn item(
 pub(super) async fn details(State(api): State<Arc<ApiState>>, body: Bytes) -> Answer {
     let value = parse_body::<shapes::StateEntityDetailsRequest>(&body, &api.network)?;
     let at_version = parse_at_version(&value)?;
-    let nodes = parse_addresses(&value, &api);
+    let nodes = parse_addresses(&value, "addresses", &api);
     let explicit = parse_explicit(&value)?;
     let per_vault = parse_level(&value);
     let asked = Asked {

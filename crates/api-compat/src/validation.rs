@@ -15,6 +15,9 @@ use serde_json::Value;
 pub(crate) const MAX_PAGE_SIZE: usize = 100;
 /// `StateEntityDetailsMaxPageSize`.
 pub(crate) const MAX_DETAILS_ADDRESSES: usize = 20;
+
+/// The Gateway's `ValidatorsUptimeMaxPageSize`.
+pub(crate) const MAX_UPTIME_VALIDATORS: usize = 200;
 /// `TransactionAccountDepositPreValidationMaxResourceItems`.
 pub(crate) const MAX_DEPOSIT_RESOURCES: usize = 20;
 /// `ExplicitMetadataMaxItems`.

@@ -46,6 +46,7 @@ mod told_page;
 mod tx_details;
 mod tx_status;
 mod tx_stream;
+mod uptime;
 mod validators;
 
 use crate::http::at_state::current_state;
@@ -295,6 +296,10 @@ pub fn router(state: Arc<ApiState>) -> Router {
         )
         .route("/stream/transactions", post(tx_stream::transactions))
         .route("/state/validators/list", post(validators::validators_list))
+        .route(
+            "/statistics/validators/uptime",
+            post(uptime::validators_uptime),
+        )
         .route(
             "/transaction/status",
             post(tx_status::status).layer(Extension(submissions)),
