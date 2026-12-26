@@ -226,3 +226,24 @@ async fn a_node_that_contradicts_itself_does_not_keep_the_search_going() {
     let (status, answer) = answered.expect("the search does not end");
     assert_eq!(status, 500, "{answer}");
 }
+
+/// Nor does such a node keep a page being looked for again and again.
+#[tokio::test]
+async fn a_node_that_contradicts_itself_does_not_keep_a_page_going() {
+    let kept_from = 1999;
+    let (_, mut api) = first_ones_and(kept_from, true, &[], (LATE, EPOCH));
+    let request = first_from(&json!({"state_version": 1})).to_string();
+    let answered = tokio::time::timeout(Duration::from_secs(20), api.post(ROUTE, request)).await;
+    let (status, answer) = answered.expect("the page does not end");
+    assert_eq!(status, 500, "{answer}");
+    let from = |(path, body, _): Asked| {
+        (path == "/core/stream/transactions").then(|| body["from_state_version"].clone())
+    };
+    let asked = std::iter::from_fn(|| api.asked.try_recv().ok());
+    let asked: Vec<_> = asked.filter_map(from).collect();
+    assert_eq!(
+        asked,
+        [1, kept_from],
+        "looked for again once, from where it says"
+    );
+}
