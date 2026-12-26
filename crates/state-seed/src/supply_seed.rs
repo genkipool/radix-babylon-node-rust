@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 
 use radix_common::math::{CheckedSub, I192, U256};
-use radix_common::prelude::NodeId;
+use radix_common::prelude::{EntityType, NodeId};
 use radixd_index_store::{
     Row, Rows, SUPPLY_KNOWN, Store, Table, decode_u64_value, decode_vault_balance, versioned_key,
 };
@@ -63,12 +63,11 @@ pub fn supply_from_state(
         *supply = supply.checked_add(burns).map_err(refused)?;
     }
     // The ids tell a non-fungible resource's totals whole.
-    for row in each_row(store, Table::GlobalEntity) {
-        let resource = node(&row?.0)?;
-        if !resource.is_global_non_fungible_resource_manager() {
-            continue;
-        }
-        let last = store.last_versioned(Table::NfMintOrder, resource.as_bytes(), u64::MAX)?;
+    let kind = [EntityType::GlobalNonFungibleResourceManager as u8];
+    let mut minted = store.seeker(Table::NfMintOrder);
+    for (key, _) in store.scan_prefix(Table::GlobalEntity, &kind)? {
+        let resource = node(&key)?;
+        let last = minted.last_versioned(resource.as_bytes(), u64::MAX)?;
         let ids = last.map_or(Some(0), |(_, count)| decode_u64_value(&count));
         let minted = U256::from(ids.ok_or(SeedError::Holder(resource))?) * ATTOS_PER_TOKEN;
         let held = supplies.remove(&resource).unwrap_or_default();
