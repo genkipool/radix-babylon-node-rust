@@ -61,10 +61,11 @@ fn a_rewrite_without_change_moves_back_to_the_last_real_change() {
     assert_eq!(version, 2);
     assert_eq!(
         (
+            report.balance_versions_confirmed,
             report.balance_versions_corrected,
             report.balance_versions_unverifiable,
         ),
-        (1, 0)
+        (2, 1, 0)
     );
 }
 
