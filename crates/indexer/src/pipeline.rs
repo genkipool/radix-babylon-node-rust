@@ -74,9 +74,9 @@ pub struct Pipeline {
     cuts: Cuts,
 }
 
-/// Versions behind the cursor whose round the index keeps by default (a few days of Stokenet,
-/// where every version can be a round update): older `at_ledger_state` reads are refused.
-pub const DEFAULT_ROUND_WINDOW: u64 = 1_000_000;
+/// Versions behind the cursor whose history the index keeps by default: about 30 days of mainnet,
+/// as much as a node that prunes always keeps. Older `at_ledger_state` reads are refused.
+pub const DEFAULT_ROUND_WINDOW: u64 = 8_000_000;
 
 /// Rows of each kind deleted (or, for the sweep, keys read) at most per page, so a first prune of
 /// a long table spreads over pages.

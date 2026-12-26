@@ -64,7 +64,7 @@ Ve una época nueva en cada ronda cuya época no es la de la última transacció
 leyeron en el mismo lote: cuántas, depende de cómo leyó el Gateway el ledger.
 
 **`radixd`:** responde la primera transacción de cualquier ronda dentro del historial que guarda
-su índice (las últimas 1 000 000 de versiones; una ronda más antigua recibe un 400). La misma petición da 200 para las
+su índice (las últimas 8 000 000 de versiones; una ronda más antigua recibe un 400). La misma petición da 200 para las
 rondas 1, 2 y la actual, cada una con su `state_version`.
 
 ## G2 · Gateway: `account_address: null` es un error del servidor

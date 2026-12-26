@@ -141,7 +141,7 @@ flowchart TB
 3. The indexer writes the page's rows and the new cursor in one atomic batch.
 4. This request is answered from the index alone; [some routes ask the node too](phases/F3.md#every-route-of-the-gateway-api). A request may name a past point of the ledger
    (`at_ledger_state`: a state version, an epoch and round, an epoch, or a time); the index keeps
-   one row per consensus round to find the matching state version, within the last 1,000,000
+   one row per consensus round to find the matching state version, within the last 8,000,000
    versions ([F2 §2](phases/F2.md#2-what-was-built)); older points are refused.
 
 ## Where data lives
@@ -159,26 +159,16 @@ flowchart TB
 
 In Block A, `radixd` runs a small fork of `babylon-node` v1.4.x, kept on the branches `radixd-f1`
 and `radixd-f2` of [genkipool/babylon-node](https://github.com/genkipool/babylon-node). No
-release of the fork is published yet: build it from `radixd-f2` and give the result to
-`radix-cli init --dist=DIR`. `init --version=…` downloads the official release instead.
-
-Build it the way the fork's own `Dockerfile` does (Java 17 and Rust):
-
-```sh
-git clone -b radixd-f2 https://github.com/genkipool/babylon-node && cd babylon-node
-SKIP_NATIVE_RUST_BUILD=TRUE ./gradlew clean build -x test     # core/build/distributions/*.zip
-(cd core-rust && cargo build --release)                        # core-rust/target/release/libcorerust.so
-```
-
-Unpack the zip into `DIR` so that `DIR/bin/core` exists, copy `libcorerust.so` into `DIR` beside
-`bin/`, and pass `--dist=DIR`. `init` refuses a `DIR` without either file.
+release of the fork is published yet: [build it](https://github.com/genkipool/babylon-node/blob/radixd-f2/docs/guides/build.md)
+from `radixd-f2` and give the result to `radix-cli init --dist=DIR`, which refuses a `DIR` without
+`bin/core` or `libcorerust.so`. `init --version=…` downloads the official release instead.
 
 | What the fork adds | Why | Without it (official release) |
 |---|---|---|
 | The N10a stream route, `/core/stream/ledger-transactions` with proofs ([ADR 0003](adr/0003-n10a-stream.md)) | The index's only source | The index cannot follow the ledger: `init --version` turns it off; after `update apply` to an official release, set `index.enabled = false` |
 | `RADIX_NODE_KEYSTORE_PASSWORD_FILE` | The node reads the key's password from the credential file, so the password itself never sits in its environment (`[java] keystore_password_file`) | Leave that key unset: `radixd` hands the password itself to the node in its environment |
 | A validated cache of protocol updates and the external IP lookup off the start path | Start-up after the first start much faster ([F1 §4](phases/F1.md#4-measurements-before-and-after)) | The node starts as slowly as before |
-| The WAL kept where the official build reads it | Either build opens the other's database (not tested once its history is pruned) | — |
+| The WAL kept where the official build reads it | Either build opens the other's database, pruned or not ([what was tested](https://github.com/genkipool/babylon-node/blob/radixd-f2/docs/guides/return-to-the-official-node.md)) | — |
 | History pruning, off unless the operator sets it and gives permission, with `history_pruning_status.json` | Room on disk; `radix-cli storage status` shows its progress | The node keeps all its history |
 
 Every change, the settings it brings and how to go back to the official node are in the fork's own

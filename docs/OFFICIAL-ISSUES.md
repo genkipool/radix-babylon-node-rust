@@ -63,7 +63,7 @@ It sees a new epoch in every round whose epoch is not that of the last transacti
 after it that were read in the same batch: how many depends on how the Gateway read the ledger.
 
 **`radixd`:** answers the round's first transaction for any round within the history its index
-keeps (the last 1,000,000 versions; an older round gets a 400). The same request answers 200 for
+keeps (the last 8,000,000 versions; an older round gets a 400). The same request answers 200 for
 rounds 1, 2 and the current one, each with its own `state_version`.
 
 ## G2 · Gateway: `account_address: null` is a server error
