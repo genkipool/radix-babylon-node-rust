@@ -82,6 +82,11 @@ fn verified_indexing_survives_a_restart() {
     );
     let rewritten = run(&mut reopened, &txs, top);
     assert_eq!(rewritten as u64, top - half);
+    // The tables only the pipeline writes hold rows (no subintents: they came with Cuttlefish).
+    for table in [Table::Round, Table::ImplicitBadge] {
+        let rows = continuous.scan_prefix(table, b"").unwrap();
+        assert!(!rows.is_empty(), "{table:?} is empty");
+    }
     assert_eq!(dump(&continuous), dump(&store));
     eprintln!(
         "{} transactions verified and indexed in {:.2} s ({:.0}/s); last epoch start {epoch_start}; \

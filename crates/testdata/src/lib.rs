@@ -71,8 +71,8 @@ pub fn var_or(name: &str, fallback: impl FnOnce() -> String) -> String {
 /// The real-data variable `name` the tests read, or the corpus files that stand in for it:
 /// `RADIXD_N10A_PAGES` N10a pages, `RADIXD_OFFICIAL_PAGES` the same versions from
 /// `/stream/transactions`, `RADIXD_BALANCE_PAGES` the same with `balance_changes`,
-/// `RADIXD_VAULT_SEED` the vaults made before them, `RADIXD_N10A_PAGE` and `RADIXD_N10A_FROM` a
-/// recent page and its first version, `RADIXD_PROOFS` epoch proofs. Other names have no corpus.
+/// `RADIXD_VAULT_SEED` the vaults made before them, `RADIXD_KV_OWNERS` the owners of the key-value
+/// stores made before them, `RADIXD_N10A_PAGE` and `RADIXD_N10A_FROM` a recent page and its first version, `RADIXD_PROOFS` epoch proofs. Other names have no corpus.
 #[must_use]
 pub fn var_or_mainnet(name: &str) -> String {
     var_or(name, || match name {
@@ -80,6 +80,7 @@ pub fn var_or_mainnet(name: &str) -> String {
         "RADIXD_OFFICIAL_PAGES" => mainnet_series("stream"),
         "RADIXD_BALANCE_PAGES" => mainnet_series("balances"),
         "RADIXD_VAULT_SEED" => mainnet("vault-seed"),
+        "RADIXD_KV_OWNERS" => mainnet("kv-owners"),
         "RADIXD_N10A_PAGE" => mainnet("n10a-recent"),
         // A page given by hand without its start is read from version 1, as before.
         "RADIXD_N10A_FROM" if std::env::var("RADIXD_N10A_PAGE").is_ok() => "1".into(),

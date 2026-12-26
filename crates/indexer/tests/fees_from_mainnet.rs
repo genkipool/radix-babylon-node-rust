@@ -25,7 +25,8 @@ fn node_of(decoder: &AddressBech32Decoder, address: &str) -> NodeId {
     NodeId(bytes.try_into().unwrap())
 }
 
-/// The vaults made before the corpus pages (`RADIXD_VAULT_SEED`), each under its parent (and
+/// The vaults and key-value stores made before the corpus pages (`RADIXD_VAULT_SEED`,
+/// `RADIXD_KV_OWNERS`), each under its parent (and
 /// the parent under its root), as the indexer would know them from earlier stretches.
 fn seeded() -> Ancestry {
     let decoder = AddressBech32Decoder::new(&NetworkDefinition::mainnet());
@@ -46,7 +47,8 @@ fn seeded() -> Ancestry {
             ancestry.seed_vault(parent, owner(root), root);
         }
     }
-    let owners = radixd_testdata::read(radixd_testdata::mainnet("kv-owners")).unwrap();
+    let owners = radixd_testdata::var_or_mainnet("RADIXD_KV_OWNERS");
+    let owners = radixd_testdata::read(owners).unwrap();
     let owners: HashMap<String, String> = serde_json::from_slice(&owners).unwrap();
     for (store, owner) in &owners {
         let parent = Parent {

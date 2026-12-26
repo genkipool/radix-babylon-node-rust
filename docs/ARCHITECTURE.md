@@ -14,37 +14,33 @@ One binary has two names: `radixd` (the service) and `radix-cli` (the operator's
 fills and follows the index, and serves the APIs.
 
 ```mermaid
-flowchart LR
+flowchart TB
+    peers(["other Radix nodes"])
     subgraph host["One machine, the node's user"]
-        direction LR
-        cli["radix-cli<br/>(operator commands)"]
-        mcp["radix-cli mcp<br/>(AI agent, stdio)"]
-        subgraph svc["radixd run (systemd service)"]
-            sup["supervisor"]
-            sync["sync: follow the stream"]
-            store[("index<br/>RocksDB")]
-            api["Gateway-compatible API"]
-            met["metrics"]
-            adm["admin socket"]
-        end
+        ops["radix-cli, for the operator<br/>radix-cli mcp, for an AI agent"]
+        adm["radixd: admin socket"]
+        sup["radixd: supervisor and metrics<br/>starts, stops, checks and measures the node"]
         java["Java node<br/>babylon-node fork"]
         db[("node ledger<br/>RocksDB")]
-        seed["seed<br/>(child process, once)"]
+        sync["radixd: sync<br/>verifies each page"]
+        seed["seed<br/>child process, once"]
+        store[("index<br/>RocksDB")]
+        api["radixd: Gateway-compatible API"]
     end
-    peers(["other Radix nodes"])
+    clients(["wallets and dApps"])
 
-    sup -- "starts, stops, health checks" --> java
-    java --- db
-    java <-- "P2P 30000" --> peers
-    sync -- "N10a stream pages<br/>Core API" --> java
+    peers <-- "P2P 30000" --> java
+    ops --> adm
+    adm ~~~ sup
+    sup --> java
+    java --> db
+    java -- "stream pages" --> sync
     sync -- "verified batches" --> store
-    seed -. "read-only secondary" .-> db
+    db -. "read only" .-> seed
     seed -. "first rows of an empty index" .-> store
-    api -- "reads" --> store
-    api -- "previews, submissions,<br/>transaction contents" --> java
-    met -- "adds the node's metrics" --> java
-    cli -- "requests" --> adm
-    mcp -- "requests" --> adm
+    store -- "rows" --> api
+    java <-- "previews, submissions,<br/>transaction contents" --> api
+    api <--> clients
 ```
 
 | Piece | Code | What it does |
@@ -66,21 +62,19 @@ By default nothing but the node's P2P port listens on the network. Everything el
 loopback (`127.0.0.1`) or on a Unix socket.
 
 ```mermaid
-flowchart TB
+flowchart LR
     net(["network"])
-    subgraph lo["loopback 127.0.0.1 only"]
-        core["3333 Core API (Java)"]
-        sys["3334 System API (Java)"]
-        prom["3335 Prometheus (Java)"]
-        eng["3336 Engine State API (Java)"]
-        gw["5208 Gateway-compatible API (radixd)"]
-        rm["3338 metrics (radixd)"]
-    end
-    sock["/run/radixd/admin.sock<br/>Unix socket, mode 0600"]
+    here(["processes of<br/>this machine"])
     p2p["30000 P2P (Java)"]
-    pub["5209 Gateway-compatible API<br/>for other machines (radixd)<br/>closed unless public_http = true"]
+    pub["5209 Gateway-compatible API<br/>for other machines (radixd)"]
+    lj["127.0.0.1, Java node<br/>3333 Core API<br/>3334 System API<br/>3335 Prometheus<br/>3336 Engine State API"]
+    lr["127.0.0.1, radixd<br/>5208 Gateway-compatible API<br/>3338 metrics"]
+    sock["/run/radixd/admin.sock<br/>Unix socket, mode 0600 (radixd)"]
     net <--> p2p
-    net -.-> pub
+    net -. "only with<br/>public_http = true" .-> pub
+    here --> lj
+    here --> lr
+    here --> sock
 ```
 
 | Listener | Default | Who uses it | Can it be opened to the network? |

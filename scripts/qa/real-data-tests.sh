@@ -9,7 +9,8 @@
 #   genesis-full/p*.b64.json  N10a pages from version 1, longer run (replay tests)
 #   ep/p0*.b64.json           N10a pages across epoch changes; ep/proofs.json = epoch proofs
 #   fee2/n*.b64.json          N10a pages; fee2/o*.json the same versions from /stream/transactions;
-#   fee2/b*.json              the same with balance_changes=true; fee2/seed.json vault seed
+#   fee2/b*.json              the same with balance_changes=true; fee2/seed.json vault seed;
+#   fee2/kv-owners.json       owner of each key-value store those pages write without making it
 #   schemas/p*.b64.json       N10a pages of one transaction publishing a package with several schemas
 set -uo pipefail
 export LC_ALL=C
@@ -79,6 +80,7 @@ run "indexer from genesis (pipeline, replay, restart)" RADIXD_N10A_PAGES="$full"
 # as the ingest check below, never the genesis run's.
 run "indexer fee rows match the node" \
     RADIXD_N10A_PAGES="$n" RADIXD_OFFICIAL_PAGES="$o" RADIXD_VAULT_SEED="$D/fee2/seed.json" \
+    RADIXD_KV_OWNERS="$D/fee2/kv-owners.json" \
     cargo test -q -p radixd-indexer --test fees_from_mainnet -- --include-ignored
 run "fees and vault balances match the node" RADIXD_N10A_PAGES="$n" RADIXD_OFFICIAL_PAGES="$o" \
     cargo test -q -p radixd-ingest --no-fail-fast -- --include-ignored derived_fees vault_balances_match

@@ -15,37 +15,33 @@ Un solo binario con dos nombres: `radixd` (el servicio) y `radix-cli` (las órde
 y sigue el índice y sirve las APIs.
 
 ```mermaid
-flowchart LR
+flowchart TB
+    peers(["otros nodos Radix"])
     subgraph host["Una máquina, usuario del nodo"]
-        direction LR
-        cli["radix-cli<br/>(órdenes del operador)"]
-        mcp["radix-cli mcp<br/>(agente de IA, stdio)"]
-        subgraph svc["radixd run (servicio systemd)"]
-            sup["supervisor"]
-            sync["sync: sigue el stream"]
-            store[("índice<br/>RocksDB")]
-            api["API compatible con el Gateway"]
-            met["métricas"]
-            adm["socket de administración"]
-        end
+        ops["radix-cli, para el operador<br/>radix-cli mcp, para un agente de IA"]
+        adm["radixd: socket de administración"]
+        sup["radixd: supervisor y métricas<br/>arranca, para, comprueba y mide el nodo"]
         java["nodo Java<br/>fork de babylon-node"]
         db[("ledger del nodo<br/>RocksDB")]
-        seed["siembra<br/>(proceso hijo, una vez)"]
+        sync["radixd: sync<br/>verifica cada página"]
+        seed["siembra<br/>proceso hijo, una vez"]
+        store[("índice<br/>RocksDB")]
+        api["radixd: API compatible con el Gateway"]
     end
-    peers(["otros nodos Radix"])
+    clients(["billeteras y dApps"])
 
-    sup -- "arranca, para, comprueba la salud" --> java
-    java --- db
-    java <-- "P2P 30000" --> peers
-    sync -- "páginas del stream N10a<br/>Core API" --> java
+    peers <-- "P2P 30000" --> java
+    ops --> adm
+    adm ~~~ sup
+    sup --> java
+    java --> db
+    java -- "páginas del stream" --> sync
     sync -- "lotes verificados" --> store
-    seed -. "secundaria de solo lectura" .-> db
+    db -. "solo lectura" .-> seed
     seed -. "primeras filas de un índice vacío" .-> store
-    api -- "lee" --> store
-    api -- "simulaciones, envíos,<br/>contenido de transacciones" --> java
-    met -- "añade las métricas del nodo" --> java
-    cli -- "peticiones" --> adm
-    mcp -- "peticiones" --> adm
+    store -- "filas" --> api
+    java <-- "simulaciones, envíos,<br/>contenido de transacciones" --> api
+    api <--> clients
 ```
 
 | Pieza | Código | Qué hace |
@@ -67,21 +63,19 @@ Por defecto, solo el puerto P2P del nodo escucha en la red. Todo lo demás escuc
 (`127.0.0.1`) o en un socket Unix.
 
 ```mermaid
-flowchart TB
+flowchart LR
     net(["red"])
-    subgraph lo["solo loopback 127.0.0.1"]
-        core["3333 Core API (Java)"]
-        sys["3334 System API (Java)"]
-        prom["3335 Prometheus (Java)"]
-        eng["3336 Engine State API (Java)"]
-        gw["5208 API compatible con el Gateway (radixd)"]
-        rm["3338 métricas (radixd)"]
-    end
-    sock["/run/radixd/admin.sock<br/>socket Unix, modo 0600"]
+    here(["procesos de<br/>esta máquina"])
     p2p["30000 P2P (Java)"]
-    pub["5209 API compatible con el Gateway<br/>para otras máquinas (radixd)<br/>cerrada salvo con public_http = true"]
+    pub["5209 API compatible con el Gateway<br/>para otras máquinas (radixd)"]
+    lj["127.0.0.1, nodo Java<br/>3333 Core API<br/>3334 System API<br/>3335 Prometheus<br/>3336 Engine State API"]
+    lr["127.0.0.1, radixd<br/>5208 API compatible con el Gateway<br/>3338 métricas"]
+    sock["/run/radixd/admin.sock<br/>socket Unix, modo 0600 (radixd)"]
     net <--> p2p
-    net -.-> pub
+    net -. "solo con<br/>public_http = true" .-> pub
+    here --> lj
+    here --> lr
+    here --> sock
 ```
 
 | Escucha | Por defecto | Quién la usa | ¿Se puede abrir a la red? |

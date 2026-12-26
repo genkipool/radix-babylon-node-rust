@@ -1,11 +1,11 @@
-//! The same ledger, indexed in stretches of different sizes, gives identical tables; replaying
+//! The same ledger, indexed in stretches of different sizes, gives identical tables; committing
 //! stretches already written changes nothing.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers outside #[test] functions: a failure is the test failing"
 )]
 
-use radixd_index_store::{Applied, Rows, Store, Table};
+use radixd_index_store::{Applied, Batch, Rows, Store, Table};
 use radixd_indexer::{index_and_commit, restore_ancestry, store_backed_ancestry, stretch_batch};
 use radixd_ingest::Ancestry;
 use radixd_ledger_types::LedgerTransactionReceipt;
@@ -34,18 +34,23 @@ fn receipts() -> Vec<(u64, LedgerTransactionReceipt)> {
     out
 }
 
+/// Indexes them all; how long it took, and the first three batches.
 fn index(
     store: &Store,
     receipts: &[(u64, LedgerTransactionReceipt)],
     stretch: usize,
-) -> std::time::Duration {
+) -> (std::time::Duration, Vec<Batch>) {
     let mut ancestry = Ancestry::default();
+    let mut first = Vec::new();
     let started = std::time::Instant::now();
     for chunk in receipts.chunks(stretch) {
         let batch = stretch_batch(chunk, &mut ancestry, store).unwrap();
         assert_eq!(store.commit(&batch).unwrap(), Applied::Written);
+        if first.len() < 3 {
+            first.push(batch);
+        }
     }
-    started.elapsed()
+    (started.elapsed(), first)
 }
 
 fn dump(store: &Store) -> Vec<(Table, Vec<radixd_index_store::Row>)> {
@@ -64,18 +69,16 @@ fn stretches_of_any_size_give_identical_tables() {
         Store::open(a.path(), false).unwrap(),
         Store::open(b.path(), false).unwrap(),
     );
-    let took = index(&sa, &receipts, 1000);
+    let (took, first) = index(&sa, &receipts, 1000);
     index(&sb, &receipts, 137);
     let (da, db) = (dump(&sa), dump(&sb));
     assert_eq!(da, db);
-    // Replaying the first stretches (as after a restart that lost the cursor read) is a no-op.
-    let mut ancestry = Ancestry::default();
-    for chunk in receipts.chunks(1000).take(3) {
-        assert_eq!(
-            sa.commit(&stretch_batch(chunk, &mut ancestry, &sa).unwrap())
-                .unwrap(),
-            Applied::AlreadyApplied
-        );
+    // Committing the first batches again is a no-op. They are the ones written then: a batch is
+    // built from the tables just before its stretch (a holder's amount), so it cannot be built
+    // again later. The pipeline never does: it skips what the cursor covers (its restart over
+    // these pages is `pipeline_from_genesis.rs`).
+    for batch in &first {
+        assert_eq!(sa.commit(batch).unwrap(), Applied::AlreadyApplied);
     }
     assert_eq!(dump(&sa), da);
     let rows: Vec<String> = da
@@ -136,9 +139,17 @@ fn a_restart_carries_on_from_the_tables_alone() {
     let empty: Vec<_> = dc
         .iter()
         .filter(|(t, rows)| {
-            // `seed_pending` is the seed's scratch space: the indexer never writes it.
+            // `seed_pending` is the seed's scratch space: the indexer never writes it. The others
+            // are written by the pipeline, not by `stretch_batch`: `pipeline_from_genesis.rs`.
             rows.is_empty()
-                && !matches!(t, Table::Checkpoint | Table::Round | Table::SeedPending)
+                && !matches!(
+                    t,
+                    Table::Checkpoint
+                        | Table::Round
+                        | Table::Subintent
+                        | Table::ImplicitBadge
+                        | Table::SeedPending
+                )
                 && !later_features(t)
         })
         .map(|(t, _)| *t)
