@@ -9,7 +9,7 @@ use crate::{Rows, Table};
 /// Raised when rows already in a table change their meaning or bytes, or a table must hold rows
 /// that an index already made lacks. A table added, removed or
 /// renamed needs nothing: the tables are part of the format too.
-const FORMAT: u32 = 2;
+const FORMAT: u32 = 3;
 
 /// The format of the rows this build writes: [`FORMAT`] and the tables' names.
 pub(super) fn format_name() -> String {

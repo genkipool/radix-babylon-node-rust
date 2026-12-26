@@ -91,7 +91,16 @@ fn an_id_that_came_back_keeps_its_first_entry() {
         let done = seed_totals(&node, &store, txs.len() as u64, threads).unwrap();
         assert!(store.scan_prefix(Table::NfEntry, &[]).unwrap() == expected);
         assert_eq!((done.vault_ids, done.left_vault_ids), (163, 82));
-        let order = store.scan_prefix(Table::NfOrder, &[]).unwrap();
-        assert_eq!(order.len(), 163);
+        // In that order, the ones that left too, as the follower keeps them.
+        let mut order: Vec<_> = (first.iter())
+            .map(|(entry, (version, place))| {
+                let (vault, id) = radixd_index_store::decode_node_entry_key(entry).unwrap();
+                let key = radixd_index_store::nf_order_key(&vault, *version, *place);
+                let value = radixd_index_store::nf_order_value(held[entry], id);
+                (key, value)
+            })
+            .collect();
+        order.sort();
+        assert!(store.scan_prefix(Table::NfOrder, &[]).unwrap() == order);
     }
 }

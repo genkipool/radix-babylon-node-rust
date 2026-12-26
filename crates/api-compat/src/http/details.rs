@@ -35,7 +35,9 @@ use crate::model::{
     AncestorIdentities, EntityMetadataCollection, LedgerState, NonFungiblesPage,
     ResourcesCollection, StateEntityDetailsItem, StateEntityDetailsResponse,
 };
-use crate::non_fungibles::{NonFungiblesRequest, fill_ids, listed_vaults, non_fungibles_page};
+use crate::non_fungibles::{
+    NonFungiblesRequest, fill_ids, id_shares_of_many, listed_vaults, non_fungibles_page,
+};
 use crate::shapes;
 use crate::vault_details::{VaultDetailsError, vault_details};
 
@@ -133,7 +135,7 @@ fn has_resources(found: &Found) -> bool {
 
 /// Each entity's non-fungible resources at `state`, `None` for one without (see
 /// [`has_resources`]), and the id entries that may be read of each vault whose ids are asked:
-/// every vault of the answer shares them, so all are listed before any id is read.
+/// they are shared (see [`id_shares_of_many`]), so all are listed before any id is read.
 fn non_fungibles(
     api: &Reading<'_>,
     enc: &AddressBech32Encoder,
@@ -164,9 +166,8 @@ fn non_fungibles(
     let asked_vaults = found
         .iter()
         .filter(|e| e.node.entity_type() == Some(EntityType::InternalNonFungibleVault))
-        .count();
-    let listed = pages.iter_mut().flatten().flat_map(listed_vaults).count();
-    let share = read_share(asked_vaults + listed);
+        .map(|e| e.node);
+    let share = read_share(id_shares_of_many(pages.iter().flatten(), asked_vaults));
     let vaults = pages.iter_mut().flatten().flat_map(listed_vaults);
     fill_ids(&api.store, vaults, share).map_err(unread)?;
     Ok((pages, Some(share)))

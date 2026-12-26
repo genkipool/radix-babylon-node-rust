@@ -90,6 +90,10 @@ pub(crate) struct NonFungiblesPage {
     pub next_cursor: Option<String>,
     pub items: Vec<NonFungibleItem>,
     pub address: String,
+    /// Aggregated per vault, the vaults of the resource the next page starts at: a page's worth
+    /// and one more.
+    #[serde(skip)]
+    pub next_vaults: Vec<NodeId>,
 }
 
 /// `NonFungibleResourcesCollectionItem`, by aggregation level.

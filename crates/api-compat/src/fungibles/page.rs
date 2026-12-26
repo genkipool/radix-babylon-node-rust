@@ -6,14 +6,17 @@ use crate::paging::{cursor_bytes, cursor_text};
 /// A resource's or a vault's place in the order, newest first: (first seen, node id).
 pub(crate) type OrderKey = ((u64, u32), NodeId);
 
+/// A resource's place and its vaults, newest first.
+pub(crate) type Resource = (OrderKey, Vec<VaultRow>);
+
 /// The entity's resources newest first by (first seen, resource), each with its vaults newest
 /// first: a resource is first seen with its first vault.
-pub(crate) fn by_resource(rows: Vec<VaultRow>) -> Vec<(OrderKey, Vec<VaultRow>)> {
+pub(crate) fn by_resource(rows: Vec<VaultRow>) -> Vec<Resource> {
     let mut grouped: BTreeMap<NodeId, Vec<VaultRow>> = BTreeMap::new();
     for row in rows {
         grouped.entry(row.resource).or_default().push(row);
     }
-    let mut resources: Vec<(OrderKey, Vec<VaultRow>)> = grouped
+    let mut resources: Vec<Resource> = grouped
         .into_iter()
         .filter_map(|(resource, mut vaults)| {
             vaults.sort_by_key(|v| std::cmp::Reverse((v.created, v.vault)));
@@ -37,24 +40,25 @@ pub(crate) fn start_of<T>(resources: &[(OrderKey, T)], cursor: Option<&str>) -> 
     }
 }
 
-/// One page of the entity's resources, newest first: their count, the next page's cursor and
-/// what `item` makes of each resource and its vaults.
+/// One page of the entity's resources, newest first: their count, the resource the next page
+/// starts at with its vaults, and what `item` makes of each resource and its vaults.
 pub(crate) fn resources_page<T>(
     rows: Vec<VaultRow>,
     cursor: Option<&str>,
     item: impl Fn(&NodeId, &[VaultRow]) -> Result<T, FungiblesError>,
-) -> Result<(u64, Option<String>, Vec<T>), FungiblesError> {
-    let resources = by_resource(rows);
+) -> Result<(u64, Option<Resource>, Vec<T>), FungiblesError> {
+    let mut resources = by_resource(rows);
     let total_count = resources.len() as u64;
     let from = start_of(&resources, cursor);
     let rest = resources.get(from..).unwrap_or_default();
-    let next_cursor = rest.get(PAGE_SIZE).map(|(key, _)| encode_cursor(key));
     let items = rest
         .iter()
         .take(PAGE_SIZE)
         .map(|((_, resource), vaults)| item(resource, vaults))
         .collect::<Result<_, _>>()?;
-    Ok((total_count, next_cursor, items))
+    let next = from + PAGE_SIZE;
+    let next = (next < resources.len()).then(|| resources.swap_remove(next));
+    Ok((total_count, next, items))
 }
 
 /// The answer from the entity's vaults.
@@ -67,14 +71,13 @@ pub fn page_from_rows(
     ledger_state: LedgerState,
     request: &FungiblesRequest<'_>,
 ) -> Result<FungiblesPage, FungiblesError> {
-    let (total_count, next_cursor, items) =
-        resources_page(rows, request.cursor, |resource, vaults| {
-            item(enc, resource, vaults, request.per_vault)
-        })?;
+    let (total_count, next, items) = resources_page(rows, request.cursor, |resource, vaults| {
+        item(enc, resource, vaults, request.per_vault)
+    })?;
     Ok(FungiblesPage {
         ledger_state,
         total_count,
-        next_cursor,
+        next_cursor: next.map(|(key, _)| encode_cursor(&key)),
         items,
         address: request.address.to_owned(),
     })

@@ -65,7 +65,7 @@ impl<'s> VaultEntries<'s> {
         self.0.add(entries)
     }
 
-    /// Dates the held ids, adds the ones that left, and writes the order of the held.
+    /// Dates the held ids, adds the ones that left, and writes the order of all.
     pub(crate) fn finish(mut self) -> Result<VaultIdsSeen, SeedFailure> {
         self.0.write()?;
         let store = self.0.store;
@@ -110,7 +110,7 @@ fn date_entries(store: &Store, piece: usize) -> Result<VaultIdsSeen, SeedFailure
     }
 }
 
-/// Each vault's held ids by first entry. The ones that left get their row if they return.
+/// Each vault's ids by first entry, the ones that left too: a page of ids reads them as well.
 fn write_id_order(store: &Store) -> Result<(), SeedFailure> {
     let mut out = Chunked::new(store);
     for piece in pieces(store, Table::NfEntry) {
@@ -118,10 +118,8 @@ fn write_id_order(store: &Store) -> Result<(), SeedFailure> {
             let bad = || unreadable(Table::NfEntry);
             let (vault, id) = decode_node_entry_key(&entry).ok_or_else(bad)?;
             let (version, place, held) = decode_nf_entry(&value).ok_or_else(bad)?;
-            if held {
-                let key = nf_order_key(&vault, version, place);
-                out.push((Table::NfOrder, key, nf_order_value(true, id)))?;
-            }
+            let key = nf_order_key(&vault, version, place);
+            out.push((Table::NfOrder, key, nf_order_value(held, id)))?;
         }
     }
     Ok(out.flush()?)

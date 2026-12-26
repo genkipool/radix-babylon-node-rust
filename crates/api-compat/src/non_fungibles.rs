@@ -10,12 +10,14 @@
 //!   left and came back keeps its first place), 100 of them, with a cursor when there are
 //!   more;
 //! - an answer reads at most [`DEFINITIONS_READ_LIMIT`](crate::kv::DEFINITIONS_READ_LIMIT) id entries, left ones included, shared
-//!   evenly by the vaults it lists the ids of; a vault's page that ends there, full or not,
-//!   has a cursor that goes on.
+//!   evenly by the vaults it lists the ids of and some it does not (see [`id_shares`]); a
+//!   vault's page that ends there, full or not, has a cursor that goes on.
 //!
 //! Known differences, besides the fungibles page's:
-//! - an index seeded from a node's state counts an id that left a vault and came back from its
-//!   return (see the seed's report).
+//! - an index seeded from a node that has pruned receipts counts an id that left a vault and
+//!   came back from its return, and lacks those that left before (see the seed's report).
+
+use std::collections::HashSet;
 
 use radix_common::address::AddressBech32Encoder;
 use radix_common::data::scrypto::scrypto_decode;
@@ -54,16 +56,23 @@ pub(crate) fn non_fungibles_page(
     ledger_state: LedgerState,
     request: &NonFungiblesRequest<'_>,
 ) -> Result<NonFungiblesPage, FungiblesError> {
-    let (total_count, next_cursor, items) =
-        resources_page(rows, request.cursor, |resource, vaults| {
-            item(enc, resource, vaults, request.per_vault)
-        })?;
+    let (total_count, next, items) = resources_page(rows, request.cursor, |resource, vaults| {
+        item(enc, resource, vaults, request.per_vault)
+    })?;
+    let next_vaults = match &next {
+        Some((_, vaults)) if request.per_vault => {
+            let read = vaults.iter().take(PAGE_SIZE + 1);
+            read.map(|v| v.vault).collect()
+        }
+        _ => Vec::new(),
+    };
     Ok(NonFungiblesPage {
         ledger_state,
         total_count,
-        next_cursor,
+        next_cursor: next.map(|(key, _)| encode_cursor(&key)),
         items,
         address: request.address.to_owned(),
+        next_vaults,
     })
 }
 
@@ -187,6 +196,40 @@ pub(crate) fn listed_vaults(
         NonFungibleItem::Global { .. } => [].iter_mut(),
         NonFungibleItem::Vault { vaults, .. } => vaults.items.iter_mut(),
     })
+}
+
+/// How many parts the Gateway makes of an answer's read of ids: one per vault its query brings,
+/// and it brings one past each page. So the vaults of the resource the next page starts at
+/// count too, and so does the row that only tells a resource has more than a page of vaults.
+pub(crate) fn id_shares(page: &NonFungiblesPage) -> usize {
+    let listed = page.items.iter().map(|item| match item {
+        NonFungibleItem::Global { .. } => 0,
+        NonFungibleItem::Vault { vaults, .. } => {
+            vaults.items.len() + usize::from(vaults.next_cursor.is_some())
+        }
+    });
+    listed.sum::<usize>() + page.next_vaults.len()
+}
+
+/// [`id_shares`] of an answer of many entities, which counts a vault once, one of those `asked`
+/// by address too, and all the rows without a vault as one.
+pub(crate) fn id_shares_of_many<'a>(
+    pages: impl Iterator<Item = &'a NonFungiblesPage>,
+    asked: impl Iterator<Item = NodeId>,
+) -> usize {
+    let mut vaults: HashSet<NodeId> = asked.collect();
+    let mut more = false;
+    for page in pages {
+        more |= page.next_vaults.len() > PAGE_SIZE;
+        vaults.extend(page.next_vaults.iter().take(PAGE_SIZE));
+        for item in &page.items {
+            if let NonFungibleItem::Vault { vaults: listed, .. } = item {
+                more |= listed.next_cursor.is_some();
+                vaults.extend(listed.items.iter().map(|v| v.vault));
+            }
+        }
+    }
+    vaults.len() + usize::from(more)
 }
 
 /// Gives each vault its first page of ids, reading at most `share` entries of each (see

@@ -56,16 +56,17 @@ fn held_ids_take_their_first_entry_and_the_ones_that_left_are_added() {
         assert_eq!(rows, pairs(expected.to_vec()), "{piece} at once");
         write_id_order(&store).unwrap();
         let order = [
-            (&VAULT, 4, 1, 1),
-            (&VAULT, 6, 0, 3),
-            (&OTHER, 2, 0x8000_0001, 2),
-            (&OTHER, 9, 2, 1),
+            (&VAULT, 4, 0, 2, false),
+            (&VAULT, 4, 1, 1, true),
+            (&VAULT, 6, 0, 3, true),
+            (&OTHER, 2, 0x8000_0001, 2, true),
+            (&OTHER, 9, 2, 1, true),
         ];
         assert_eq!(
             store.scan_prefix(Table::NfOrder, &[]).unwrap(),
-            order.map(|(vault, version, place, id)| (
+            order.map(|(vault, version, place, id, held)| (
                 nf_order_key(vault, version, place),
-                nf_order_value(true, &[id])
+                nf_order_value(held, &[id])
             ))
         );
     }

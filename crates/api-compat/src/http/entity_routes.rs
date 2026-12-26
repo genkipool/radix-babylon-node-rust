@@ -20,7 +20,7 @@ use crate::http::reads::{Answer, blocking, ok_page, page_with_metadata, read_ent
 use crate::kv::read_share;
 use crate::location::holder;
 use crate::non_fungibles::{
-    NonFungiblesRequest, fill_ids, ids_page, listed_vaults, non_fungible_vaults_page,
+    NonFungiblesRequest, fill_ids, id_shares, ids_page, listed_vaults, non_fungible_vaults_page,
     non_fungibles_page,
 };
 use crate::shapes;
@@ -78,7 +78,7 @@ pub(super) async fn non_fungibles(State(api): State<Arc<ApiState>>, body: Bytes)
         let at = state.state_version;
         let mut page = non_fungibles_page(rows, &enc, state, &request).map_err(unread)?;
         if include_ids {
-            let share = read_share(listed_vaults(&mut page).count());
+            let share = read_share(id_shares(&page));
             fill_ids(&api.store, listed_vaults(&mut page), share).map_err(unread)?;
         }
         Ok(page_with_metadata(api, &enc, page, explicit.as_ref(), at))
@@ -123,7 +123,8 @@ pub(super) async fn non_fungible_vaults(State(api): State<Arc<ApiState>>, body: 
             non_fungible_vaults_page(rows, &enc, state, (&owner, &resource), cursor.as_deref())
                 .map_err(unread)?;
         if include_ids {
-            let share = read_share(page.items.len());
+            // And the row that only tells there are more, as in `id_shares`.
+            let share = read_share(page.items.len() + usize::from(page.next_cursor.is_some()));
             fill_ids(&api.store, page.items.iter_mut(), share).map_err(unread)?;
         }
         ok_page(page)
