@@ -315,3 +315,58 @@ fn key_value_entries_counts_and_types_are_seeded() {
         Ok(Some(scrypto_encode(&(sub(1), sub(2))).unwrap()))
     );
 }
+
+#[test]
+fn key_value_entries_are_dated_by_the_receipts_that_write_them() {
+    // The usual node's store: its owner is known, as a receipt that writes it needs.
+    let kv = node(EntityType::InternalKeyValueStore, 4);
+    let key = |n: u8| scrypto_encode(&n).unwrap();
+    // Seven entries whose leaves are at 2, all holding a value.
+    let extra: Vec<_> = (1..=7u8)
+        .map(|n| {
+            let sort = [&hash(key(n)).0[..20], &key(n)[..]].concat();
+            (db_key(&kv, 64, &sort), kv_entry_bytes(Some(n), false))
+        })
+        .collect();
+    let dir = tempfile::tempdir().unwrap();
+    let history = History::default();
+    let (db, _) = write_node_full(&dir.path().join("node"), Some(3), false, &extra, &history);
+    // Created at their leaf: 1. Created before it: 2 and 3. Only updated at it: 4. By no
+    // receipt: 5, 6 and 7.
+    for (version, n, creates) in [(1, 2, true), (1, 3, true), (2, 1, true), (2, 4, false)] {
+        let at = u64::to_be_bytes(version);
+        let receipts = db.cf_handle(RECEIPTS).unwrap();
+        let stored = db.get_cf(receipts, at).unwrap().unwrap();
+        let mut receipt = radixd_ledger_types::decode_receipt(&stored).unwrap();
+        let new = kv_entry_bytes(Some(n), false);
+        let action = if creates {
+            SubstateChangeAction::Create { new }
+        } else {
+            let previous = kv_entry_bytes(None, false);
+            SubstateChangeAction::Update { new, previous }
+        };
+        let change = (kv, 64, SubstateKey::Map(key(n)), action);
+        radixd_ledger_types::test_support::add_change(&mut receipt, change);
+        let edited = scrypto_encode(&VersionedLedgerTransactionReceipt::from(receipt)).unwrap();
+        db.put_cf(receipts, at, edited).unwrap();
+    }
+    let (store, report) = seed_both_ways(dir.path());
+    assert_eq!(
+        (
+            report.kv_versions_confirmed,
+            report.kv_versions_corrected,
+            report.kv_versions_unverifiable
+        ),
+        (2, 2, 3)
+    );
+    assert_eq!(
+        (report.kv_first_seen_known, report.kv_first_seen_unknown),
+        (3, 4)
+    );
+    let versions: Vec<_> = entry_rows(&store, Table::KvEntry, &kv)
+        .into_iter()
+        .map(|(key, version, ..)| (key, version))
+        .collect();
+    let expected = [(1, 2), (2, 1), (3, 1), (4, 2), (5, 2), (6, 2), (7, 2)];
+    assert_eq!(versions, expected.map(|(n, version)| (key(n), version)));
+}

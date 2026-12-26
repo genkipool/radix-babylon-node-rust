@@ -8,8 +8,6 @@ use radixd_ingest::storage_order_place;
 
 use super::collection::{AUTHORIZED_DEPOSITORS, KV, METADATA, RESOURCE_PREFERENCES};
 use super::dating::{Dating, apply, receipt_writes};
-use super::verify::date_from_creations;
-use crate::pending::{Budget, Pending, PendingTag};
 
 use radixd_ledger_types::test_support::test_node as node;
 use radixd_ledger_types::test_support::{add_change, receipt_with};
@@ -250,104 +248,4 @@ fn every_write_to_an_account_s_rules_gives_its_place_and_dates_its_last_write() 
     apply(&mut d, 7, preferences[&item(1)]);
     apply(&mut d, 5, Some(4));
     assert_eq!((d.last, d.first), (Some(7), Some((7, 0))));
-}
-
-#[test]
-fn a_key_the_scan_did_not_date_is_dated_by_its_entity_s_creation_receipt() {
-    // All in memory, all on disk, and split between them: the same datings.
-    for budget in [usize::MAX, 0, 300] {
-        dated_by_creation_within(budget);
-    }
-}
-
-fn dated_by_creation_within(budget: usize) {
-    use SubstateChangeAction::{Create, Update};
-    let dir = tempfile::tempdir().unwrap();
-    let store = radixd_index_store::Store::open(dir.path(), false).unwrap();
-    let budget = Budget::new(budget);
-    let a = node(EntityType::InternalKeyValueStore, 3);
-    let b = node(EntityType::InternalKeyValueStore, 4);
-    let c = node(EntityType::InternalKeyValueStore, 5);
-    let open = |leaf| Dating {
-        leaf,
-        last: Some(leaf),
-        first: None,
-    };
-    let mut pending = Pending::new(&store, &budget, PendingTag::Location).unwrap();
-    for (key, dating) in [
-        // Created by its entity's creation: dated there, with its place.
-        (item(&a, 2), open(50)),
-        // Only updated there: still unknown.
-        (item(&a, 1), open(50)),
-        // Its leaf is older than the creation found: not that entity's key's history.
-        (item(&b, 1), open(5)),
-        // Already dated: left alone.
-        (
-            item(&a, 3),
-            Dating {
-                leaf: 50,
-                last: Some(50),
-                first: Some((40, 7)),
-            },
-        ),
-        // No creation known.
-        (item(&c, 1), open(50)),
-    ] {
-        pending.insert(key, dating).unwrap();
-    }
-    let creation = receipt(vec![
-        (
-            a,
-            1,
-            Update {
-                new: entry(2),
-                previous: entry(1),
-            },
-        ),
-        (b, 1, Create { new: entry(4) }),
-        (a, 2, Create { new: entry(3) }),
-        // Creates the key already dated too: that dating stands.
-        (a, 3, Create { new: entry(5) }),
-    ]);
-    let mut reads = Vec::new();
-    let found = date_from_creations(
-        &KV,
-        &mut pending,
-        Pending::new(&store, &budget, PendingTag::Mint).unwrap(),
-        |entity| Ok((entity != c.as_bytes()).then_some(10)),
-        |version| {
-            reads.push(version);
-            Ok(Some(creation.clone()))
-        },
-    )
-    .unwrap();
-    assert_eq!(found, 1);
-    assert!(
-        (1..=2).contains(&reads.len()) && reads.iter().all(|v| *v == 10),
-        "each creation receipt is read once per place its entries wait in: {reads:?}"
-    );
-    let mut first = |key: Vec<u8>| pending.update(&key, |d| d.first).unwrap().unwrap();
-    assert_eq!(first(item(&a, 2)), Some((10, 0)));
-    assert_eq!(first(item(&a, 1)), None);
-    assert_eq!(first(item(&b, 1)), None);
-    assert_eq!(first(item(&a, 3)), Some((40, 7)));
-    assert_eq!(first(item(&c, 1)), None);
-    // A pruned creation receipt dates nothing.
-    let mut later = Pending::new(&store, &budget, PendingTag::MintData).unwrap();
-    later.insert(item(&a, 2), open(50)).unwrap();
-    // A key too short to name its entity is left alone.
-    later.insert(vec![0; 29], open(50)).unwrap();
-    let by_creation = Pending::new(&store, &budget, PendingTag::ByCreation).unwrap();
-    let none = date_from_creations(
-        &KV,
-        &mut later,
-        by_creation,
-        |entity| {
-            assert_eq!(entity.len(), 30, "only a whole entity address is looked up");
-            Ok(Some(10))
-        },
-        |_| Ok(None),
-    )
-    .unwrap();
-    assert_eq!(none, 0);
 }

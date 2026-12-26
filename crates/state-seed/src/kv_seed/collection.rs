@@ -20,8 +20,7 @@ pub(super) struct Collection {
     /// One receipt's writes, in its order: node ‖ key, and whether the write created it.
     pub(super) writes: fn(&LedgerTransactionReceipt) -> Writes,
     /// Metadata's rules (measured against the mainnet Gateway): the keys one transaction
-    /// defines are listed by their storage hash, not by the receipt's order; and a key whose
-    /// first sighting the scan back did not reach is looked for in its entity's creation.
+    /// defines are listed by their storage hash, not by the receipt's order.
     pub(super) metadata_rules: bool,
 }
 

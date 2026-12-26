@@ -12,9 +12,7 @@
 //! version, an unknown place, and the entry. The check that follows reads the receipt at that
 //! version: one writing the entry confirms it, and one creating it gives the key's first
 //! sighting and its place among that transaction's new keys. Entries it does not settle are
-//! looked for in every receipt back from the tip; a metadata key still
-//! without a first sighting is then looked for in its entity's creation receipt. Then each
-//! entry's `kv_key`, `kv_key_order` and `kv_entry` rows are written as found; metadata's order
+//! looked for in every receipt back from the tip, and then each entry's `kv_key`, `kv_key_order` and `kv_entry` rows are written as found; metadata's order
 //! rows list the keys one transaction defines by their storage hash, as the Gateway does.
 
 mod collection;
@@ -46,9 +44,6 @@ pub struct Dated {
     pub versions_unverifiable: u64,
     pub first_seen_known: u64,
     pub first_seen_unknown: u64,
-    /// Of the known first sightings, those found in the entity's creation receipt after the
-    /// scan back (metadata only).
-    pub first_seen_at_creation: u64,
 }
 
 #[cfg(test)]

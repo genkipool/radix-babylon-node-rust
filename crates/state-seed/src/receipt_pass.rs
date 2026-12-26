@@ -164,7 +164,7 @@ pub(super) fn read_receipts(
     waiting.balances.finish(report)?;
     waiting.locations.finish(report)?;
     waiting.mints.finish(report)?;
-    waiting.entries.finish(from, report)?;
+    waiting.entries.finish(store, report)?;
     report.totals = totals.finish(report.tip, read)?;
     Ok(())
 }

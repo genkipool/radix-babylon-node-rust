@@ -129,22 +129,6 @@ fn a_receipt_read_back_whose_metadata_write_does_not_decode_stops_the_seed() {
 }
 
 #[test]
-fn a_malformed_global_entity_row_left_in_the_index_stops_the_dating_at_creation() {
-    let (extra, [_, xrd, _]) = metadata_substates();
-    // The resource's "symbol" has no creation in any receipt, so it is looked for in the
-    // receipt that created the resource: its `global_entity` row, here one a seed cut short
-    // left malformed (the seed writes none for an entity without a `TypeInfo`).
-    let left = [(Table::GlobalEntity, xrd.as_bytes().to_vec(), vec![1, 2])];
-    let history = History::default();
-    assert_eq!(
-        receipts::seed_result_of(&history, &extra, None, &[]),
-        "Ok(())"
-    );
-    let found = receipts::seed_result_of(&history, &extra, None, &left);
-    assert!(found.contains("a malformed global_entity value"), "{found}");
-}
-
-#[test]
 fn a_receipt_read_back_for_a_first_sighting_that_does_not_decode_stops_the_seed() {
     let (extra, [account, _, _]) = metadata_substates();
     let key = |name: &str| scrypto_encode(name).unwrap();

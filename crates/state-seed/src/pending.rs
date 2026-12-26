@@ -104,8 +104,6 @@ pub(crate) enum PendingTag {
     DatingResourcePreferences = 12,
     /// Authorized depositor entries being dated.
     DatingAuthorizedDepositors = 13,
-    /// Creations looked up for entries still undated.
-    ByCreation = 20,
 }
 
 /// One map of pending entries: in memory while the budget lasts, in [`Table::SeedPending`]

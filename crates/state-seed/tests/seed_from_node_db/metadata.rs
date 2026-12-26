@@ -141,7 +141,6 @@ fn metadata_entries_and_counts_are_seeded_and_dated_by_their_receipts() {
     assert_eq!(first(&xrd, "symbol"), Some((2, unknown)));
     assert_eq!(first(&component, "old"), Some((2, unknown)));
     assert_metadata_ordered_by_hash(&store, &account, 2, &[key("gone"), key("name")]);
-    assert_eq!(m.first_seen_at_creation, 0);
     // Counts at the tip: one value each for the account and the resource; none for the
     // component; nothing for the vault.
     let count = |of: &NodeId| {

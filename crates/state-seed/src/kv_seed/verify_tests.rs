@@ -2,7 +2,7 @@
 
 use radixd_index_store::{Store, Table};
 
-use super::{creation_version, seeded_row};
+use super::seeded_row;
 use crate::SeedFailure;
 use crate::chunked::Chunked;
 use crate::kv_seed::collection::KV;
@@ -25,16 +25,4 @@ fn a_seeded_row_comes_back_and_a_missing_one_is_a_layout_failure() {
     assert_eq!(seeded_row(&store, &KV, &[1; 40]).unwrap(), [7, 7]);
     let gone = seeded_row(&store, &KV, &[2; 40]);
     assert!(matches!(gone, Err(SeedFailure::NodeLayout(m)) if m.contains("went missing")));
-}
-
-#[test]
-fn a_creation_version_is_read_and_a_malformed_one_is_a_layout_failure() {
-    let (_dir, store) = store_with(&[
-        (Table::GlobalEntity, &[1; 30], &9u64.to_be_bytes()),
-        (Table::GlobalEntity, &[2; 30], &[0; 3]),
-    ]);
-    assert_eq!(creation_version(&store, &[1; 30]).unwrap(), Some(9));
-    assert_eq!(creation_version(&store, &[3; 30]).unwrap(), None);
-    let bad = creation_version(&store, &[2; 30]);
-    assert!(matches!(bad, Err(SeedFailure::NodeLayout(m)) if m.contains("malformed")));
 }

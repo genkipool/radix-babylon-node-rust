@@ -1,9 +1,9 @@
 //! The check after the substate pass: each entry's leaf version against its receipt, then every
-//! receipt back from the tip (see `receipt_pass`), then (metadata) its entity's creation.
+//! receipt back from the tip (see `receipt_pass`).
 
 use std::collections::BTreeMap;
 
-use radixd_index_store::{Rows, Store, Table, decode_node_entry_key, decode_u64_value};
+use radixd_index_store::{Rows, Store};
 use radixd_ledger_types::LedgerTransactionReceipt;
 
 use super::collection::{AUTHORIZED_DEPOSITORS, Collection, KV, METADATA, RESOURCE_PREFERENCES};
@@ -11,7 +11,7 @@ use super::dating::{Dating, ReceiptWrites, apply, receipt_writes, write_entry};
 use super::{Dated, Row};
 use crate::chunked::{Chunked, pieces};
 use crate::node_db::NodeDb;
-use crate::pending::{Budget, Pending, PendingTag};
+use crate::pending::{Pending, PendingTag};
 use crate::receipt_pass::{Source, Wanted};
 use crate::{SeedFailure, SeedReport, decoded_receipt};
 
@@ -97,23 +97,10 @@ impl<'s> Entries<'s> {
         Ok(())
     }
 
-    /// Writes the rows of every entry left, as dated so far; metadata still without a first
-    /// sighting is looked for in its entity's creation first.
-    pub(crate) fn finish(
-        self,
-        from: Source<'_, '_>,
-        report: &mut SeedReport,
-    ) -> Result<(), SeedFailure> {
-        let Source {
-            node,
-            store,
-            budget,
-        } = from;
+    /// Writes the rows of every entry left, as dated so far.
+    pub(crate) fn finish(self, store: &Store, report: &mut SeedReport) -> Result<(), SeedFailure> {
         let Self { mut all, mut out } = self;
         for one in &mut all {
-            if one.of.metadata_rules {
-                date_at_creation(node, store, budget, one)?;
-            }
             let (of, tally) = (one.of, &mut one.tally);
             one.pending.drain(|key, dating| {
                 let value = seeded_row(store, of, &key)?;
@@ -144,7 +131,7 @@ impl<'s> Entries<'s> {
 
 /// Each seeded entry of `of` checked against the receipt at its leaf's version: settled there
 /// (its rows written), left to the scan back, or, when that receipt is gone, written as is (the
-/// node prunes receipts from the oldest up: none older is left either).
+/// node prunes receipts from the oldest up; the few epoch changes it keeps below create none).
 fn settle_at_leaves<'c, 's>(
     node: &NodeDb,
     store: &Store,
@@ -201,94 +188,6 @@ fn seeded_row(store: &Store, of: &Collection, key: &[u8]) -> Result<Vec<u8>, See
     store
         .lookup(of.tables.key, key)?
         .ok_or_else(|| SeedFailure::NodeLayout(format!("a {:?} row went missing", of.tables.key)))
-}
-
-/// The version that created `entity`, from the `global_entity` row this seed wrote.
-fn creation_version(store: &Store, entity: &[u8]) -> Result<Option<u64>, SeedFailure> {
-    store
-        .lookup(Table::GlobalEntity, entity)?
-        .map(|v| {
-            decode_u64_value(&v)
-                .ok_or_else(|| SeedFailure::NodeLayout("a malformed global_entity value".into()))
-        })
-        .transpose()
-}
-
-/// Pending entries of `one` still without a first sighting, looked for in the receipt that
-/// created their entity (its `global_entity` row): see [`date_from_creations`].
-fn date_at_creation(
-    node: &NodeDb,
-    store: &Store,
-    budget: &Budget,
-    one: &mut CollectionDating<'_, '_>,
-) -> Result<(), SeedFailure> {
-    let found = date_from_creations(
-        one.of,
-        &mut one.pending,
-        Pending::new(store, budget, PendingTag::ByCreation)?,
-        |entity| creation_version(store, entity),
-        |version| decoded_receipt(node, version),
-    )?;
-    one.tally.first_seen_at_creation += found;
-    Ok(())
-}
-
-/// Gives each pending entry without a first sighting the one its entity's creation receipt
-/// holds, when that receipt (still kept, at or below the entry's leaf) creates the key: its
-/// version and place. `created` gives an entity's creation version (the first 30 bytes of a
-/// key), `receipt` a version's receipt. The entries to look up wait in `by_creation`, keyed by
-/// creation version ‖ key, so the receipts are read in order and each at most twice (once for
-/// the ones held in memory, once for the ones on disk). Gives how many were found.
-pub(super) fn date_from_creations(
-    of: &Collection,
-    pending: &mut Pending<'_, Dating>,
-    mut by_creation: Pending<'_, ()>,
-    mut created: impl FnMut(&[u8]) -> Result<Option<u64>, SeedFailure>,
-    mut receipt: impl FnMut(u64) -> Result<Option<LedgerTransactionReceipt>, SeedFailure>,
-) -> Result<u64, SeedFailure> {
-    pending.for_each(|key, dating| {
-        if dating.first.is_some() {
-            return Ok(());
-        }
-        let Some((entity, _)) = decode_node_entry_key(key) else {
-            return Ok(());
-        };
-        match created(&entity)? {
-            Some(version) => by_creation.insert([&version.to_be_bytes()[..], key].concat(), ()),
-            None => Ok(()),
-        }
-    })?;
-    let mut found = 0u64;
-    // The last receipt read (its version, and its writes unless it is pruned).
-    let mut writes: Option<(u64, Option<ReceiptWrites>)> = None;
-    by_creation.drain(|row, ()| {
-        let (version, key) = row.split_at(8);
-        let version = u64::from_be_bytes(version.try_into().unwrap_or_default());
-        if writes.as_ref().is_none_or(|(at, _)| *at != version) {
-            let read = match receipt(version)? {
-                Some(r) => Some(receipt_writes(of, &r, version)?),
-                None => None,
-            };
-            writes = Some((version, read));
-        }
-        let place = writes
-            .as_ref()
-            .and_then(|(_, w)| w.as_ref()?.get(key).copied().flatten());
-        if let Some(place) = place {
-            let dated = pending.update(key, |dating| {
-                let dates = version <= dating.leaf;
-                if dates {
-                    dating.first = Some((version, place));
-                }
-                dates
-            })?;
-            if dated == Some(true) {
-                found += 1;
-            }
-        }
-        Ok(())
-    })?;
-    Ok(found)
 }
 
 #[cfg(test)]
