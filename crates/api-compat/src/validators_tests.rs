@@ -9,6 +9,7 @@ use radixd_ledger_types::test_support::test_node as node;
 use super::*;
 use crate::details_state::tests::field_row;
 use crate::details_state::validator::FeeChange;
+use crate::support_tests::TableRow;
 
 fn validator(n: u8) -> NodeId {
     node(EntityType::GlobalValidator, n)
@@ -40,15 +41,13 @@ fn state(n: u8) -> ValidatorState {
     }
 }
 
-pub(crate) type Rows3 = Vec<(Table, Vec<u8>, Vec<u8>)>;
-
-fn substate(node: &NodeId, field: u8, version: u64, row: Vec<u8>) -> (Table, Vec<u8>, Vec<u8>) {
+fn substate(node: &NodeId, field: u8, version: u64, row: Vec<u8>) -> TableRow {
     let key = substate_key(node.as_bytes(), MAIN_FIELDS_PARTITION, &[field], version);
     (Table::Substate, key, row)
 }
 
 /// Validator `n`, created at `created` with its stake vault the `place`-th of its transaction.
-pub(crate) fn validator_rows(n: u8, created: u64, place: u32) -> Rows3 {
+pub(crate) fn validator_rows(n: u8, created: u64, place: u32) -> Vec<TableRow> {
     let me = validator(n);
     let mut rows = vec![
         (
@@ -79,7 +78,7 @@ pub(crate) fn validator_rows(n: u8, created: u64, place: u32) -> Rows3 {
 }
 
 /// The active set `stakes` written at `version`.
-pub(crate) fn active_set(version: u64, stakes: &[(u8, Decimal)]) -> (Table, Vec<u8>, Vec<u8>) {
+pub(crate) fn active_set(version: u64, stakes: &[(u8, Decimal)]) -> TableRow {
     let set = ActiveSet {
         validators_by_stake_desc: stakes
             .iter()
@@ -105,7 +104,7 @@ struct Lab(
 );
 
 impl Lab {
-    fn new(rows: &Rows3) -> Self {
+    fn new(rows: &[TableRow]) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(dir.path(), false).unwrap();
         store.seed(rows).unwrap();

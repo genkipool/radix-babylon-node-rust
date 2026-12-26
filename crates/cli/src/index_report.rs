@@ -85,6 +85,7 @@ pub(super) fn describe(event: Event, catalog: &Catalog) -> String {
         Event::Waiting { node_db } => {
             catalog.text("run-index-waiting", &[("node", Arg::Text(&node_db))])
         }
+        Event::NotFed { node } => catalog.text("run-index-not-fed", &[("node", Arg::Text(&node))]),
         Event::Seeding { node_db } => {
             catalog.text("run-index-seeding", &[("node", Arg::Text(&node_db))])
         }

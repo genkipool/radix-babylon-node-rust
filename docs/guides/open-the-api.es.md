@@ -21,16 +21,17 @@ Las billeteras y las páginas web necesitan HTTPS, así que tu nodo necesita un 
 
 certbot guarda sus ficheros donde solo los lee root. Haz que los entregue cada vez que consiga o renueve
 el certificado. Guarda esto como `/usr/local/sbin/radixd-certificate`, ejecutable, con el usuario
-con el que corre `radixd` en lugar de `radixdlt`, y pide el certificado una vez (certbot necesita
+con el que corre el servicio en lugar de `radixd` si es otro (`User=` en lo que muestra
+`systemctl cat radixd`; `init` crea `radixd`), y pide el certificado una vez (certbot necesita
 el puerto 80):
 
 ```sh
 #!/bin/sh
 # Deja cada certificado nuevo donde lo lee radixd.
 set -e
-install -d -o radixdlt -m 700 /etc/ssl/radixd
+install -d -o radixd -m 700 /etc/ssl/radixd
 cd "$RENEWED_LINEAGE"
-install -o radixdlt -m 600 fullchain.pem privkey.pem /etc/ssl/radixd/
+install -o radixd -m 600 fullchain.pem privkey.pem /etc/ssl/radixd/
 ```
 
 ```sh
@@ -77,14 +78,16 @@ sudo radix-cli doctor
 
 `doctor` comprueba el certificado, y avisa cuando no hay ni certificado ni proxy: sin ellos,
 cualquiera por el camino puede leer y cambiar las respuestas. Si el certificado lo tiene `radixd`,
-abre el puerto 5209 en tu cortafuegos y en tu router. Después pregunta desde otra máquina:
+abre el puerto 5209 en tu cortafuegos y en tu router. Después pregunta desde otra máquina (detrás de un proxy,
+en el puerto del proxy: sin `:5209` si es el 443):
 
 ```sh
 curl -X POST -H 'content-type: application/json' -d '{}' \
   https://api.example.org:5209/status/gateway-status
 ```
 
-Si no contesta nadie, `journalctl -u radixd` da el motivo.
+Si no contesta nadie, mira `journalctl -u radixd`: si dice que la API está abierta, lo que falla está
+fuera de `radixd` (el nombre, el cortafuegos, el router o el proxy).
 
 ## 4. Qué tiene cada cliente
 

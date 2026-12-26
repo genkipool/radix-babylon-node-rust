@@ -6,7 +6,8 @@ use super::*;
 /// How often the same sync error is told again while it lasts. The follower retries every
 /// [`RETRY`]; a node that keeps refusing filled the log with 720 identical lines an hour
 /// (`radixd run` on mainnet against a node build of radixd F1, 2026-12-17).
-pub(super) const RETELL: Duration = Duration::from_secs(3600);
+pub(super) const RETELL: Duration =
+    Duration::from_millis(radix_babylon_node_rust::service_rules::RETELL_MS);
 
 /// How many distinct sync errors [`Told`] remembers; past that, the one told longest ago is
 /// forgotten (and told again at once if it comes back).

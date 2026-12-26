@@ -9,7 +9,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::time::{Instant, timeout};
 
-use super::{GuardedListener, Limits};
+use super::{GuardedListener, LIMITS, Limits, counted};
 use crate::public::Proxies;
 
 const REQUEST: &[u8] = b"POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 2\r\n\r\n{}";
@@ -265,4 +265,32 @@ fn an_answer_still_being_read_is_not_cut_at_the_idle_time() {
         assert_eq!(end.unwrap().unwrap(), 0);
         drop(served);
     });
+}
+
+/// Who shares a limit with whom: an IPv6 subscriber's /64 is one client, this machine and the
+/// proxies have none, however their address is written.
+#[test]
+fn connections_count_by_subscriber_and_this_machine_s_and_the_proxies_do_not() {
+    let proxies = Proxies::new(vec![("203.0.113.7".parse().unwrap(), 32)]);
+    let of = |text: &str| counted(text.parse().unwrap(), &LIMITS, &proxies);
+    assert!(of("2001:db8:1:2::1").is_some());
+    assert_eq!(of("2001:db8:1:2::1"), of("2001:db8:1:2:ffff::9"));
+    assert_ne!(of("2001:db8:1:2::1"), of("2001:db8:1:3::1"));
+    assert_eq!(of("198.51.100.4"), Some("198.51.100.4".parse().unwrap()));
+    assert_eq!(of("::ffff:198.51.100.4"), of("198.51.100.4"));
+    for free in [
+        "127.0.0.1",
+        "::1",
+        "::ffff:127.0.0.1",
+        "203.0.113.7",
+        "::ffff:203.0.113.7",
+    ] {
+        assert_eq!(of(free), None, "{free}");
+    }
+    let everyone = Limits {
+        loopback_unlimited: false,
+        ..LIMITS
+    };
+    let own = "127.0.0.1".parse().unwrap();
+    assert_eq!(counted(own, &everyone, &proxies), Some(own));
 }

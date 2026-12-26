@@ -8,7 +8,8 @@ use radixd_index_store::{HOLDERS_KNOWN, holder_order_key, u64_value};
 use super::fixture::entity;
 use super::submit::{Api, TableRow};
 use super::*;
-use crate::paging::{cursor_text, dotnet_base64};
+use crate::dotnet_base64::dotnet_base64;
+use crate::paging::cursor_text;
 
 const PAGE: &str = "/extensions/resource-holders/page";
 const XRD: &str = "resource_rdx1tknxxxxxxxxxradxrdxxxxxxxxx009923554798xxxxxxxxxradxrd";

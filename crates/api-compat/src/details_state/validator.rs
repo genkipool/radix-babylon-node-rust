@@ -9,8 +9,8 @@ use radix_common::math::Decimal;
 use radix_common::prelude::{Epoch, ResourceAddress, ScryptoSbor, Secp256k1PublicKey};
 use serde_json::{Value, json};
 
-use super::encode;
 use super::vaults::vault_reference;
+use crate::address::encode;
 use crate::nf_data::DataError;
 
 /// radix-engine's `ValidatorSubstate`, mirrored so it decodes the same.

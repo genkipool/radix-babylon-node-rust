@@ -45,6 +45,12 @@ fn broken_node() -> String {
 pub(super) fn node_answering(status: &str, body: &str) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
+    answer_all(listener, status, body);
+    url
+}
+
+/// Answers whoever asks at `listener` with `status` and `body`, from now on.
+fn answer_all(listener: TcpListener, status: &str, body: &str) {
     let answer = format!(
         "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\
          Connection: close\r\n\r\n{body}",
@@ -60,7 +66,6 @@ pub(super) fn node_answering(status: &str, body: &str) -> String {
             let _ = std::io::copy(&mut stream, &mut std::io::sink());
         }
     });
-    url
 }
 
 #[test]
@@ -278,6 +283,9 @@ mod seed_tests;
 
 #[path = "index_refill_tests.rs"]
 mod refill_tests;
+
+#[path = "index_fed_tests.rs"]
+mod fed_tests;
 
 /// The status line of a raw request to the API naming `host` (none: no `Host` header).
 fn status_for_host(index: &IndexService, host: Option<&str>) -> String {

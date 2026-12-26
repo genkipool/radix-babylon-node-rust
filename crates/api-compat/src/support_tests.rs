@@ -2,6 +2,10 @@
 #![allow(clippy::unwrap_used, reason = "tests")]
 
 use radix_common::network::NetworkDefinition;
+use radixd_index_store::Table;
+
+/// A row of the index: its table, key and value.
+pub(crate) type TableRow = (Table, Vec<u8>, Vec<u8>);
 
 /// Every file under `dir`.
 fn walk(dir: &std::path::Path) -> Vec<std::path::PathBuf> {

@@ -7,6 +7,7 @@
 #![warn(missing_docs)]
 
 pub(crate) mod account_rules;
+pub(crate) mod address;
 pub(crate) mod at_ledger;
 pub(crate) mod blueprint_json;
 pub(crate) mod blueprints;
@@ -14,6 +15,7 @@ pub(crate) mod codes;
 pub(crate) mod cost;
 pub mod details;
 pub(crate) mod details_state;
+pub(crate) mod dotnet_base64;
 pub(crate) mod entity_schemas;
 pub mod faults;
 pub mod fungibles;

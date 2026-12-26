@@ -20,9 +20,9 @@ y 100 % Rust) seguirán disponibles.
 | Fase | Qué entrega | Estado |
 |---|---|---|
 | F0 | Mediciones de partida de nodos reales, grabaciones de respuestas del Gateway, andamiaje | ✅ |
-| F1 | `radixd` como binario único que instala, configura y supervisa un nodo Java más ligero, con la memoria controlada | ✅ |
-| F2 | Ingesta y el índice: leer y verificar el *stream* del ledger, derivar saldos, bóvedas y NFT, sembrar el índice desde el estado de un nodo | ✅ |
-| F3 | API compatible con el Gateway (las apps funcionan cambiando solo la URL), envío de transacciones, modo público con límites por cliente | 🔄 |
+| [F1](docs/phases/F1.es.md) | `radixd` como binario único que instala, configura y supervisa un nodo Java más ligero, con la memoria controlada | ✅ |
+| [F2](docs/phases/F2.es.md) | Ingesta y el índice: leer y verificar el *stream* del ledger, derivar saldos, bóvedas y NFT, sembrar el índice desde el estado de un nodo | ✅ |
+| [F3](docs/phases/F3.es.md) | API compatible con el Gateway (las apps funcionan cambiando solo la URL), envío de transacciones, modo público con límites por cliente | 🔄 |
 | F4 | Exportación del historial a Parquet con índices, subida automática al almacenamiento que elija cada operador y una API sobre ella | ⏳ |
 | F5 | iroh: acceso sin certificados ni puertos abiertos, distribución P2P de segmentos del historial, relés propios, aprobación de las acciones peligrosas del nodo en la Radix Wallet del operador | ⏳ |
 | F6 | Clientes (billeteras, conector, dApp toolkit, web `radix-community`) que ya no necesitan una URL central | ⏳ |
@@ -40,86 +40,5 @@ y 100 % Rust) seguirán disponibles.
 | F13 | Sin JVM en la variante Rust; nodo completo dentro de 4 GB de memoria | ⏳ |
 | F14 | Transporte iroh/QUIC entre nodos Rust (añadido; el TCP se mantiene siempre) | ⏳ |
 
-## Lo que ya está hecho
-
-### F0
-- Campaña de medición de 7 días de un nodo completo de mainnet y un validador de Stokenet
-  (memoria, CPU, E/S de disco, carga de la API) con el arnés de `bench/`.
-- Grabaciones de respuestas reales del Gateway para cada ruta que usan los clientes; se guardan
-  fuera de este repositorio y sirven de suite de conformidad.
-
-### F1
-- Binario único `radixd` que instala, configura, vigila y actualiza el nodo Java, con snapshots,
-  una unidad systemd endurecida, un socket de administración, un servidor MCP y mensajes en
-  español e inglés. Las órdenes las lista `radix-cli help`.
-- La memoria del nodo Java baja unos dos tercios con un perfil más ligero; el arranque, después del
-  primero, es mucho más rápido. Cifras y método:
-  [F1 §4](docs/phases/F1.es.md#4-mediciones-antes-y-después).
-
-Límites: [F1 §5](docs/phases/F1.es.md#5-limitaciones).
-
-### F2
-- Lector del *stream* del ledger con verificación de hashes y firmas; comisiones, propinas y saldos
-  fungibles y no fungibles idénticos a los del nodo desde la génesis.
-- Almacén del índice, indexador y *pipeline* de sincronización; un índice vacío se siembra desde la
-  base de datos del nodo en un proceso hijo. Cifras: [F2 §4](docs/phases/F2.es.md#4-mediciones-antes-y-después).
-- Totales de suministro de los recursos sumados de todos los eventos de acuñación y quema desde la
-  génesis, iguales a los del Gateway en todos los recursos de mainnet acuñados o quemados alguna
-  vez. Un nodo que ya no guarda todos los recibos da un `total_supply` exacto desde su estado, y
-  `total_minted` y `total_burned` de los fungibles sin lo que se quemó antes de su recibo más
-  antiguo.
-
-### F3 (en curso)
-- API compatible con el Gateway en loopback, y para otras máquinas si el operador la abre
-  (`public_http`). Sirve todas las rutas del Gateway; cada diferencia encontrada frente al Gateway de
-  mainnet en vivo tiene una causa con nombre ([F3 §5](docs/phases/F3.es.md#5-diferencias-con-el-gateway)):
-  - `status/gateway-status`, `status/network-configuration`, `transaction/construction`
-  - `state/entity/details` (cuentas, identidades, componentes, pools, validadores, account lockers,
-    paquetes y recursos), `state/entity/page/{fungibles,fungible-vaults,non-fungibles,non-fungible-vaults,non-fungible-vault/ids,metadata}`
-  - `state/non-fungible/{ids,data,location}`, `state/key-value-store/{keys,data}`
-  - `state/package/page/{blueprints,codes}`
-  - `state/account/page/{resource-preferences,authorized-depositors}`,
-    `state/account-locker/page/vaults`, `state/account-lockers/touched-at`
-  - `transaction/preview`, `transaction/preview-v2` (se piden al nodo; no se envía nada a la red)
-  - `transaction/submit` (se entrega al nodo, y otra vez mientras aún pueda confirmarse)
-  - `transaction/status` (la confirmación se pregunta al nodo, que la guarda por intent; de lo no
-    confirmado solo se conocen las transacciones enviadas por este `radixd` desde que arrancó; en un nodo
-    que poda, un intent más antiguo que lo que conserva sale como `Unknown`)
-  - `transaction/committed-details` (se pide al nodo, con todas las opciones `opt_ins`; en un nodo que
-    poda, una transacción más antigua que lo que conserva no se encuentra. `previous_value` se da en
-    las dos redes, como hace el Gateway de mainnet y no el de Stokenet. Hasta la versión 344465 de
-    mainnet el Gateway conserva las `manifest_classes` que daban unas reglas anteriores; aquí todas
-    salen de las actuales)
-  - `transaction/subintent-status` (del índice, que conserva cada subintent confirmado; un índice
-    sembrado desde un nodo que poda no conoce los anteriores a lo que ese nodo conserva, y responde
-    `Unknown`)
-  - `transaction/account-deposit-pre-validation` (del índice)
-  - `stream/transactions` (se buscan en el índice y se leen del nodo; con todos los filtros, cursores y
-    opciones `opt_ins`. Solo se encuentra lo que el índice tiene marcado (las últimas 1 000 000 de versiones) y el nodo no ha podado: cuando pueden
-    faltar transacciones más antiguas, la cabecera `radixd-history-from` da la primera versión desde la
-    que puede encontrarlas. Una página cuyos filtros coinciden pocas veces, o cuyas transacciones son muy
-    grandes, puede acabar antes, con un `next_cursor` que sigue desde ahí)
-  - `state/validators/list` (del índice)
-  - `state/entity/page/schemas` (del índice)
-  - `statistics/validators/uptime` (del índice, que suma las propuestas de cada validador época a época;
-    al nodo solo se le pregunta la época de un `from_ledger_state` anterior a las rondas que conserva el
-    índice. Un índice sembrado desde un nodo que poda no tiene los totales desde la génesis: la petición
-    que los necesita se rechaza con un 400, nunca se responde con una parte)
-  - `extensions/entities-by-role-requirement/page` y `/lookup` (del índice, que conserva cada entidad
-    cuyas reglas de acceso han pedido alguna vez una insignia. Las tiene todas un índice hecho desde la
-    génesis, o sembrado desde un nodo que aún conserva todos los recibos; cualquier otro rechaza estas
-    peticiones con un 400, nunca responde con una parte)
-  - `extensions/resource-holders/page` (del índice, que conserva cuánto tiene cada titular de cada
-    recurso, tanto si se hizo desde la génesis como si se sembró con el estado de un nodo; uno hecho
-    antes de que los conservara rechaza estas peticiones con un 400. Los titulares con la misma cantidad
-    van por la antigüedad de su entidad global y después por dirección, no por el número de fila interno
-    del Gateway)
-  - `extensions/implicit-requirements/lookup` (del índice, que conserva la primera transacción que dio a
-    conocer a qué corresponde cada insignia implícita: la clave de un firmante, una entidad global, un
-    *blueprint* o un paquete. Las tiene todas un índice hecho desde la génesis o sembrado con un nodo
-    que conserva todos los recibos y transacciones en crudo; cualquier otro rechaza estas peticiones
-    con un 400, nunca responde con una parte)
-  - lecturas en versiones anteriores del ledger (`at_ledger_state`).
-- Prototipo de la exportación del historial de F4, a mano (`radix-cli export run|verify`): páginas
-  N10a a segmentos Parquet con manifiesto; aún no forma parte de `radixd run`
-  ([modelo de amenazas](docs/security/threat-model.es.md#superficie-añadida-en-f3)).
+Qué se construyó en cada fase, cómo se probó y sus límites están en su página, enlazada en la tabla.
+Qué cambia al actualizar `radixd`: [registro de cambios](CHANGELOG.es.md).

@@ -13,10 +13,10 @@ use radixd_ingest::{blueprint_definition, unversion};
 use serde_json::{Value, json};
 
 use super::access_controller::{access_controller_json, access_controller_state};
-use super::encode;
 use super::validator::{ValidatorState, validator_json};
 use super::vaults::vault_reference;
 use crate::account_rules::{default_rule, default_rule_name};
+use crate::address::encode;
 use crate::nf_data::{DataError, substitution_schema};
 use crate::sbor_json::programmatic_json_named;
 use crate::substates::{decode_value, substate_at};

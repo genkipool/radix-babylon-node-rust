@@ -22,7 +22,7 @@ use radixd_index_store::{
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::details_state::encode;
+use crate::address::encode;
 use crate::details_state::validator::{ValidatorState, validator_json};
 use crate::kv::DEFINITIONS_READ_LIMIT;
 use crate::lockers::balance_at;

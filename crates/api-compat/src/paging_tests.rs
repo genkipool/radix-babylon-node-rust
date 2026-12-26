@@ -3,7 +3,7 @@
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 
-use super::{cursor_bytes, cursor_text, is_base64, offset_cursor, page_bounds, read_offset};
+use super::{cursor_bytes, cursor_text, offset_cursor, page_bounds, read_offset};
 
 #[test]
 fn a_cursor_gives_back_the_bytes_it_was_made_of() {
@@ -13,16 +13,6 @@ fn a_cursor_gives_back_the_bytes_it_was_made_of() {
     }
     for other in ["AP9", "AP-h", "not a cursor"] {
         assert_eq!(cursor_bytes(other), None, "{other}");
-    }
-}
-
-#[test]
-fn base64_is_checked_as_dotnet_checks_it() {
-    for good in ["", "AAAA", "AA==", "A A=\n=", "ab+/"] {
-        assert!(is_base64(good), "{good}");
-    }
-    for bad in ["00", "zz", "A===", "AA=A", "ab-_", "AAAÁ"] {
-        assert!(!is_base64(bad), "{bad}");
     }
 }
 
@@ -82,48 +72,4 @@ fn pages_are_cut_as_the_gateway_s_array_slice() {
     let (s, e, c, next) = cut(i32::MAX - 1, 100, 3);
     assert_eq!((s, e, c), (0, 0, 0));
     assert_eq!(next, Some((i32::MAX - 1).wrapping_add(100)));
-}
-
-/// .NET's `Convert.TryFromBase64String` rule as written out by hand (whitespace ignored, whole
-/// groups of four, at most two `=` and only at the end), the oracle for [`dotnet_base64`].
-fn dotnet_rule(text: &str) -> bool {
-    let chars: Vec<u8> = text
-        .bytes()
-        .filter(|b| !matches!(b, b' ' | b'\t' | b'\r' | b'\n'))
-        .collect();
-    if !chars.len().is_multiple_of(4) || !text.is_ascii() {
-        return false;
-    }
-    let padding = chars.iter().rev().take_while(|b| **b == b'=').count();
-    padding <= 2
-        && chars[..chars.len() - padding]
-            .iter()
-            .all(|b| b.is_ascii_alphanumeric() || *b == b'+' || *b == b'/')
-}
-
-/// Every text of up to 6 characters from letters, digits, `+ / =`, the four whitespace
-/// characters, other ASCII and a non-ASCII letter: [`is_base64`] (what [`super::dotnet_base64`]
-/// decodes) gives what the hand-written rule gives.
-#[test]
-fn engine_base64_agrees_with_the_hand_written_dotnet_rule() {
-    const SYMBOLS: [char; 13] = [
-        'A', 'Q', 'z', '9', '+', '/', '=', ' ', '\t', '\n', '\r', '-', 'é',
-    ];
-    let mut texts = vec![String::new()];
-    let mut checked = 0u32;
-    for _ in 0..6 {
-        let mut longer = Vec::with_capacity(texts.len() * SYMBOLS.len());
-        for text in &texts {
-            assert_eq!(is_base64(text), dotnet_rule(text), "{text:?}");
-            checked += 1;
-            for symbol in SYMBOLS {
-                longer.push(format!("{text}{symbol}"));
-            }
-        }
-        texts = longer;
-    }
-    for text in &texts {
-        assert_eq!(is_base64(text), dotnet_rule(text), "{text:?}");
-    }
-    assert!(checked + u32::try_from(texts.len()).unwrap() > 5_000_000);
 }

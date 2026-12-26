@@ -1,11 +1,11 @@
 //! Cursors and pages: this index's own cursors (base64 of a row key), and the Gateway's offset
 //! cursors and array slices, with base64 read as .NET reads it.
 
-use base64::alphabet;
-use base64::engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig, STANDARD};
-use base64::engine::{DecodePaddingMode, Engine};
+use base64::engine::Engine;
+use base64::engine::general_purpose::STANDARD;
 use serde_json::Value;
 
+use crate::dotnet_base64::dotnet_base64;
 use crate::newtonsoft::{Class, Ty, bind_whole};
 use crate::shapes::field;
 
@@ -17,22 +17,6 @@ pub(crate) fn cursor_text(bytes: &[u8]) -> String {
 /// The bytes of a cursor [`cursor_text`] wrote (`None` for any other text).
 pub(crate) fn cursor_bytes(cursor: &str) -> Option<Vec<u8>> {
     STANDARD.decode(cursor).ok()
-}
-
-/// Base64 as .NET's `Convert.FromBase64String` reads it: the standard alphabet, padded, with
-/// whitespace anywhere left out and stray bits after the last byte ignored.
-pub(crate) fn dotnet_base64(text: &str) -> Option<Vec<u8>> {
-    const LENIENT: GeneralPurpose = GeneralPurpose::new(
-        &alphabet::STANDARD,
-        GeneralPurposeConfig::new()
-            .with_decode_allow_trailing_bits(true)
-            .with_decode_padding_mode(DecodePaddingMode::RequireCanonical),
-    );
-    let compact: String = text
-        .chars()
-        .filter(|c| !matches!(c, ' ' | '\t' | '\r' | '\n'))
-        .collect();
-    LENIENT.decode(compact).ok()
 }
 
 /// A cursor's fields, as the Gateway's `FromBase64JsonOrDefault` reads them into `class`: `None` for
@@ -113,12 +97,6 @@ pub(crate) fn cut_page<K, T, E>(
     let cut = all.get(start..end).unwrap_or_default();
     let items = cut.iter().map(item).collect::<Result<Vec<_>, _>>()?;
     Ok((!items.is_empty()).then_some((total_count, next_cursor, items)))
-}
-
-/// `Convert.TryFromBase64String`'s check, which a request's cursor must pass: [`dotnet_base64`]
-/// reads it.
-pub(crate) fn is_base64(text: &str) -> bool {
-    dotnet_base64(text).is_some()
 }
 
 #[cfg(test)]

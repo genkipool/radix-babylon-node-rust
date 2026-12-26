@@ -8,7 +8,7 @@
 mod implicit;
 mod transactions;
 
-use crate::paging::is_base64;
+use crate::dotnet_base64::is_base64;
 use bech32::FromBase32;
 use serde_json::Value;
 

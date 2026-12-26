@@ -1,6 +1,6 @@
 # radix-babylon-node-rust
 
-[English](README.md) · [Hoja de ruta](ROADMAP.es.md) · [Documentación](docs/README.es.md) ·
+[English](README.md) · [Hoja de ruta](ROADMAP.es.md) · [Cambios](CHANGELOG.es.md) · [Colaborar](CONTRIBUTING.es.md) · [Documentación](docs/README.es.md) ·
 [Arquitectura](docs/ARCHITECTURE.es.md) ·
 [Fallos encontrados en el Gateway y el nodo oficiales](docs/OFFICIAL-ISSUES.es.md) ·
 [Seguridad](SECURITY.es.md)
@@ -28,7 +28,7 @@ administración.
 | Actualización | `update check\|apply`, con vuelta atrás automática a la versión anterior si el nodo no arranca correctamente |
 | Snapshots | `ledger snapshot create\|verify\|fetch` con manifiesto y sumas de comprobación |
 | Agentes | `radix-cli mcp`: 11 herramientas; las lecturas son libres, las acciones quedan auditadas y se rechazan para ajustes peligrosos |
-| Índice y API | El ledger del nodo, verificado e indexado por `radixd`; todas las rutas del Gateway en `127.0.0.1:5208`, y para otras máquinas con `public_http` ([lista](ROADMAP.es.md#f3-en-curso)) |
+| Índice y API | El ledger del nodo, verificado e indexado por `radixd`; todas las rutas del Gateway en `127.0.0.1:5208`, y para otras máquinas con `public_http` ([lista](docs/phases/F3.es.md#todas-las-rutas-de-la-api-del-gateway)) |
 
 Las operaciones del nodo (`node restart|stop|start`) y toda acción del servidor MCP las decide el
 servicio, se anotan antes en un registro de auditoría solo de añadido, y se rechazan si ese

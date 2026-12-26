@@ -57,7 +57,7 @@ Blue: `radixd` and its index. Amber: the Java node and its ledger. Grey: who use
 |---|---|---|
 | supervisor | `crates/supervisor` | Decides when to start, restart and stop the Java node. It reads the node's health from the System API. On stop it waits up to 60 s before it kills the node. |
 | sync | `crates/sync`, `crates/ledger-source`, `crates/stream-client` | Reads the node's ledger as pages of the N10a stream. Download, checks and indexing overlap. |
-| checks and decoding | `crates/ledger-types`, `crates/ingest` | Decodes each receipt (SBOR) and checks each page against the proofs signed by the validators before anything is indexed. |
+| checks and decoding | `crates/ledger-types`, `crates/ingest` | Decodes each receipt (SBOR) and, before anything is indexed, checks that the hashes of each page rebuild the ledger roots it states, going on from those already indexed. The validators' signatures over those roots are not checked yet. |
 | manifest rules | `crates/manifest` | Reads a user transaction's manifest without running it: its classes, and the accounts, badges and resources it uses, by the rules of the toolkit the Gateway asks. |
 | indexer | `crates/indexer`, `crates/index-store` | Turns verified receipts into one batch of index rows. The batch and the cursor are written in one atomic RocksDB write, so a crash never leaves half a batch. |
 | seed | `crates/state-seed` | Fills an empty index from the node's own database at its current version ([time and peak measured in F3](phases/F3.md#4-measurements-before-and-after)), instead of replaying the ledger from genesis. It runs only when the index is empty, in a child process, and opens the node's database read-only. Why: [ADR 0005](adr/0005-seed-from-node-db.md). |
@@ -120,7 +120,7 @@ flowchart TB
     client(["wallet or dApp"])
 
     sync -- "1. asks from<br/>its cursor" --> java
-    java -- "2. page with<br/>signed proofs" --> sync
+    java -- "2. page of<br/>transactions" --> sync
     sync -- "3. one atomic batch:<br/>rows and cursor" --> store
     client -- "4. request" --> api
     api -- "5. reads rows at<br/>that version" --> store
@@ -136,7 +136,7 @@ flowchart TB
 
 1. `sync` asks the node for the next page from its cursor (at most 1,000 transactions per page).
 2. A page is used only if it starts where it was asked, has no gaps, stays under the size cap, and
-   matches the proofs signed by the validators. Nothing of a refused page is kept; the refusal is
+   its hashes rebuild the ledger roots it states. Nothing of a refused page is kept; the refusal is
    reported (once an hour while it repeats).
 3. The indexer writes the page's rows and the new cursor in one atomic batch.
 4. This request is answered from the index alone; [some routes ask the node too](phases/F3.md#every-route-of-the-gateway-api). A request may name a past point of the ledger
@@ -165,7 +165,7 @@ from `radixd-f2` and give the result to `radix-cli init --dist=DIR`, which refus
 
 | What the fork adds | Why | Without it (official release) |
 |---|---|---|
-| The N10a stream route, `/core/stream/ledger-transactions` with proofs ([ADR 0003](adr/0003-n10a-stream.md)) | The index's only source | The index cannot follow the ledger: `init --version` turns it off; after `update apply` to an official release, set `index.enabled = false` |
+| The N10a stream route, `/core/stream/ledger-transactions` ([ADR 0003](adr/0003-n10a-stream.md)) | The index's only source | The index cannot follow the ledger: `init --version` turns it off; after `update apply` to an official release it stops: set `index.enabled = false` |
 | `RADIX_NODE_KEYSTORE_PASSWORD_FILE` | The node reads the key's password from the credential file, so the password itself never sits in its environment (`[java] keystore_password_file`) | Leave that key unset: `radixd` hands the password itself to the node in its environment |
 | A validated cache of protocol updates and the external IP lookup off the start path | Start-up after the first start much faster ([F1 §4](phases/F1.md#4-measurements-before-and-after)) | The node starts as slowly as before |
 | The WAL kept where the official build reads it | Either build opens the other's database, pruned or not ([what was tested](https://github.com/genkipool/babylon-node/blob/radixd-f2/docs/guides/return-to-the-official-node.md)) | — |

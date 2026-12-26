@@ -10,8 +10,8 @@ use radix_engine_interface::blueprints::access_controller::RecoveryProposal;
 use radix_engine_interface::blueprints::resource::AccessRule;
 use serde_json::{Value, json};
 
-use super::encode;
 use super::vaults::vault_reference;
+use crate::address::encode;
 use crate::details::access_rule_json;
 use crate::ledger::iso_millis;
 use crate::metadata_value::{INSTANT_MAX, INSTANT_MIN};

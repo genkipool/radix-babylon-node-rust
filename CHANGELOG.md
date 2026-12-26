@@ -1,0 +1,30 @@
+# Change log
+
+[Español](CHANGELOG.es.md) · [README](README.md) · [Roadmap](ROADMAP.md)
+
+For whoever already runs `radixd` and updates it: what changes for them and what they have to do.
+What each phase built is in its [page](docs/README.md#pages). No version has been released yet, so
+the entries go by phase.
+
+## F3, in progress (since F2, December 2026)
+
+**When you update**
+
+- The index's tables have changed. The first start empties the index and fills it again by itself;
+  the API answers "not synced" meanwhile ([how long it takes](docs/phases/F3.md#4-measurements-before-and-after)).
+- `radixd.toml` with both `keystore_password_credential` and `keystore_password_prompt = true` is now
+  refused: they exclude each other. Leave one.
+- A command given the same flag twice is refused; before, the last one won in silence.
+
+**New**
+
+- Every route of the Gateway API ([list](docs/phases/F3.md#every-route-of-the-gateway-api)).
+- The API can be opened to other machines, with HTTPS and a share of the work for each client:
+  [guide](docs/guides/open-the-api.md).
+
+**Changed**
+
+- The index answers about its last 8,000,000 versions, not 1,000,000. One already made reaches them as
+  it follows the ledger ([what it costs](docs/phases/F3.md#5-differences-from-the-gateway)).
+- With an official node, which cannot feed the index, `radixd` no longer spends hours filling one that
+  would never follow the ledger: it says so and leaves it empty.

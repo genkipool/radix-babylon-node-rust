@@ -261,6 +261,11 @@ fn every_event_is_told_in_each_language() {
             },
             &["42835765"],
         );
+        let node = "http://127.0.0.1:3333".to_owned();
+        told(
+            Event::NotFed { node },
+            &["127.0.0.1:3333", "java.dist_dir", "enabled = false"],
+        );
         told(Event::NoNodeDb, &["db.location"]);
         told(Event::ClearedLeftovers, &[]);
         told(Event::ClearedOtherFormat, &[]);

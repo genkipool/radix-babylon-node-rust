@@ -178,6 +178,7 @@ run-index-own-error = the index could not take the node's page ({ $detail })
 run-index-not-built = [index] enabled is set, but this radixd was built without the index (feature "index"); the node runs without its index and API.
 run-index-seeding = The index is empty: it is being filled from the node's database ({ $node }), which is only read. On mainnet this takes from 1 to 2 h and up to 2.5 GiB of memory. Until it is done the API answers "not synced".
 run-index-waiting = The index waits: the node's database ({ $node }) has nothing to fill it from yet. It is filled as soon as there is; until then the API answers "not synced".
+run-index-not-fed = The index is not filled: the node at { $node } does not serve its ledger to radixd, as the official releases do not. The node works; the API answers "not synced". For the API, set java.dist_dir to a build of radixd's node fork; without it, set enabled = false under [index]. The node is asked again by itself.
 run-index-catching-up = The index is catching up with the node: version { $version }, { $rate } versions/s.
 run-index-seeded = Index filled in { $minutes } min, at version { $version }; now it follows the node.
 run-index-still-seeding = The index is still being filled: { $minutes } min so far, { $mib } MiB written.

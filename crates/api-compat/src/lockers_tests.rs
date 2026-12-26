@@ -6,6 +6,8 @@ use radix_common::math::Decimal;
 use radix_common::prelude::{EntityType, NodeId};
 use radixd_index_store::{Batch, Store, Table, vault_balance_value, versioned_key};
 
+use crate::support_tests::TableRow;
+
 use super::{
     VaultDefinition, balance_at, bound_cursor, definition_order, definitions, entry_defined,
     last_touch, pair, read_bound,
@@ -13,7 +15,7 @@ use super::{
 
 use radixd_ledger_types::test_support::test_node as node;
 
-fn put(store: &Store, rows: Vec<(Table, Vec<u8>, Vec<u8>)>) {
+fn put(store: &Store, rows: Vec<TableRow>) {
     let mut batch = Batch::new(1, 1);
     for (t, k, v) in rows {
         batch.put(t, k, v);

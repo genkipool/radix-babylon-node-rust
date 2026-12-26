@@ -9,6 +9,7 @@ use radixd_config::Config;
 use radixd_i18n::{Arg, Catalog};
 
 use crate::index_service::{IndexService, start_reported};
+use crate::pauses::Pauses;
 
 /// The first pause after an index or a public address that did not start, and the longest: each try is told.
 pub(crate) const PAUSES: (Duration, Duration) = if cfg!(test) {
@@ -31,8 +32,8 @@ pub(crate) struct Index {
 enum State {
     Running(IndexService),
     Off,
-    /// To be tried at the instant; the pause after that one.
-    Waiting(Instant, Duration),
+    /// To be tried at the instant; the pauses from then on.
+    Waiting(Instant, Pauses),
 }
 
 impl Index {
@@ -43,12 +44,12 @@ impl Index {
             node_config,
             state: State::Off,
         };
-        index.state = index.attempt(PAUSES.0, catalog);
+        index.state = index.attempt(Pauses::new(PAUSES), catalog);
         index
     }
 
-    /// One try, told; `pause` until the next one if it fails.
-    fn attempt(&self, pause: Duration, catalog: &Catalog) -> State {
+    /// One try, told; the next of `pauses` until another if it fails.
+    fn attempt(&self, mut pauses: Pauses, catalog: &Catalog) -> State {
         if !self.config.index_enabled() {
             return State::Off;
         }
@@ -58,13 +59,14 @@ impl Index {
             Ok(service) => return service.map_or(State::Off, State::Running),
             Err(refused) => refused,
         };
+        let pause = pauses.take();
         let minutes = pause.as_secs().div_ceil(60).to_string();
         let mut args: Vec<_> = (why.iter())
             .map(|(name, value)| (*name, Arg::Text(value)))
             .collect();
         args.push(("minutes", Arg::Text(&minutes)));
         radix_babylon_node_rust::service_log::say(catalog, id, &args);
-        State::Waiting(Instant::now() + pause, (pause * 2).min(PAUSES.1))
+        State::Waiting(Instant::now() + pause, pauses)
     }
 
     /// The node's `.config`: read at each try, it may have been put right.
@@ -85,8 +87,8 @@ impl Index {
     pub(crate) fn tick(&mut self, catalog: &Catalog) {
         match &self.state {
             State::Running(service) => service.report(catalog),
-            State::Waiting(at, pause) if Instant::now() >= *at => {
-                self.state = self.attempt(*pause, catalog);
+            State::Waiting(at, pauses) if Instant::now() >= *at => {
+                self.state = self.attempt(*pauses, catalog);
             }
             State::Off | State::Waiting(..) => {}
         }

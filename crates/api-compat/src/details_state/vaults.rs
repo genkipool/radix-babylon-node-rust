@@ -9,8 +9,8 @@ use radixd_index_store::View;
 use radixd_ingest::unversion;
 use serde_json::{Value, json};
 
-use super::encode;
 use super::state_json::node_of;
+use crate::address::encode;
 use crate::nf_data::DataError;
 use crate::substates::substate_at;
 use radixd_ingest::field_payload;

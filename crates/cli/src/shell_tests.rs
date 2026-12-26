@@ -21,6 +21,7 @@ fn with_runner(child: Option<Child>, test: impl FnOnce(&mut Runner<'_>)) {
     let catalog = Catalog::new(radixd_i18n::Lang::En).unwrap();
     let config = radixd_config::check(FILE, Vec::new()).unwrap().config;
     let socket = dir.path().join("admin.sock");
+    let path = dir.path().join("radixd.toml");
     test(&mut Runner {
         launch: &launch,
         catalog: &catalog,
@@ -38,7 +39,7 @@ fn with_runner(child: Option<Child>, test: impl FnOnce(&mut Runner<'_>)) {
         failed_start: None,
         admin: crate::admin_server::AdminServer::bind(socket.to_str().unwrap()).unwrap(),
         metrics: Arc::default(),
-        path: "",
+        path: path.to_str().unwrap(),
         started: config.clone(),
         current: config,
         pending_restart: Vec::new(),
@@ -134,5 +135,24 @@ fn a_start_asked_for_tells_its_failure_again() {
         let asked = runner.carry_out(&Request::NodeRestart, Some(root), 2);
         assert!(asked.is_ok());
         assert!(!matches!(runner.failed_start, Some((_, 0))));
+    });
+}
+
+/// What one address answered says nothing of another; the same one's still counts.
+#[test]
+fn a_reload_forgets_the_last_health_only_with_another_address() {
+    with_runner(None, |runner| {
+        let path = runner.path;
+        let health = |port: u16| {
+            let url = format!("http://127.0.0.1:{port}/system/health");
+            std::fs::write(path, format!("{FILE}[java]\nhealth_url = \"{url}\"\n")).unwrap();
+        };
+        health(9);
+        runner.last_probe = Some(Probed::Status(500));
+        runner.reload();
+        assert!(runner.last_probe.is_some());
+        health(10);
+        runner.reload();
+        assert!(runner.last_probe.is_none());
     });
 }

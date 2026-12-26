@@ -1,0 +1,30 @@
+# Registro de cambios
+
+[English](CHANGELOG.md) · [README](README.es.md) · [Hoja de ruta](ROADMAP.es.md)
+
+Para quien ya usa `radixd` y lo actualiza: qué cambia para él y qué tiene que hacer. Lo que se
+construyó en cada fase está en su [página](docs/README.es.md#páginas). Aún no se ha publicado ninguna
+versión, así que las entradas van por fases.
+
+## F3, en curso (desde F2, diciembre de 2026)
+
+**Al actualizar**
+
+- Han cambiado las tablas del índice. El primer arranque lo vacía y lo vuelve a llenar solo; la API
+  contesta «no sincronizado» mientras tanto ([cuánto tarda](docs/phases/F3.es.md#4-mediciones-antes-y-después)).
+- Un `radixd.toml` con `keystore_password_credential` y `keystore_password_prompt = true` a la vez
+  ahora se rechaza: se excluyen. Deja uno.
+- Una orden con la misma opción repetida se rechaza; antes ganaba la última sin avisar.
+
+**Nuevo**
+
+- Todas las rutas de la API del Gateway ([lista](docs/phases/F3.es.md#todas-las-rutas-de-la-api-del-gateway)).
+- La API se puede abrir a otras máquinas, con HTTPS y una parte del trabajo para cada cliente:
+  [guía](docs/guides/open-the-api.es.md).
+
+**Cambiado**
+
+- El índice responde sobre sus últimas 8 000 000 de versiones, no 1 000 000. Uno ya hecho llega a ellas
+  según sigue el ledger ([qué cuesta](docs/phases/F3.es.md#5-diferencias-con-el-gateway)).
+- Con un nodo oficial, que no puede alimentar el índice, `radixd` ya no pasa horas llenando uno que
+  nunca seguiría el ledger: lo dice y lo deja vacío.

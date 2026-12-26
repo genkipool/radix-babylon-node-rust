@@ -26,14 +26,14 @@
 | API compatible con el Gateway | La API de radixd que responde las rutas del Gateway con el mismo JSON, desde el índice propio de radixd y, para simulaciones, envíos y contenido de transacciones, desde el nodo. |
 | nodo Java | El nodo Babylon oficial (`babylon-node`), que radixd ejecuta como proceso hijo durante el Bloque A. Este proyecto usa un fork con añadidos pequeños, listados en [El fork del nodo Java](ARCHITECTURE.es.md#el-fork-del-nodo-java). |
 | Core API | La API HTTP interna del nodo Java. radixd lee el ledger a través de ella. |
-| stream N10a | La ruta del fork en la Core API `/core/stream/ledger-transactions`: el ledger en páginas de transacciones, recibos y pruebas, leído de las tablas del propio nodo. |
+| stream N10a | La ruta del fork en la Core API `/core/stream/ledger-transactions`: el ledger en páginas de transacciones, recibos y raíces del ledger, leído de las tablas del propio nodo. |
 | índice | La base RocksDB de radixd con las filas que necesita la API, construida con páginas del ledger verificadas. |
 | índices del nodo | Los índices opcionales del ledger del propio nodo Java (`init --indexes=on\|off`): el de ejecución y el de cuentas. No son el índice de radixd. |
 | siembra | Llenar un índice vacío desde la base del propio nodo en su versión actual, en vez de reproducir el ledger desde la génesis. |
 | versión de estado | La posición del ledger: sube en uno con cada transacción confirmada. |
 | recibo | Lo que hizo una transacción confirmada: comisiones, cambios de saldo, entidades creadas y cambiadas. El nodo lo guarda en SBOR. |
 | SBOR | La codificación binaria de Radix para los datos del ledger. |
-| prueba (firmada) | Una prueba del ledger firmada por los validadores; radixd comprueba cada página con ellas antes de indexarla. |
+| prueba (firmada) | Una prueba del ledger firmada por los validadores. radixd aún no las comprueba: comprueba que cada página reconstruye las raíces del ledger que declara. |
 | época, ronda | Unidades de tiempo del consenso. Una época tiene muchas rondas; cada ronda confirma cero o más transacciones. |
 | Bloque A, Bloque B | El Bloque A (fases F0–F7) elimina el Gateway; el Bloque B (F8–F14) sustituye el nodo Java por Rust dentro de radixd (F8–F13) y añade iroh/QUIC entre nodos Rust (F14). |
 | fase (F*N*) | Un paso de la [hoja de ruta](../ROADMAP.es.md), de F0 a F14. |

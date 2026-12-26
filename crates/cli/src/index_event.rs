@@ -11,6 +11,9 @@ pub(crate) enum Event {
     SyncError(Failure),
     /// The index is empty and the node has nothing to seed it from yet; it is looked at again.
     Waiting { node_db: String },
+    /// The index is empty and the node, at this address, serves no ledger to fill it and follow:
+    /// it is not filled, and the node is asked again.
+    NotFed { node: String },
     /// The index is empty and is being seeded from the node's database.
     Seeding { node_db: String },
     /// The seed goes on after this many minutes, with this many MiB written so far.
@@ -76,6 +79,7 @@ impl Event {
             | Self::SeedError { .. }
             | Self::ClearError { .. }
             | Self::NoNodeDb
+            | Self::NotFed { .. }
             | Self::ReopenError { .. }
             | Self::ApiStopped(_)
             | Self::NoPublic { .. }

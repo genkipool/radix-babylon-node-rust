@@ -8,17 +8,16 @@ use radixd_ledger_types::test_support::test_node as node;
 
 use super::super::tests::{linked_records, mainnet_node as id};
 use super::*;
+use crate::support_tests::TableRow;
 
-type Row = (Table, Vec<u8>, Vec<u8>);
-
-fn metadata_row(node: &NodeId, key: &str, version: u64, value: Option<&[u8]>) -> Row {
+fn metadata_row(node: &NodeId, key: &str, version: u64, value: Option<&[u8]>) -> TableRow {
     let key = radix_common::data::scrypto::scrypto_encode(key).unwrap();
     let mut row_key = node_entry_key(node.as_bytes(), &key);
     row_key.extend(version.to_be_bytes());
     (Table::MetadataEntry, row_key, kv_entry_value(value, false))
 }
 
-fn named(node: &NodeId, key: &str, version: u64, value: &MetadataValue) -> Row {
+fn named(node: &NodeId, key: &str, version: u64, value: &MetadataValue) -> TableRow {
     let raw = radix_common::data::scrypto::scrypto_encode(value).unwrap();
     metadata_row(node, key, version, Some(&raw))
 }
@@ -46,7 +45,7 @@ fn text(node: &NodeId) -> String {
 }
 
 /// What is set on the details of `node`, of the blueprint `Bp` of `package`, at `at`.
-fn links(rows: &[Row], node: &NodeId, package: &NodeId, at: u64) -> Value {
+fn links(rows: &[TableRow], node: &NodeId, package: &NodeId, at: u64) -> Value {
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(dir.path(), false).unwrap();
     store.seed(rows).unwrap();

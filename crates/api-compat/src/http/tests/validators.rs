@@ -2,7 +2,8 @@
 
 use super::fixture::answers;
 use super::*;
-use crate::validators::tests::{Rows3, active_set, validator_rows};
+use crate::support_tests::TableRow;
+use crate::validators::tests::{active_set, validator_rows};
 
 const ROUTE: &str = "/state/validators/list";
 
@@ -12,7 +13,7 @@ fn to_list(requests: Vec<Value>) -> Vec<(&'static str, Value)> {
 }
 
 /// Validators 1 and 2, with an active set.
-fn two() -> Rows3 {
+fn two() -> Vec<TableRow> {
     let mut rows = validator_rows(1, 3, 0);
     rows.extend(validator_rows(2, 20, 0));
     rows.push(active_set(3, &[(1, 5.into())]));

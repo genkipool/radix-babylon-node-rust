@@ -76,12 +76,13 @@ impl GuardedListener {
     pub fn behind(self, proxies: Proxies) -> Self {
         Self { proxies, ..self }
     }
+}
 
-    /// Whether an address has any number of connections.
-    fn unlimited(&self, address: IpAddr) -> bool {
-        (self.limits.loopback_unlimited && address.to_canonical().is_loopback())
-            || self.proxies.names(address)
-    }
+/// The client that a connection from `address` counts for in `per_ip`; `None` for one that may
+/// have any number.
+fn counted(address: IpAddr, limits: &Limits, proxies: &Proxies) -> Option<IpAddr> {
+    let own = limits.loopback_unlimited && address.to_canonical().is_loopback();
+    (!own && !proxies.names(address)).then(|| subscriber(address))
 }
 
 /// One address's place in the per-address count, given back when the connection ends.
@@ -137,14 +138,12 @@ impl Listener for GuardedListener {
                     continue;
                 }
             };
-            let client = subscriber(addr.ip());
-            let slot = if self.unlimited(addr.ip()) {
-                None
-            } else if let Some(slot) = IpSlot::take(&self.per_ip, client, self.limits.per_ip) {
-                Some(slot)
-            } else {
-                drop(stream);
-                continue;
+            let slot = match counted(addr.ip(), &self.limits, &self.proxies) {
+                None => None,
+                Some(client) => match IpSlot::take(&self.per_ip, client, self.limits.per_ip) {
+                    Some(slot) => Some(slot),
+                    None => continue,
+                },
             };
             let io = GuardedIo {
                 stream,

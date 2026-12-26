@@ -21,8 +21,8 @@ use radixd_index_store::View;
 use radixd_ingest::is_account;
 use serde_json::{Value, json};
 
-use super::encode;
 use super::named::NamedValues;
+use crate::address::encode;
 use crate::nf_data::DataError;
 
 const DAPP_DEFINITION: &str = "dapp_definition";

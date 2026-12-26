@@ -3,8 +3,7 @@
 
 use super::*;
 use crate::http::parse::decode_address;
-
-pub(super) type Row = (Table, Vec<u8>, Vec<u8>);
+use crate::support_tests::TableRow;
 
 /// The entity a mainnet address names.
 pub(super) fn entity(address: &str) -> NodeId {
@@ -18,7 +17,7 @@ pub(super) fn cases(file: &str, part: &str) -> Vec<Value> {
 }
 
 /// What each `(route, body)` answers over the [`index`] fixture with `rows` written at 51.
-pub(super) fn answers(rows: Vec<Row>, asked: Vec<(&'static str, Value)>) -> Vec<(u16, Value)> {
+pub(super) fn answers(rows: Vec<TableRow>, asked: Vec<(&'static str, Value)>) -> Vec<(u16, Value)> {
     let dir = tempfile::tempdir().unwrap();
     let (store, _) = index(dir.path());
     let mut batch = Batch::new(51, 51);

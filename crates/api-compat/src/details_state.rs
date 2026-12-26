@@ -56,11 +56,6 @@ pub(crate) struct DetailsOptIns {
     pub native_resource_details: bool,
 }
 
-pub(crate) fn encode(enc: &AddressBech32Encoder, node: &NodeId) -> Result<String, DataError> {
-    enc.encode(node.as_bytes())
-        .map_err(|_| DataError::Malformed)
-}
-
 /// The entity's info at `at`; `None` when the index holds no `TypeInfo` for it then.
 ///
 /// # Errors

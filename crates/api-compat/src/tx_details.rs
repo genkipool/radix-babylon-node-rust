@@ -12,8 +12,8 @@ use radixd_index_store::View;
 use radixd_ledger_types::RoundInfo;
 use serde_json::{Map, Value, json};
 
+use crate::address::encode;
 use crate::details::ancestors;
-use crate::details_state::encode;
 use crate::ledger::iso_millis;
 use crate::nf_data::DataError;
 

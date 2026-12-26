@@ -30,7 +30,10 @@ fn an_index_whose_address_is_taken_starts_once_it_is_free() {
     std::thread::sleep(PAUSES.0 * 2);
     index.tick(&catalog);
     // Tried again and refused again: the pause grows up to the longest.
-    assert!(matches!(index.state, State::Waiting(_, next) if next == PAUSES.1));
+    let State::Waiting(_, mut pauses) = index.state else {
+        panic!("not waiting");
+    };
+    assert_eq!(pauses.take(), PAUSES.1);
     drop(taken);
     assert!(runs_in_time(&mut index, &catalog));
     index.stop();

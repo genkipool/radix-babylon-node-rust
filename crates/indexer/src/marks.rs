@@ -4,7 +4,7 @@
 use radixd_index_store::{Batch, Rows as _, Store, Table};
 
 use crate::IndexError;
-use crate::lockers::bad;
+use crate::bad;
 
 fn has_mark(store: &Store, first: u64, mark: &[u8]) -> Result<bool, IndexError> {
     let row = store.lookup(Table::Checkpoint, mark);

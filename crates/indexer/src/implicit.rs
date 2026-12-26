@@ -13,7 +13,7 @@ use radixd_index_store::{
 use radixd_ingest::{Implied, implied_blueprints, implied_by_user};
 use radixd_ledger_types::{LedgerTransactionReceipt, TransactionKind, Verified, signer_keys};
 
-use crate::lockers::bad;
+use crate::bad;
 use crate::{IndexError, marks};
 
 /// What a stretch's transactions made known, by badge, in order.

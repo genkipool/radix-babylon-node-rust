@@ -9,6 +9,7 @@ use radixd_ledger_types::test_support::test_node_be as node;
 use radixd_testdata::fuzz::Rng;
 
 use super::*;
+use crate::support_tests::TableRow;
 
 /// The Gateway's cumulative rows: each active epoch with the totals up to it.
 type Cumulative = BTreeMap<u64, Uptime>;
@@ -54,8 +55,6 @@ fn rows_of(validator: &NodeId, epochs: &[(u64, u64, u64)]) -> (Vec<TableRow>, Cu
         .collect();
     (rows, cumulative)
 }
-
-type TableRow = (Table, Vec<u8>, Vec<u8>);
 
 #[test]
 fn the_part_between_two_epochs_is_the_gateways() {

@@ -6,10 +6,12 @@
 //! each try on mainnet reads the whole node. A seeded index the node has pruned past is emptied
 //! and seeded again.
 
+use radixd_api_compat::http::CoreApi as _;
 use radixd_index_store::StoreError;
 
 use super::seed::{Filled, Reason, fill};
 use super::*;
+use crate::pauses::Pauses;
 
 /// The first pause and the longest while the node has nothing to fill the index from.
 const WAITS: (Duration, Duration) = if cfg!(test) {
@@ -24,24 +26,17 @@ const MENDS: (Duration, Duration) = if cfg!(test) {
     (Duration::from_secs(60), Duration::from_secs(6 * 3600))
 };
 
-/// Pauses that double up to a longest one.
-struct Pauses {
-    next: Duration,
-    longest: Duration,
-}
-
-impl Pauses {
-    const fn new((next, longest): (Duration, Duration)) -> Self {
-        Self { next, longest }
-    }
-
-    /// The pause to make now; the one after it is twice as long.
-    fn take(&mut self) -> Duration {
-        let now = self.next;
-        self.next = (now * 2).min(self.longest);
-        now
-    }
-}
+/// How long a node that does not answer is waited for before the index is filled: one that is
+/// starting takes minutes to open its Core API, and only then says whether it feeds an index.
+const NODE_STARTS: Duration = if cfg!(test) {
+    Duration::from_millis(300)
+} else {
+    Duration::from_secs(300)
+};
+/// The status of a node without the route asked for.
+const NO_SUCH_ROUTE: u16 = 404;
+/// How long the node has to answer that.
+const NODE_ANSWERS: Duration = Duration::from_secs(5);
 
 /// What the index's thread works with.
 pub(super) struct Life {
@@ -142,11 +137,29 @@ impl Life {
         pause(again, &self.stop);
     }
 
+    /// Whether the node serves its ledger to an index, asked again until `until` while it does
+    /// not answer. An official node answers that it has no such route: an index filled from its
+    /// database, hours on mainnet, would never follow it. One still silent by then is taken for
+    /// one that does.
+    fn feeds(&self, until: Instant) -> bool {
+        let node = CoreClient::new(&self.source.core_api);
+        while !self.stopped() {
+            match node.post(radixd_ledger_source::STREAM_PATH, b"{}", NODE_ANSWERS) {
+                Ok((status, _)) => return status != NO_SUCH_ROUTE,
+                Err(_) if Instant::now() >= until => return true,
+                Err(_) => pause(Duration::from_secs(1).min(NODE_STARTS / 3), &self.stop),
+            }
+        }
+        true
+    }
+
     /// Seeds the empty index until it is in, serves from it and gives it; `None` on the stop.
     fn filled(&self, store: Arc<Store>, mut left: Leftovers, seed: &Seed) -> Option<Arc<Store>> {
         let mut held = Some(store);
         let mut took = None;
         let mut waiting = false;
+        let mut unfed = false;
+        let starts = Instant::now() + NODE_STARTS;
         let (mut waits, mut mends) = (Pauses::new(WAITS), Pauses::new(MENDS));
         while !self.stopped() {
             let open = held.take().map_or_else(
@@ -186,6 +199,14 @@ impl Life {
             left = Leftovers::CutShort;
             // The child takes the index's lock: this process lets go of it first.
             drop(store);
+            if !self.feeds(starts) {
+                if !std::mem::replace(&mut unfed, true) {
+                    let node = self.source.core_api.clone();
+                    say(&self.events, Event::NotFed { node });
+                }
+                pause(waits.take(), &self.stop);
+                continue;
+            }
             let every = (self.dir.as_str(), seed::STILL);
             match fill(every, seed, &self.seeder, &self.stop, &self.events) {
                 Filled::Done(seconds) => took = Some(seconds),
@@ -327,12 +348,4 @@ fn pause(total: Duration, stop: &AtomicBool) {
             Duration::from_millis(100).min(until.saturating_duration_since(Instant::now())),
         );
     }
-}
-
-#[test]
-fn pauses_double_up_to_the_longest() {
-    let second = Duration::from_secs(1);
-    let mut pauses = Pauses::new((second * 5, second * 60));
-    let taken: Vec<u64> = (0..6).map(|_| pauses.take().as_secs()).collect();
-    assert_eq!(taken, [5, 10, 20, 40, 60, 60]);
 }

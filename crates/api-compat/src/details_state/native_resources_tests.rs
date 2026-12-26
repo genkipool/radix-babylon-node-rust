@@ -16,10 +16,9 @@ use super::super::tests::{
     field_row, linked_records, mainnet_node as id, network_of, node_in, pool_state, row,
 };
 use super::*;
+use crate::support_tests::TableRow;
 
-type Row = (Table, Vec<u8>, Vec<u8>);
-
-fn metadata_row(node: &NodeId, key: &str, raw: &[u8]) -> Row {
+fn metadata_row(node: &NodeId, key: &str, raw: &[u8]) -> TableRow {
     let mut row_key = node_entry_key(node.as_bytes(), &scrypto_encode(key).unwrap());
     row_key.extend(1u64.to_be_bytes());
     (
@@ -29,7 +28,7 @@ fn metadata_row(node: &NodeId, key: &str, raw: &[u8]) -> Row {
     )
 }
 
-fn vault_rows(vault: &NodeId, resource: &NodeId, balance: Decimal) -> [Row; 2] {
+fn vault_rows(vault: &NodeId, resource: &NodeId, balance: Decimal) -> [TableRow; 2] {
     let attos = balance.attos().to_le_bytes();
     let key = vault.as_bytes().to_vec();
     [
@@ -58,7 +57,7 @@ fn validator(unit: NodeId, claim: NodeId, stake: NodeId) -> ValidatorState {
     }
 }
 
-fn told(rows: &[Row], resource: &NodeId) -> Result<Option<Value>, DataError> {
+fn told(rows: &[TableRow], resource: &NodeId) -> Result<Option<Value>, DataError> {
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(dir.path(), false).unwrap();
     store.seed(rows).unwrap();

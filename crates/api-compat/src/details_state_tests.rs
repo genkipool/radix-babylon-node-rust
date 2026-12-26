@@ -30,6 +30,7 @@ use radixd_index_store::{Table, substate_key};
 
 use super::*;
 use crate::substates::map_at;
+use crate::support_tests::TableRow;
 
 use radixd_ledger_types::test_support::test_node as node;
 
@@ -202,7 +203,7 @@ pub(super) fn row(
     key: &[u8],
     version: u64,
     value: Vec<u8>,
-) -> (Table, Vec<u8>, Vec<u8>) {
+) -> TableRow {
     (
         Table::Substate,
         substate_key(node.as_bytes(), partition, key, version),

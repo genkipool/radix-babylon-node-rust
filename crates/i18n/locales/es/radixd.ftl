@@ -178,6 +178,7 @@ run-index-own-error = el índice no ha podido guardar la página del nodo ({ $de
 run-index-not-built = [index] enabled está puesto, pero este radixd se compiló sin el índice (feature «index»); el nodo sigue sin su índice ni su API.
 run-index-seeding = El índice está vacío: se llena desde la base de datos del nodo ({ $node }), que solo se lee. En mainnet tarda entre 1 y 2 h y usa hasta 2,5 GiB de memoria. Hasta que acabe, la API contesta «no sincronizado».
 run-index-waiting = El índice espera: la base de datos del nodo ({ $node }) aún no tiene con qué llenarlo. Se llenará en cuanto lo tenga; hasta entonces la API contesta «no sincronizado».
+run-index-not-fed = El índice no se llena: el nodo en { $node } no le da su ledger a radixd, como las versiones oficiales. El nodo funciona; la API contesta «no sincronizado». Para tener la API, pon en java.dist_dir una compilación del fork del nodo de radixd; si no la quieres, pon enabled = false en [index]. Se vuelve a preguntar al nodo solo.
 run-index-catching-up = El índice se está poniendo al día con el nodo: versión { $version }, { $rate } versiones/s.
 run-index-seeded = Índice lleno en { $minutes } min, en la versión { $version }; ahora sigue al nodo.
 run-index-still-seeding = El índice se sigue llenando: van { $minutes } min y { $mib } MiB escritos.

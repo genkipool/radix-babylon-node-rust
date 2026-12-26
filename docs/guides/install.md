@@ -67,7 +67,9 @@ The first lines of the file are the steps that remain, written for your machine:
 install the service, stop the old one, start `radixd`, and how to go back. Follow them in that order:
 two processes must never run the same key.
 
-The API of the imported node needs the fork, as in a new one.
+The imported file keeps the old node's program, the official release, which cannot feed the index:
+`radixd` sees it, does not fill the index and says so in its log. For the API, set `java.dist_dir` to a
+build of the fork; without it, set `enabled = false` under `[index]`.
 
 ## A second node on the same machine
 

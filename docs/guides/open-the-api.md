@@ -21,15 +21,16 @@ and a certificate for that name.
 
 certbot keeps its files where only root reads them. Let it hand them over each time it gets or renews
 the certificate. Save this as `/usr/local/sbin/radixd-certificate`, executable, with the user
-`radixd` runs as in place of `radixdlt`, and ask for the certificate once (certbot needs port 80):
+the service runs as in place of `radixd` if it is another one (`User=` in the output of
+`systemctl cat radixd`; `init` makes `radixd`), and ask for the certificate once (certbot needs port 80):
 
 ```sh
 #!/bin/sh
 # Leaves each new certificate where radixd reads it.
 set -e
-install -d -o radixdlt -m 700 /etc/ssl/radixd
+install -d -o radixd -m 700 /etc/ssl/radixd
 cd "$RENEWED_LINEAGE"
-install -o radixdlt -m 600 fullchain.pem privkey.pem /etc/ssl/radixd/
+install -o radixd -m 600 fullchain.pem privkey.pem /etc/ssl/radixd/
 ```
 
 ```sh
@@ -76,14 +77,16 @@ sudo radix-cli doctor
 
 `doctor` checks the certificate, and warns when there is neither certificate nor proxy: without them
 anyone on the way can read and change the answers. If `radixd` holds the certificate, open port 5209
-in your firewall and router. Then ask from another machine:
+in your firewall and router. Then ask from another machine (behind a proxy, at the proxy's port:
+without `:5209` if it is 443):
 
 ```sh
 curl -X POST -H 'content-type: application/json' -d '{}' \
   https://api.example.org:5209/status/gateway-status
 ```
 
-If nothing answers, `journalctl -u radixd` gives the reason.
+If nothing answers, look at `journalctl -u radixd`: if it says that the API is open, what is missing
+is outside `radixd` (the name, the firewall, the router or the proxy).
 
 ## 4. What each client gets
 

@@ -62,3 +62,25 @@ fn an_address_that_cannot_be_taken_never_becomes_every_address() {
     let every = listen_to_all((std::net::Ipv6Addr::UNSPECIFIED, port).into());
     assert_eq!(every.unwrap_err().kind(), io::ErrorKind::AddrInUse);
 }
+
+/// Looked at every minute, a certificate that stays wrong would fill the log.
+#[test]
+fn a_certificate_that_stays_wrong_is_told_once_for_each_reason() {
+    let files = tempfile::tempdir().unwrap();
+    let [chain, key] = ["chain.pem", "key.pem"].map(|name| files.path().join(name));
+    let certificate = Certificate::new(chain.clone(), key);
+    let events = Mutex::default();
+    let mut looks = Looks::new(Event::NewCertificate);
+    let mut told = || {
+        looks.look(&certificate, &events);
+        std::mem::take(&mut *events.lock().unwrap())
+    };
+    assert!(matches!(
+        told().as_slice(),
+        [Event::CertificateError { kept: false, .. }]
+    ));
+    assert_eq!(told(), []);
+    std::fs::write(&chain, "").unwrap();
+    assert_eq!(told().len(), 1);
+    assert_eq!(told(), []);
+}

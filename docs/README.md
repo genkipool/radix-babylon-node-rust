@@ -26,14 +26,14 @@
 | Gateway-compatible API | radixd's API that answers the Gateway's routes with the same JSON, from radixd's own index and, for previews, submissions and the content of transactions, from the node. |
 | Java node | The official Babylon node (`babylon-node`), run by radixd as a child process during Block A. This project uses a fork of it with small additions, listed in [The Java node fork](ARCHITECTURE.md#the-java-node-fork). |
 | Core API | The Java node's internal HTTP API. radixd reads the ledger through it. |
-| N10a stream | The fork's Core API route `/core/stream/ledger-transactions`: the ledger as pages of transactions, receipts and proofs, read from the node's own tables. |
+| N10a stream | The fork's Core API route `/core/stream/ledger-transactions`: the ledger as pages of transactions, receipts and ledger roots, read from the node's own tables. |
 | index | radixd's RocksDB database of the rows the API needs, built from verified ledger pages. |
 | node indexes | The Java node's own optional ledger indexes (`init --indexes=on\|off`): the execution and account indexes. Not radixd's index. |
 | seed | Filling an empty index from the node's own database at its current version, instead of replaying the ledger from genesis. |
 | state version | The ledger's position: it grows by one with each committed transaction. |
 | receipt | What a committed transaction did: fees, balance changes, created and changed entities. Stored by the node in SBOR. |
 | SBOR | Radix's binary encoding of ledger data. |
-| proof (signed) | A ledger proof signed by the validators; radixd checks each page against them before indexing it. |
+| proof (signed) | A ledger proof signed by the validators. radixd does not check them yet: it checks that each page rebuilds the ledger roots it states. |
 | epoch, round | Consensus time units. An epoch holds many rounds; each round commits zero or more transactions. |
 | Block A, Block B | Block A (phases F0–F7) removes the Gateway; Block B (F8–F14) replaces the Java node with Rust inside radixd (F8–F13) and adds iroh/QUIC between Rust nodes (F14). |
 | phase (F*N*) | One step of the [roadmap](../ROADMAP.md), from F0 to F14. |

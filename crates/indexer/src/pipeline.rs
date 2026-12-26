@@ -333,6 +333,15 @@ impl Pipeline {
 mod tests {
     use super::*;
 
+    /// The number itself: it decides the oldest `at_ledger_state` answered and what is pruned.
+    #[test]
+    fn a_pipeline_keeps_eight_million_versions_unless_told_otherwise() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(Store::open(dir.path(), true).unwrap());
+        let pipeline = Pipeline::resume(store, 1).unwrap();
+        assert_eq!(pipeline.round_window, Some(8_000_000));
+    }
+
     #[test]
     fn a_failure_of_the_store_is_told_in_its_words() {
         let store = StoreError::AlreadyFollowing { cursor: 7 };

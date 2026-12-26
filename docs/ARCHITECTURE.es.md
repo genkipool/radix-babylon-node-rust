@@ -58,7 +58,7 @@ Azul: `radixd` y su índice. Ámbar: el nodo Java y su ledger. Gris: quien los u
 |---|---|---|
 | supervisor | `crates/supervisor` | Decide cuándo arrancar, reiniciar y parar el nodo Java. Lee la salud del nodo en la System API. Al parar, espera hasta 60 s antes de matar el nodo. |
 | sync | `crates/sync`, `crates/ledger-source`, `crates/stream-client` | Lee el ledger del nodo como páginas del stream N10a. La descarga, las comprobaciones y la indexación se solapan. |
-| comprobación y decodificación | `crates/ledger-types`, `crates/ingest` | Decodifica cada recibo (SBOR) y comprueba cada página con las pruebas firmadas por los validadores antes de indexar nada. |
+| comprobación y decodificación | `crates/ledger-types`, `crates/ingest` | Decodifica cada recibo (SBOR) y, antes de indexar nada, comprueba que los hashes de cada página reconstruyen las raíces del ledger que declara, a partir de las ya indexadas. Las firmas de los validadores sobre esas raíces aún no se comprueban. |
 | reglas del manifiesto | `crates/manifest` | Lee el manifiesto de una transacción de usuario sin ejecutarla: sus clases y las cuentas, insignias y recursos que usa, con las reglas del toolkit que consulta el Gateway. |
 | indexador | `crates/indexer`, `crates/index-store` | Convierte los recibos verificados en un lote de filas del índice. El lote y el cursor se escriben en una sola escritura atómica de RocksDB, así que una caída nunca deja medio lote. |
 | siembra | `crates/state-seed` | Llena un índice vacío desde la base del propio nodo en su versión actual ([tiempo y pico medidos en F3](phases/F3.es.md#4-mediciones-antes-y-después)), en vez de reproducir el ledger desde la génesis. Corre solo con el índice vacío, en un proceso hijo, y abre la base del nodo en solo lectura. Por qué: [ADR 0005](adr/0005-seed-from-node-db.es.md). |
@@ -121,7 +121,7 @@ flowchart TB
     client(["billetera o dApp"])
 
     sync -- "1. pide desde<br/>su cursor" --> java
-    java -- "2. página con<br/>pruebas firmadas" --> sync
+    java -- "2. página de<br/>transacciones" --> sync
     sync -- "3. un lote atómico:<br/>filas y cursor" --> store
     client -- "4. petición" --> api
     api -- "5. lee filas en<br/>esa versión" --> store
@@ -138,7 +138,7 @@ flowchart TB
 1. `sync` pide al nodo la página siguiente desde su cursor (como mucho 1000 transacciones por
    página).
 2. Una página solo se usa si empieza donde se pidió, no tiene huecos, no pasa del tope de tamaño y
-   coincide con las pruebas firmadas por los validadores. De una página rechazada no se guarda
+   sus hashes reconstruyen las raíces del ledger que declara. De una página rechazada no se guarda
    nada; el rechazo se informa (una vez por hora mientras se repite).
 3. El indexador escribe las filas de la página y el cursor nuevo en un solo lote atómico.
 4. Esta petición se responde solo con el índice; [algunas rutas preguntan también al nodo](phases/F3.es.md#todas-las-rutas-de-la-api-del-gateway). Una petición puede pedir un punto pasado del ledger
@@ -168,7 +168,7 @@ falte `bin/core` o `libcorerust.so`. `init --version=…` descarga en cambio la 
 
 | Qué añade el fork | Para qué | Sin él (versión oficial) |
 |---|---|---|
-| La ruta del *stream* N10a, `/core/stream/ledger-transactions` con pruebas ([ADR 0003](adr/0003-n10a-stream.es.md)) | Es la única fuente del índice | El índice no puede seguir el ledger: `init --version` lo apaga; tras `update apply` a una versión oficial, hay que poner `index.enabled = false` |
+| La ruta del *stream* N10a, `/core/stream/ledger-transactions` ([ADR 0003](adr/0003-n10a-stream.es.md)) | Es la única fuente del índice | El índice no puede seguir el ledger: `init --version` lo apaga; tras `update apply` a una versión oficial se para: hay que poner `index.enabled = false` |
 | `RADIX_NODE_KEYSTORE_PASSWORD_FILE` | El nodo lee la contraseña de la clave del fichero de credencial, así que la contraseña nunca está en su entorno (`[java] keystore_password_file`) | Dejar esa clave sin poner: `radixd` pasa la contraseña al nodo en su entorno |
 | Una caché validada de las actualizaciones de protocolo y la consulta de la IP externa fuera del arranque | Arranque, después del primero, mucho más rápido ([F1 §4](phases/F1.es.md#4-mediciones-antes-y-después)) | El nodo arranca tan despacio como antes |
 | El WAL donde lo lee la versión oficial | Cada versión abre la base de datos de la otra, podada o no ([qué se ha probado](https://github.com/genkipool/babylon-node/blob/radixd-f2/docs/guides/return-to-the-official-node.es.md)) | — |

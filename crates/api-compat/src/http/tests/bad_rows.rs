@@ -3,8 +3,9 @@
 
 use radixd_index_store::{node_entry_key, parent_value};
 
-use super::fixture::{Row, answers};
+use super::fixture::answers;
 use super::*;
+use crate::support_tests::TableRow;
 
 fn address(n: &NodeId) -> String {
     radix_common::address::AddressBech32Encoder::new(&NetworkDefinition::stokenet())
@@ -33,7 +34,7 @@ fn id_key(n: u64) -> Vec<u8> {
 
 /// Every one of `asked` answers 500 with `message` when `rows` are in the index, and does not
 /// without them (so the rows are what it stumbles on).
-fn stumbles(rows: Vec<Row>, asked: Vec<(&'static str, Value)>, message: &str) {
+fn stumbles(rows: Vec<TableRow>, asked: Vec<(&'static str, Value)>, message: &str) {
     let sound = answers(Vec::new(), asked.clone());
     let routes: Vec<_> = asked.iter().map(|(route, _)| *route).collect();
     let broken = answers(rows, asked);

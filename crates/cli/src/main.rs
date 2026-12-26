@@ -10,6 +10,7 @@ mod index_service;
 #[path = "index_off.rs"]
 mod index_service;
 mod metrics_server;
+mod pauses;
 mod real_host;
 mod shell;
 

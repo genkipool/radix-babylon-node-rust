@@ -31,12 +31,12 @@ pub use rounds::{first_round, ledger_round, markers_from, round_at, rounds_known
 use radix_common::prelude::*;
 use radixd_index_store::{
     BADGES_FROM_GENESIS, Batch, CREATION_ORDER_UNKNOWN, HOLDERS_KNOWN, Rows, SUPPLY_KNOWN, Store,
-    Table, UPTIME_FROM, UptimeRow, blueprint_type_key, blueprint_type_value, decode_nf_entry,
-    decode_u64_value, entity_vault_key, entity_vault_value, first_seen_order_key, first_seen_value,
-    history_by_version_key, map_entry_key, marker_key, nf_data_value, nf_entry_value,
-    nf_location_value, nf_order_key, nf_order_value, node_entry_key, parent_value, schema_row_key,
-    tx_fee_value, u64_value, uptime_key, uptime_row_of, vault_balance_value, version_key,
-    versioned_key,
+    StoreError, Table, UPTIME_FROM, UptimeRow, blueprint_type_key, blueprint_type_value,
+    decode_nf_entry, decode_u64_value, entity_vault_key, entity_vault_value, first_seen_order_key,
+    first_seen_value, history_by_version_key, map_entry_key, marker_key, nf_data_value,
+    nf_entry_value, nf_location_value, nf_order_key, nf_order_value, node_entry_key, parent_value,
+    schema_row_key, tx_fee_value, u64_value, uptime_key, uptime_row_of, vault_balance_value,
+    version_key, versioned_key,
 };
 use radixd_ingest::{
     Ancestry, AncestryError, ChangeError, FeeError, blueprint_type_writes, burned_ids,
@@ -53,7 +53,6 @@ mod role_badges;
 mod supply;
 mod transaction;
 mod uptime;
-use lockers::{bad, malformed};
 use transaction::index_one;
 
 /// Why a stretch cannot be indexed.
@@ -84,6 +83,16 @@ pub enum IndexError {
     Holding(u64, NodeId),
     /// A substate the receipt wrote does not decode as its partition's (a package's code).
     Substate(u64, String),
+}
+
+/// The refusal of a failed read of the store at `version`.
+fn bad(version: u64) -> impl Fn(StoreError) -> IndexError {
+    move |e| IndexError::Store(version, format!("{e:?}"))
+}
+
+/// The refusal of a row of `table` that is not one this index writes.
+fn malformed(version: u64, table: Table) -> IndexError {
+    IndexError::Store(version, format!("malformed {table:?} row"))
 }
 
 /// What this stretch learned so far, read before the store: where each vault's ids were first

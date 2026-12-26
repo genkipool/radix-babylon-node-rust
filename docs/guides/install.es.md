@@ -68,7 +68,9 @@ Las primeras líneas del fichero son los pasos que faltan, escritos para tu máq
 fichero, instalar el servicio, parar el viejo, arrancar `radixd`, y cómo volver atrás. Síguelos en
 ese orden: dos procesos no deben usar nunca la misma clave.
 
-La API del nodo importado necesita el fork, igual que en uno nuevo.
+El fichero importado conserva el programa del nodo viejo, la versión oficial, que no puede alimentar
+el índice: `radixd` lo ve, no lo llena y lo dice en su registro. Para tener la API, pon en
+`java.dist_dir` una compilación del fork; si no la quieres, pon `enabled = false` en `[index]`.
 
 ## Un segundo nodo en la misma máquina
 

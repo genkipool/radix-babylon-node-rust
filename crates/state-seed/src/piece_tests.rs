@@ -97,3 +97,11 @@ fn a_full_chunk_is_written_at_once_and_refused_by_a_followed_store() {
         Err(radixd_index_store::StoreError::AlreadyFollowing { cursor: 1 })
     ));
 }
+
+/// As many as the follower keeps: more would be pruned at once, fewer would leave a hole.
+#[test]
+fn a_seed_marks_the_versions_the_follower_keeps() {
+    let marked = crate::SeedLimits::default().markers;
+    assert_eq!(marked, Some(8_000_000));
+    assert_eq!(marked, Some(radixd_indexer::DEFAULT_ROUND_WINDOW));
+}

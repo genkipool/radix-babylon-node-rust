@@ -15,9 +15,9 @@ import os, re, subprocess, sys
 MODEL = "crates/config/src/model.rs"
 DEFAULTS = "crates/config/src/model/defaults.rs"
 PAGES = ("docs/guides/configuration.md", "docs/guides/configuration.es.md")
-# Constants that live elsewhere but are defaults a page may quote: (file, constant).
 # Where the file itself lives, which a page may quote: no key of it, so not in KEY_OF.
 CONFIG_FILE = ("crates/cli/src/install.rs", "DEFAULT_CONFIG")
+# Constants that live elsewhere but are defaults a page may quote: (file, constant).
 EXTRA_CONSTANTS = (("crates/cli/src/install.rs", "CLASS_DATA_ARCHIVE"),)
 # The key whose row must show each constant's value.
 KEY_OF = {

@@ -20,11 +20,11 @@ use radixd_ingest::{token_string, unversion};
 use serde_json::{Value, json};
 
 use super::access_controller::access_controller_state;
-use super::encode;
 use super::named::NamedValues;
 use super::state_json::pool_parts;
 use super::validator::ValidatorState;
 use super::vaults::vault_amount_at;
+use crate::address::encode;
 use crate::nf_data::DataError;
 use crate::substates::{field, substate_at};
 use radixd_ingest::MAIN_FIELDS_PARTITION;

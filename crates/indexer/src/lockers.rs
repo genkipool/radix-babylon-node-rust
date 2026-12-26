@@ -7,13 +7,12 @@ use std::collections::BTreeSet;
 
 use radix_common::prelude::*;
 use radixd_index_store::{
-    Rows, Store, StoreError, Table, locker_entry_value, locker_vault_key, locker_vault_value,
-    versioned_key,
+    Rows, Store, Table, locker_entry_value, locker_vault_key, locker_vault_value, versioned_key,
 };
 use radixd_ingest::{MapWrite, locker_claims, owned_node, referenced_node, vault_balance_writes};
 use radixd_ledger_types::LedgerTransactionReceipt;
 
-use super::IndexError;
+use super::{IndexError, bad, malformed};
 use radixd_index_store::Batch;
 
 /// A locker entry's key: locker (30) ‖ account (30).
@@ -64,15 +63,6 @@ impl Lockers {
                 .map_err(|_| malformed(v, Table::LockerOf)),
         }
     }
-}
-
-pub(super) fn bad(version: u64) -> impl Fn(StoreError) -> IndexError {
-    move |e| IndexError::Store(version, format!("{e:?}"))
-}
-
-/// The refusal of a row of `table` that is not one this index writes.
-pub(super) fn malformed(version: u64, table: Table) -> IndexError {
-    IndexError::Store(version, format!("malformed {table:?} row"))
 }
 
 /// One transaction's claims, vault writes and touches. `kv` is the transaction's key-value

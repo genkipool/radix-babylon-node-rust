@@ -16,9 +16,10 @@ use radix_engine_interface::types::{ObjectInfo, ObjectType};
 use radixd_index_store::View;
 use serde_json::{Value, json};
 
+use super::DetailsOptIns;
 use super::state_json::{native_state, scrypto_state};
 use super::vaults::royalty_balance;
-use super::{DetailsOptIns, encode};
+use crate::address::encode;
 use crate::nf_data::DataError;
 use crate::substates::{dated_map_at, entry, substate_at};
 use radixd_ingest::{MAIN_FIELDS_PARTITION, ROYALTY_CONFIG_PARTITION};

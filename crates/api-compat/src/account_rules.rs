@@ -27,7 +27,7 @@ use radixd_index_store::{
 use radixd_indexer::{AUTHORIZED_DEPOSITORS_MAP, MapTables, RESOURCE_PREFERENCES_MAP};
 use serde::Serialize;
 
-use crate::details_state::encode;
+use crate::address::encode;
 use crate::model::LedgerState;
 use crate::nf_data::DataError;
 use crate::paging::page_bounds;

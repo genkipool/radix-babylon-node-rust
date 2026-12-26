@@ -62,7 +62,7 @@ impl CoreApi for FakeNode {
 }
 
 /// A row of the index.
-pub(super) type TableRow = (Table, Vec<u8>, Vec<u8>);
+pub(super) use crate::support_tests::TableRow;
 
 pub(super) struct Api {
     app: axum::Router,

@@ -15,6 +15,7 @@ use radixd_api_compat::tls::Certificate;
 
 use super::*;
 use crate::index_keep::PAUSES;
+use crate::pauses::Pauses;
 
 /// How often the certificate's files are looked at again: a renewed one, or one put right, is
 /// used without a restart.
@@ -93,7 +94,7 @@ async fn taken(
     bind: &str,
     events: &Mutex<Vec<Event>>,
 ) -> (SocketAddr, tokio::net::TcpListener) {
-    let (mut again, longest) = PAUSES;
+    let mut pauses = Pauses::new(PAUSES);
     let mut listener = first;
     loop {
         let ready =
@@ -102,6 +103,7 @@ async fn taken(
             Ok(ready) => return ready,
             Err(e) => e.to_string(),
         };
+        let again = pauses.take();
         let bind_text = bind.to_owned();
         say(
             events,
@@ -112,7 +114,6 @@ async fn taken(
             },
         );
         tokio::time::sleep(again).await;
-        again = (again * 2).min(longest);
         listener = take_public(bind);
     }
 }
@@ -236,26 +237,50 @@ fn unix_now() -> i64 {
     i64::try_from(now.as_secs()).unwrap_or(i64::MAX)
 }
 
-/// Reads the certificate now and every [`CERTIFICATE_LOOK`], for ever; says `open` with the first
-/// that can be used, when a new one takes over and, once for each reason, why one cannot be used
-/// or that its dates are against it.
+/// Reads the certificate now and every [`CERTIFICATE_LOOK`], for ever, and tells what it finds.
 async fn keep_certificate(certificate: &Certificate, open: Event, events: &Mutex<Vec<Event>>) {
-    let mut open = Some(open);
-    let mut told = None;
-    let mut told_dates = None;
+    let mut looks = Looks::new(open);
     loop {
+        looks.look(certificate, events);
+        tokio::time::sleep(CERTIFICATE_LOOK).await;
+    }
+}
+
+/// What the looks at the certificate have told so far.
+struct Looks {
+    /// To be said with the first certificate that can be used.
+    open: Option<Event>,
+    /// Why the last one could not be used, if it could not.
+    told: Option<TlsError>,
+    /// The kind of standing last seen in the dates of the one in use.
+    dates: Option<std::mem::Discriminant<Standing>>,
+}
+
+impl Looks {
+    const fn new(open: Event) -> Self {
+        Self {
+            open: Some(open),
+            told: None,
+            dates: None,
+        }
+    }
+
+    /// Reads the certificate again; says that the address is open with the first that can be
+    /// used, when a new one takes over and, once for each reason, why one cannot be used or that
+    /// its dates are against it.
+    fn look(&mut self, certificate: &Certificate, events: &Mutex<Vec<Event>>) {
         match certificate.reload() {
             Ok(new) => {
                 if new {
-                    say(events, open.take().unwrap_or(Event::NewCertificate));
-                    told_dates = None;
-                } else if told.is_some() {
+                    say(events, self.open.take().unwrap_or(Event::NewCertificate));
+                    self.dates = None;
+                } else if self.told.is_some() {
                     say(events, Event::CertificateRestored);
                 }
-                told = None;
+                self.told = None;
             }
-            Err(error) if told.as_ref() != Some(&error) => {
-                told = Some(error.clone());
+            Err(error) if self.told.as_ref() != Some(&error) => {
+                self.told = Some(error.clone());
                 let kept = certificate.is_ready();
                 say(events, Event::CertificateError { error, kept });
             }
@@ -263,12 +288,11 @@ async fn keep_certificate(certificate: &Certificate, open: Event, events: &Mutex
         }
         if let Some(standing) = certificate.validity().map(|dates| dates.at(unix_now())) {
             let kind = std::mem::discriminant(&standing);
-            let changed = told_dates.replace(kind) != Some(kind);
+            let changed = self.dates.replace(kind) != Some(kind);
             if changed && !matches!(standing, Standing::Good(_)) {
                 say(events, Event::CertificateDates(standing));
             }
         }
-        tokio::time::sleep(CERTIFICATE_LOOK).await;
     }
 }
 
