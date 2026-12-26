@@ -291,7 +291,7 @@ fn seeded_with(
 ) -> (tempfile::TempDir, Store, radixd_state_seed::SeedReport) {
     let dir = tempfile::tempdir().unwrap();
     let _node = write_node_with(&dir.path().join("node"), Some(3), false, extra);
-    let (store, report) = seed_both_ways(dir.path(), radixd_state_seed::DEFAULT_REWRITE_SCAN);
+    let (store, report) = seed_both_ways(dir.path());
     (dir, store, report)
 }
 
@@ -305,13 +305,13 @@ fn assert_verify_steps(report: &radixd_state_seed::SeedReport) {
             "location versions",
             "mint and data versions",
             "key-value versions",
+            "receipts",
             "lockers",
             "blueprint order",
             "code order",
             "mint order",
             "history base",
             "subintents",
-            "receipt totals",
             "transaction markers",
             "holders"
         ]
@@ -342,13 +342,12 @@ pub(crate) fn identifiers(version: u64) -> Vec<u8> {
 /// memory for the entries its checks wait on, so every one of them waits on disk: both must
 /// hold the same rows and report the same counts, and leave nothing in `seed_pending`. Gives
 /// the first.
-pub(crate) fn seed_both_ways(dir: &Path, rewrite: u64) -> (Store, radixd_state_seed::SeedReport) {
+pub(crate) fn seed_both_ways(dir: &Path) -> (Store, radixd_state_seed::SeedReport) {
     let mut seeded = [("sec", "index", usize::MAX), ("sec-disk", "index-disk", 0)].map(
         |(sec, index, pending_budget)| {
             let view = NodeDb::open_secondary(&dir.join("node"), &dir.join(sec)).unwrap();
             let store = Store::open(&dir.join(index), true).unwrap();
             let limits = radixd_state_seed::SeedLimits {
-                rewrite,
                 pending_budget,
                 ..radixd_state_seed::SeedLimits::default()
             };

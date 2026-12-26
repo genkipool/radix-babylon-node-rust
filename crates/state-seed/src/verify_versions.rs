@@ -1,5 +1,5 @@
 //! Re-dating seeded rows against the receipts: balances and locations whose state-tree write is
-//! only a rewrite move back to their last real change.
+//! only a rewrite move back to their last real change (see `receipt_pass`).
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -8,57 +8,19 @@ use radixd_index_store::{
     Row, Store, Table, decode_nf_location, decode_node_entry_key, decode_vault_balance,
     nf_location_value, vault_balance_value,
 };
-use radixd_indexer::{RowError, stored_parent};
-use radixd_ingest::{
-    Climb, burned_ids, climb, is_account, vault_balance_written, vault_id_changes,
-};
+use radixd_ingest::{burned_ids, vault_balance_written, vault_id_changes};
 use radixd_ledger_types::LedgerTransactionReceipt;
 
 use crate::chunked::{Chunked, pieces};
-use crate::history::scan_for_changes;
+use crate::history::VersionedBalance;
 use crate::node_db::NodeDb;
-use crate::rules::SeedError;
-use crate::{SeedFailure, SeedReport, decode_stored, decoded_receipt};
-
 use crate::pending::{Budget, Pending, PendingTag, Spill};
+use crate::receipt_pass::{Source, Wanted};
+use crate::rules::SeedError;
+use crate::{SeedFailure, SeedReport, decoded_receipt};
 
-/// The global root of a node by the seeded `parent` rows; `None` when they do not tell it.
-fn global_root(store: &Store, node: &NodeId) -> Result<Option<NodeId>, SeedFailure> {
-    match climb(node, |n| stored_parent(store, n)) {
-        Ok(Climb::Root(root)) => Ok(Some(root)),
-        Ok(Climb::Unknown | Climb::TooDeep) | Err(RowError::Malformed) => Ok(None),
-        Err(RowError::Store(e)) => Err(e.into()),
-    }
-}
-
-/// The last version before `before` whose receipt changes `vault`'s balance, found through its
-/// owning account's change index; `None` when nothing can tell.
-fn last_real_change(
-    node: &NodeDb,
-    store: &Store,
-    vault: &NodeId,
-    before: u64,
-) -> Result<Option<u64>, SeedFailure> {
-    let Some(owner) = global_root(store, vault)? else {
-        return Ok(None);
-    };
-    if !is_account(&owner) {
-        return Ok(None);
-    }
-    // A missing receipt stops the walk with nothing found: what it held cannot be told.
-    let mut found = None;
-    node.account_changes_before(owner.as_bytes(), before, |version| {
-        match decoded_receipt(node, version)? {
-            None => Ok(true),
-            Some(receipt) if vault_balance_written(&receipt, vault) => {
-                found = Some(version);
-                Ok(true)
-            }
-            Some(_) => Ok(false),
-        }
-    })?;
-    Ok(found)
-}
+/// A row as a check needs it, with the version that dates it.
+type Read<T> = fn(Row) -> Result<(u64, T), SeedFailure>;
 
 /// Hands `check` every version that dates rows of `table`, with its receipt and those rows, as
 /// `read` gives each with its version; each receipt is read once per piece of the table. Returns how many rows
@@ -67,7 +29,7 @@ fn each_version<T>(
     node: &NodeDb,
     store: &Store,
     table: Table,
-    read: fn(Row) -> Result<(u64, T), SeedFailure>,
+    read: Read<T>,
     mut check: impl FnMut(u64, &LedgerTransactionReceipt, Vec<T>) -> Result<(), SeedFailure>,
 ) -> Result<u64, SeedFailure> {
     let mut missing = 0;
@@ -97,69 +59,107 @@ fn seeded_balance((vault, value): Row) -> Result<(u64, (NodeId, [u8; 24])), Seed
     Ok((version, (NodeId(vault), attos)))
 }
 
-/// Checks every seeded balance version against the receipt at that version (each receipt read
-/// once), and moves the ones that are only a rewrite back to the last real change.
-pub(super) fn verify_balance_versions(
-    node: &NodeDb,
-    store: &Store,
-    rewrite_scan: u64,
-    budget: &Budget,
-    report: &mut SeedReport,
-) -> Result<(), SeedFailure> {
-    let mut unindexed = Pending::new(store, budget, PendingTag::Balance)?;
-    let mut top = None;
-    let mut out = Chunked::new(store);
-    report.balance_versions_unverifiable += each_version(
-        node,
-        store,
-        Table::VaultBalance,
-        seeded_balance,
-        |version, receipt, vaults| {
-            for (vault, attos) in vaults {
-                if vault_balance_written(receipt, &vault) {
-                    report.balance_versions_confirmed += 1;
-                    continue;
-                }
-                match last_real_change(node, store, &vault, version)? {
-                    Some(real) => {
-                        report.balance_versions_corrected += 1;
-                        out.push((
-                            Table::VaultBalance,
-                            vault.as_bytes().to_vec(),
-                            vault_balance_value(attos, real),
-                        ))?;
-                    }
-                    None => {
-                        top = top.max(Some(version));
-                        unindexed.insert(vault.as_bytes().to_vec(), (version, attos))?;
-                    }
-                }
+/// Rows whose leaf is only a rewrite, until the receipt that dates them, and the rows dated.
+struct Rewritten<'s, V> {
+    pending: Pending<'s, V>,
+    out: Chunked<'s>,
+}
+
+impl<'s, V: Spill> Rewritten<'s, V> {
+    /// Checks every row of `table`, as `read` gives it, against the receipt at its version: the
+    /// ones `leave` keeps, which that receipt does not date, wait under `tag` as `wait` gives
+    /// them. Gives too how many rows their receipt dates, and how many have none.
+    fn settle<T>(
+        from: Source<'_, 's>,
+        (tag, table): (PendingTag, Table),
+        read: Read<T>,
+        leave: fn(u64, &LedgerTransactionReceipt, &mut Vec<T>) -> Result<(), SeedFailure>,
+        wait: fn(u64, T) -> (Vec<u8>, V),
+    ) -> Result<(Self, u64, u64), SeedFailure> {
+        let Source {
+            node,
+            store,
+            budget,
+        } = from;
+        let mut pending = Pending::new(store, budget, tag)?;
+        let mut dated = 0;
+        let missing = each_version(node, store, table, read, |version, receipt, mut rows| {
+            let all = rows.len();
+            leave(version, receipt, &mut rows)?;
+            dated += (all - rows.len()) as u64;
+            for row in rows {
+                let (key, row) = wait(version, row);
+                pending.insert(key, row)?;
             }
             Ok(())
-        },
-    )?;
-    let mut found = 0u64;
-    let read = scan_for_changes(
-        node,
-        &mut unindexed,
-        (top, rewrite_scan),
-        |vault, (real, attos)| {
-            found += 1;
-            out.push((
-                Table::VaultBalance,
-                vault.as_bytes().to_vec(),
-                vault_balance_value(attos, real),
-            ))?;
-            Ok(())
-        },
-    )?;
-    report.rewrite_scan_versions = read;
-    report.balance_versions_found_by_scan = found;
-    report.balance_versions_corrected += found;
-    report.balance_versions_unverifiable += unindexed.len();
-    unindexed.clear()?;
-    out.flush()?;
-    Ok(())
+        })?;
+        let out = Chunked::new(store);
+        Ok((Self { pending, out }, dated, missing))
+    }
+
+    /// Ends the wait: how many rows no receipt dated, which keep their leaf's version.
+    fn finish(mut self) -> Result<u64, SeedFailure> {
+        let left = self.pending.len();
+        self.pending.clear()?;
+        self.out.flush()?;
+        Ok(left)
+    }
+}
+
+/// Vaults whose balance's leaf is only a rewrite, until the receipt of its last real change.
+pub(super) struct Balances<'s>(Rewritten<'s, VersionedBalance>);
+
+impl<'s> Balances<'s> {
+    /// Checks every seeded balance version against the receipt at that version (each receipt read
+    /// once); the ones that are only a rewrite wait.
+    pub(super) fn settle(
+        from: Source<'_, 's>,
+        report: &mut SeedReport,
+    ) -> Result<Self, SeedFailure> {
+        let (rows, dated, missing) = Rewritten::settle(
+            from,
+            (PendingTag::Balance, Table::VaultBalance),
+            seeded_balance,
+            |_, receipt, vaults| {
+                vaults.retain(|(vault, _)| !vault_balance_written(receipt, vault));
+                Ok(())
+            },
+            |version, (vault, attos)| (vault.as_bytes().to_vec(), (version, attos)),
+        )?;
+        report.balance_versions_confirmed += dated;
+        report.balance_versions_unverifiable += missing;
+        Ok(Self(rows))
+    }
+
+    pub(super) fn want(&mut self, wanted: &mut Wanted) -> Result<(), SeedFailure> {
+        self.0.pending.want(wanted)
+    }
+
+    /// The receipt at `version` changes the balance of `vaults`.
+    pub(super) fn apply(
+        &mut self,
+        version: u64,
+        vaults: &[NodeId],
+        report: &mut SeedReport,
+    ) -> Result<(), SeedFailure> {
+        for vault in vaults {
+            let vault = vault.as_bytes();
+            let dates = |(leaf, _): &VersionedBalance| *leaf > version;
+            if let Some((_, attos)) = self.0.pending.take_if(vault, dates)? {
+                report.balance_versions_corrected += 1;
+                let value = vault_balance_value(attos, version);
+                self.0
+                    .out
+                    .push((Table::VaultBalance, vault.to_vec(), value))?;
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn finish(self, report: &mut SeedReport) -> Result<(), SeedFailure> {
+        report.balance_versions_unverifiable += self.0.finish()?;
+        Ok(())
+    }
 }
 
 /// A location row being checked: its key and the vault it names (`None`: burned).
@@ -193,7 +193,7 @@ impl Spill for LocationPending {
 
 /// What a receipt does to ids' locations, one key per event: `D` ‖ vault ‖ id for an id
 /// deposited into a vault, `B` ‖ resource ‖ id for a burn.
-fn location_events(
+pub(super) fn location_events(
     receipt: &LedgerTransactionReceipt,
     version: u64,
 ) -> Result<HashSet<Vec<u8>>, SeedFailure> {
@@ -224,63 +224,59 @@ fn seeded_location((key, value): Row) -> Result<(u64, (Vec<u8>, Location)), Seed
     Ok((version, (event, (key, vault))))
 }
 
-/// Checks every seeded location version against the receipt at that version, and moves the
-/// ones that are only a rewrite of the leaf back to the last receipt that put the id there.
-pub(super) fn verify_location_versions(
-    node: &NodeDb,
-    store: &Store,
-    rewrite_scan: u64,
-    budget: &Budget,
-    report: &mut SeedReport,
-) -> Result<(), SeedFailure> {
-    let mut pending = Pending::new(store, budget, PendingTag::Location)?;
-    let mut top = None;
-    report.location_versions_unverifiable += each_version(
-        node,
-        store,
-        Table::NfLocation,
-        seeded_location,
-        |version, receipt, rows| {
-            let events = location_events(receipt, version)?;
-            for (event, location) in rows {
-                if events.contains(&event) {
-                    report.location_versions_confirmed += 1;
-                } else {
-                    top = top.max(Some(version));
-                    pending.insert(event, LocationPending(version, location))?;
-                }
-            }
-            Ok(())
-        },
-    )?;
-    let mut out = Chunked::new(store);
-    let mut read = 0u64;
-    if let Some(top) = top.filter(|_| rewrite_scan > 0) {
-        node.receipts_back(top, |version, bytes| {
-            let receipt = decode_stored(version, bytes)?;
-            read += 1;
-            for event in location_events(&receipt, version)? {
-                let found = pending
-                    .update(&event, |LocationPending(rewrite, _)| *rewrite > version)?
-                    .unwrap_or(false);
-                if let Some(LocationPending(_, (key, vault))) =
-                    found.then(|| pending.remove(&event)).transpose()?.flatten()
-                {
-                    report.location_versions_corrected += 1;
-                    let vault = vault.as_ref().map(|v| &v[..]);
-                    out.push((Table::NfLocation, key, nf_location_value(version, vault)))?;
-                }
-            }
-            Ok(pending.is_empty() || read >= rewrite_scan)
-        })?;
-    }
-    report.location_scan_versions = read;
-    report.location_versions_unverifiable += pending.len();
-    pending.clear()?;
-    out.flush()?;
-    Ok(())
-}
+/// Ids whose location's leaf is only a rewrite, by the event that would confirm it, until the last
+/// receipt that put the id there.
+pub(super) struct Locations<'s>(Rewritten<'s, LocationPending>);
 
-#[cfg(test)]
-#[path = "verify_versions_tests.rs"]
-mod tests;
+impl<'s> Locations<'s> {
+    /// Checks every seeded location version against the receipt at that version; the ones that
+    /// are only a rewrite of the leaf wait.
+    pub(super) fn settle(
+        from: Source<'_, 's>,
+        report: &mut SeedReport,
+    ) -> Result<Self, SeedFailure> {
+        let (rows, dated, missing) = Rewritten::settle(
+            from,
+            (PendingTag::Location, Table::NfLocation),
+            seeded_location,
+            |version, receipt, ids| {
+                let events = location_events(receipt, version)?;
+                ids.retain(|(event, _)| !events.contains(event));
+                Ok(())
+            },
+            |version, (event, row)| (event, LocationPending(version, row)),
+        )?;
+        report.location_versions_confirmed += dated;
+        report.location_versions_unverifiable += missing;
+        Ok(Self(rows))
+    }
+
+    pub(super) fn want(&mut self, wanted: &mut Wanted) -> Result<(), SeedFailure> {
+        self.0.pending.want(wanted)
+    }
+
+    /// The receipt at `version` holds `events` (see [`location_events`]).
+    pub(super) fn apply(
+        &mut self,
+        version: u64,
+        events: &[Vec<u8>],
+        report: &mut SeedReport,
+    ) -> Result<(), SeedFailure> {
+        for event in events {
+            let dates = |LocationPending(leaf, _): &LocationPending| *leaf > version;
+            let dated = self.0.pending.take_if(event, dates)?;
+            if let Some(LocationPending(_, (key, vault))) = dated {
+                report.location_versions_corrected += 1;
+                let vault = vault.as_ref().map(|v| &v[..]);
+                let value = nf_location_value(version, vault);
+                self.0.out.push((Table::NfLocation, key, value))?;
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn finish(self, report: &mut SeedReport) -> Result<(), SeedFailure> {
+        report.location_versions_unverifiable += self.0.finish()?;
+        Ok(())
+    }
+}

@@ -97,7 +97,7 @@ fn packages_schemas_are_seeded_in_the_order_the_follower_writes() {
                 .unwrap();
             db.flush_cf(receipts).unwrap();
         }
-        let (store, report) = seed_both_ways(dir.path(), 0);
+        let (store, report) = seed_both_ways(dir.path());
         assert_eq!(
             store.scan_prefix(Table::SchemaOrder, &[]),
             Ok(order.clone())

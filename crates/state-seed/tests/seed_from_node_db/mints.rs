@@ -3,17 +3,9 @@ use radixd_index_store::Rows;
 
 /// The badge's #9 location after a seed whose tombstone leaf is at version 2.
 fn seeded_burn(history: &History) -> (Option<Vec<u8>>, radixd_state_seed::SeedReport) {
-    seeded_burn_scanning(history, radixd_state_seed::DEFAULT_REWRITE_SCAN)
-}
-
-/// [`seeded_burn`], reading at most `scan` receipts back.
-fn seeded_burn_scanning(
-    history: &History,
-    scan: u64,
-) -> (Option<Vec<u8>>, radixd_state_seed::SeedReport) {
     let dir = tempfile::tempdir().unwrap();
     let (_primary, _) = write_node_full(&dir.path().join("node"), Some(3), false, &[], history);
-    let (store, report) = seed_both_ways(dir.path(), scan);
+    let (store, report) = seed_both_ways(dir.path());
     let badge = node(EntityType::GlobalNonFungibleResourceManager, 2);
     let key = [badge.as_bytes(), &id_key(9)[..]].concat();
     (store.lookup(Table::NfLocation, &key).unwrap(), report)
@@ -36,16 +28,6 @@ fn a_burn_is_located_at_its_receipt_or_read_back_to_it() {
     let (location, report) = seeded_burn(&history(vec![1], 0));
     assert_eq!(location, Some(nf_location_value(1, None)));
     assert_eq!(report.location_versions_corrected, 1);
-    // With no reading back allowed, the leaf's version stays.
-    let (location, report) = seeded_burn_scanning(&history(vec![1], 0), 0);
-    assert_eq!(location, Some(nf_location_value(2, None)));
-    assert_eq!(
-        (
-            report.location_versions_unverifiable,
-            report.location_scan_versions
-        ),
-        (1, 0)
-    );
     // Receipt 1 is pruned: the leaf's version stays, counted.
     let (location, report) = seeded_burn(&history(vec![1], 2));
     assert_eq!(location, Some(nf_location_value(2, None)));
@@ -62,7 +44,7 @@ fn a_burn_is_located_at_its_receipt_or_read_back_to_it() {
 fn seeded_mints(history: &History) -> (Vec<(u64, u32, u64, u64)>, radixd_state_seed::SeedReport) {
     let dir = tempfile::tempdir().unwrap();
     let (_primary, _) = write_node_full(&dir.path().join("node"), Some(3), false, &[], history);
-    let (store, report) = seed_both_ways(dir.path(), radixd_state_seed::DEFAULT_REWRITE_SCAN);
+    let (store, report) = seed_both_ways(dir.path());
     let badge = node(EntityType::GlobalNonFungibleResourceManager, 2);
     let order: Vec<(u64, u32, u64, u64)> = store
         .scan_prefix(Table::NfMintOrder, badge.as_bytes())
@@ -231,7 +213,7 @@ fn a_receipt_that_does_not_decode_while_reading_a_mint_back_stops_the_seed_namin
     let store = Store::open(&dir.path().join("index"), true).unwrap();
     let found = format!(
         "{:?}",
-        radixd_state_seed::seed_with(&view, &store, 100, 100).map(|_| ())
+        radixd_state_seed::seed(&view, &store, 100).map(|_| ())
     );
     assert!(found.starts_with("Err(Rule(Receipt(\"1: "), "{found}");
 }

@@ -11,21 +11,22 @@ use radixd_ingest::vault_id_changes;
 
 use crate::chunked::Chunked;
 use crate::history::{fill_creation_order, write_history_base, write_mint_order};
-use crate::mints::verify_mint_versions;
 use crate::node_db::NodeDb;
 use crate::report::verify_step;
 use crate::rules::{
     DataEntry, ID_INDEX_PARTITION, NF_DATA_PARTITION, SeedError, VaultFact, creation_leaf,
     details_substate, global_entity, node_key,
 };
-use crate::verify_versions::{verify_balance_versions, verify_location_versions};
+use crate::verify_versions::{Balances, Locations};
 use crate::{
     SeedFailure, SeedLimits, SeedReport, UNKNOWN_ID_PLACE, VaultIds, blueprints_seed, codes_seed,
-    decoded_receipt, kv_seed, lockers_seed, scan_threads, seed_holders, seed_markers, seed_totals,
-    subintents_seed,
+    decoded_receipt, lockers_seed, scan_threads, seed_holders, seed_markers, subintents_seed,
 };
 
+use crate::kv_seed::Entries;
+use crate::mints::Mints;
 use crate::pending::Budget;
+use crate::receipt_pass::{Source, Waiting, read_receipts};
 
 /// A global entity's row, when `key` is its `TypeInfo`: dated by that leaf (its creation).
 fn global_row(
@@ -88,29 +89,25 @@ pub(super) fn check_and_derive(
     report: &mut SeedReport,
 ) -> Result<(), SeedFailure> {
     let started = Instant::now();
-    let SeedLimits {
-        rewrite: rewrite_scan,
-        first_sighting,
-        threads,
-        pending_budget,
-        markers,
-    } = limits;
-    verify_step(report, "balance versions", |r| {
-        let budget = Budget::new(pending_budget);
-        verify_balance_versions(node, store, rewrite_scan, &budget, r)
-    })?;
-    verify_step(report, "location versions", |r| {
-        let budget = Budget::new(pending_budget);
-        verify_location_versions(node, store, rewrite_scan, &budget, r)
-    })?;
-    verify_step(report, "mint and data versions", |r| {
-        let budget = Budget::new(pending_budget);
-        verify_mint_versions(node, store, rewrite_scan, &budget, r)
-    })?;
-    verify_step(report, "key-value versions", |r| {
-        let budget = Budget::new(pending_budget);
-        let scan = (first_sighting, scan_threads(threads));
-        kv_seed::verify_versions(node, store, scan, &budget, r)
+    let threads = scan_threads(limits.threads);
+    let from = Source {
+        node,
+        store,
+        budget: &Budget::new(limits.pending_budget),
+    };
+    // Each row against the receipt at its own version, then every receipt once for the rest.
+    let balances = verify_step(report, "balance versions", |r| Balances::settle(from, r))?;
+    let locations = verify_step(report, "location versions", |r| Locations::settle(from, r))?;
+    let mints = verify_step(report, "mint and data versions", |r| Mints::settle(from, r))?;
+    let entries = verify_step(report, "key-value versions", |_| Entries::settle(from))?;
+    let waiting = Waiting {
+        balances,
+        locations,
+        mints,
+        entries,
+    };
+    verify_step(report, "receipts", |r| {
+        read_receipts(from, threads, waiting, r)
     })?;
     verify_step(report, "lockers", |r| lockers_seed::write_lockers(store, r))?;
     verify_step(report, "blueprint order", |r| {
@@ -124,12 +121,8 @@ pub(super) fn check_and_derive(
     verify_step(report, "subintents", |r| {
         subintents_seed::write_subintents(node, store, r)
     })?;
-    verify_step(report, "receipt totals", |r| {
-        r.totals = seed_totals(node, store, r.tip, scan_threads(threads))?;
-        Ok(())
-    })?;
     verify_step(report, "transaction markers", |r| {
-        r.markers = seed_markers(node, store, (r.tip, markers), scan_threads(threads))?;
+        r.markers = seed_markers(node, store, (r.tip, limits.markers), threads)?;
         Ok(())
     })?;
     // After the balances' dates are checked: a holder's is the last of its vaults'.

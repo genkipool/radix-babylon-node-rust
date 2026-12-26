@@ -15,6 +15,7 @@ use radixd_index_store::{Rows, Store, Table};
 
 use crate::SeedFailure;
 use crate::chunked::PIECE;
+use crate::receipt_pass::Wanted;
 
 /// Bytes of pending entries a step holds in memory, all its maps together, when none are named:
 /// what a mainnet seed needed of them stays under its 4 GiB budget with room to spare, and past
@@ -161,10 +162,6 @@ impl<'a, V: Spill> Pending<'a, V> {
         self.memory.len() as u64 + self.spilled
     }
 
-    pub(crate) fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
-
     /// Adds an entry whose key is not in the map yet (each caller adds a row's key once).
     pub(crate) fn insert(&mut self, key: Vec<u8>, value: V) -> Result<(), SeedFailure> {
         if self.budget.take(Self::cost(&key)) {
@@ -222,6 +219,26 @@ impl<'a, V: Spill> Pending<'a, V> {
                 .seed(&[(Table::SeedPending, self.row_key(key), after)])?;
         }
         Ok(Some(out))
+    }
+
+    /// Takes `key`'s entry out, if the map holds it and `take` says so.
+    pub(crate) fn take_if(
+        &mut self,
+        key: &[u8],
+        take: impl FnOnce(&V) -> bool,
+    ) -> Result<Option<V>, SeedFailure> {
+        match self.update(key, |value| take(value))? {
+            Some(true) => self.remove(key),
+            _ => Ok(None),
+        }
+    }
+
+    /// Adds every key to `wanted`.
+    pub(crate) fn want(&mut self, wanted: &mut Wanted) -> Result<(), SeedFailure> {
+        self.for_each(|key, _| {
+            wanted.add(key);
+            Ok(())
+        })
     }
 
     /// Takes `key`'s entry out, if the map holds it.

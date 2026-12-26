@@ -29,8 +29,7 @@ fn seed_left(
     let view = NodeDb::open_secondary(&dir.path().join("node"), &dir.path().join("sec")).unwrap();
     let store = Store::open(&dir.path().join("index"), true).unwrap();
     store.seed(leftover).unwrap();
-    let report =
-        radixd_state_seed::seed_with(&view, &store, 100, 100).map_err(|e| format!("{e:?}"));
+    let report = radixd_state_seed::seed(&view, &store, 100).map_err(|e| format!("{e:?}"));
     (dir, store, report)
 }
 
@@ -99,28 +98,23 @@ fn a_balance_left_for_a_vault_without_parents_is_counted_unverifiable() {
         (
             report.balance_versions_unverifiable,
             report.balance_versions_corrected,
-            report.rewrite_scan_versions
         ),
         (
             before.balance_versions_unverifiable + 1,
-            before.balance_versions_corrected,
-            3
+            before.balance_versions_corrected
         )
     );
-    // A receipt at 1 that does not decode: without the row, the supply totals (the last step)
-    // stop the seed, after the vault's balance was dated 2; with it, the balance step's read
-    // back stops it first, and the vault keeps its leaf version (4).
-    let main_vault = node(EntityType::InternalFungibleVault, 7);
-    let balance_version = |store: &Store| {
-        let value = store.lookup(Table::VaultBalance, main_vault.as_bytes());
-        decode_vault_balance(&value.unwrap().unwrap()).unwrap().1
-    };
-    for (left, version) in [(&[][..], 2), (&left[..], 4)] {
-        let (_dir, store, report) = seed_left(left, unreadable_first);
-        let found = report.unwrap_err();
-        assert!(found.starts_with("Rule(Receipt(\"1: "), "{found}");
-        assert_eq!(balance_version(&store), version);
-    }
+}
+
+#[test]
+fn a_receipt_that_does_not_decode_stops_the_seed_before_it_is_followed() {
+    let (_dir, store, report) = seed_left(&[], unreadable_first);
+    let found = report.unwrap_err();
+    assert!(found.starts_with("Rule(Receipt(\"1: "), "{found}");
+    // No totals that look whole, and no cursor to follow the ledger from.
+    let mark = radixd_index_store::SUPPLY_FROM_GENESIS;
+    assert_eq!(store.lookup(Table::Checkpoint, mark), Ok(None));
+    assert_eq!(store.cursor(), Ok(None));
 }
 
 #[test]
@@ -138,16 +132,15 @@ fn an_id_withdrawn_below_its_location_does_not_date_it() {
     assert_eq!(
         (
             report.location_versions_corrected,
-            report.location_versions_unverifiable,
-            report.location_scan_versions
+            report.location_versions_unverifiable
         ),
-        (0, 1, 3)
+        (0, 1)
     );
 }
 
 #[test]
-fn the_location_scan_ends_once_every_id_is_dated() {
-    // #7 enters the vault at 3: found there, nothing below is read.
+fn an_id_is_dated_by_the_newest_receipt_that_put_it_there() {
+    // #7 enters the vault at 3, below its leaf (4).
     let create = SubstateChangeAction::Create { new: unit() };
     let (_dir, store, report) = seed_left(
         &[id_seven_left_at(4)],
@@ -156,13 +149,7 @@ fn the_location_scan_ends_once_every_id_is_dated() {
     let report = report.unwrap();
     let (_, key, value) = id_seven_left_at(3);
     assert_eq!(store.lookup(Table::NfLocation, &key), Ok(Some(value)));
-    assert_eq!(
-        (
-            report.location_versions_corrected,
-            report.location_scan_versions
-        ),
-        (1, 1)
-    );
+    assert_eq!(report.location_versions_corrected, 1);
 }
 
 #[test]

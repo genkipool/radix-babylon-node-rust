@@ -16,7 +16,8 @@ use std::collections::HashMap;
 
 use radix_common::prelude::NodeId;
 use radixd_index_store::{SUPPLY_FROM_GENESIS, Store, Table, versioned_key};
-use radixd_ingest::{Supply, supply_changes, validator_emissions};
+use radixd_ingest::{Emission, Supply, supply_changes, validator_emissions};
+use radixd_ledger_types::LedgerTransactionReceipt;
 
 use crate::chunked::Chunked;
 use crate::node_db::NodeDb;
@@ -37,10 +38,105 @@ pub struct TotalsSeed {
     pub uptime_rows: u64,
 }
 
-/// Reads every receipt from `tip` down to version 1, decoding them in `threads` threads, and
-/// writes each resource's totals and the [`SUPPLY_FROM_GENESIS`] mark, which are left out when a
-/// receipt is missing (a pruned node), and the validators' epochs. Rows and marks a seed cut
-/// short left are removed first.
+/// What one receipt mints and burns, and the emissions it tells.
+pub(crate) struct Moved {
+    supply: Vec<(NodeId, Supply)>,
+    emissions: Vec<Emission>,
+}
+
+impl Moved {
+    /// `None` for a receipt that does none of it.
+    pub(crate) fn by(
+        receipt: &LedgerTransactionReceipt,
+        version: u64,
+    ) -> Result<Option<Self>, SeedFailure> {
+        let supply = supply_changes(receipt).map_err(|e| SeedError::Supply(version, e))?;
+        let emissions = validator_emissions(receipt).map_err(|v| SeedError::Uptime(version, v))?;
+        let some = !supply.is_empty() || !emissions.is_empty();
+        Ok(some.then(|| Self {
+            supply: supply.into_iter().collect(),
+            emissions,
+        }))
+    }
+}
+
+/// The totals being added up, from the newest receipt down.
+pub(crate) struct Totals<'s> {
+    store: &'s Store,
+    /// Each resource's totals and the version of its last change (the first one seen).
+    supply: HashMap<NodeId, (Supply, u64)>,
+    uptimes: Uptimes<'s>,
+}
+
+impl<'s> Totals<'s> {
+    /// None yet; what a seed cut short may have left stood at another tip, and is removed.
+    pub(crate) fn start(store: &'s Store) -> Result<Self, SeedFailure> {
+        store.seed_delete(&[(Table::Checkpoint, SUPPLY_FROM_GENESIS.to_vec())])?;
+        store.seed_clear(Table::ResourceSupply, &[])?;
+        Ok(Self {
+            store,
+            supply: HashMap::new(),
+            uptimes: Uptimes::start(store)?,
+        })
+    }
+
+    pub(crate) fn add(&mut self, version: u64, moved: Moved) -> Result<(), SeedFailure> {
+        self.uptimes.add(&moved.emissions)?;
+        for (resource, change) in moved.supply {
+            let (supply, _) = self
+                .supply
+                .entry(resource)
+                .or_insert((Supply::default(), version));
+            *supply = supply
+                .checked_add(change)
+                .map_err(|e| SeedError::Supply(version, e))?;
+        }
+        Ok(())
+    }
+
+    /// Writes the rows, after `receipts_read` receipts down from `tip`: the supply's only when
+    /// they reach genesis.
+    pub(crate) fn finish(self, tip: u64, receipts_read: u64) -> Result<TotalsSeed, SeedFailure> {
+        let from_genesis = receipts_read == tip;
+        let uptime_rows = self.uptimes.finish(from_genesis)?;
+        if !from_genesis {
+            return Ok(TotalsSeed {
+                receipts_read,
+                uptime_rows,
+                ..TotalsSeed::default()
+            });
+        }
+        let mut out = Chunked::new(self.store);
+        for (resource, (supply, version)) in &self.supply {
+            if supply.total().is_none() {
+                return Err(SeedError::Supply(
+                    *version,
+                    radixd_ingest::SupplyError::BurnedMoreThanMinted(*resource),
+                )
+                .into());
+            }
+            out.push((
+                Table::ResourceSupply,
+                versioned_key(resource.as_bytes(), *version),
+                supply.to_bytes().to_vec(),
+            ))?;
+        }
+        // The mark last: a seed cut short before it leaves no totals to read.
+        out.push((Table::Checkpoint, SUPPLY_FROM_GENESIS.to_vec(), Vec::new()))?;
+        out.flush()?;
+        Ok(TotalsSeed {
+            receipts_read,
+            resources: self.supply.len() as u64,
+            from_genesis,
+            uptime_rows,
+        })
+    }
+}
+
+/// The totals alone, for a `store` whose other rows are in: reads every receipt from `tip` down to
+/// version 1, decoding them in `threads` threads, and writes each resource's totals and the
+/// [`SUPPLY_FROM_GENESIS`] mark, which are left out when a receipt is missing (a pruned node), and
+/// the validators' epochs. Rows and marks a seed cut short left are removed first.
 ///
 /// # Errors
 /// The node's or the store's; [`SeedError::Receipt`] for a receipt that does not decode,
@@ -52,67 +148,16 @@ pub fn seed_totals(
     tip: u64,
     threads: usize,
 ) -> Result<TotalsSeed, SeedFailure> {
-    // What a seed cut short may have left: its totals stood at another tip.
-    store.seed_delete(&[(Table::Checkpoint, SUPPLY_FROM_GENESIS.to_vec())])?;
-    store.seed_clear(Table::ResourceSupply, &[])?;
-    let mut uptimes = Uptimes::start(store)?;
-    // Each resource's totals and the version of its last change (the first one seen).
-    let mut totals: HashMap<NodeId, (Supply, u64)> = HashMap::new();
-    let receipts_read = node.receipts().back_parallel(
+    let mut totals = Totals::start(store)?;
+    let read = node.receipts().back_parallel(
         tip.saturating_add(1),
         tip,
         threads,
-        |version, bytes| {
-            let receipt = decode_stored(version, bytes)?;
-            let changes = supply_changes(&receipt).map_err(|e| SeedError::Supply(version, e))?;
-            let emissions =
-                validator_emissions(&receipt).map_err(|v| SeedError::Uptime(version, v))?;
-            Ok((!changes.is_empty() || !emissions.is_empty()).then_some((changes, emissions)))
-        },
-        |version, (changes, emissions)| {
-            uptimes.add(&emissions)?;
-            for (resource, change) in changes {
-                let (supply, _) = totals
-                    .entry(resource)
-                    .or_insert((Supply::default(), version));
-                *supply = supply
-                    .checked_add(change)
-                    .map_err(|e| SeedError::Supply(version, e))?;
-            }
+        |version, bytes| Moved::by(&decode_stored(version, bytes)?, version),
+        |version, moved| {
+            totals.add(version, moved)?;
             Ok(false)
         },
     )?;
-    let from_genesis = receipts_read == tip;
-    let uptime_rows = uptimes.finish(from_genesis)?;
-    if !from_genesis {
-        return Ok(TotalsSeed {
-            receipts_read,
-            uptime_rows,
-            ..TotalsSeed::default()
-        });
-    }
-    let mut out = Chunked::new(store);
-    for (resource, (supply, version)) in &totals {
-        if supply.total().is_none() {
-            return Err(SeedError::Supply(
-                *version,
-                radixd_ingest::SupplyError::BurnedMoreThanMinted(*resource),
-            )
-            .into());
-        }
-        out.push((
-            Table::ResourceSupply,
-            versioned_key(resource.as_bytes(), *version),
-            supply.to_bytes().to_vec(),
-        ))?;
-    }
-    // The mark last: a seed cut short before it leaves no totals to read.
-    out.push((Table::Checkpoint, SUPPLY_FROM_GENESIS.to_vec(), Vec::new()))?;
-    out.flush()?;
-    Ok(TotalsSeed {
-        receipts_read,
-        resources: totals.len() as u64,
-        from_genesis,
-        uptime_rows,
-    })
+    totals.finish(tip, read)
 }

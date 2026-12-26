@@ -89,7 +89,7 @@ fn entries_past_the_budget_wait_on_disk_and_come_back_in_key_order() {
         })
         .unwrap();
     assert_eq!(drained, expected);
-    assert!(pending.is_empty());
+    assert_eq!(pending.len(), 0);
     assert_eq!(store.scan_prefix(Table::SeedPending, &[]).unwrap(), []);
 }
 

@@ -49,7 +49,7 @@ pub(crate) fn seed_metadata(
     let (extra, _) = metadata_substates();
     let dir = tempfile::tempdir().unwrap();
     let _node = write_node_full(&dir.path().join("node"), Some(3), false, &extra, history);
-    let (store, report) = seed_both_ways(dir.path(), radixd_state_seed::DEFAULT_REWRITE_SCAN);
+    let (store, report) = seed_both_ways(dir.path());
     let view =
         NodeDb::open_secondary(&dir.path().join("node"), &dir.path().join("sec-view")).unwrap();
     // Every family the view opens reports its readers' and memtables' memory.
@@ -164,7 +164,6 @@ fn metadata_entries_and_counts_are_seeded_and_dated_by_their_receipts() {
     assert_eq!(count(&component), []);
     let vault = node(EntityType::InternalFungibleVault, 7);
     assert_eq!(metadata_rows(&store, &vault), []);
-    assert_eq!(report.metadata.scan_versions, report.kv_scan_versions);
     // The account's `TypeInfo` dates it (its leaf: 2); entities without one are not known.
     assert_eq!(report.global_entities, 1);
     assert_eq!(
@@ -176,49 +175,6 @@ fn metadata_entries_and_counts_are_seeded_and_dated_by_their_receipts() {
         store.lookup(Table::GlobalEntity, vault.as_bytes()),
         Ok(None)
     );
-}
-
-#[test]
-fn the_first_sighting_scan_has_its_own_budget() {
-    let (_, [account, _, _]) = metadata_substates();
-    let key = |name: &str| scrypto_encode(name).unwrap();
-    let history = History {
-        metadata_created_at: vec![(2, vec![(account, key("gone")), (account, key("name"))])],
-        ..History::default()
-    };
-    let (extra, _) = metadata_substates();
-    let dir = tempfile::tempdir().unwrap();
-    let _node = write_node_full(&dir.path().join("node"), Some(3), false, &extra, &history);
-    // A fresh index each time, from the same node.
-    let opened = |name: &str| {
-        let sec = dir.path().join(format!("sec-{name}"));
-        let view = NodeDb::open_secondary(&dir.path().join("node"), &sec).unwrap();
-        let store = Store::open(&dir.path().join(format!("index-{name}")), true).unwrap();
-        (view, store)
-    };
-    let scans = |rewrite: u64, first_sighting: u64| {
-        let (view, store) = opened(&format!("{rewrite}-{first_sighting}"));
-        let r = radixd_state_seed::seed_with_scans(&view, &store, 100, rewrite, first_sighting, 0)
-            .unwrap();
-        (
-            r.metadata.scan_versions,
-            r.kv_scan_versions,
-            r.metadata.first_seen_known,
-        )
-    };
-    let default = radixd_state_seed::DEFAULT_REWRITE_SCAN;
-    // Entries without a receipt at their leaf are looked for back from it: version 1 here.
-    assert_eq!(scans(default, default), (1, 1, 2));
-    // No first-sighting scan: none read, whatever the rewrite scan allows; the leaf receipts
-    // still date the account's two.
-    assert_eq!(scans(default, 0), (0, 0, 2));
-    // No rewrite scan: the first sightings are still looked for.
-    assert_eq!(scans(0, default), (1, 1, 2));
-    // By default the first sightings are looked for in every receipt, whatever the rewrite scan.
-    let (view, store) = opened("by-default");
-    let r = radixd_state_seed::seed_with(&view, &store, 100, 0).unwrap();
-    assert_eq!((r.metadata.scan_versions, r.rewrite_scan_versions), (1, 0));
-    assert_eq!(radixd_state_seed::DEFAULT_FIRST_SIGHTING_SCAN, u64::MAX);
 }
 
 #[test]
@@ -271,13 +227,7 @@ fn a_view_with_an_index_cache_seeds_the_same_rows() {
         )
         .unwrap();
         let store = Store::open(&dir.path().join(format!("index-{name}")), true).unwrap();
-        let report = radixd_state_seed::seed_with(
-            &view,
-            &store,
-            100,
-            radixd_state_seed::DEFAULT_REWRITE_SCAN,
-        )
-        .unwrap();
+        let report = radixd_state_seed::seed(&view, &store, 100).unwrap();
         let tables: Vec<_> = Table::ALL
             .iter()
             .map(|t| store.scan_prefix(*t, &[]).unwrap())

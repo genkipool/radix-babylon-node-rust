@@ -2,16 +2,9 @@ use super::*;
 use radixd_index_store::Rows;
 
 fn seeded_balance_version(history: &History) -> (u64, radixd_state_seed::SeedReport) {
-    seeded_balance_version_scanning(history, radixd_state_seed::DEFAULT_REWRITE_SCAN)
-}
-
-fn seeded_balance_version_scanning(
-    history: &History,
-    scan: u64,
-) -> (u64, radixd_state_seed::SeedReport) {
     let dir = tempfile::tempdir().unwrap();
     let (_primary, w) = write_node_full(&dir.path().join("node"), Some(3), false, &[], history);
-    let (store, report) = seed_both_ways(dir.path(), scan);
+    let (store, report) = seed_both_ways(dir.path());
     let value = store
         .lookup(Table::VaultBalance, w.vault.as_bytes())
         .unwrap()
@@ -41,15 +34,12 @@ fn a_rewrite_without_change_moves_back_to_the_last_real_change() {
         ..History::default()
     });
     assert_eq!(version, 2);
-    // Through the account's change index: no receipts are read back.
     assert_eq!(
         (
             report.balance_versions_corrected,
             report.balance_versions_unverifiable,
-            report.balance_versions_found_by_scan,
-            report.rewrite_scan_versions
         ),
-        (1, 0, 0, 0)
+        (1, 0)
     );
 }
 
@@ -64,13 +54,7 @@ fn a_change_index_pointing_at_a_pruned_receipt_leaves_the_leaf_version() {
         ..History::default()
     });
     assert_eq!(version, 4);
-    assert_eq!(
-        (
-            report.balance_versions_corrected,
-            report.balance_versions_found_by_scan
-        ),
-        (0, 0)
-    );
+    assert_eq!(report.balance_versions_corrected, 0);
 }
 
 #[test]
@@ -89,7 +73,7 @@ fn a_receipt_missing_between_the_leaf_and_the_change_stops_the_walk() {
     primary.flush_cf(receipts).unwrap();
     let view = NodeDb::open_secondary(&dir.path().join("node"), &dir.path().join("sec")).unwrap();
     let store = Store::open(&dir.path().join("index"), true).unwrap();
-    let report = radixd_state_seed::seed_with(&view, &store, 100, 10).unwrap();
+    let report = radixd_state_seed::seed(&view, &store, 100).unwrap();
     let value = store
         .lookup(Table::VaultBalance, w.vault.as_bytes())
         .unwrap()
@@ -111,16 +95,11 @@ fn without_an_account_change_index_the_receipts_are_read_back_to_the_last_real_c
     assert_eq!(version, 2);
     assert_eq!(
         (
-            report.balance_versions_found_by_scan,
+            report.balance_versions_corrected,
             report.balance_versions_unverifiable,
-            report.rewrite_scan_versions
         ),
-        (1, 0, 2)
+        (1, 0)
     );
-    // With no scan allowed, the leaf version stays and is counted.
-    let (version, report) = seeded_balance_version_scanning(&history, 0);
-    assert_eq!(version, 4);
-    assert_eq!(report.balance_versions_unverifiable, 1);
 }
 
 #[test]
@@ -136,7 +115,7 @@ fn the_scan_stops_at_a_pruned_receipt_and_leaves_the_leaf_version() {
     // The other two vaults, created at the pruned 2, cannot be checked either.
     assert_eq!(
         (
-            report.balance_versions_found_by_scan,
+            report.balance_versions_corrected,
             report.balance_versions_unverifiable
         ),
         (0, 3)
@@ -204,11 +183,10 @@ fn a_rewritten_vault_no_account_owns_is_read_back_past_the_change_index() {
     assert_eq!(version, 2);
     assert_eq!(
         (
-            report.balance_versions_found_by_scan,
+            report.balance_versions_corrected,
             report.balance_versions_unverifiable,
-            report.rewrite_scan_versions
         ),
-        (1, 0, 2)
+        (1, 0)
     );
 }
 
@@ -256,7 +234,7 @@ pub(crate) fn seed_result_edited(
     store.seed(leftover).unwrap();
     format!(
         "{:?}",
-        radixd_state_seed::seed_with(&view, &store, 100, 100).map(|_| ())
+        radixd_state_seed::seed(&view, &store, 100).map(|_| ())
     )
 }
 

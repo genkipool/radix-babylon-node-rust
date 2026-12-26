@@ -6,14 +6,14 @@ use radixd_index_store::{
     decode_node_entry_key, decode_vault_balance, entity_vault_value, first_seen_order_key,
     u64_value, versioned_key,
 };
-use radixd_ingest::{storage_order_place, vault_balance_written, vault_creation_order};
+use radixd_ingest::{storage_order_place, vault_creation_order};
 
 use crate::chunked::{Chunked, pieces};
 use crate::node_db::NodeDb;
 use crate::rules::SeedError;
-use crate::{SeedFailure, SeedReport, decode_stored, decoded_receipt};
+use crate::{SeedFailure, SeedReport, decoded_receipt};
 
-use crate::pending::{Pending, Spill};
+use crate::pending::Spill;
 
 /// Each resource's ids in mint order, with its running count of minted ids, from the checked
 /// `nf_mint` rows (a resource's rows are together, keyed by it).
@@ -109,44 +109,6 @@ impl Spill for VersionedBalance {
             attos.try_into().ok()?,
         ))
     }
-}
-
-/// Reads receipts back from `top` (the newest rewrite), at most `budget` of them and never past
-/// a pruned one, for each vault's last real balance change below its rewrite. Found vaults
-/// leave `pending` and go to `found` with their real version; the rest stay. Returns the count
-/// of receipts read.
-pub(super) fn scan_for_changes(
-    node: &NodeDb,
-    pending: &mut Pending<'_, VersionedBalance>,
-    (top, budget): (Option<u64>, u64),
-    mut found: impl FnMut(NodeId, VersionedBalance) -> Result<(), SeedFailure>,
-) -> Result<u64, SeedFailure> {
-    let Some(top) = top.filter(|_| budget > 0 && !pending.is_empty()) else {
-        return Ok(0);
-    };
-    let mut read = 0;
-    node.receipts_back(top, |version, bytes| {
-        let receipt = decode_stored(version, bytes)?;
-        read += 1;
-        for vault in receipt
-            .state_changes
-            .substate_level_changes
-            .by_node_id
-            .keys()
-        {
-            let Some(rewrite) = pending.update(vault.as_bytes(), |(rewrite, _)| *rewrite)? else {
-                continue;
-            };
-            if rewrite > version
-                && vault_balance_written(&receipt, vault)
-                && let Some((_, attos)) = pending.remove(vault.as_bytes())?
-            {
-                found(*vault, (version, attos))?;
-            }
-        }
-        Ok(pending.is_empty() || read >= budget)
-    })?;
-    Ok(read)
 }
 
 /// Fills in each vault's place among the vaults its creating transaction created, from that

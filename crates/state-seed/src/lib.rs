@@ -20,6 +20,7 @@ mod lockers_seed;
 mod markers_seed;
 mod mints;
 mod pending;
+mod receipt_pass;
 mod report;
 mod rows;
 mod schemas_seed;
@@ -58,18 +59,7 @@ const UNKNOWN_ID_PLACE: u32 = 0x8000_0000;
 /// before its ids) and the ids it holds: each id's SBOR and its key as stored.
 type VaultIds = (NodeId, Option<NodeId>, Vec<(Vec<u8>, Vec<u8>)>);
 
-/// Receipts read back, at most, to find the real last change of vaults whose state-tree write is
-/// a rewrite and whose owner keeps no change index.
-pub const DEFAULT_REWRITE_SCAN: u64 = 20_000_000;
-
-/// Receipts read back, at most, for the first sightings and last writes of key-value entries,
-/// metadata and accounts' rules: all of them, down to the oldest the node keeps. The Gateway
-/// lists those keys by first sighting, and only the receipts give it (measured on mainnet: with
-/// 20 M, 1.37 M of 1.94 M key-value keys stayed undated and 19 of 22 stores listed in another
-/// order; with all, none and 22/22, for 45 more minutes of seeding).
-pub const DEFAULT_FIRST_SIGHTING_SCAN: u64 = u64::MAX;
-
-/// Threads that decode receipts in the first-sighting scan at most when none are named: the
+/// Threads that decode the receipts at most when none are named: the
 /// scan is bound by decoding, and eight already brought it from 40 to 8 minutes on mainnet.
 pub const DEFAULT_SCAN_THREADS: usize = 8;
 
@@ -84,8 +74,9 @@ fn scan_threads(threads: usize) -> usize {
 }
 
 /// Seeds `store` from `node` at the node's tip, searching at most `epoch_search` versions back
-/// for the epoch start to verify from, at most [`DEFAULT_REWRITE_SCAN`] receipts back for
-/// rewritten balances and [`DEFAULT_FIRST_SIGHTING_SCAN`] for first sightings.
+/// for the epoch start to verify from, within [`SeedLimits::default`]. Every receipt the node
+/// keeps is read: only they date a row whose leaf was rewritten, and order a store's keys as the
+/// Gateway does, by first sighting.
 ///
 /// `store` must be empty (as for every `seed_*` entry): rows a seed cut short left describe its
 /// own tip, and state gone since would stay. [`Store::clear_unfollowed`] empties such a store;
@@ -94,68 +85,17 @@ fn scan_threads(threads: usize) -> usize {
 /// # Errors
 /// Any of [`SeedFailure`]; nothing moves the cursor until every row is in and consistent.
 pub fn seed(node: &NodeDb, store: &Store, epoch_search: u64) -> Result<SeedReport, SeedFailure> {
-    seed_with(node, store, epoch_search, DEFAULT_REWRITE_SCAN)
+    seed_with_limits(node, store, epoch_search, SeedLimits::default())
 }
 
-/// [`seed`], reading at most `rewrite_scan` receipts back for rewritten balances (0: none) and
-/// [`DEFAULT_FIRST_SIGHTING_SCAN`] for first sightings.
-///
-/// # Errors
-/// As [`seed`].
-pub fn seed_with(
-    node: &NodeDb,
-    store: &Store,
-    epoch_search: u64,
-    rewrite_scan: u64,
-) -> Result<SeedReport, SeedFailure> {
-    seed_with_scans(
-        node,
-        store,
-        epoch_search,
-        rewrite_scan,
-        DEFAULT_FIRST_SIGHTING_SCAN,
-        0,
-    )
-}
-
-/// [`seed_with`], reading at most `first_sighting` receipts back (instead of
-/// `rewrite`) for the last writes and first sightings of key-value entries, metadata and
-/// accounts' rules, decoding them in `threads` threads (0: [`DEFAULT_SCAN_THREADS`] at most,
-/// as many as the machine has). On mainnet, reading and decoding every receipt (576 M) and
-/// taking their writes out took 39 min 51 s in one thread and 7 min 50 s in eight (measured).
-///
-/// # Errors
-/// As [`seed`].
-pub fn seed_with_scans(
-    node: &NodeDb,
-    store: &Store,
-    epoch_search: u64,
-    rewrite: u64,
-    first_sighting: u64,
-    threads: usize,
-) -> Result<SeedReport, SeedFailure> {
-    let limits = SeedLimits {
-        rewrite,
-        first_sighting,
-        threads,
-        ..SeedLimits::default()
-    };
-    seed_with_limits(node, store, epoch_search, limits)
-}
-
-/// How far a seed reads receipts back, in how many threads, and how much memory the entries
-/// waiting for them may take before they go to disk.
+/// In how many threads a seed reads the receipts, how much memory the entries waiting for them
+/// may take before they go to disk, and how many transactions it marks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SeedLimits {
-    /// Receipts read back for rewritten balances, locations, mints and data (0: none).
-    pub rewrite: u64,
-    /// Receipts read back for first sightings and last writes of key-value entries, metadata
-    /// and accounts' rules.
-    pub first_sighting: u64,
-    /// Threads decoding receipts in the first-sighting scan (0: as many as the machine has, at
+    /// Threads decoding the receipts (0: as many as the machine has, at
     /// most [`DEFAULT_SCAN_THREADS`]).
     pub threads: usize,
-    /// Estimated bytes of pending entries each check step holds in memory (see
+    /// Estimated bytes of pending entries the checks hold in memory together (see
     /// [`DEFAULT_PENDING_BUDGET`]); the rest wait on disk.
     pub pending_budget: usize,
     /// Versions behind the tip whose transactions get their `tx_marker` rows (`None`: all the
@@ -166,8 +106,6 @@ pub struct SeedLimits {
 impl Default for SeedLimits {
     fn default() -> Self {
         Self {
-            rewrite: DEFAULT_REWRITE_SCAN,
-            first_sighting: DEFAULT_FIRST_SIGHTING_SCAN,
             threads: 0,
             pending_budget: DEFAULT_PENDING_BUDGET,
             markers: Some(DEFAULT_ROUND_WINDOW),

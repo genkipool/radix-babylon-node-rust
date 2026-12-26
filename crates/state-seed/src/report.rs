@@ -75,13 +75,13 @@ fn memory_kib() -> (Option<u64>, Option<u64>) {
 }
 
 /// Runs one verification step and notes it in the report.
-pub(super) fn verify_step(
+pub(super) fn verify_step<T>(
     report: &mut SeedReport,
     name: &'static str,
-    step: impl FnOnce(&mut SeedReport) -> Result<(), SeedFailure>,
-) -> Result<(), SeedFailure> {
+    step: impl FnOnce(&mut SeedReport) -> Result<T, SeedFailure>,
+) -> Result<T, SeedFailure> {
     let started = Instant::now();
-    step(report)?;
+    let done = step(report)?;
     let (rss_kib, peak_kib) = memory_kib();
     report.verify_steps.push(VerifyStep {
         name,
@@ -89,7 +89,7 @@ pub(super) fn verify_step(
         rss_kib,
         peak_kib,
     });
-    Ok(())
+    Ok(done)
 }
 
 /// What a seed did.
@@ -113,14 +113,10 @@ pub struct SeedReport {
     pub ancestry_time: Duration,
     /// Balance versions (the state tree's last write) checked against the receipt at that
     /// version: a real change, moved back to the last real change (the write left the value as
-    /// it was), or left as is because no receipt or account index could tell.
+    /// it was), or left as is because no receipt the node keeps could tell.
     pub balance_versions_confirmed: u64,
     pub balance_versions_corrected: u64,
     pub balance_versions_unverifiable: u64,
-    /// Of the corrected: those whose owner has no change index (not an account), found by
-    /// reading receipts back from their rewrite; and the receipts so read.
-    pub balance_versions_found_by_scan: u64,
-    pub rewrite_scan_versions: u64,
     pub verify_time: Duration,
     /// Each step of the verification, in order, with what it took and the process's memory
     /// when it ended: to tell which step holds memory on a large ledger.
@@ -146,11 +142,10 @@ pub struct SeedReport {
     pub nf_ids_without_resource: u64,
     /// Location versions (the leaf's last write) checked as the balance versions are: the
     /// receipt deposits the id into its vault or burns it; moved back to the last receipt that
-    /// did (found reading receipts back); or left as is (pruned receipts, or past the scan).
+    /// did (found reading receipts back); or left as is (pruned receipts).
     pub location_versions_confirmed: u64,
     pub location_versions_corrected: u64,
     pub location_versions_unverifiable: u64,
-    pub location_scan_versions: u64,
     /// Ids in the resources' data (each minted once; burned ones keep their tombstone), and
     /// their mint versions checked as the locations are: the receipt at the leaf's version
     /// creates the entry (its place among that receipt's mints read there); moved back to the
@@ -159,11 +154,10 @@ pub struct SeedReport {
     pub mint_versions_confirmed: u64,
     pub mint_versions_corrected: u64,
     pub mint_versions_unverifiable: u64,
-    pub mint_scan_versions: u64,
     /// Data versions (each id's `nf_data` row, at its leaf's version: the same leaf as its
     /// `nf_mint` row) checked in the same passes: the receipt at the leaf writes the id's data;
     /// moved back to the last receipt that did (read back with the mints, which end at the
-    /// mint, itself a data write); or left at the leaf's (pruned receipts, or past the scan).
+    /// mint, itself a data write); or left at the leaf's (pruned receipts).
     pub data_versions_confirmed: u64,
     pub data_versions_corrected: u64,
     pub data_versions_unverifiable: u64,
@@ -193,9 +187,7 @@ pub struct SeedReport {
     pub kv_versions_unverifiable: u64,
     pub kv_first_seen_known: u64,
     pub kv_first_seen_unknown: u64,
-    pub kv_scan_versions: u64,
-    /// Global entities' metadata entries, read and dated as the key-value stores' entries are
-    /// (the receipts read back are the same pass: `scan_versions` equals `kv_scan_versions`).
+    /// Global entities' metadata entries, read and dated as the key-value stores' entries are.
     pub metadata: Dated,
     /// Accounts' resource preferences and authorized depositors, read and dated as metadata
     /// is, by their last write: `first_seen_known` counts those whose place among that

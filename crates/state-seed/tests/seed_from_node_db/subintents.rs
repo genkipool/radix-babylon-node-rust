@@ -59,7 +59,7 @@ fn each_is_written_with_its_version_and_the_intent_that_committed_it() {
     let dir = tempfile::tempdir().unwrap();
     let node = [([7; 32], at(4)), ([5; 32], at(2)), ([6; 32], at(2))];
     let _db = node_finalizing(dir.path(), &node);
-    let (store, report) = seed_both_ways(dir.path(), radixd_state_seed::DEFAULT_REWRITE_SCAN);
+    let (store, report) = seed_both_ways(dir.path());
     let rows: Vec<_> = store
         .scan_prefix(Table::Subintent, &[])
         .unwrap()
@@ -84,7 +84,7 @@ fn one_whose_transaction_is_pruned_is_counted_and_left_out() {
     let db = node_finalizing(dir.path(), &node);
     db.delete_cf(db.cf_handle(IDENTIFIERS).unwrap(), at(1))
         .unwrap();
-    let (store, report) = seed_both_ways(dir.path(), radixd_state_seed::DEFAULT_REWRITE_SCAN);
+    let (store, report) = seed_both_ways(dir.path());
     let rows = store.scan_prefix(Table::Subintent, &[]).unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].0, [6; 32]);

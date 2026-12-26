@@ -28,7 +28,6 @@ fn entries_created_before_their_leaf_are_read_back_to_their_creation() {
         (2, 2, 0)
     );
     assert_eq!((m.first_seen_known, m.first_seen_unknown), (4, 0));
-    assert_eq!(m.scan_versions, 1);
     let first = |entity: &NodeId, name: &str| {
         store
             .lookup(
@@ -57,8 +56,7 @@ fn a_receipt_read_back_that_writes_entries_no_longer_live_closes_only_the_pendin
     history.metadata_created_at[0]
         .1
         .insert(0, (account, key("ghost")));
-    let (store, report, _dir) = seed_metadata(&history);
-    assert_eq!(report.metadata.scan_versions, 1);
+    let (store, _, _dir) = seed_metadata(&history);
     let first = store
         .lookup(
             Table::MetadataKey,

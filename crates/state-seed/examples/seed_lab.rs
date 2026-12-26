@@ -1,12 +1,10 @@
 //! Seeds an index from a running node's database and reports the time, the rows, the peak RSS
 //! and the size per table.
-//! `seed_lab <node db dir> <secondary dir> <index dir> [epoch search [rewrite scan]]`;
+//! `seed_lab <node db dir> <secondary dir> <index dir> [epoch search]`;
 //! `SEED_INDEX_CACHE_MIB` puts the node files' index blocks in a cache of that size;
 //! `SEED_SCAN_THREADS` decodes them in that many threads (default 0: as many as the machine
 //! has, at most 8).
-//! `SEED_FIRST_SIGHTING_SCAN` reads at most that many receipts back (default: all) for
-//! key-value entries', metadata's and accounts' rules' first sightings.
-//! `SEED_PENDING_BUDGET` gives the bytes of pending entries each check step keeps in memory
+//! `SEED_PENDING_BUDGET` gives the bytes of pending entries the checks keep in memory
 //! (default `DEFAULT_PENDING_BUDGET`; 0 keeps them all on disk).
 //! `SEED_MARKERS` marks the transactions of that many versions (default: as `radixd` does;
 //! `all`: every one the node keeps).
@@ -20,10 +18,7 @@ use std::time::Instant;
 
 use radixd_index_store::{Store, Table};
 use radixd_state_seed::node_db::NodeDb;
-use radixd_state_seed::{
-    DEFAULT_FIRST_SIGHTING_SCAN, DEFAULT_PENDING_BUDGET, DEFAULT_REWRITE_SCAN, SeedLimits,
-    seed_with_limits,
-};
+use radixd_state_seed::{DEFAULT_PENDING_BUDGET, SeedLimits, seed_with_limits};
 
 fn status_kib(field: &str) -> u64 {
     std::fs::read_to_string("/proc/self/status")
@@ -43,20 +38,13 @@ fn peak_rss_kib() -> u64 {
 fn main() -> Result<(), String> {
     let args: Vec<String> = std::env::args().collect();
     let number = |what: &str, v: &String| v.parse::<u64>().map_err(|e| format!("{what}: {e}"));
-    let (node, secondary, index, search, scan) = match args.as_slice() {
-        [_, n, s, i] => (n, s, i, 100_000, DEFAULT_REWRITE_SCAN),
-        [_, n, s, i, e] => (n, s, i, number("epoch search", e)?, DEFAULT_REWRITE_SCAN),
-        [_, n, s, i, e, r] => (
-            n,
-            s,
-            i,
-            number("epoch search", e)?,
-            number("rewrite scan", r)?,
-        ),
+    let (node, secondary, index, search) = match args.as_slice() {
+        [_, n, s, i] => (n, s, i, 100_000),
+        [_, n, s, i, e] => (n, s, i, number("epoch search", e)?),
         _ => {
-            return Err("usage: seed_lab <node db> <secondary dir> <index dir> \
-                 [epoch search [rewrite scan]]"
-                .into());
+            return Err(
+                "usage: seed_lab <node db> <secondary dir> <index dir> [epoch search]".into(),
+            );
         }
     };
     let started = Instant::now();
@@ -70,12 +58,6 @@ fn main() -> Result<(), String> {
         .map_err(|e| format!("open node db: {e}"))?;
     let opened = started.elapsed();
     let store = Store::open(Path::new(index), false).map_err(|e| format!("{e:?}"))?;
-    let first_sighting = std::env::var("SEED_FIRST_SIGHTING_SCAN")
-        .ok()
-        .map(|n| n.parse::<u64>())
-        .transpose()
-        .map_err(|e| format!("SEED_FIRST_SIGHTING_SCAN: {e}"))?
-        .unwrap_or(DEFAULT_FIRST_SIGHTING_SCAN);
     let threads = std::env::var("SEED_SCAN_THREADS")
         .ok()
         .map(|n| n.parse::<usize>())
@@ -94,8 +76,6 @@ fn main() -> Result<(), String> {
         Some(n) => Some(n.parse().map_err(|e| format!("SEED_MARKERS: {e}"))?),
     };
     let limits = SeedLimits {
-        rewrite: scan,
-        first_sighting,
         threads,
         pending_budget,
         markers,

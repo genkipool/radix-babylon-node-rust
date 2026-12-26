@@ -75,7 +75,7 @@ fn a_seed_reads_a_fixed_view_and_the_pipeline_resumes_at_the_epoch_start() {
         store.lookup(Table::VaultBalance, w.vault.as_bytes()),
         Ok(Some(vault_balance_value(w.amount.attos().to_le_bytes(), 2)))
     );
-    assert_eq!(report.balance_versions_found_by_scan, 1);
+    assert_eq!(report.balance_versions_corrected, 1);
     // The vault's history starts with that balance at that version.
     assert_eq!(
         store.scan_prefix(Table::VaultHistory, w.vault.as_bytes()),

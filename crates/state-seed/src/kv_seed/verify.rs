@@ -1,5 +1,5 @@
-//! The check after the substate pass: each entry's leaf version against its receipt, then the
-//! receipts read back from the tip, then (metadata) its entity's creation.
+//! The check after the substate pass: each entry's leaf version against its receipt, then every
+//! receipt back from the tip (see `receipt_pass`), then (metadata) its entity's creation.
 
 use std::collections::BTreeMap;
 
@@ -12,78 +12,134 @@ use super::{Dated, Row};
 use crate::chunked::{Chunked, pieces};
 use crate::node_db::NodeDb;
 use crate::pending::{Budget, Pending, PendingTag};
-use crate::{SeedFailure, SeedReport, decode_stored, decoded_receipt};
+use crate::receipt_pass::{Source, Wanted};
+use crate::{SeedFailure, SeedReport, decoded_receipt};
 
 /// One collection's entries still being dated, and what the seed did with it.
 struct CollectionDating<'c, 's> {
     of: &'c Collection,
     pending: Pending<'s, Dating>,
-    /// The newest pending leaf: where the scan back starts.
-    top: Option<u64>,
     tally: Dated,
 }
 
-/// Checks every seeded entry of key-value stores, metadata and accounts' rules against the
-/// receipts (see the module's notes) and writes its rows. The receipts read back are read once
-/// for all.
-pub(crate) fn verify_versions(
-    node: &NodeDb,
-    store: &Store,
-    (rewrite_scan, threads): (u64, usize),
-    budget: &Budget,
-    report: &mut SeedReport,
-) -> Result<(), SeedFailure> {
-    let mut out = Chunked::new(store);
-    let mut settle = |tag, of| {
-        let pending = Pending::new(store, budget, tag)?;
-        settle_at_leaves(node, store, of, pending, &mut out)
-    };
-    let mut all = [
-        settle(PendingTag::DatingKv, &KV)?,
-        settle(PendingTag::DatingMetadata, &METADATA)?,
-        settle(PendingTag::DatingResourcePreferences, &RESOURCE_PREFERENCES)?,
-        settle(
-            PendingTag::DatingAuthorizedDepositors,
-            &AUTHORIZED_DEPOSITORS,
-        )?,
-    ];
-    let read = scan_back(node, rewrite_scan, threads, &mut all)?;
-    for one in &mut all {
-        one.tally.scan_versions = read;
-        if one.of.metadata_rules {
-            date_at_creation(node, store, budget, one)?;
-        }
-        let (of, tally) = (one.of, &mut one.tally);
-        one.pending.drain(|key, dating| {
-            let value = seeded_row(store, of, &key)?;
-            write_entry(of, &key, &value, dating, &mut out, tally)
-        })?;
-    }
-    let [kv, metadata, preferences, depositors] = all;
-    out.flush()?;
-    report.kv_versions_confirmed += kv.tally.versions_confirmed;
-    report.kv_versions_corrected += kv.tally.versions_corrected;
-    report.kv_versions_unverifiable += kv.tally.versions_unverifiable;
-    report.kv_first_seen_known += kv.tally.first_seen_known;
-    report.kv_first_seen_unknown += kv.tally.first_seen_unknown;
-    report.kv_scan_versions = read;
-    let entries = (report.metadata.entries, report.metadata.counts);
-    report.metadata = Dated {
-        entries: entries.0,
-        counts: entries.1,
-        ..metadata.tally
-    };
-    for (dated, checked) in [
-        (&mut report.resource_preferences, preferences.tally),
-        (&mut report.authorized_depositors, depositors.tally),
-    ] {
-        *dated = Dated {
-            entries: dated.entries,
-            counts: 0,
-            ..checked
+/// One receipt's writes to one collection.
+pub(crate) type EntryWrites = ReceiptWrites;
+
+/// The collections, in the order of [`Entries`] and [`entry_writes`].
+const COLLECTIONS: [&Collection; 4] = [
+    &KV,
+    &METADATA,
+    &RESOURCE_PREFERENCES,
+    &AUTHORIZED_DEPOSITORS,
+];
+
+/// What a receipt writes to each collection.
+pub(crate) fn entry_writes(
+    receipt: &LedgerTransactionReceipt,
+    version: u64,
+) -> Result<Vec<EntryWrites>, SeedFailure> {
+    let of_each = COLLECTIONS.iter();
+    of_each
+        .map(|of| receipt_writes(of, receipt, version))
+        .collect()
+}
+
+/// The entries of key-value stores, metadata and accounts' rules that the receipt at their leaf's
+/// version did not settle.
+pub(crate) struct Entries<'s> {
+    all: [CollectionDating<'static, 's>; 4],
+    out: Chunked<'s>,
+}
+
+impl<'s> Entries<'s> {
+    /// Checks every seeded entry against the receipt at its leaf's version (see the module's
+    /// notes), and writes the rows of those it settles.
+    pub(crate) fn settle(from: Source<'_, 's>) -> Result<Self, SeedFailure> {
+        let Source {
+            node,
+            store,
+            budget,
+        } = from;
+        let mut out = Chunked::new(store);
+        let [kv, metadata, preferences, depositors] = COLLECTIONS;
+        let mut settle = |tag, of| {
+            let pending = Pending::new(store, budget, tag)?;
+            settle_at_leaves(node, store, of, pending, &mut out)
         };
+        let all = [
+            settle(PendingTag::DatingKv, kv)?,
+            settle(PendingTag::DatingMetadata, metadata)?,
+            settle(PendingTag::DatingResourcePreferences, preferences)?,
+            settle(PendingTag::DatingAuthorizedDepositors, depositors)?,
+        ];
+        Ok(Self { all, out })
     }
-    Ok(())
+
+    pub(crate) fn want(&mut self, wanted: &mut Wanted) -> Result<(), SeedFailure> {
+        for one in &mut self.all {
+            one.pending.want(wanted)?;
+        }
+        Ok(())
+    }
+
+    /// The receipt at `version` makes `writes` (see [`entry_writes`]).
+    pub(crate) fn apply(
+        &mut self,
+        version: u64,
+        writes: Vec<EntryWrites>,
+    ) -> Result<(), SeedFailure> {
+        for (one, writes) in self.all.iter_mut().zip(writes) {
+            for (key, created) in writes {
+                one.pending
+                    .update(&key, |dating| apply(dating, version, created))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Writes the rows of every entry left, as dated so far; metadata still without a first
+    /// sighting is looked for in its entity's creation first.
+    pub(crate) fn finish(
+        self,
+        from: Source<'_, '_>,
+        report: &mut SeedReport,
+    ) -> Result<(), SeedFailure> {
+        let Source {
+            node,
+            store,
+            budget,
+        } = from;
+        let Self { mut all, mut out } = self;
+        for one in &mut all {
+            if one.of.metadata_rules {
+                date_at_creation(node, store, budget, one)?;
+            }
+            let (of, tally) = (one.of, &mut one.tally);
+            one.pending.drain(|key, dating| {
+                let value = seeded_row(store, of, &key)?;
+                write_entry(of, &key, &value, dating, &mut out, tally)
+            })?;
+        }
+        let [kv, metadata, preferences, depositors] = all;
+        out.flush()?;
+        report.kv_versions_confirmed += kv.tally.versions_confirmed;
+        report.kv_versions_corrected += kv.tally.versions_corrected;
+        report.kv_versions_unverifiable += kv.tally.versions_unverifiable;
+        report.kv_first_seen_known += kv.tally.first_seen_known;
+        report.kv_first_seen_unknown += kv.tally.first_seen_unknown;
+        for (dated, checked) in [
+            (&mut report.metadata, metadata.tally),
+            (&mut report.resource_preferences, preferences.tally),
+            (&mut report.authorized_depositors, depositors.tally),
+        ] {
+            *dated = Dated {
+                entries: dated.entries,
+                counts: dated.counts,
+                ..checked
+            };
+        }
+        Ok(())
+    }
 }
 
 /// Each seeded entry of `of` checked against the receipt at its leaf's version: settled there
@@ -99,7 +155,6 @@ fn settle_at_leaves<'c, 's>(
     let mut one = CollectionDating {
         of,
         pending,
-        top: None,
         tally: Dated::default(),
     };
     for piece in pieces(store, of.tables.key) {
@@ -132,64 +187,12 @@ fn settle_at_leaves<'c, 's>(
                 if settled || writes.is_none() {
                     write_entry(of, &key, &value, dating, out, &mut one.tally)?;
                 } else {
-                    one.top = one.top.max(Some(leaf));
                     one.pending.insert(key, dating)?;
                 }
             }
         }
     }
     Ok(one)
-}
-
-/// Reads receipts back from the newest pending leaf, within `rewrite_scan`, applying each to
-/// every collection's pending entries; stops once all have their first sighting. `threads`
-/// decode receipts at once (see [`Receipts::back_parallel`]); they are applied newest first, as
-/// one thread would. Gives the receipts read.
-///
-/// [`Receipts::back_parallel`]: crate::node_db::Receipts::back_parallel
-fn scan_back(
-    node: &NodeDb,
-    rewrite_scan: u64,
-    threads: usize,
-    all: &mut [CollectionDating<'_, '_>],
-) -> Result<u64, SeedFailure> {
-    let top = all.iter().filter_map(|one| one.top).max();
-    let Some(top) = top.filter(|_| rewrite_scan > 0) else {
-        return Ok(0);
-    };
-    let mut open: u64 = all.iter().map(|one| one.pending.len()).sum();
-    let collections: Vec<&Collection> = all.iter().map(|one| one.of).collect();
-    node.receipts().back_parallel(
-        top,
-        rewrite_scan,
-        threads,
-        |version, bytes| {
-            let receipt = decode_stored(version, bytes)?;
-            let writes = collections
-                .iter()
-                .map(|of| receipt_writes(of, &receipt, version))
-                .collect::<Result<Vec<_>, _>>()?;
-            Ok(writes.iter().any(|w| !w.is_empty()).then_some(writes))
-        },
-        |version, writes| {
-            for (one, writes) in all.iter_mut().zip(writes) {
-                if one.pending.is_empty() {
-                    continue;
-                }
-                for (key, created) in writes {
-                    let closed = one.pending.update(&key, |dating| {
-                        let was_open = dating.first.is_none();
-                        apply(dating, version, created);
-                        was_open && dating.first.is_some()
-                    })?;
-                    if closed == Some(true) {
-                        open -= 1;
-                    }
-                }
-            }
-            Ok(open == 0)
-        },
-    )
 }
 
 /// The provisional row this seed wrote for `key` in `of`'s table; one that is gone means the
