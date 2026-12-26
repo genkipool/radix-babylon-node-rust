@@ -1,7 +1,7 @@
 //! The request types of the transaction routes.
 
 use super::*;
-use crate::newtonsoft::{Family, Names};
+use crate::newtonsoft::Family;
 
 const FLAGS: Class = Class {
     name: "PreviewFlags",
@@ -193,7 +193,7 @@ request!(
     }
 );
 
-const DETAILS_OPT_INS: Class = Class {
+pub(super) const DETAILS_OPT_INS: Class = Class {
     name: "TransactionDetailsOptIns",
     creator: true,
     fields: &[

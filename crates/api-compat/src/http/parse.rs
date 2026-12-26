@@ -122,7 +122,12 @@ pub(super) fn asked_subintent(asked: &str, network: &NetworkDefinition) -> Optio
 /// round above 0), or a timestamp not in the future. The validation refuses every other
 /// selector first; one that still gets here is refused, never read as "the top".
 pub(super) fn parse_at_version(value: &Value) -> Result<Option<At>, Response> {
-    let Some(selector) = value.get("at_ledger_state").filter(|v| !v.is_null()) else {
+    parse_selector(value, "at_ledger_state")
+}
+
+/// The ledger state selector under `name`, read as [`parse_at_version`] reads its own.
+pub(super) fn parse_selector(value: &Value, name: &str) -> Result<Option<At>, Response> {
+    let Some(selector) = value.get(name).filter(|v| !v.is_null()) else {
         return Ok(None);
     };
     let positive = |k: &str| selector.get(k).and_then(Value::as_u64).filter(|&n| n > 0);
@@ -140,7 +145,7 @@ pub(super) fn parse_at_version(value: &Value) -> Result<Option<At>, Response> {
         (None, Some(epoch), None) => At::Epoch(epoch),
         (None, None, _) => match timestamp {
             Some(ms) => At::Timestamp(ms),
-            None => return Err(internal("an unchecked at_ledger_state")),
+            None => return Err(internal("an unchecked ledger state selector")),
         },
     };
     Ok(Some(at))
@@ -155,12 +160,26 @@ pub(super) fn resolve_at(api: &Reading<'_>, at: Option<At>) -> Result<Option<u64
     };
     let cursor = api.store.cursor().map_err(unread)?;
     let tip = cursor.ok_or_else(not_synced)?;
-    match at_ledger::resolve(&api.store, at, tip) {
-        Ok(version) => Ok(Some(version)),
-        Err(Unresolved::Gateway(text)) => Err(other_error(text)),
-        Err(Unresolved::BeforeHistory(text)) => Err(invalid(one("AtLedgerState", text))),
-        Err(Unresolved::NoRounds) => Err(not_synced()),
-        Err(Unresolved::Unread) => Err(internal("the index's rounds do not read")),
+    at_ledger::resolve(&api.store, at, tip)
+        .map(Some)
+        .map_err(refused_selector)
+}
+
+/// The first version `from_ledger_state` lets in (`None`: every one the index holds).
+pub(super) fn resolve_from(api: &Reading<'_>, from: Option<At>) -> Result<Option<u64>, Response> {
+    let Some(from) = from else {
+        return Ok(None);
+    };
+    let tip = api.store.cursor().map_err(unread)?.ok_or_else(not_synced)?;
+    at_ledger::resolve_from(&api.store, from, tip).map_err(refused_selector)
+}
+
+fn refused_selector(why: Unresolved) -> Response {
+    match why {
+        Unresolved::Gateway(text) => other_error(text),
+        Unresolved::BeforeHistory(text) => invalid(one("AtLedgerState", text)),
+        Unresolved::NoRounds => not_synced(),
+        Unresolved::Unread => internal("the index's rounds do not read"),
     }
 }
 

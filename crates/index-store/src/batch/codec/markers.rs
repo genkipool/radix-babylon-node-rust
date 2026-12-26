@@ -2,8 +2,9 @@
 
 use super::leading_version;
 
-/// The `checkpoint` key that holds the first version (8 bytes, big-endian) whose markers a seed
-/// wrote: `tx_marker` misses transactions before it. An index filled from genesis has none.
+/// The `checkpoint` key that holds the first version (8 bytes, big-endian) all of whose markers
+/// are there: the first a seed wrote, or the pruning kept. `tx_marker` misses transactions before
+/// it. An index filled from genesis and never pruned has none.
 pub const MARKERS_FROM: &[u8] = b"markers_from";
 
 /// A node's id.

@@ -22,8 +22,8 @@ mod substates;
 mod sweep;
 
 pub use pipeline::{
-    DEFAULT_ROUND_WINDOW, Fed, Pipeline, PipelineError, first_round, ledger_round, round_at,
-    rounds_known_from, seed_end, seeded_at,
+    DEFAULT_ROUND_WINDOW, Fed, Pipeline, PipelineError, first_round, ledger_round, markers_from,
+    round_at, rounds_known_from, seed_end, seeded_at,
 };
 
 use radix_common::prelude::*;

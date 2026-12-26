@@ -73,6 +73,33 @@ pub(crate) fn resolve(store: &View<'_>, at: At, tip: u64) -> Result<u64, Unresol
     }
 }
 
+/// The first version a `from_ledger_state` selector lets in, with the index at `tip`: the same
+/// version as [`resolve`]'s, but for a timestamp the first transaction whose round is at or
+/// after it (`GetLedgerStateAfterTimestamp`). A point before the rounds the index keeps lets in
+/// all of them: `None`.
+///
+/// # Errors
+/// [`Unresolved`], never [`Unresolved::BeforeHistory`].
+pub(crate) fn resolve_from(
+    store: &View<'_>,
+    from: At,
+    tip: u64,
+) -> Result<Option<u64>, Unresolved> {
+    let before = match from {
+        // The last version before the timestamp's millisecond.
+        At::Timestamp(ms) => At::Timestamp(ms.saturating_sub(1)),
+        other => other,
+    };
+    match (resolve(store, before, tip), from) {
+        (Err(Unresolved::BeforeHistory(_)), _) => Ok(None),
+        (Ok(version), At::Timestamp(_)) if version >= tip => Err(Unresolved::Gateway(
+            "Timestamp is beyond the end of the known ledger".into(),
+        )),
+        (Ok(version), At::Timestamp(_)) => Ok(Some(version.saturating_add(1))),
+        (resolved, _) => resolved.map(Some),
+    }
+}
+
 struct Rounds<'a> {
     store: &'a View<'a>,
 }

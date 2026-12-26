@@ -43,6 +43,7 @@ mod subintent_status;
 mod submit;
 mod tx_details;
 mod tx_status;
+mod tx_stream;
 
 use crate::http::at_state::current_state;
 use crate::http::entity_routes::{
@@ -289,6 +290,7 @@ pub fn router(state: Arc<ApiState>) -> Router {
             "/transaction/committed-details",
             post(tx_details::committed_details),
         )
+        .route("/stream/transactions", post(tx_stream::transactions))
         .route(
             "/transaction/status",
             post(tx_status::status).layer(Extension(submissions)),

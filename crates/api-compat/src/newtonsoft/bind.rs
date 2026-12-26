@@ -1,7 +1,7 @@
 //! `JsonSerializerInternalReader` for the Gateway's request types, and how
 //! `NewtonsoftJsonInputFormatter` files each error it raises in the ModelState.
 
-use super::dotnet::{double_to_int64, double_to_string, parse_integer, parse_level};
+use super::dotnet::{double_to_int64, double_to_string, parse_enum, parse_integer};
 use super::reader::{Fail, R, ReadType, Reader, Token, Val};
 use serde_json::{Map, Value};
 
@@ -28,9 +28,8 @@ pub(crate) enum Ty {
     Bool,
     /// `DateTime?` (the value kept as its text).
     Date,
-    /// `ResourceAggregationLevel?`, read by a `StringEnumConverter` (the value kept as its
-    /// number).
-    Level,
+    /// A nullable enumeration, read by a `StringEnumConverter` (the value kept as its number).
+    Choice(&'static Names),
     /// `List<T>`.
     List(&'static Ty),
     /// A model class.
@@ -81,7 +80,7 @@ impl Ty {
             Self::Json => "System.Object".into(),
             Self::Bool => "System.Boolean".into(),
             Self::Date => "System.Nullable`1[System.DateTime]".into(),
-            Self::Level => format!("System.Nullable`1[{MODEL}ResourceAggregationLevel]"),
+            Self::Choice(names) => format!("System.Nullable`1[{MODEL}{}]", names.name),
             Self::List(item) => format!("System.Collections.Generic.List`1[{}]", item.type_name()),
             Self::Obj(class) => format!("{MODEL}{}", class.name),
             Self::Sbor => format!("{MODEL}ProgrammaticScryptoSborValue"),
@@ -110,7 +109,7 @@ impl Ty {
     fn has_converter(self) -> bool {
         matches!(
             self,
-            Self::Level | Self::Sbor | Self::Kind | Self::Sub(_) | Self::Enum(_)
+            Self::Choice(_) | Self::Sbor | Self::Kind | Self::Sub(_) | Self::Enum(_)
         )
     }
 }
@@ -250,7 +249,7 @@ impl Binder {
     /// A converter's read (`StringEnumConverter` or `JsonSubtypes`), else `CreateValueInternal`.
     fn read_value(&mut self, ty: Ty) -> R<Value> {
         match ty {
-            Ty::Level => self.read_level(),
+            Ty::Choice(names) => self.read_choice(names),
             Ty::Sbor => self.read_subtype(&subtypes::SBOR),
             Ty::Kind => self.read_enum(&subtypes::SBOR_KIND),
             Ty::Sub(family) => self.read_subtype(family),

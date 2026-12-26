@@ -88,13 +88,17 @@ impl Failures {
 
     /// `RuleFor(x => x.AtLedgerState).SetValidator(LedgerStateSelectorValidator)`.
     pub(crate) fn ledger_state(&mut self, request: &Value, cx: &Context<'_>) {
-        let Some(selector) = request.get("at_ledger_state").filter(|v| v.is_object()) else {
+        self.selector(request.get("at_ledger_state"), "AtLedgerState", cx);
+    }
+
+    /// `LedgerStateSelectorValidator` on the selector at the property `base` (null passes).
+    pub(crate) fn selector(&mut self, selector: Option<&Value>, base: &str, cx: &Context<'_>) {
+        let Some(selector) = selector.filter(|v| v.is_object()) else {
             return;
         };
         let int = |k: &str| selector.get(k).and_then(Value::as_i64);
         let (version, epoch, round) = (int("state_version"), int("epoch"), int("round"));
         let timestamp = selector.get("timestamp").and_then(Value::as_str);
-        let base = "AtLedgerState";
         if version.is_none() && timestamp.is_none() && epoch.is_none() {
             self.add(
                 base,
@@ -226,13 +230,17 @@ impl Failures {
 
     /// `RuleFor(x => x.AggregationLevel).IsInEnum()`.
     pub(crate) fn level(&mut self, request: &Value) {
-        if let Some(n) = request.get("aggregation_level").and_then(Value::as_i64)
-            && n != 1
-            && n != 2
-        {
+        if let Some(n) = request.get("aggregation_level").and_then(Value::as_i64) {
+            self.in_enum(n, 2, ("AggregationLevel", "Aggregation Level"));
+        }
+    }
+
+    /// `IsInEnum()` on an enumeration of the values 1 to `last`.
+    pub(crate) fn in_enum(&mut self, value: i64, last: i64, (path, words): (&str, &str)) {
+        if !(1..=last).contains(&value) {
             self.add(
-                "AggregationLevel",
-                format!("'Aggregation Level' has a range of values which does not include '{n}'."),
+                path,
+                format!("'{words}' has a range of values which does not include '{value}'."),
             );
         }
     }

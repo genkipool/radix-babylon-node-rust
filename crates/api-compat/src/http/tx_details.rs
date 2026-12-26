@@ -38,7 +38,7 @@ static TRANSACTIONS: Semaphore = Semaphore::const_new(AT_ONCE);
 const LOOK_BACK: [u64; 4] = [8, 64, 512, 1000];
 
 /// What the node's stream answers `request` with.
-async fn stream(api: &ApiState, request: Value) -> Result<Value, Response> {
+pub(super) async fn stream(api: &ApiState, request: Value) -> Result<Value, Response> {
     let silent = || internal("the node did not give the transaction");
     let node = api.node.clone().ok_or_else(silent)?;
     let request = request.to_string();
@@ -55,7 +55,7 @@ async fn stream(api: &ApiState, request: Value) -> Result<Value, Response> {
 
 /// The round `version` was committed in, asked of the node: for a transaction before the
 /// rounds the index keeps (an index seeded from a node's state starts at the seed).
-async fn round_from_node(api: &ApiState, version: u64) -> Result<RoundInfo, Response> {
+pub(super) async fn round_from_node(api: &ApiState, version: u64) -> Result<RoundInfo, Response> {
     let mut before = version;
     for look in LOOK_BACK {
         let from = before.saturating_sub(look).max(1);
@@ -96,7 +96,7 @@ async fn round_from_node(api: &ApiState, version: u64) -> Result<RoundInfo, Resp
 }
 
 /// Runs a read of the index off the async threads.
-async fn read<R: Send + 'static>(
+pub(super) async fn read<R: Send + 'static>(
     api: &Arc<ApiState>,
     work: impl FnOnce(&Reading<'_>) -> Result<R, Response> + Send + 'static,
 ) -> Result<R, Response> {
@@ -123,7 +123,7 @@ pub(super) async fn committed_details(State(api): State<Arc<ApiState>>, body: By
         .filter(|&version| version <= ledger_state.state_version)
         .ok_or_else(not_found)?;
 
-    let request = opt_ins.node_request(&api.network.logical_name, version);
+    let request = opt_ins.node_request(&api.network.logical_name, version, 1);
     let mut answer = stream(&api, request).await?;
     let transaction = take(&mut answer, "/transactions/0");
     let round = read(&api, move |index| {

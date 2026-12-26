@@ -3,7 +3,7 @@
 
 use rocksdb::DB;
 
-use crate::{Row, StoreError};
+use crate::{Marker, Row, StoreError, decode_marker_version, marker_key, marker_prefix};
 
 /// One table's reverse lookups over a single iterator: see [`crate::Rows::seeker`].
 pub struct Seeker<'a>(pub(crate) rocksdb::DBRawIteratorWithThreadMode<'a, DB>);
@@ -43,6 +43,29 @@ impl Seeker<'_> {
             let version = key.strip_prefix(prefix)?.first_chunk::<8>()?;
             Some((u64::from_be_bytes(*version), value))
         }))
+    }
+
+    /// The version nearest to `from`, itself included, of a transaction with `marker`: at or after
+    /// it if `ascending`, else at or before it. Only for a [`crate::Table::TxMarker`] reader.
+    ///
+    /// # Errors
+    /// RocksDB's.
+    pub fn marked(
+        &mut self,
+        marker: Marker,
+        from: u64,
+        ascending: bool,
+    ) -> Result<Option<u64>, StoreError> {
+        let key = marker_key(marker, from);
+        if ascending {
+            self.0.seek(key);
+        } else {
+            self.0.seek_for_prev(key);
+        }
+        match self.0.key() {
+            Some(found) => Ok(decode_marker_version(&marker_prefix(marker), found)),
+            None => self.0.status().map(|()| None).map_err(StoreError::from),
+        }
     }
 
     /// The row with the greatest key below `end` (not equal to it), if any.

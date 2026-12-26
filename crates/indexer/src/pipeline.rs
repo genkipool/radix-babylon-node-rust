@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use radix_common::prelude::*;
 use radixd_index_store::{
-    Applied, Batch, Rows, SEEDED_AT, Store, StoreError, Table, decode_u64_value,
+    Applied, Batch, MARKERS_FROM, Rows, SEEDED_AT, Store, StoreError, Table, decode_u64_value,
     decode_version_key, marker_key, u64_value, version_key,
 };
 use radixd_ingest::Ancestry;
@@ -74,8 +74,22 @@ pub fn rounds_known_from(store: &Store) -> Result<Option<u64>, PipelineError> {
 /// # Errors
 /// The store's, or a malformed row.
 pub fn seeded_at(store: &impl Rows) -> Result<u64, PipelineError> {
+    checkpoint(store, SEEDED_AT)
+}
+
+/// The first version all of whose markers the index has (see [`MARKERS_FROM`]); 0 when it has
+/// every one's.
+///
+/// # Errors
+/// The store's, or a malformed row.
+pub fn markers_from(store: &impl Rows) -> Result<u64, PipelineError> {
+    checkpoint(store, MARKERS_FROM)
+}
+
+/// The version `checkpoint` holds under `key`; 0 when it holds none.
+fn checkpoint(store: &impl Rows, key: &[u8]) -> Result<u64, PipelineError> {
     store
-        .lookup(Table::Checkpoint, SEEDED_AT)
+        .lookup(Table::Checkpoint, key)
         .map_err(PipelineError::Store)?
         .map_or(Ok(0), |row| {
             decode_u64_value(&row).ok_or(PipelineError::BadCheckpoint)
@@ -267,6 +281,10 @@ impl Pipeline {
         }
         for (table, key) in self.sweep.next(&self.store, floor, PRUNE_PER_PAGE)? {
             batch.delete(table, key);
+        }
+        // From now on markers before the floor go, some sooner than others.
+        if markers_from(&*self.store)? < floor {
+            batch.put(Table::Checkpoint, MARKERS_FROM.to_vec(), u64_value(floor));
         }
         Ok(())
     }

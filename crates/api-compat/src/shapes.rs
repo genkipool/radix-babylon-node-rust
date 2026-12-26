@@ -3,7 +3,7 @@
 //! a body read without error has the route's FluentValidation rules run on it. Either step's
 //! failures come back as the Gateway lists them (ModelState keys and messages, in its order).
 
-use crate::newtonsoft::{self, Class, Field, ModelErrors, Ty};
+use crate::newtonsoft::{self, Class, Field, ModelErrors, Names, Ty};
 use crate::validation::{
     Context, Failures, MAX_DEPOSIT_RESOURCES, MAX_DETAILS_ADDRESSES, MAX_PAGE_SIZE,
 };
@@ -62,7 +62,11 @@ const LEDGER_STATE: Class = Class {
 const AT: Field = field("at_ledger_state", Ty::Obj(&LEDGER_STATE));
 const CURSOR: Field = field("cursor", STR);
 const LIMIT: Field = field("limit_per_page", Ty::Int32);
-const LEVEL: Field = field("aggregation_level", Ty::Level);
+static LEVELS: Names = Names {
+    name: "ResourceAggregationLevel",
+    values: &[("Global", 1), ("Vault", 2)],
+};
+const LEVEL: Field = field("aggregation_level", Ty::Choice(&LEVELS));
 
 const FUNGIBLES_OPT_INS: Class = Class {
     name: "StateEntityFungiblesPageRequestOptIns",
@@ -152,12 +156,14 @@ macro_rules! request {
 }
 
 mod non_fungibles;
+mod stream;
 mod transactions;
 pub(crate) use non_fungibles::{
     StateEntityNonFungibleIdsPageRequest, StateEntityNonFungibleResourceVaultsPageRequest,
     StateEntityNonFungiblesPageRequest, StateNonFungibleDataRequest, StateNonFungibleIdsRequest,
     StateNonFungibleLocationRequest,
 };
+pub(crate) use stream::StreamTransactionsRequest;
 pub(crate) use transactions::{
     AccountDepositPreValidationRequest, TransactionCommittedDetailsRequest,
     TransactionPreviewRequest, TransactionPreviewV2Request, TransactionStatusRequest,

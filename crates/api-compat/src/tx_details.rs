@@ -60,12 +60,13 @@ impl OptIns {
         }
     }
 
-    /// What the node is asked for the transaction at `version`: no more than is shown.
-    pub(crate) fn node_request(self, network: &str, version: u64) -> Value {
+    /// What the node is asked for the `count` transactions from `version` on: no more than is
+    /// shown.
+    pub(crate) fn node_request(self, network: &str, version: u64, count: usize) -> Value {
         json!({
             "network": network,
             "from_state_version": version,
-            "limit": 1,
+            "limit": count,
             "sbor_format_options": {"raw": true, "programmatic_json": false},
             "transaction_format_options": {
                 "manifest": self.manifest_instructions,

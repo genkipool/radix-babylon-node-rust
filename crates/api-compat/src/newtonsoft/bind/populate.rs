@@ -130,9 +130,9 @@ impl Binder {
         Ok(Value::Object(model))
     }
 
-    /// `StringEnumConverter.ReadJson` for `ResourceAggregationLevel?`.
-    pub(super) fn read_level(&mut self) -> R<Value> {
-        let ty = Ty::Level;
+    /// `StringEnumConverter.ReadJson` for a nullable enumeration.
+    pub(super) fn read_choice(&mut self, names: &'static Names) -> R<Value> {
+        let ty = Ty::Choice(names);
         let fail = |binder: &Self| {
             binder.reader.serialization_error(&format!(
                 "Error converting value {} to type '{}'.",
@@ -143,9 +143,9 @@ impl Binder {
         match (&self.reader.token, &self.reader.value) {
             (Token::Null, _) => Ok(Value::Null),
             (Token::String, Val::Str(s)) if s.is_empty() => Ok(Value::Null),
-            (Token::String, Val::Str(s)) => {
-                parse_level(s).map(Value::from).map_err(|()| fail(self))
-            }
+            (Token::String, Val::Str(s)) => parse_enum(names.values, s)
+                .map(Value::from)
+                .map_err(|()| fail(self)),
             (Token::Integer, Val::Long(n)) => {
                 // `Enum.ToObject` keeps the low 32 bits.
                 let low = *n as i32;

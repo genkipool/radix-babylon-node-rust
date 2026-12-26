@@ -5,6 +5,9 @@ use serde_json::Value;
 use super::{Context, Failures};
 use crate::newtonsoft::BASE_MARK;
 
+/// `TransactionStreamMaxFilterCount`: how many filters `/stream/transactions` takes at once.
+const MAX_STREAM_FILTERS: usize = 10;
+
 /// Whether `text` is the hex of whole bytes (`HexValidator`).
 fn is_hex(text: &str) -> bool {
     text.len().is_multiple_of(2) && text.bytes().all(|b| b.is_ascii_hexdigit())
@@ -99,6 +102,43 @@ impl Failures {
                 "non_fungible_id",
                 "Badge.NonFungibleId",
                 "Non Fungible Id",
+            );
+        }
+    }
+
+    /// `IsInEnum()` on an enumeration that is not nullable: a value read as its name is one of
+    /// its values, and one left out is 0.
+    pub(crate) fn named(&mut self, object: &Value, json: &str, at: (&str, &str)) {
+        let value = object.get(json);
+        if !value.is_some_and(Value::is_string) {
+            self.in_enum(value.and_then(Value::as_i64).unwrap_or(0), 0, at);
+        }
+    }
+
+    /// One `events_filter` item: `NotNull`, then `StreamTransactionsRequestEventItemValidator`.
+    pub(crate) fn event_filter(&mut self, path: &str, filter: &Value, cx: &Context<'_>) {
+        if filter.is_null() {
+            self.add(path, "'Events Filter' must not be empty.");
+            return;
+        }
+        self.named(filter, "event", (&format!("{path}.Event"), "Event"));
+        for (json, property) in [
+            ("emitter_address", "EmitterAddress"),
+            ("resource_address", "ResourceAddress"),
+        ] {
+            self.address_only(filter, json, &format!("{path}.{property}"), cx);
+        }
+    }
+
+    /// `RuleFor(x => x.TotalFilterCount)`.
+    pub(crate) fn filter_count(&mut self, filters: usize) {
+        if filters > MAX_STREAM_FILTERS {
+            self.add(
+                "",
+                format!(
+                    "The overall number of filters applied ({filters}) must be less than or \
+                     equal to {MAX_STREAM_FILTERS}."
+                ),
             );
         }
     }

@@ -4,9 +4,10 @@ What the official Babylon Gateway (C#, 1.10.7) on mainnet answered, kept for the
 tests of `radixd-api-compat` to compare with. They are read when a test runs, never compiled into
 a crate (`scripts/qa/anti-stubs.sh`).
 
-- `request-answers.jsonl`: odd request bodies on every route (999; the 60 after the first 735,
-  typed lists and values and text after the end, 2026-12-15; the last 48, `key_json` bodies that
-  end inside the loaded value, odd `kind` tokens and comments, 2026-12-16) and the errors the
+- `request-answers.jsonl`: odd request bodies on every route (1162; the 60 after the first 735,
+  typed lists and values and text after the end, 2026-12-15; the 48 before the last 163, `key_json` bodies
+  that end inside the loaded value, odd `kind` tokens and comments, 2026-12-16; the last 163,
+  `/stream/transactions`, 2026-12-26) and the errors the
   Gateway listed (in its order), or null where it read the body.
 - `key-json-found.jsonl`: real keys of each kind given as programmatic JSON and as variants of
   it, and what the Gateway found for each.
