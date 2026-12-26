@@ -377,5 +377,6 @@ fn real_pages_leave_no_substate_row_the_window_does_not_need() {
     let stale = rows
         .windows(2)
         .filter(|w| w[0].0 == w[1].0 && w[1].1 <= floor);
-    assert_eq!((rows.len(), stale.count()), (106, 0));
+    // One of them is the active validator set, from the last epoch change.
+    assert_eq!((rows.len(), stale.count()), (107, 0));
 }
