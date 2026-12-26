@@ -95,7 +95,7 @@ Límites: [F1 §5](docs/phases/F1.es.md#5-limitaciones).
     `Unknown`)
   - `transaction/account-deposit-pre-validation` (del índice)
   - `stream/transactions` (se buscan en el índice y se leen del nodo; con todos los filtros, cursores y
-    opciones `opt_ins`. Solo se encuentra lo que el índice tiene marcado y el nodo no ha podado: cuando pueden
+    opciones `opt_ins`. Solo se encuentra lo que el índice tiene marcado (las últimas 1 000 000 de versiones) y el nodo no ha podado: cuando pueden
     faltar transacciones más antiguas, la cabecera `radixd-history-from` da la primera versión desde la
     que puede encontrarlas. Una página cuyos filtros coinciden pocas veces, o cuyas transacciones son muy
     grandes, puede acabar antes, con un `next_cursor` que sigue desde ahí)
@@ -103,20 +103,20 @@ Límites: [F1 §5](docs/phases/F1.es.md#5-limitaciones).
   - `state/entity/page/schemas` (del índice)
   - `statistics/validators/uptime` (del índice, que suma las propuestas de cada validador época a época;
     al nodo solo se le pregunta la época de un `from_ledger_state` anterior a las rondas que conserva el
-    índice. Un índice sembrado desde un nodo que poda no tiene los totales desde el génesis: la petición
+    índice. Un índice sembrado desde un nodo que poda no tiene los totales desde la génesis: la petición
     que los necesita se rechaza con un 400, nunca se responde con una parte)
   - `extensions/entities-by-role-requirement/page` y `/lookup` (del índice, que conserva cada entidad
-    cuyas reglas de acceso han pedido alguna vez una insignia. Las tiene todas un índice hecho desde el
+    cuyas reglas de acceso han pedido alguna vez una insignia. Las tiene todas un índice hecho desde la
     génesis, o sembrado desde un nodo que aún conserva todos los recibos; cualquier otro rechaza estas
     peticiones con un 400, nunca responde con una parte)
   - `extensions/resource-holders/page` (del índice, que conserva cuánto tiene cada titular de cada
-    recurso, tanto si se hizo desde el génesis como si se sembró con el estado de un nodo; uno hecho
+    recurso, tanto si se hizo desde la génesis como si se sembró con el estado de un nodo; uno hecho
     antes de que los conservara rechaza estas peticiones con un 400. Los titulares con la misma cantidad
     van por la antigüedad de su entidad global y después por dirección, no por el número de fila interno
     del Gateway)
   - `extensions/implicit-requirements/lookup` (del índice, que conserva la primera transacción que dio a
     conocer a qué corresponde cada insignia implícita: la clave de un firmante, una entidad global, un
-    *blueprint* o un paquete. Las tiene todas un índice hecho desde el génesis o sembrado con un nodo
+    *blueprint* o un paquete. Las tiene todas un índice hecho desde la génesis o sembrado con un nodo
     que conserva todos los recibos y transacciones en crudo; cualquier otro rechaza estas peticiones
     con un 400, nunca responde con una parte)
   - lecturas en versiones anteriores del ledger (`at_ledger_state`).

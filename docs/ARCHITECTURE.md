@@ -23,7 +23,7 @@ flowchart TB
         java["Java node<br/>babylon-node fork"]
         db[("node ledger<br/>RocksDB")]
         sync["radixd: sync<br/>verifies each page"]
-        seed["seed<br/>child process, once"]
+        seed["seed<br/>child process,<br/>only if the index is empty"]
         store[("index<br/>RocksDB")]
         api["radixd: Gateway-compatible API"]
     end
@@ -60,7 +60,7 @@ Blue: `radixd` and its index. Amber: the Java node and its ledger. Grey: who use
 | checks and decoding | `crates/ledger-types`, `crates/ingest` | Decodes each receipt (SBOR) and checks each page against the proofs signed by the validators before anything is indexed. |
 | manifest rules | `crates/manifest` | Reads a user transaction's manifest without running it: its classes, and the accounts, badges and resources it uses, by the rules of the toolkit the Gateway asks. |
 | indexer | `crates/indexer`, `crates/index-store` | Turns verified receipts into one batch of index rows. The batch and the cursor are written in one atomic RocksDB write, so a crash never leaves half a batch. |
-| seed | `crates/state-seed` | Fills an empty index from the node's own database at its current version ([time and peak measured in F2](phases/F2.md#4-measurements-before-and-after)), instead of replaying the ledger from genesis. It runs once, in a child process, and opens the node's database read-only. Why: [ADR 0005](adr/0005-seed-from-node-db.md). |
+| seed | `crates/state-seed` | Fills an empty index from the node's own database at its current version ([time and peak measured in F3](phases/F3.md#4-measurements-before-and-after)), instead of replaying the ledger from genesis. It runs only when the index is empty, in a child process, and opens the node's database read-only. Why: [ADR 0005](adr/0005-seed-from-node-db.md). |
 | Gateway-compatible API | `crates/api-compat` | Answers every route of the Gateway in the Gateway's JSON: the ledger's state from the index; previews, submissions and the content of transactions from the node ([which route asks what](phases/F3.md#every-route-of-the-gateway-api)). |
 | administration | `crates/admin-core`, `crates/mcp`, `crates/cli` | `radix-cli node restart\|stop\|start` and every MCP action are requests over the admin socket: the service decides and records each one in an audit log first. Commands that edit files (`config set`, `api set`, `update`, snapshots, `init`) act directly, with the file permissions of the user who runs them. |
 | configuration and text | `crates/config`, `crates/i18n` | `radixd.toml` holds every radixd setting. Every sentence an operator reads comes from a language catalog. |
@@ -112,19 +112,26 @@ the [threat model](security/threat-model.md).
 ## From the ledger to an API answer
 
 ```mermaid
-sequenceDiagram
-    participant N as Java node
-    participant S as sync (radixd)
-    participant I as index (RocksDB)
-    participant A as API (radixd)
-    participant C as client
-    S->>N: POST /core/stream/ledger-transactions (from the cursor)
-    N-->>S: page: transactions, receipts, proofs
-    Note over S: checks the page: no gaps,<br/>size cap, signed proofs.<br/>Decodes the SBOR
-    S->>I: one atomic batch: index rows + new cursor
-    C->>A: POST /state/entity/details
-    A->>I: read rows at the requested ledger version
-    A-->>C: JSON in the Gateway's shape
+flowchart TB
+    java["Java node"]
+    sync["radixd: sync<br/>checks each page"]
+    store[("index<br/>RocksDB")]
+    api["radixd: API"]
+    client(["wallet or dApp"])
+
+    sync -- "1. asks from<br/>its cursor" --> java
+    java -- "2. page with<br/>signed proofs" --> sync
+    sync -- "3. one atomic batch:<br/>rows and cursor" --> store
+    client -- "4. request" --> api
+    api -- "5. reads rows at<br/>that version" --> store
+    api -- "6. JSON" --> client
+
+    classDef radixd fill:#dbeafe,stroke:#1d4ed8,color:#0f172a
+    classDef node fill:#fef3c7,stroke:#b45309,color:#0f172a
+    classDef outside fill:#e5e7eb,stroke:#4b5563,color:#0f172a
+    class sync,store,api radixd
+    class java node
+    class client outside
 ```
 
 1. `sync` asks the node for the next page from its cursor (at most 1,000 transactions per page).

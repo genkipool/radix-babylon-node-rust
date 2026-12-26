@@ -20,7 +20,7 @@
 | Term | Meaning here |
 |---|---|
 | Gateway | The official Babylon Gateway: a separate service with its own database that answers wallets and dApps. radixd replaces it. |
-| Gateway-compatible API | radixd's API that answers the Gateway's routes with the same JSON, from radixd's own index. |
+| Gateway-compatible API | radixd's API that answers the Gateway's routes with the same JSON, from radixd's own index and, for previews, submissions and the content of transactions, from the node. |
 | Java node | The official Babylon node (`babylon-node`), run by radixd as a child process during Block A. This project uses a fork of it with small additions, listed in [The Java node fork](ARCHITECTURE.md#the-java-node-fork). |
 | Core API | The Java node's internal HTTP API. radixd reads the ledger through it. |
 | N10a stream | The fork's Core API route `/core/stream/ledger-transactions`: the ledger as pages of transactions, receipts and proofs, read from the node's own tables. |

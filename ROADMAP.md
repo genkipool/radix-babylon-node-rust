@@ -91,7 +91,7 @@ Limits: [F1 §5](docs/phases/F1.md#5-limitations).
     answers `Unknown`)
   - `transaction/account-deposit-pre-validation` (from the index)
   - `stream/transactions` (found with the index and read from the node; with every filter, cursor and
-    opt-in. Only what the index has marked and the node has not pruned is found: when older
+    opt-in. Only what the index has marked (the last 1,000,000 versions) and the node has not pruned is found: when older
     transactions may be missing, the header `radixd-history-from` gives the first version it can find
     them from. A page whose filters seldom meet, or whose transactions are very large, may end early,
     with a `next_cursor` that goes on from there)

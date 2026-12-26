@@ -15,7 +15,8 @@ administración.
 > Java de Babylon (v1.4.x; el índice necesita el pequeño fork de este proyecto, ver
 > [El fork del nodo Java](docs/ARCHITECTURE.es.md#el-fork-del-nodo-java)) y le añade una CLI de
 > operación, un socket de administración, un servidor MCP para agentes de IA, su propio índice del
-> ledger y una API compatible con el Gateway en loopback. Ha funcionado con un nodo completo de mainnet en laboratorio, pero no está
+> ledger y una API compatible con el Gateway, abierta solo a
+> esta máquina salvo que el operador diga otra cosa. Ha funcionado con un nodo completo de mainnet en laboratorio, pero no está
 > auditado. No lo uses en un validador ni en un nodo que no puedas permitirte resincronizar.
 
 ## Qué da
@@ -27,7 +28,7 @@ administración.
 | Actualización | `update check\|apply`, con vuelta atrás automática a la versión anterior si el nodo no arranca correctamente |
 | Snapshots | `ledger snapshot create\|verify\|fetch` con manifiesto y sumas de comprobación |
 | Agentes | `radix-cli mcp`: 11 herramientas; las lecturas son libres, las acciones quedan auditadas y se rechazan para ajustes peligrosos |
-| Índice y API | El ledger del nodo, verificado e indexado por `radixd`; rutas de lectura del Gateway en `127.0.0.1:5208` ([lista](ROADMAP.es.md#f3-en-curso)) |
+| Índice y API | El ledger del nodo, verificado e indexado por `radixd`; todas las rutas del Gateway en `127.0.0.1:5208`, y para otras máquinas con `public_http` ([lista](ROADMAP.es.md#f3-en-curso)) |
 
 Las operaciones del nodo (`node restart|stop|start`) y toda acción del servidor MCP las decide el
 servicio, se anotan antes en un registro de auditoría solo de añadido, y se rechazan si ese
@@ -72,8 +73,7 @@ curl -X POST -H 'content-type: application/json' -d '{}' \
 compilarlo](docs/ARCHITECTURE.es.md#el-fork-del-nodo-java)); `--version=VERSIÓN` descarga en cambio
 la versión oficial, que no puede alimentar el índice, así que `init` lo apaga (`[index] enabled =
 false`). `status` y `doctor` necesitan `sudo`: la configuración solo la leen root y el usuario del
-nodo (0640). Hasta que acaba la primera siembra del índice ([medida en
-F2](docs/phases/F2.es.md#4-mediciones-antes-y-después)) todas las rutas de la API responden
+nodo (0640). Hasta que acaba la primera siembra del índice ([medida en F3](docs/phases/F3.es.md#4-mediciones-antes-y-después)) todas las rutas de la API responden
 `NotSyncedUpError` (500); el registro del servicio (`journalctl -u radixd`) dice cuándo empieza y
 cuándo acaba la siembra. `radix-cli help` lista todas las órdenes y opciones.
 
@@ -106,7 +106,7 @@ api_read_threads = 2   # por defecto: la mitad de los núcleos
 Cada clave, qué hace y su valor por defecto: [Referencia de configuración](docs/CONFIGURATION.es.md).
 La API escucha solo en esta máquina salvo con `public_http = true`, que abre una segunda dirección
 con límites por cliente. `iroh.*`, `archive.*` y `snapshots.enabled` se aceptan y se comprueban ya,
-para que los ficheros escritos hoy sigan valiendo, pero aún no hacen nada (F3–F5).
+para que los ficheros escritos hoy sigan valiendo, pero aún no hacen nada (F4–F5).
 
 ## Licencia
 

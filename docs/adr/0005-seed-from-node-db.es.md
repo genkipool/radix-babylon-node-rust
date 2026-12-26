@@ -37,12 +37,14 @@ y lo llena de nuevo como uno vacío. Lo que el nodo haya podado para entonces no
 
 ## Consecuencias
 
-- Tiempo de siembra en mainnet y pico del proceso hijo: [F2 §4](../phases/F2.es.md#4-mediciones-antes-y-después).
+- Tiempo de siembra en mainnet y pico del proceso hijo: [F3 §4](../phases/F3.es.md#4-mediciones-antes-y-después).
 - La siembra lee el formato interno del nodo, el único acoplamiento que
   [0003](0003-n10a-stream.es.md) evita para la lectura continua. Cada versión oficial del nodo
   tiene que pasar las pruebas de la siembra antes de que radixd la admita.
 - Lo que solo la historia puede dar (la suma de toda acuñación y quema) necesita los recibos del
-  nodo desde la génesis; un nodo que los ha podado da solo el suministro actual.
+  nodo desde la génesis; un nodo que los ha podado da el suministro exacto, pero a los
+  totales acuñado y quemado de un fungible les falta lo que se quemó antes de su recibo más antiguo
+  ([F2 §5](../phases/F2.es.md#5-limitaciones)).
 - El pico crece con el ledger; a qué ritmo se estima en [F2 §5](../phases/F2.es.md#5-limitaciones).
 
 ## Cómo se comprueba

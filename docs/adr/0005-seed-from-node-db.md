@@ -35,12 +35,13 @@ again as an empty one. What the node has pruned by then does not come back.
 
 ## Consequences
 
-- Mainnet seed time and child-process peak: [F2 §4](../phases/F2.md#4-measurements-before-and-after).
+- Mainnet seed time and child-process peak: [F3 §4](../phases/F3.md#4-measurements-before-and-after).
 - The seed reads the node's internal format, the one coupling that
   [0003](0003-n10a-stream.md) avoids for continuous reading. Each official node release must
   pass the seed tests before radixd supports it.
 - Rows that only history could give (the sum of every mint and burn) need the node's receipts
-  from genesis; a node that pruned them gives the current supply only.
+  from genesis; a node that pruned them gives the exact supply, but a fungible's minted and burned
+  totals lack what was burned before its oldest receipt ([F2 §5](../phases/F2.md#5-limitations)).
 - The peak grows with the ledger; how fast is estimated in [F2 §5](../phases/F2.md#5-limitations).
 
 ## How it is checked

@@ -24,7 +24,7 @@ flowchart TB
         java["nodo Java<br/>fork de babylon-node"]
         db[("ledger del nodo<br/>RocksDB")]
         sync["radixd: sync<br/>verifica cada página"]
-        seed["siembra<br/>proceso hijo, una vez"]
+        seed["siembra<br/>proceso hijo, solo si<br/>el índice está vacío"]
         store[("índice<br/>RocksDB")]
         api["radixd: API compatible con el Gateway"]
     end
@@ -61,7 +61,7 @@ Azul: `radixd` y su índice. Ámbar: el nodo Java y su ledger. Gris: quien los u
 | comprobación y decodificación | `crates/ledger-types`, `crates/ingest` | Decodifica cada recibo (SBOR) y comprueba cada página con las pruebas firmadas por los validadores antes de indexar nada. |
 | reglas del manifiesto | `crates/manifest` | Lee el manifiesto de una transacción de usuario sin ejecutarla: sus clases y las cuentas, insignias y recursos que usa, con las reglas del toolkit que consulta el Gateway. |
 | indexador | `crates/indexer`, `crates/index-store` | Convierte los recibos verificados en un lote de filas del índice. El lote y el cursor se escriben en una sola escritura atómica de RocksDB, así que una caída nunca deja medio lote. |
-| siembra | `crates/state-seed` | Llena un índice vacío desde la base del propio nodo en su versión actual ([tiempo y pico medidos en F2](phases/F2.es.md#4-mediciones-antes-y-después)), en vez de reproducir el ledger desde la génesis. Corre una vez, en un proceso hijo, y abre la base del nodo en solo lectura. Por qué: [ADR 0005](adr/0005-seed-from-node-db.es.md). |
+| siembra | `crates/state-seed` | Llena un índice vacío desde la base del propio nodo en su versión actual ([tiempo y pico medidos en F3](phases/F3.es.md#4-mediciones-antes-y-después)), en vez de reproducir el ledger desde la génesis. Corre solo con el índice vacío, en un proceso hijo, y abre la base del nodo en solo lectura. Por qué: [ADR 0005](adr/0005-seed-from-node-db.es.md). |
 | API compatible con el Gateway | `crates/api-compat` | Responde todas las rutas del Gateway con su mismo JSON: el estado del ledger, desde el índice; las simulaciones, los envíos y el contenido de las transacciones, desde el nodo ([qué pide cada ruta](phases/F3.es.md#todas-las-rutas-de-la-api-del-gateway)). |
 | administración | `crates/admin-core`, `crates/mcp`, `crates/cli` | `radix-cli node restart\|stop\|start` y toda acción del servidor MCP son peticiones por el socket de administración: el servicio decide y anota cada una antes en un registro de auditoría. Las órdenes que editan ficheros (`config set`, `api set`, `update`, snapshots, `init`) actúan directamente, con los permisos de fichero del usuario que las ejecuta. |
 | configuración y textos | `crates/config`, `crates/i18n` | `radixd.toml` guarda todos los ajustes de radixd. Cada frase que lee un operador sale de un catálogo de idioma. |
@@ -113,19 +113,26 @@ cumplen están en el [modelo de amenazas](security/threat-model.es.md).
 ## Del ledger a una respuesta de la API
 
 ```mermaid
-sequenceDiagram
-    participant N as nodo Java
-    participant S as sync (radixd)
-    participant I as índice (RocksDB)
-    participant A as API (radixd)
-    participant C as cliente
-    S->>N: POST /core/stream/ledger-transactions (desde el cursor)
-    N-->>S: página: transacciones, recibos, pruebas
-    Note over S: comprueba la página: sin huecos,<br/>tope de tamaño, pruebas firmadas.<br/>Decodifica el SBOR
-    S->>I: un lote atómico: filas del índice + cursor nuevo
-    C->>A: POST /state/entity/details
-    A->>I: lee filas en la versión del ledger pedida
-    A-->>C: JSON con la forma del Gateway
+flowchart TB
+    java["nodo Java"]
+    sync["radixd: sync<br/>comprueba cada página"]
+    store[("índice<br/>RocksDB")]
+    api["radixd: API"]
+    client(["billetera o dApp"])
+
+    sync -- "1. pide desde<br/>su cursor" --> java
+    java -- "2. página con<br/>pruebas firmadas" --> sync
+    sync -- "3. un lote atómico:<br/>filas y cursor" --> store
+    client -- "4. petición" --> api
+    api -- "5. lee filas en<br/>esa versión" --> store
+    api -- "6. JSON" --> client
+
+    classDef radixd fill:#dbeafe,stroke:#1d4ed8,color:#0f172a
+    classDef node fill:#fef3c7,stroke:#b45309,color:#0f172a
+    classDef outside fill:#e5e7eb,stroke:#4b5563,color:#0f172a
+    class sync,store,api radixd
+    class java node
+    class client outside
 ```
 
 1. `sync` pide al nodo la página siguiente desde su cursor (como mucho 1000 transacciones por

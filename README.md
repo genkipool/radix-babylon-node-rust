@@ -12,8 +12,8 @@ later without the JVM. The same binary, invoked as `radix-cli`, is the administr
 > **Experimental. Not for validators.** Phase F3, in development: `radixd` supervises the
 > Babylon Java node (v1.4.x; the index needs this project's small fork, see
 > [The Java node fork](docs/ARCHITECTURE.md#the-java-node-fork)) and gives it an operator CLI, an
-> admin socket, an MCP server for AI agents, its own ledger index and a Gateway-compatible API on
-> loopback. It has run a mainnet full node in a lab, but it has not been audited. Do not run it
+> admin socket, an MCP server for AI agents, its own ledger index and a Gateway-compatible API,
+> open only to this machine unless the operator says otherwise. It has run a mainnet full node in a lab, but it has not been audited. Do not run it
 > on a validator or on any node you cannot afford to resync.
 
 ## What it gives
@@ -25,7 +25,7 @@ later without the JVM. The same binary, invoked as `radix-cli`, is the administr
 | Update | `update check\|apply`, rolling back to the previous release if the node does not come back healthy |
 | Snapshots | `ledger snapshot create\|verify\|fetch` with a manifest and checksums |
 | Agents | `radix-cli mcp`: 11 tools; reads are free, actions are audited and refused for dangerous settings |
-| Index and API | The node's ledger, verified and indexed by `radixd`; Gateway read routes on `127.0.0.1:5208` ([list](ROADMAP.md#f3-in-progress)) |
+| Index and API | The node's ledger, verified and indexed by `radixd`; every Gateway route on `127.0.0.1:5208`, and for other machines with `public_http` ([list](ROADMAP.md#f3-in-progress)) |
 
 Node operations (`node restart|stop|start`) and every MCP action are decided by the service,
 written to an append-only audit log before they happen, and refused if the log cannot be written.
@@ -69,7 +69,7 @@ curl -X POST -H 'content-type: application/json' -d '{}' \
 `--version=VERSION` downloads the official release instead, which cannot feed the index, so `init`
 turns the index off (`[index] enabled = false`). `status` and `doctor` need `sudo`: the
 configuration is readable by root and the node's user only (0640). Until the first seed of the index
-ends ([measured in F2](docs/phases/F2.md#4-measurements-before-and-after)) every API route answers
+ends ([measured in F3](docs/phases/F3.md#4-measurements-before-and-after)) every API route answers
 `NotSyncedUpError` (500); the service log (`journalctl -u radixd`) says when the seed starts and
 ends. `radix-cli help` lists every command and option.
 
@@ -101,7 +101,7 @@ api_read_threads = 2   # default: half of the cores
 Every key, what it does and its default: [Configuration reference](docs/CONFIGURATION.md).
 The API listens only on this machine unless `public_http = true`, which opens a second address with
 limits for each client. `iroh.*`, `archive.*` and `snapshots.enabled` are accepted and checked today
-so that files written now keep working, but they do nothing yet (F3–F5).
+so that files written now keep working, but they do nothing yet (F4–F5).
 
 ## Licence
 
