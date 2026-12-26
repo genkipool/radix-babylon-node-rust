@@ -194,6 +194,10 @@ run-connection-fault = { $count ->
     [one] The API could not take a connection
    *[other] The API could not take { $count } connections
 }{ $cause }. It keeps trying. The same failure is told again at most once a minute.
+run-fault-ago = { $count ->
+    [one] This was { $seconds } s ago.
+   *[other] The first of them was { $seconds } s ago.
+}
 run-index-seed-error = Could not fill the index from { $node }: { $reason }. radixd tries again in { $minutes } min, after deleting what was written; until it is filled the API answers "not synced".
 run-index-cleared-leftovers = The index held rows of an earlier filling that did not finish; they were deleted and it starts again.
 run-index-cleared-other-format = The index was written by a radixd that kept other tables; it was deleted.

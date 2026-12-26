@@ -194,6 +194,10 @@ run-connection-fault = { $count ->
     [one] La API no pudo aceptar una conexión
    *[other] La API no pudo aceptar { $count } conexiones
 }{ $cause }. Lo sigue intentando. El mismo fallo se repite aquí como mucho una vez por minuto.
+run-fault-ago = { $count ->
+    [one] Ocurrió hace { $seconds } s.
+   *[other] La primera vez fue hace { $seconds } s.
+}
 run-index-seed-error = No se pudo llenar el índice desde { $node }: { $reason }. radixd lo vuelve a intentar dentro de { $minutes } min, tras borrar lo que se escribió; hasta que se llene, la API contesta «no sincronizado».
 run-index-cleared-leftovers = El índice tenía filas de un llenado anterior que no terminó; se han borrado y se empieza de nuevo.
 run-index-cleared-other-format = El índice lo escribió un radixd que guardaba otras tablas; se ha borrado.

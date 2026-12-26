@@ -29,7 +29,10 @@ fn lines(events: Vec<Event>, faults: &[Fault], catalog: &Catalog) -> Vec<(Level,
     events.chain(faults).collect()
 }
 
-/// What failed, how often and, of answers with status 500, the first one's `trace_id`.
+/// A failure held back this long, for one line a minute, is told with its age: it may be over.
+const LATE: Duration = Duration::from_secs(5);
+
+/// What failed, how often, how long ago when it was held back and, of answers with status 500, the first one's `trace_id`.
 fn describe_fault(fault: &Fault, catalog: &Catalog) -> String {
     let cause = if fault.cause.is_empty() {
         String::new()
@@ -47,7 +50,17 @@ fn describe_fault(fault: &Fault, catalog: &Catalog) -> String {
         About::Submission => "run-submission-fault",
         About::Connection => "run-connection-fault",
     };
-    catalog.text(id, &args)
+    let mut text = catalog.text(id, &args);
+    if fault.ago >= LATE {
+        let seconds = fault.ago.as_secs().to_string();
+        let args = [
+            ("count", Arg::Count(fault.count)),
+            ("seconds", Arg::Text(&seconds)),
+        ];
+        text.push(' ');
+        text.push_str(&catalog.text("run-fault-ago", &args));
+    }
+    text
 }
 
 /// `time` in minutes, rounded up.
@@ -267,6 +280,7 @@ fn an_api_failure_is_told_with_its_cause_its_count_and_its_trace_id() {
         cause: cause.into(),
         trace_id: "00-ab-01-00".into(),
         count,
+        ago: Duration::ZERO,
     };
     for lang in radixd_i18n::Lang::ALL {
         let catalog = Catalog::new(lang).unwrap();

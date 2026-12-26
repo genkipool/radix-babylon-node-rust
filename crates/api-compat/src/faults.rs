@@ -43,11 +43,15 @@ pub struct Fault {
     pub trace_id: String,
     /// How many times it failed this way.
     pub count: u64,
+    /// How long before it is told the first of them was.
+    pub ago: Duration,
 }
 
 struct Kind {
     /// With `count` 0, nothing to tell.
     fault: Fault,
+    /// When the first one not told yet was.
+    first: Instant,
     told: Option<Instant>,
 }
 
@@ -84,10 +88,16 @@ impl Faults {
             cause: cause.chars().take(CAUSE_CHARS).collect(),
             trace_id: trace_id.to_owned(),
             count: 1,
+            ago: Duration::ZERO,
         };
+        let first = Instant::now();
         match known {
-            Some(i) => kinds[i].fault = fault,
-            None => kinds.push(Kind { fault, told: None }),
+            Some(i) => (kinds[i].fault, kinds[i].first) = (fault, first),
+            None => kinds.push(Kind {
+                fault,
+                first,
+                told: None,
+            }),
         }
     }
 
@@ -100,6 +110,7 @@ impl Faults {
             if kind.told.is_some_and(quiet) {
                 continue;
             }
+            kind.fault.ago = now.saturating_duration_since(kind.first);
             due.push(kind.fault.clone());
             kind.fault.count = 0;
             kind.told = Some(now);

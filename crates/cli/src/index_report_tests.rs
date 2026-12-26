@@ -23,6 +23,7 @@ fn an_api_failure_is_told_with_its_cause_its_count_and_its_trace() {
         cause: "Rocks(\"I/O error\")".into(),
         trace_id: "00-abc-01-00".into(),
         count: 7,
+        ago: Duration::ZERO,
     };
     let cause = ": Rocks(\"I/O error\") (";
     says(&[fault.what, cause, "00-abc-01-00", "7"], |c| {
@@ -44,6 +45,7 @@ fn what_is_no_answer_of_the_api_is_told_without_a_status_or_a_trace() {
         cause: "\"refused\"".into(),
         trace_id: String::new(),
         count: 1,
+        ago: Duration::ZERO,
     };
     let connection = [(About::Connection, 1), (About::Connection, 12)];
     let submission = [(About::Submission, 1), (About::Submission, 12)];
@@ -61,6 +63,26 @@ fn what_is_no_answer_of_the_api_is_told_without_a_status_or_a_trace() {
     }
 }
 
+/// One held back by the limit of a line a minute is told with its age: it may be over by then.
+#[test]
+fn a_failure_told_late_says_how_long_ago_it_was() {
+    let mut fault = Fault {
+        about: About::Submission,
+        what: "the node did not take the transaction",
+        cause: "\"refused\"".into(),
+        trace_id: String::new(),
+        count: 1,
+        ago: Duration::from_secs(31),
+    };
+    for count in [1, 12] {
+        fault.count = count;
+        says(&["31 s"], |c| describe_fault(&fault, c));
+    }
+    fault.ago = LATE - Duration::from_millis(1);
+    let text = describe_fault(&fault, &Catalog::new(radixd_i18n::Lang::En).unwrap());
+    assert!(!text.contains(" ago"), "{text}");
+}
+
 /// What happened comes first, then the API's failures, which are errors.
 #[test]
 fn news_and_failures_are_told_with_their_severity() {
@@ -70,6 +92,7 @@ fn news_and_failures_are_told_with_their_severity() {
         cause: String::new(),
         trace_id: "00-abc-01-00".into(),
         count: 1,
+        ago: Duration::ZERO,
     };
     let catalog = Catalog::new(radixd_i18n::Lang::En).unwrap();
     let told = lines(vec![Event::InStep { version: 77 }], &[fault], &catalog);

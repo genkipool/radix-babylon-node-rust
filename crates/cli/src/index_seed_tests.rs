@@ -226,8 +226,9 @@ fn the_seed_command_is_told_apart_and_a_failed_seed_exits_with_failure() {
 
 /// Looks at the index for a while: that it waits is all it says, once.
 fn assert_waits(index: &IndexService) {
+    let mut events = events_until(index, |e| !e.is_empty());
     std::thread::sleep(Duration::from_secs(1));
-    let events = index.take_events();
+    events.extend(index.take_events());
     assert!(
         matches!(events.as_slice(), [Event::Waiting { .. }]),
         "{events:?}"

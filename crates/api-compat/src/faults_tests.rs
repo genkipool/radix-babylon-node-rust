@@ -13,6 +13,7 @@ fn a_new_kind_is_told_at_once_and_then_once_a_minute_with_its_count() {
         cause: "\"torn\"".into(),
         trace_id: "t1".into(),
         count: 1,
+        ago: Duration::ZERO,
     };
     assert_eq!(faults.due(t0), [first]);
     // Told: not again without a new one, nor before its time.
@@ -26,6 +27,8 @@ fn a_new_kind_is_told_at_once_and_then_once_a_minute_with_its_count() {
     // The first since the last telling, and how many.
     assert_eq!((again[0].count, again[0].trace_id.as_str()), (3, "t2"));
     assert_eq!(again[0].cause, "\"t2\"");
+    let ago = again[0].ago;
+    assert!(ago > RETELL - SECOND && ago <= RETELL, "{ago:?}");
     faults.record((About::Answer, "index"), None, "t5");
     assert!(faults.due(t0 + RETELL + SECOND).is_empty());
 }
