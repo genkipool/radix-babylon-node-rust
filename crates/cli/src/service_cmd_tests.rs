@@ -124,6 +124,12 @@ fn without_a_type_stop_and_restart_act_on_the_node_that_is_running() {
         commands.insert(is_active(unit), FAILS.into());
     }
     assert_eq!(last(&h, "stop"), "systemctl stop radixd");
+    // One that fell and waits for systemd's next try is the running one too.
+    let show = "systemctl show -p ActiveState --value radixd-validator";
+    let mut commands = h.commands.borrow_mut();
+    commands.insert(show.to_owned(), "activating\n".to_owned());
+    drop(commands);
+    assert_eq!(last(&h, "restart"), "systemctl restart radixd-validator");
 }
 
 #[test]

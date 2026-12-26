@@ -146,3 +146,14 @@ fn a_folder_is_open_to_its_owner_and_to_a_user_nobody_knows() {
     let nobody = RealHost.open_folder("no-such-user-here", "/proc");
     assert_eq!(nobody.as_deref(), Some("/proc"));
 }
+
+/// What `init` puts in place is the program that runs: here, the one that holds these tests.
+#[test]
+fn the_program_that_runs_is_named_whole() {
+    let own = RealHost.own_program().unwrap();
+    assert!(own.starts_with('/'), "{own}");
+    assert_eq!(
+        std::fs::canonicalize(own).unwrap(),
+        std::fs::canonicalize("/proc/self/exe").unwrap()
+    );
+}

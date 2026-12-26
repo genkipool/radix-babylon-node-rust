@@ -101,6 +101,24 @@ fn a_snapshot_is_not_put_under_the_other_running_node() {
     untouched(&h);
 }
 
+/// Both stopped: what is told to start is the node asked for, not the first one.
+#[test]
+fn a_snapshot_for_the_stopped_second_node_says_how_to_start_that_one() {
+    let root = tempfile::tempdir().unwrap();
+    let ledger = root.path().join("ledger").display().to_string();
+    std::fs::create_dir_all(format!("{ledger}/state_manager")).unwrap();
+    for (config, start) in [
+        (VALIDATOR, "radix-cli systemd start --type=validator)"),
+        (crate::DEFAULT_CONFIG, "radix-cli systemd start)"),
+    ] {
+        let h = machine(&ledger);
+        stop(&h, "radixd");
+        let out = fetch(&ledger, &h, config);
+        assert_eq!(out.code, exit::OK, "{out:?}");
+        assert!(out.stdout.contains(start), "{out:?}");
+    }
+}
+
 /// The service stopped, but something else (a node started by hand) still has the database: it is
 /// left alone, and the service runs again.
 #[test]

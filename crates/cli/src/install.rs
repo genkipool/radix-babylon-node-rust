@@ -110,13 +110,21 @@ impl Service {
             .is_some()
     }
 
-    /// The other node of this machine that is running while this one is not: their units
+    /// Whether it runs, or systemd is between two tries of starting it.
+    fn up(self, host: &dyn Host) -> bool {
+        let unit = self.unit_name();
+        let state = ["show", "-p", "ActiveState", "--value", &unit];
+        let starting = |s: String| s.trim() == "activating";
+        self.active(host) || host.command("systemctl", &state).is_some_and(starting)
+    }
+
+    /// The other node of this machine that is up while this one is not: their units
     /// conflict, so starting this one would stop it.
     pub(crate) fn other_running(self, host: &dyn Host) -> Option<Self> {
-        if self.active(host) {
+        if self.up(host) {
             return None;
         }
-        Self::ALL.into_iter().find(|s| *s != self && s.active(host))
+        Self::ALL.into_iter().find(|s| *s != self && s.up(host))
     }
 
     /// Its unit file.

@@ -88,6 +88,10 @@ sudo radix-cli systemd start --type=validator
 Without `--type`, `systemd stop` and `systemd restart` act on the one that is running, and
 `systemd start` on the first. After a reboot the first node comes back.
 
+The second node has its own settings, `/etc/radixd/validator.toml` or `/etc/radixd/full.toml`, and
+its own service, `radixd-validator` or `radixd-full`. A command that takes a file reads the first
+node's unless you give it: `sudo radix-cli doctor /etc/radixd/validator.toml`.
+
 ## What to do next
 
 - Change a setting: [configuration reference](configuration.md).

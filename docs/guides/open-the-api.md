@@ -38,7 +38,10 @@ sudo certbot certonly --standalone -d api.example.org \
   --deploy-hook /usr/local/sbin/radixd-certificate
 ```
 
-Then write this in `/etc/radixd/radixd.toml`:
+Then write this in `/etc/radixd/radixd.toml`. If the full node is the
+[second on the machine](install.md#a-second-node-on-the-same-machine), its file is
+`/etc/radixd/full.toml`: use that one here and in step 3, also after `doctor`, and `radixd-full` in
+`journalctl`.
 
 ```toml
 public_http = true

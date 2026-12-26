@@ -51,3 +51,13 @@ fn the_state_folder_holds_the_class_data_archive() {
     assert!(!in_state_dir("/var/lib/radixdx/classes.jsa"));
     assert!(!in_state_dir("/srv/classes.jsa"));
 }
+
+/// Whatever else systemd says is up: starting a node that runs already stops nothing.
+#[test]
+fn a_node_that_is_up_has_no_other_in_its_way() {
+    let mut h = crate::tests::FakeHost::new();
+    h.commands_succeed = true;
+    for service in Service::ALL {
+        assert_eq!(service.other_running(&h), None);
+    }
+}

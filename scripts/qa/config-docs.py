@@ -15,7 +15,8 @@ import os, re, subprocess, sys
 MODEL = "crates/config/src/model.rs"
 DEFAULTS = "crates/config/src/model/defaults.rs"
 PAGES = ("docs/guides/configuration.md", "docs/guides/configuration.es.md")
-# Where the file itself lives, which a page may quote: no key of it, so not in KEY_OF.
+# Where the file itself lives, which a page may quote: no key of it, so not in KEY_OF. The second
+# node of a machine has its own, named after its type: `config_path` beside it, `NodeType::name`.
 CONFIG_FILE = ("crates/cli/src/install.rs", "DEFAULT_CONFIG")
 # Constants that live elsewhere but are defaults a page may quote: (file, constant).
 EXTRA_CONSTANTS = (("crates/cli/src/install.rs", "CLASS_DATA_ARCHIVE"),)
@@ -37,6 +38,8 @@ KEY_OF = {
 JAVA_PORTS = {"3333", "3334", "3335", "3336"}
 # The node's gossip listener, the one address meant for the network (same file, same tag).
 JAVA_LISTENERS = {"0.0.0.0:30000"}
+SECOND_FILE = re.compile(r'Self::Second\(\w+\) => format!\("(/etc/[^"{]*)\{\}([^"]*)"')
+TYPE_NAME = re.compile(r'impl NodeType \{.*?fn name\(self\).*?match self \{(.*?)\}', re.S)
 STRUCT = re.compile(r"pub struct (\w+) \{(.*?)\n\}", re.S)
 FIELD = re.compile(r"^\s*pub (\w+): ([\w<>, ]+),", re.M)
 CONST = re.compile(r"pub(?:\(crate\))? const (\w+): [\w&' ]+ = \"?([^\";]*)\"?;")
@@ -65,10 +68,16 @@ def rows(page):
             out[m.group(1)] = line
     return out
 
-def drift(model, constants, pages, quoting, config_file=None):
+def config_files(install, model):
+    """radixd.toml and the second node's file of each type, as the program names them."""
+    before, after = SECOND_FILE.search(install).groups()
+    kinds = re.findall(r'"(\w+)"', TYPE_NAME.search(model).group(1))
+    return [dict(CONST.findall(install))[CONFIG_FILE[1]]] + [before + k + after for k in kinds]
+
+def drift(model, constants, pages, quoting, files=()):
     """model: model.rs text; constants: {name: value}; pages: {path: reference page};
     quoting: {path: any page} whose quoted addresses and paths are checked;
-    config_file: where radixd.toml lives, a path any page may quote."""
+    files: where radixd.toml and the second node's file live, paths any page may quote."""
     found = []
     schema = keys(model)
     for name in constants:
@@ -88,7 +97,7 @@ def drift(model, constants, pages, quoting, config_file=None):
     # The public port on loopback: the address a reverse proxy of the same machine is given.
     public = constants.get("DEFAULT_PUBLIC_BIND")
     known |= {"127.0.0.1:" + public.rpartition(":")[2]} if public else set()
-    known |= {config_file} if config_file else set()
+    known |= set(files)
     known |= {f"127.0.0.1:{p}" for p in JAVA_PORTS} | JAVA_LISTENERS
     for path, page in sorted(quoting.items()):
         for n, line in enumerate(page.splitlines(), 1):
@@ -120,8 +129,12 @@ def self_test():
     KEY_OF.clear()
     KEY_OF["DEFAULT_INDEX_API_BIND"] = "index.bind"
     KEY_OF["DEFAULT_INDEX_DIR"] = "index.dir"
+    install = ('pub const DEFAULT_CONFIG: &str = "/etc/radixd/radixd.toml";\n'
+               'Self::Second(t) => format!("/etc/radixd/{}.toml", t.name()),\n')
+    names = 'impl NodeType {\n pub const fn name(self) -> &str {\n match self {\n Self::Full => "full",\n }'
+    page += "Its files: `/etc/radixd/radixd.toml` and `/etc/radixd/full.toml`.\n"
     def run(m=model, c=constants, p=page):
-        return drift(m, c, {"C.md": p}, {"C.md": p})
+        return drift(m, c, {"C.md": p}, {"C.md": p}, config_files(install, names))
     try:
         if run():
             print(f"  self-test FAILED: a sound page is refused: {run()}")
@@ -137,6 +150,7 @@ def self_test():
             "part of a port quoted": run(p=page + "API on `127.0.0.1:52`.\n"),
             "localhost port quoted": run(p=page + "API on `localhost:5209`.\n"),
             "open port quoted": run(p=page + "Gossip on `0.0.0.0:30001`.\n"),
+            "file of no node type quoted": run(p=page + "Its file is `/etc/radixd/archive.toml`.\n"),
             "part of a path quoted": run(p=page + "Index in `/var/lib/radixd/ind`.\n"),
         }
     finally:
@@ -161,11 +175,10 @@ def main():
     files = subprocess.run(["git", "ls-files", "-z", "*.md"], cwd=root, capture_output=True,
                            text=True, check=True).stdout.split("\0")
     quoting = {p: text(p) for p in filter(None, files) if not p.startswith("testdata/")}
-    path, name = CONFIG_FILE
-    config_file = dict(CONST.findall(text(path)))[name]
+    own_files = config_files(text(CONFIG_FILE[0]), text(MODEL))
     for p in PAGES:
         quoting.setdefault(p, text(p))
-    found = drift(text(MODEL), read_constants(root), {p: text(p) for p in PAGES}, quoting, config_file)
+    found = drift(text(MODEL), read_constants(root), {p: text(p) for p in PAGES}, quoting, own_files)
     for line in found:
         print(f"  {line}")
     if found:

@@ -303,6 +303,10 @@ fn install(
     }
     let args = [("old", Arg::Text(swap.aside.as_deref().unwrap_or("-")))];
     if !swap.was_active {
+        let of = |kind| format!("systemd start --type={kind}");
+        let start = swap.kind.map_or_else(|| "systemd start".to_owned(), of);
+        let [old] = args;
+        let args = [old, ("start", Arg::Text(&start))];
         let text = catalog.text("snapshot-installed-stopped", &args);
         return Outcome::out(exit::OK, line(text));
     }
