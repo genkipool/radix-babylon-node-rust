@@ -14,8 +14,13 @@ const ROUNDS: [(u64, u64, u64, i64); 4] = [
 ];
 
 fn store(dir: &std::path::Path) -> Store {
+    store_of(dir, &ROUNDS)
+}
+
+/// An index of `rounds`: (first version, epoch, round, timestamp).
+fn store_of(dir: &std::path::Path, rounds: &[(u64, u64, u64, i64)]) -> Store {
     let store = Store::open(dir, true).unwrap();
-    let rows: Vec<_> = ROUNDS
+    let rows: Vec<_> = rounds
         .iter()
         .map(|&(version, epoch, round, ms)| {
             let info = RoundInfo {
@@ -48,6 +53,21 @@ fn a_state_version_is_itself_up_to_the_tip() {
         resolve(&store.view(), At::Version(TIP + 1), TIP),
         gateway("State version is beyond the end of the known ledger")
     );
+}
+
+/// A search halves what is left: on a ledger this long, one that went a version at a time would
+/// not end.
+#[test]
+fn a_long_ledger_is_searched_by_halves_and_an_epoch_it_skips_is_not_found() {
+    const FAR: u64 = 1 << 40;
+    let dir = tempfile::tempdir().unwrap();
+    let store = store_of(dir.path(), &[(10, 5, 1, 1000), (FAR, 7, 1, 3000)]);
+    let at = |at| resolve(&store.view(), at, 2 * FAR);
+    assert_eq!(at(At::EpochRound(7, 1)), Ok(FAR));
+    assert_eq!(at(At::Epoch(7)), Ok(FAR));
+    assert_eq!(at(At::Epoch(6)), gateway(&At::Epoch(6).not_in_the_ledger()));
+    assert_eq!(at(At::Timestamp(2999)), Ok(FAR - 1));
+    assert_eq!(at(At::Timestamp(3000)), Ok(2 * FAR));
 }
 
 #[test]

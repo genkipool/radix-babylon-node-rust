@@ -105,11 +105,9 @@ fn genesis_is_verified_and_indexed_the_same_in_any_pages() {
     let fed = pipeline.take_page(&txs).unwrap();
     assert_eq!((fed.verified, fed.written), (9, 9));
     assert_eq!(whole.cursor().unwrap(), Some(9));
-    assert_eq!(
-        pipeline.links_in_memory().0,
-        0,
-        "nothing held once committed"
-    );
+    let (held, cached) = pipeline.links_in_memory();
+    assert_eq!(held, 0, "nothing held once committed");
+    assert!(cached > 1, "links just written are kept at hand: {cached}");
     // No epoch ends in genesis: a reopen verifies again from before it.
     assert_eq!(
         whole.lookup(Table::Checkpoint, b"epoch_start").unwrap(),

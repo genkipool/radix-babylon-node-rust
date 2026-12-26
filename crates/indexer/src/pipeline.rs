@@ -309,4 +309,28 @@ mod tests {
         assert_eq!(decode_checkpoint(&row[..row.len() - 1]), None);
         assert_eq!(decode_checkpoint(&[row.clone(), vec![0]].concat()), None);
     }
+
+    #[test]
+    fn a_seed_ends_at_or_after_its_epoch_start_and_its_round() {
+        let roots = LedgerHashes {
+            state_root: Hash([1; 32]),
+            transaction_root: Hash([2; 32]),
+            receipt_root: Hash([3; 32]),
+        };
+        let round = RoundInfo {
+            epoch: 4,
+            round: 2,
+            proposer_timestamp_ms: 7,
+        };
+        let end = |epoch_start, round_at| seed_end(10, epoch_start, &roots, (round_at, &round));
+        assert!(end(11, 9).is_none());
+        assert!(end(9, 11).is_none());
+        assert!(end(10, 10).is_some());
+
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path(), false).unwrap();
+        assert_eq!(crate::ledger_round(&store).unwrap(), None);
+        store.commit(&end(8, 9).unwrap()).unwrap();
+        assert_eq!(crate::ledger_round(&store).unwrap(), Some(round));
+    }
 }

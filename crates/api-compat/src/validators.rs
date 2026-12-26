@@ -17,7 +17,7 @@ use radix_common::math::{CheckedAdd, CheckedDiv, CheckedMul, Decimal, I192};
 use radix_common::prelude::{ComponentAddress, IndexMap, NodeId, ScryptoSbor, Secp256k1PublicKey};
 use radix_common::types::EntityType;
 use radixd_index_store::{
-    Rows, Table, View, decode_entity_vault, decode_u64_value, entity_vault_key,
+    Rows, Table, View, decode_entity_vault, decode_u64_value, entity_vault_key, first_seen_value,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -112,7 +112,7 @@ struct MetadataItems {
 type Place = (u64, u32, [u8; NodeId::LENGTH]);
 
 fn place_bytes((created, place, node): &Place) -> Vec<u8> {
-    [&created.to_be_bytes()[..], &place.to_be_bytes(), node].concat()
+    [&first_seen_value(*created, *place)[..], node].concat()
 }
 
 /// The validators there were at `at`, by place, with the state each had then.
