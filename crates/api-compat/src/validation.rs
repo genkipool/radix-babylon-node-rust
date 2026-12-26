@@ -331,7 +331,7 @@ impl Failures {
         }
         let hex = value.get("key_hex").and_then(Value::as_str);
         if let Some(hex) = hex
-            && (!hex.len().is_multiple_of(2) || !hex.bytes().all(|b| b.is_ascii_hexdigit()))
+            && !transactions::is_hex(hex)
         {
             self.add(
                 &format!("{path}.KeyHex"),

@@ -74,7 +74,7 @@ pub use substates::{
     blueprint_touches, kept, substate_key_bytes, substate_writes,
 };
 pub use supply::{ATTOS_PER_TOKEN, Supply, SupplyError, supply_changes, token_string};
-pub use versioned::{decode_versioned, unversion, unversioned};
+pub use versioned::{decode_versioned, field_payload, field_value, unversion, unversioned};
 
 /// The event a fungible vault emits when it pays a fee at finalization (radix-engine
 /// `blueprints/resource/events/fungible_vault.rs`), mirrored so it decodes the same.

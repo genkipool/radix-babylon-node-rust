@@ -20,12 +20,6 @@ impl StretchState<'_> {
         epoch: u64,
         version: u64,
     ) -> Result<UptimeRow, IndexError> {
-        let malformed = || {
-            IndexError::Store(
-                version,
-                format!("malformed {:?} row", Table::ValidatorEpoch),
-            )
-        };
         let last = if let Some(last) = self.uptimes.get(validator) {
             Some(last.clone())
         } else {
@@ -33,7 +27,7 @@ impl StretchState<'_> {
                 .last_versioned(Table::ValidatorEpoch, validator.as_bytes(), u64::MAX)
                 .map_err(bad(version))?
                 .map(|(row, value)| Some((row, UptimeRow::from_bytes(&value)?)))
-                .map(|row| row.ok_or_else(malformed))
+                .map(|row| row.ok_or_else(|| malformed(version, Table::ValidatorEpoch)))
                 .transpose()?
         };
         match last {

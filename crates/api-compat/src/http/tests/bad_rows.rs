@@ -3,9 +3,8 @@
 
 use radixd_index_store::{node_entry_key, parent_value};
 
+use super::fixture::{Row, answers};
 use super::*;
-
-type Row = (Table, Vec<u8>, Vec<u8>);
 
 fn address(n: &NodeId) -> String {
     radix_common::address::AddressBech32Encoder::new(&NetworkDefinition::stokenet())
@@ -30,24 +29,6 @@ fn id_key(n: u64) -> Vec<u8> {
         &radix_common::prelude::NonFungibleLocalId::integer(n),
     )
     .unwrap()
-}
-
-/// What each `(route, body)` answers over the [`index`] fixture with `rows` written at 51.
-fn answers(rows: Vec<Row>, asked: Vec<(&'static str, Value)>) -> Vec<(u16, Value)> {
-    let dir = tempfile::tempdir().unwrap();
-    let (store, _) = index(dir.path());
-    let mut batch = Batch::new(51, 51);
-    for (table, key, value) in rows {
-        batch.put(table, key, value);
-    }
-    store.commit(&batch).unwrap();
-    let (tx, rx) = std::sync::mpsc::channel();
-    with_server(store, move |base| {
-        for (route, body) in asked {
-            tx.send(post_to(base, route, &body)).unwrap();
-        }
-    });
-    rx.into_iter().collect()
 }
 
 /// Every one of `asked` answers 500 with `message` when `rows` are in the index, and does not

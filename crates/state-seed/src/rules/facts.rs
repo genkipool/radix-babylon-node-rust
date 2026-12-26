@@ -7,15 +7,11 @@ fn kv_fact(key: &[u8], value: &[u8]) -> Result<Option<VaultFact>, SeedError> {
     if partition == TYPE_INFO_PARTITION && sort == FIELD_ZERO {
         return Ok(kv_types(value).map(|types| VaultFact::KvType { store, types }));
     }
-    if partition != MAIN_PARTITION {
+    if partition != MAIN_FIELDS_PARTITION {
         return Ok(None);
     }
-    let bad = || SeedError::BadIdKey(store);
-    let (prefix, key) = sort.split_at_checked(HASHED_PREFIX).ok_or_else(bad)?;
-    if hash(key).0.get(..HASHED_PREFIX) != Some(prefix) {
-        return Err(bad());
-    }
-    let (value, locked) = entry_parts(value).map_err(|_| bad())?;
+    let key = map_key(store, sort)?;
+    let (value, locked) = entry_parts(value).map_err(|_| SeedError::BadIdKey(store))?;
     Ok(Some(VaultFact::Map(MapFact::Kv(KvEntry {
         store,
         key: key.to_vec(),
@@ -136,7 +132,7 @@ pub fn vault_fact(key: &[u8], value: &[u8]) -> Result<Option<VaultFact>, SeedErr
                 data_type,
             }));
         }
-        if partition == MAIN_PARTITION && sort == FIELD_ZERO {
+        if partition == MAIN_FIELDS_PARTITION && sort == FIELD_ZERO {
             return Ok(id_type(value).map(|id_type| VaultFact::IdType {
                 resource: node,
                 id_type,
@@ -177,7 +173,7 @@ pub fn vault_fact(key: &[u8], value: &[u8]) -> Result<Option<VaultFact>, SeedErr
     }
     match (partition, kind) {
         // The two balance fields encode the same (both liquid resources are transparent).
-        (MAIN_PARTITION, _) => {
+        (MAIN_FIELDS_PARTITION, _) => {
             let amount =
                 fungible_vault_amount(&node, value).map_err(|_| SeedError::Balance(node))?;
             Ok(Some(VaultFact::Balance {

@@ -10,7 +10,7 @@ use radix_engine_interface::prelude::{
 use radixd_ledger_types::LedgerTransactionReceipt;
 
 use crate::partition::{Pass, written};
-use crate::versioned::{decode_versioned, unversion};
+use crate::versioned::{decode_versioned, field_value};
 use crate::{
     NotAnEntry, OWNER_ROLE_PARTITION, PACKAGE_AUTH_TEMPLATE_PARTITION, ROLE_RULES_PARTITION,
     entry_payload,
@@ -90,18 +90,6 @@ pub fn substate_badges(
         }
         _ => Ok(index_set_new()),
     }
-}
-
-/// A field substate's value (`V1 { payload: V1(value), lock_status }`), decoded.
-fn field_value<T: ScryptoDecode>(substate: &[u8]) -> Result<T, NotAnEntry> {
-    let value = scrypto_decode(substate).map_err(|_| NotAnEntry)?;
-    let Some(ScryptoValue::Tuple { fields }) = unversion(value) else {
-        return Err(NotAnEntry);
-    };
-    let payload = fields.into_iter().next().ok_or(NotAnEntry)?;
-    let value = unversion(payload).ok_or(NotAnEntry)?;
-    let bytes = scrypto_encode(&value).map_err(|_| NotAnEntry)?;
-    scrypto_decode(&bytes).map_err(|_| NotAnEntry)
 }
 
 /// The badges one transaction's rules ask for, each entity and badge once, in the order the

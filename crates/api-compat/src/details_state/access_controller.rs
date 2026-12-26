@@ -16,7 +16,8 @@ use crate::details::access_rule_json;
 use crate::ledger::iso_millis;
 use crate::metadata_value::{INSTANT_MAX, INSTANT_MIN};
 use crate::nf_data::DataError;
-use crate::substates::{decode_value, field_payload};
+use crate::substates::decode_value;
+use radixd_ingest::field_payload;
 
 /// radix-engine's `AccessControllerV2Substate`, mirrored so it decodes the same.
 #[derive(Debug, Clone, PartialEq, Eq, ScryptoSbor)]
@@ -67,7 +68,7 @@ pub(super) fn access_controller_state(row: &[u8]) -> Option<AccessControllerStat
     let ScryptoValue::Enum {
         discriminator,
         fields,
-    } = field_payload(row)?
+    } = field_payload(row).ok()?
     else {
         return None;
     };

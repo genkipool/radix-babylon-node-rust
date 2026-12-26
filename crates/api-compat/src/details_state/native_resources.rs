@@ -20,13 +20,15 @@ use radixd_ingest::{token_string, unversion};
 use serde_json::{Value, json};
 
 use super::access_controller::access_controller_state;
+use super::encode;
 use super::named::NamedValues;
 use super::state_json::pool_parts;
 use super::validator::ValidatorState;
 use super::vaults::vault_amount_at;
-use super::{MAIN_FIELDS, encode};
 use crate::nf_data::DataError;
-use crate::substates::{field, field_payload, substate_at};
+use crate::substates::{field, substate_at};
+use radixd_ingest::MAIN_FIELDS_PARTITION;
+use radixd_ingest::field_payload;
 
 const WELL_KNOWN: [(ResourceAddress, &str); 10] = [
     (XRD, "Xrd"),
@@ -88,7 +90,7 @@ fn issued_by(
         }
         _ => return Ok(None),
     };
-    let Some(row) = substate_at(store, issuer, MAIN_FIELDS, &[0], at)? else {
+    let Some(row) = substate_at(store, issuer, MAIN_FIELDS_PARTITION, &[0], at)? else {
         return Ok(None);
     };
     let address = encode(enc, issuer)?;
@@ -112,6 +114,7 @@ fn issued_by(
         }
         pool => {
             let state = field_payload(&row)
+                .ok()
                 .and_then(unversion)
                 .ok_or(DataError::Malformed)?;
             let (vaults, unit) = pool_parts(pool, state)?;
@@ -141,7 +144,8 @@ fn redemption_values(
     at: u64,
 ) -> Result<Vec<Value>, DataError> {
     // The engine tracks the supply of the units of pools and validators.
-    let supply = substate_at(store, unit, MAIN_FIELDS, &[1], at)?.ok_or(DataError::Malformed)?;
+    let supply =
+        substate_at(store, unit, MAIN_FIELDS_PARTITION, &[1], at)?.ok_or(DataError::Malformed)?;
     let supply: Decimal = field(&supply).ok_or(DataError::Malformed)?;
     vaults
         .iter()

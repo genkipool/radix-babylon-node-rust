@@ -6,9 +6,9 @@ use radix_common::prelude::scrypto_encode;
 use radix_engine_interface::prelude::ResourceOrNonFungible;
 use radixd_index_store::{BADGES_FROM_GENESIS, first_seen_order_key, u64_value};
 
+use super::fixture::entity;
 use super::submit::{Api, TableRow};
 use super::*;
-use crate::http::parse::decode_address;
 use crate::role_badges::asked_badge;
 
 const PAGE: &str = "/extensions/entities-by-role-requirement/page";
@@ -19,10 +19,6 @@ const TIP: (u64, u64) = (580_095_803, 370_334);
 
 fn recorded() -> Value {
     serde_json::from_str(include_str!("role_requirements.json")).unwrap()
-}
-
-fn entity(address: &str) -> NodeId {
-    decode_address(address, &NetworkDefinition::mainnet()).unwrap()
 }
 
 fn badge(asked: &Value) -> ResourceOrNonFungible {

@@ -27,6 +27,7 @@ use radixd_index_store::{
 use radixd_indexer::{AUTHORIZED_DEPOSITORS_MAP, MapTables, RESOURCE_PREFERENCES_MAP};
 use serde::Serialize;
 
+use crate::details_state::encode;
 use crate::model::LedgerState;
 use crate::nf_data::DataError;
 use crate::paging::page_bounds;
@@ -209,11 +210,6 @@ pub(crate) struct AuthorizedDepositorItem {
     pub last_updated_at_state_version: u64,
 }
 
-fn encode(enc: &AddressBech32Encoder, address: &ResourceAddress) -> Result<String, DataError> {
-    enc.encode(address.as_node_id().as_bytes())
-        .map_err(|_| DataError::Malformed)
-}
-
 /// A resource preference as the Gateway writes it.
 ///
 /// # Errors
@@ -227,7 +223,7 @@ pub(crate) fn preference_item(
     let preference =
         scrypto_decode::<ResourcePreference>(&rule.value).map_err(|_| DataError::Malformed)?;
     Ok(ResourcePreferenceItem {
-        resource_address: encode(enc, &resource)?,
+        resource_address: encode(enc, resource.as_node_id())?,
         resource_preference_rule: preference_name(preference),
         last_updated_at_state_version: rule.last_updated,
     })
@@ -246,13 +242,13 @@ pub(crate) fn depositor_item(
     Ok(match badge {
         ResourceOrNonFungible::Resource(resource) => AuthorizedDepositorItem {
             badge_type: "ResourceBadge",
-            resource_address: encode(enc, &resource)?,
+            resource_address: encode(enc, resource.as_node_id())?,
             non_fungible_id: None,
             last_updated_at_state_version: rule.last_updated,
         },
         ResourceOrNonFungible::NonFungible(id) => AuthorizedDepositorItem {
             badge_type: "NonFungibleBadge",
-            resource_address: encode(enc, &id.resource_address())?,
+            resource_address: encode(enc, id.resource_address().as_node_id())?,
             non_fungible_id: Some(id.local_id().to_string()),
             last_updated_at_state_version: rule.last_updated,
         },

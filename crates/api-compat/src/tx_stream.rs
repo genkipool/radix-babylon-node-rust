@@ -50,21 +50,6 @@ type ByAddress = fn([u8; NodeId::LENGTH]) -> Marker;
 /// How many of [`BY_ADDRESS`], from the first, only a user's transaction can match.
 const OF_MANIFESTS: usize = 5;
 
-/// The API's classes, by their names in it.
-const CLASSES: [(&str, ManifestClass); 8] = [
-    ("General", ManifestClass::General),
-    ("Transfer", ManifestClass::Transfer),
-    ("PoolContribution", ManifestClass::PoolContribution),
-    ("PoolRedemption", ManifestClass::PoolRedemption),
-    ("ValidatorStake", ManifestClass::ValidatorStake),
-    ("ValidatorUnstake", ManifestClass::ValidatorUnstake),
-    ("ValidatorClaim", ManifestClass::ValidatorClaim),
-    (
-        "AccountDepositSettingsUpdate",
-        ManifestClass::AccountDepositSettingsUpdate,
-    ),
-];
-
 impl Search {
     /// What a checked request (see [`crate::shapes`]) looks for; `None` when it names an entity
     /// that `entity` does not know, which no transaction matches.
@@ -113,7 +98,7 @@ impl Search {
             }]);
         }
         let class = &request["manifest_class_filter"];
-        if let Some((_, of)) = CLASSES.iter().find(|(name, _)| class["class"] == *name) {
+        if let Some(of) = class["class"].as_str().and_then(ManifestClass::named) {
             users_only = true;
             let only_first = class["match_only_most_specific"].as_bool() == Some(true);
             search.all.push(vec![if only_first {

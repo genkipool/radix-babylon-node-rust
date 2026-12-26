@@ -18,7 +18,8 @@ use tokio::task::JoinSet;
 use crate::http::ApiState;
 use crate::http::errors::{internal, unread};
 use crate::http::node_rounds::NodeRounds;
-use crate::http::tx_details::{AT_ONCE, Untold, ask, no_round, not_told, read};
+use crate::http::node_stream::{AT_ONCE, Untold, no_round, not_told, stream};
+use crate::http::reads::read;
 use crate::tx_details::{Context, OptIns};
 
 /// Bytes of an answer's transactions after which it has no more.
@@ -83,7 +84,7 @@ async fn transactions_from(
         round_update_transaction: Option<Value>,
     }
     let request = opt_ins.node_request(&api.network.logical_name, from, count);
-    let answer: Answer = ask(api, "/core/stream/transactions", request).await?;
+    let answer: Answer = stream(api, request).await?;
     answer
         .transactions
         .into_iter()

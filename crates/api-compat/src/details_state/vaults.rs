@@ -9,10 +9,12 @@ use radixd_index_store::View;
 use radixd_ingest::unversion;
 use serde_json::{Value, json};
 
+use super::encode;
 use super::state_json::node_of;
-use super::{MAIN_FIELDS, ROYALTY_FIELDS, encode};
 use crate::nf_data::DataError;
-use crate::substates::{field_payload, substate_at};
+use crate::substates::substate_at;
+use radixd_ingest::field_payload;
+use radixd_ingest::{MAIN_FIELDS_PARTITION, ROYALTY_FIELDS_PARTITION};
 
 /// `royalty_vault_balance`, when the entity has a royalty vault whose amount the index knows.
 pub(super) fn royalty_balance(
@@ -40,14 +42,14 @@ pub(crate) fn royalty_vault(
     at: u64,
 ) -> Result<Option<NodeId>, DataError> {
     let partition = if node.entity_type() == Some(EntityType::GlobalPackage) {
-        MAIN_FIELDS
+        MAIN_FIELDS_PARTITION
     } else {
-        ROYALTY_FIELDS
+        ROYALTY_FIELDS_PARTITION
     };
     let Some(row) = substate_at(store, node, partition, &[0], at)? else {
         return Ok(None);
     };
-    let Some(ScryptoValue::Tuple { fields }) = field_payload(&row).and_then(unversion) else {
+    let Some(ScryptoValue::Tuple { fields }) = field_payload(&row).ok().and_then(unversion) else {
         return Err(DataError::Malformed);
     };
     fields

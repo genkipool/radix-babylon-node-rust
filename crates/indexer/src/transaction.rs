@@ -37,63 +37,7 @@ pub(super) fn index_one(
     let balance = |e| IndexError::Changes(version, ChangeError::Balance(e));
     let mut vaults = fungible_vault_changes(receipt).map_err(balance)?;
     vaults.extend(non_fungible_vault_changes(receipt).map_err(balance)?);
-    let creation_order = vault_creation_order(receipt)
-        .map_err(|e| IndexError::Changes(version, ChangeError::Balance(e)))?;
-    for (vault, change) in &vaults {
-        match change.new {
-            Some(amount) => {
-                batch.put(
-                    Table::VaultBalance,
-                    vault.as_bytes().to_vec(),
-                    vault_balance_value(attos(amount), version),
-                );
-                batch.put(
-                    Table::VaultHistory,
-                    versioned_key(vault.as_bytes(), version),
-                    attos(amount).to_vec(),
-                );
-                batch.put(
-                    Table::HistoryByVersion,
-                    history_by_version_key(version, vault.as_bytes()),
-                    Vec::new(),
-                );
-            }
-            None => {
-                batch.delete(Table::VaultBalance, vault.as_bytes().to_vec());
-                batch.put(
-                    Table::VaultHistory,
-                    versioned_key(vault.as_bytes(), version),
-                    Vec::new(),
-                );
-                batch.put(
-                    Table::HistoryByVersion,
-                    history_by_version_key(version, vault.as_bytes()),
-                    Vec::new(),
-                );
-            }
-        }
-        if change.previous.is_none() {
-            let owner = ancestry.global_root(vault).ok_or(IndexError::Changes(
-                version,
-                ChangeError::UnknownOwner(*vault),
-            ))?;
-            let resource = ancestry.resource_of(vault).ok_or(IndexError::Changes(
-                version,
-                ChangeError::UnknownResource(*vault),
-            ))?;
-            batch.put(
-                Table::EntityVault,
-                entity_vault_key(owner.as_bytes(), resource.as_bytes(), vault.as_bytes()),
-                entity_vault_value(
-                    version,
-                    creation_order
-                        .get(vault)
-                        .copied()
-                        .unwrap_or(CREATION_ORDER_UNKNOWN),
-                ),
-            );
-        }
-    }
+    index_vaults(batch, (version, receipt), &vaults, ancestry)?;
     index_vault_ids(batch, version, receipt, entries)?;
     index_locations(batch, version, receipt, ancestry)?;
     index_mints(batch, version, receipt, entries)?;
@@ -125,6 +69,49 @@ pub(super) fn index_one(
     let markers = receipt_markers(receipt, &fungible, &non_fungible, ancestry).map_err(changes)?;
     for marker in markers {
         batch.put(Table::TxMarker, marker_key(marker, version), Vec::new());
+    }
+    Ok(())
+}
+
+/// The balance each vault changed to, now and in its history, and where a new vault is: under its
+/// owner and its resource.
+fn index_vaults(
+    batch: &mut Batch,
+    (version, receipt): (u64, &LedgerTransactionReceipt),
+    vaults: &IndexMap<NodeId, VaultChange>,
+    ancestry: &Ancestry,
+) -> Result<(), IndexError> {
+    let refused = |e| IndexError::Changes(version, e);
+    let creation_order =
+        vault_creation_order(receipt).map_err(|e| refused(ChangeError::Balance(e)))?;
+    for (vault, change) in vaults {
+        let key = vault.as_bytes();
+        let now = change.new.map(attos);
+        match now {
+            Some(amount) => batch.put(
+                Table::VaultBalance,
+                key.to_vec(),
+                vault_balance_value(amount, version),
+            ),
+            None => batch.delete(Table::VaultBalance, key.to_vec()),
+        }
+        let then = now.map_or_else(Vec::new, |amount| amount.to_vec());
+        batch.put(Table::VaultHistory, versioned_key(key, version), then);
+        let by_version = history_by_version_key(version, key);
+        batch.put(Table::HistoryByVersion, by_version, Vec::new());
+        if change.previous.is_some() {
+            continue;
+        }
+        let owner = ancestry.global_root(vault);
+        let owner = owner.ok_or_else(|| refused(ChangeError::UnknownOwner(*vault)))?;
+        let resource = ancestry.resource_of(vault);
+        let resource = resource.ok_or_else(|| refused(ChangeError::UnknownResource(*vault)))?;
+        let place = creation_order.get(vault).copied();
+        batch.put(
+            Table::EntityVault,
+            entity_vault_key(owner.as_bytes(), resource.as_bytes(), key),
+            entity_vault_value(version, place.unwrap_or(CREATION_ORDER_UNKNOWN)),
+        );
     }
     Ok(())
 }

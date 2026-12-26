@@ -38,6 +38,7 @@ pub(crate) mod package_touches;
 pub(crate) mod paging;
 pub mod public;
 pub(crate) mod role_badges;
+pub(crate) mod rounds;
 pub mod sbor_json;
 pub mod serve;
 pub(crate) mod shapes;

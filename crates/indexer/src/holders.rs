@@ -5,7 +5,6 @@
 use radixd_index_store::{
     Holding, Rows, decode_holding, holder_order_key, holding_key, holding_value,
 };
-use radixd_ingest::VaultChange;
 
 use super::*;
 
@@ -25,10 +24,6 @@ impl Holders {
     pub(super) fn created(&mut self, entity: NodeId, version: u64) {
         self.created.insert(entity, version);
     }
-}
-
-fn malformed(version: u64, table: Table) -> IndexError {
-    IndexError::Store(version, format!("malformed {table:?} row"))
 }
 
 impl StretchState<'_> {

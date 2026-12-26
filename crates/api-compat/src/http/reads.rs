@@ -152,12 +152,20 @@ pub(super) fn ok_page(page: impl Serialize) -> Answer {
 }
 
 /// Runs a request's reads off the async threads, all of them over one view of the index.
+pub(super) async fn read<R: Send + 'static>(
+    api: &Arc<ApiState>,
+    work: impl FnOnce(&Reading<'_>) -> Result<R, Response> + Send + 'static,
+) -> Result<R, Response> {
+    let api = Arc::clone(api);
+    tokio::task::spawn_blocking(crate::cost::measured(move || work(&Reading::new(&api))))
+        .await
+        .map_err(|e| failed("the read stopped", e))?
+}
+
+/// [`read`], for a route that answers with what it read.
 pub(super) async fn blocking<R: IntoResponse + Send + 'static>(
     api: Arc<ApiState>,
-    read: impl FnOnce(&Reading<'_>) -> R + Send + 'static,
+    work: impl FnOnce(&Reading<'_>) -> R + Send + 'static,
 ) -> Answer {
-    tokio::task::spawn_blocking(crate::cost::measured(move || read(&Reading::new(&api))))
-        .await
-        .map(IntoResponse::into_response)
-        .map_err(|e| failed("the read stopped", e))
+    read(&api, move |index| Ok(work(index).into_response())).await
 }

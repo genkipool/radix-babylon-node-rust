@@ -7,6 +7,7 @@ mod links;
 mod lockers;
 mod maps;
 mod markers;
+mod marks;
 pub use implicit::implicit_rows;
 pub use links::{RowError, StoreLookup, stored_parent};
 pub use lockers::{Pair as LockerPair, locker_pair};
@@ -43,7 +44,7 @@ use radixd_ingest::{
     nf_data_writes, nf_id_type_writes, non_fungible_changes, non_fungible_vault_changes,
     schema_writes, tip_paid, vault_creation_order, vault_id_changes,
 };
-use radixd_ingest::{MapWrite, Supply, SupplyError, kv_type_writes, kv_writes};
+use radixd_ingest::{MapWrite, Supply, SupplyError, VaultChange, kv_type_writes, kv_writes};
 use radixd_ledger_types::LedgerTransactionReceipt;
 
 mod holders;
@@ -52,7 +53,7 @@ mod role_badges;
 mod supply;
 mod transaction;
 mod uptime;
-use lockers::bad;
+use lockers::{bad, malformed};
 use transaction::index_one;
 
 /// Why a stretch cannot be indexed.
@@ -168,8 +169,7 @@ impl StretchState<'_> {
             .last_versioned(table, node.as_bytes(), u64::MAX)
             .map_err(bad(version))?
         {
-            Some((_, value)) => decode_u64_value(&value)
-                .ok_or_else(|| IndexError::Store(version, format!("malformed {table:?} row"))),
+            Some((_, value)) => decode_u64_value(&value).ok_or_else(|| malformed(version, table)),
             None => Ok(0),
         }
     }
@@ -186,7 +186,7 @@ impl StretchState<'_> {
             None => Ok(None),
             Some(row) => decode_nf_entry(&row)
                 .map(Some)
-                .ok_or_else(|| IndexError::Store(version, "malformed nf_entry row".into())),
+                .ok_or_else(|| malformed(version, Table::NfEntry)),
         }
     }
 }
@@ -222,13 +222,13 @@ pub fn stretch_batch(
         metadata: maps::MapState::default(),
         lockers: lockers::Lockers::default(),
         supplies: HashMap::new(),
-        supply_known: supply::known(store, &mut batch, *first, SUPPLY_KNOWN)?,
+        supply_known: marks::known(store, &mut batch, *first, SUPPLY_KNOWN)?,
         uptimes: HashMap::new(),
         uptime_known: uptime::from_genesis(&mut batch, *first),
         badges: role_badges::Badges::default(),
-        badges_known: supply::known(store, &mut batch, *first, BADGES_FROM_GENESIS)?,
+        badges_known: marks::known(store, &mut batch, *first, BADGES_FROM_GENESIS)?,
         holders: holders::Holders::default(),
-        holders_known: supply::known(store, &mut batch, *first, HOLDERS_KNOWN)?,
+        holders_known: marks::known(store, &mut batch, *first, HOLDERS_KNOWN)?,
     };
     for (expected, (version, receipt)) in (*first..).zip(receipts) {
         if *version != expected {

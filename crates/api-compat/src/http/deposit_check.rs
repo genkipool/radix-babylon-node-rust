@@ -11,17 +11,15 @@
 //! Not imitated: a resource or badge that is no entity of the ledger is "not found" here, where
 //! the Gateway fails with a 500 (docs/OFFICIAL-ISSUES.md, G9).
 
-use std::str::FromStr as _;
 use std::sync::Arc;
 
 use axum::body::Bytes;
 use axum::extract::State;
 use axum::response::Response;
 use radix_common::constants::XRD;
-use radix_common::prelude::{NonFungibleGlobalId, NonFungibleLocalId, ResourceAddress};
+use radix_common::prelude::ResourceAddress;
 use radix_common::types::NodeId;
 use radix_engine_interface::blueprints::account::{DefaultDepositRule, ResourcePreference};
-use radix_engine_interface::blueprints::resource::ResourceOrNonFungible;
 use radixd_index_store::{Rows, Table};
 use serde::Serialize;
 use serde_json::Value;
@@ -39,6 +37,7 @@ use crate::http::reads::{Answer, Reading, blocking, ok_page};
 use crate::metadata::{Lookup, lookup};
 use crate::model::LedgerState;
 use crate::newtonsoft::BASE_MARK;
+use crate::role_badges::asked_badge;
 use crate::shapes;
 
 #[derive(Serialize)]
@@ -216,17 +215,8 @@ fn is_authorized(
     at: u64,
 ) -> Result<bool, Response> {
     let resource = on_ledger(index, &badge.resource, at)?;
-    let Ok(resource) = ResourceAddress::try_from(resource) else {
+    let Some(badge) = asked_badge(&resource, badge.id.as_deref()) else {
         return Ok(false);
-    };
-    let badge = match &badge.id {
-        None => ResourceOrNonFungible::Resource(resource),
-        Some(asked) => match NonFungibleLocalId::from_str(asked) {
-            Ok(id) if id.to_string() == *asked => {
-                ResourceOrNonFungible::NonFungible(NonFungibleGlobalId::new(resource, id))
-            }
-            _ => return Ok(false),
-        },
     };
     is_depositor_now(&index.store, account, &badge).map_err(unread)
 }

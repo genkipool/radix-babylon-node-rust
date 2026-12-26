@@ -5,6 +5,8 @@ use std::time::Duration;
 use serde_json::Value;
 use tokio::sync::{Semaphore, oneshot};
 
+use crate::http::ApiState;
+
 /// What the node answered: its status and body, or why there is no answer, in the system's words.
 pub type NodeAnswer = Result<(u16, Vec<u8>), String>;
 
@@ -35,6 +37,31 @@ pub(super) fn refused(status: u16, body: &[u8]) -> String {
         Some(why) => format!("it answered with status {status}: {why}"),
         None => format!("it answered with status {status}"),
     }
+}
+
+/// Why an answer that is not what this API knows how to read is of no use, for the operator.
+pub(super) fn does_not_read(why: impl std::fmt::Display) -> String {
+    format!("its answer does not read: {why}")
+}
+
+/// Asks the node, on a thread of its own ([`on_its_own_thread`]), for `path` with `request`; what
+/// it answers goes through `form` on that thread too.
+///
+/// # Errors
+/// Why nothing was asked, or `form` did not end.
+pub(super) async fn asked<R: Send + 'static>(
+    api: &ApiState,
+    turns: &'static Semaphore,
+    (path, request): (&'static str, Value),
+    within: Duration,
+    form: impl FnOnce(NodeAnswer) -> R + Send + 'static,
+) -> Result<R, String> {
+    let node = api.node.clone().ok_or(NO_NODE)?;
+    let request = request.to_string();
+    on_its_own_thread(turns, move || {
+        form(node.post(path, request.as_bytes(), within))
+    })
+    .await
 }
 
 /// Runs `work`, which waits for the node, on a thread of its own: the runtime's blocking threads

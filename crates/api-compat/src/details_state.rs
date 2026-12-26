@@ -20,7 +20,7 @@ use radix_common::prelude::{NodeId, NonFungibleIdType, ScryptoSbor};
 use radix_common::types::EntityType;
 use radix_engine_interface::types::ObjectInfo;
 use radixd_index_store::View;
-use radixd_ingest::object_info;
+use radixd_ingest::{MAIN_FIELDS_PARTITION, TYPE_INFO_PARTITION, object_info};
 use serde_json::{Value, json};
 
 use crate::minted::minted_count;
@@ -46,22 +46,6 @@ mod vaults;
 pub(crate) use roles::role_assignments;
 pub(crate) use vaults::royalty_vault;
 
-const TYPE_INFO: u8 = 0;
-
-const ROYALTY_FIELDS: u8 = 3;
-
-const ROYALTY_CONFIG: u8 = 4;
-
-const OWNER_ROLE: u8 = 5;
-
-const ROLE_RULES: u8 = 6;
-
-pub(crate) const MAIN_FIELDS: u8 = 64;
-
-const BLUEPRINT_DEFINITIONS: u8 = 65;
-
-const AUTH_TEMPLATES: u8 = 68;
-
 /// What the asked opt-ins add to an entity's details.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct DetailsOptIns {
@@ -86,7 +70,7 @@ pub(crate) fn entity_info(
     node: &NodeId,
     at: u64,
 ) -> Result<Option<ObjectInfo>, DataError> {
-    Ok(substate_at(store, node, TYPE_INFO, &[0], at)?.and_then(|row| object_info(&row)))
+    Ok(substate_at(store, node, TYPE_INFO_PARTITION, &[0], at)?.and_then(|row| object_info(&row)))
 }
 
 /// An account's own substate at `at`.
@@ -98,7 +82,7 @@ pub(crate) fn account_substate(
     account: &NodeId,
     at: u64,
 ) -> Result<Option<Vec<u8>>, DataError> {
-    substate_at(store, account, MAIN_FIELDS, &[0], at)
+    substate_at(store, account, MAIN_FIELDS_PARTITION, &[0], at)
 }
 
 /// The details of a global entity at `at`: `None` when the index does not hold its `TypeInfo`
@@ -149,13 +133,13 @@ pub(crate) fn entity_details(
 
 fn fungible_details(store: &View<'_>, node: &NodeId, at: u64) -> Result<Value, DataError> {
     let mut details = json!({"type": "FungibleResource"});
-    if let Some(row) = substate_at(store, node, MAIN_FIELDS, &[0], at)? {
+    if let Some(row) = substate_at(store, node, MAIN_FIELDS_PARTITION, &[0], at)? {
         let divisibility: u8 = field(&row).ok_or(DataError::Malformed)?;
         details["divisibility"] = json!(divisibility);
     }
     if let Some(supply) = supply_at(store, node, at)? {
         put_supply(&mut details, supply)?;
-    } else if let Some(row) = substate_at(store, node, MAIN_FIELDS, &[1], at)? {
+    } else if let Some(row) = substate_at(store, node, MAIN_FIELDS_PARTITION, &[1], at)? {
         let supply: Decimal = field(&row).ok_or(DataError::Malformed)?;
         details["total_supply"] = json!(supply.to_string());
     }
@@ -170,11 +154,11 @@ struct MutableFields {
 
 fn non_fungible_details(store: &View<'_>, node: &NodeId, at: u64) -> Result<Value, DataError> {
     let mut details = json!({"type": "NonFungibleResource"});
-    if let Some(row) = substate_at(store, node, MAIN_FIELDS, &[0], at)? {
+    if let Some(row) = substate_at(store, node, MAIN_FIELDS_PARTITION, &[0], at)? {
         let kind: NonFungibleIdType = field(&row).ok_or(DataError::Malformed)?;
         details["non_fungible_id_type"] = json!(id_type_name(kind));
     }
-    if let Some(row) = substate_at(store, node, MAIN_FIELDS, &[1], at)? {
+    if let Some(row) = substate_at(store, node, MAIN_FIELDS_PARTITION, &[1], at)? {
         let fields: MutableFields = field(&row).ok_or(DataError::Malformed)?;
         details["non_fungible_data_mutable_fields"] =
             json!(fields.mutable_field_index.keys().collect::<Vec<_>>());
@@ -185,7 +169,7 @@ fn non_fungible_details(store: &View<'_>, node: &NodeId, at: u64) -> Result<Valu
     }
     let minted = minted_count(store, node, at).map_err(|_| DataError::Malformed)?;
     details["total_minted"] = json!(minted.to_string());
-    if let Some(row) = substate_at(store, node, MAIN_FIELDS, &[2], at)? {
+    if let Some(row) = substate_at(store, node, MAIN_FIELDS_PARTITION, &[2], at)? {
         let supply: Decimal = field(&row).ok_or(DataError::Malformed)?;
         details["total_supply"] = json!(supply.to_string());
         if let Some(burned) = Decimal::from(minted).checked_sub(supply) {
@@ -197,4 +181,4 @@ fn non_fungible_details(store: &View<'_>, node: &NodeId, at: u64) -> Result<Valu
 
 #[cfg(test)]
 #[path = "details_state_tests.rs"]
-mod tests;
+pub(crate) mod tests;

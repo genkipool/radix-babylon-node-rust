@@ -1,26 +1,14 @@
 //! `/state/validators/list` over HTTP: what it lists is tested in `crate::validators`.
 
+use super::fixture::answers;
 use super::*;
 use crate::validators::tests::{Rows3, active_set, validator_rows};
 
 const ROUTE: &str = "/state/validators/list";
 
-/// What `requests` answer over the [`index`] fixture with `rows` in it.
-fn answers(rows: Rows3, requests: Vec<Value>) -> Vec<(u16, Value)> {
-    let dir = tempfile::tempdir().unwrap();
-    let (store, _) = index(dir.path());
-    let mut batch = Batch::new(51, 51);
-    for (table, key, value) in rows {
-        batch.put(table, key, value);
-    }
-    store.commit(&batch).unwrap();
-    let (tx, rx) = std::sync::mpsc::channel();
-    with_server(store, move |base| {
-        for request in requests {
-            tx.send(post_to(base, ROUTE, &request)).unwrap();
-        }
-    });
-    rx.into_iter().collect()
+/// `requests`, each to the route.
+fn to_list(requests: Vec<Value>) -> Vec<(&'static str, Value)> {
+    requests.into_iter().map(|body| (ROUTE, body)).collect()
 }
 
 /// Validators 1 and 2, with an active set.
@@ -39,7 +27,7 @@ fn every_validator_is_listed_at_the_ledger_state_asked_for() {
         json!({"cursor": "bm8gY3Vyc29y"}),
         json!({"at_ledger_state": {"state_version": 99}}),
     ];
-    let answers = answers(two(), asked);
+    let answers = answers(two(), to_list(asked));
     let listed = |n: usize, version: u64| {
         let (status, body) = &answers[n];
         assert_eq!(*status, 200, "{body}");
@@ -62,7 +50,7 @@ fn every_validator_is_listed_at_the_ledger_state_asked_for() {
 #[test]
 fn what_the_index_does_not_tell_is_refused_or_an_error() {
     let message = |rows, request| {
-        let (status, body) = answers(rows, vec![request]).remove(0);
+        let (status, body) = answers(rows, to_list(vec![request])).remove(0);
         (status, body.to_string())
     };
     let (status, why) = message(validator_rows(1, 3, 0), json!({}));

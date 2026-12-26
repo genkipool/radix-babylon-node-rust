@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use radix_common::prelude::*;
 use radixd_index_store::{
-    Applied, Batch, MARKERS_FROM, ROUNDS_FROM, Rows, SEEDED_AT, Store, StoreError, Table,
-    decode_version_key, marker_key, u64_value,
+    Applied, Batch, IMPLICIT_FROM_GENESIS, MARKERS_FROM, ROUNDS_FROM, Rows, SEEDED_AT, Store,
+    StoreError, Table, decode_version_key, marker_key, u64_value,
 };
 use radixd_ingest::Ancestry;
 use radixd_ledger_source::Transaction;
@@ -16,8 +16,9 @@ use radixd_ledger_types::{
     transaction_kind,
 };
 
-use crate::implicit::{Implicit, implicit_known};
+use crate::implicit::Implicit;
 use crate::markers::sender_markers;
+use crate::marks;
 use crate::prune::{Cuts, fees_to_prune, history_floor, history_to_prune, rounds_to_prune};
 use crate::rounds::{markers_from, round_row};
 use crate::subintents::finalized_subintents;
@@ -261,7 +262,8 @@ impl Pipeline {
             let of_transaction = sender_markers(kind.as_ref(), &v.receipt.outcome).into_iter();
             markers.extend(of_transaction.map(|marker| marker_key(marker, v.state_version)));
             if fresh.is_empty()
-                && implicit_known(&self.store, v.state_version).map_err(PipelineError::Index)?
+                && marks::holds(&self.store, v.state_version, IMPLICIT_FROM_GENESIS)
+                    .map_err(PipelineError::Index)?
             {
                 implicit = Some(Implicit::default());
             }

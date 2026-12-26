@@ -45,7 +45,7 @@ fn unlocked() -> ScryptoValue {
 }
 
 /// A field substate as the node stores it: `V1 { payload: V1(value), lock }`.
-pub(super) fn field_row(v: &impl ScryptoEncode) -> Vec<u8> {
+pub(crate) fn field_row(v: &impl ScryptoEncode) -> Vec<u8> {
     let payload = ScryptoValue::Enum {
         discriminator: 0,
         fields: vec![value_of(v)],

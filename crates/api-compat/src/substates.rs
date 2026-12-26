@@ -4,7 +4,7 @@
 use radix_common::data::scrypto::{ScryptoDecode, ScryptoValue, scrypto_decode, scrypto_encode};
 use radix_common::prelude::NodeId;
 use radixd_index_store::{Rows, Table, View, decode_substate_key, substate_prefix};
-use radixd_ingest::{decode_versioned, entry_parts, unversion};
+use radixd_ingest::{decode_versioned, entry_parts, field_value};
 
 use crate::nf_data::DataError;
 
@@ -79,17 +79,9 @@ pub(crate) fn decode_value<T: ScryptoDecode>(value: &ScryptoValue) -> Option<T> 
     scrypto_decode(&scrypto_encode(value).ok()?).ok()
 }
 
-/// A field substate's payload (`FieldSubstate::V1 { payload, lock }`).
-pub(crate) fn field_payload(substate: &[u8]) -> Option<ScryptoValue> {
-    let ScryptoValue::Tuple { fields } = unversion(scrypto_decode(substate).ok()?)? else {
-        return None;
-    };
-    fields.into_iter().next()
-}
-
 /// A versioned field's value.
 pub(crate) fn field<T: ScryptoDecode>(substate: &[u8]) -> Option<T> {
-    decode_value(&unversion(field_payload(substate)?)?)
+    field_value(substate).ok()
 }
 
 /// A key-value entry's versioned value; `None` when the entry is empty or not one.

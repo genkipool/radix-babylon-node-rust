@@ -16,38 +16,12 @@ impl StretchState<'_> {
             .last_versioned(Table::ResourceSupply, resource.as_bytes(), u64::MAX)
             .map_err(bad(version))?
         {
-            Some((_, value)) => Supply::from_bytes(&value).ok_or_else(|| {
-                IndexError::Store(
-                    version,
-                    format!("malformed {:?} row", Table::ResourceSupply),
-                )
-            }),
+            Some((_, value)) => {
+                Supply::from_bytes(&value).ok_or_else(|| malformed(version, Table::ResourceSupply))
+            }
             None => Ok(Supply::default()),
         }
     }
-}
-
-/// Whether a stretch from `first` writes the rows that need the whole ledger and that `mark`
-/// (`SUPPLY_KNOWN`, `BADGES_FROM_GENESIS`) tells of: the index already holds them from
-/// genesis, or the stretch starts at the first transaction (then `batch` sets the mark; a store
-/// commits it only on an index with nothing past version 0).
-pub(super) fn known(
-    store: &Store,
-    batch: &mut Batch,
-    first: u64,
-    mark: &[u8],
-) -> Result<bool, IndexError> {
-    let marked = store
-        .lookup(Table::Checkpoint, mark)
-        .map_err(bad(first))?
-        .is_some();
-    if marked {
-        return Ok(true);
-    }
-    if first == 1 {
-        batch.put(Table::Checkpoint, mark.to_vec(), Vec::new());
-    }
-    Ok(first == 1)
 }
 
 /// The supply rows of one transaction (none unless the index holds every resource's totals).

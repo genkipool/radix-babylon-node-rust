@@ -8,9 +8,9 @@ use radix_engine_interface::blueprints::account::ResourcePreference;
 use radix_engine_interface::blueprints::resource::ResourceOrNonFungible;
 use radixd_index_store::{first_seen_value, kv_entry_value, map_entry_key, substate_key};
 
+use super::fixture::{cases, entity};
 use super::submit::{Api, EPOCH, TableRow};
 use super::*;
-use crate::http::parse::decode_address;
 
 const ROUTE: &str = "/transaction/account-deposit-pre-validation";
 const TIP: u64 = 600_000_000;
@@ -18,12 +18,11 @@ const TIP: u64 = 600_000_000;
 const WRITTEN: u64 = 500;
 
 fn recorded(part: &str) -> Vec<Value> {
-    let file: Value = serde_json::from_str(include_str!("deposit_check.json")).unwrap();
-    file[part].as_array().unwrap().clone()
+    cases(include_str!("deposit_check.json"), part)
 }
 
-fn entity(address: &Value) -> NodeId {
-    decode_address(address.as_str().unwrap(), &NetworkDefinition::mainnet()).unwrap()
+fn entity_in(address: &Value) -> NodeId {
+    entity(address.as_str().unwrap())
 }
 
 fn exists(node: &NodeId) -> TableRow {
@@ -35,7 +34,7 @@ fn exists(node: &NodeId) -> TableRow {
 }
 
 fn resource(address: &Value) -> ResourceAddress {
-    ResourceAddress::try_from(entity(address)).unwrap()
+    ResourceAddress::try_from(entity_in(address)).unwrap()
 }
 
 /// An entry of one of the account's collections, holding `value` or emptied.
@@ -90,7 +89,7 @@ fn badge_key(badge: &Value) -> Vec<u8> {
 
 /// What the index holds when the Gateway gives `response` to `request`.
 fn rows(request: &Value, response: &Value) -> Vec<TableRow> {
-    let account = entity(&request["account_address"]);
+    let account = entity_in(&request["account_address"]);
     let factors = &response["deciding_factors"];
     let rule = match factors["default_deposit_rule"].as_str().unwrap() {
         "Accept" => 0,
@@ -100,7 +99,7 @@ fn rows(request: &Value, response: &Value) -> Vec<TableRow> {
     };
     let mut rows = vec![exists(&account), state(&account, rule)];
     for detail in factors["resource_specific_details"].as_array().unwrap() {
-        let node = entity(&detail["resource_address"]);
+        let node = entity_in(&detail["resource_address"]);
         rows.push(exists(&node));
         if detail["vault_exists"] == true {
             let vault = super::node(EntityType::InternalFungibleVault, 1);
@@ -119,7 +118,7 @@ fn rows(request: &Value, response: &Value) -> Vec<TableRow> {
     }
     if let Some(authorized) = factors["is_badge_authorized_depositor"].as_bool() {
         let badge = &request["badge"];
-        rows.push(exists(&entity(&badge["resource_address"])));
+        rows.push(exists(&entity_in(&badge["resource_address"])));
         if authorized {
             let unit = scrypto_encode(&()).unwrap();
             rows.extend(entry(DEPOSITORS, &account, &badge_key(badge), Some(&unit)));
@@ -292,7 +291,7 @@ async fn rules_taken_away_count_no_more_and_rows_that_do_not_read_are_errors() {
     let edges = recorded("edges");
     let (request, response) = named(&edges, "nf badge");
     let request = &request;
-    let account = entity(&request["account_address"]);
+    let account = entity_in(&request["account_address"]);
     let preference = scrypto_encode(&resource(&request["resource_addresses"][0])).unwrap();
     let badge = badge_key(&request["badge"]);
     let base = rows(request, &response);

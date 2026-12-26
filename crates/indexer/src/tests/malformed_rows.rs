@@ -42,6 +42,6 @@ fn a_count_or_entry_row_of_the_wrong_size_stops_the_stretch() {
     let entry_key = [vault.as_bytes(), &id[..]].concat();
     assert_eq!(
         stopped_by(Table::NfEntry, entry_key, ids(vault, &[(7, true)])),
-        IndexError::Store(20, "malformed nf_entry row".into())
+        IndexError::Store(20, "malformed NfEntry row".into())
     );
 }

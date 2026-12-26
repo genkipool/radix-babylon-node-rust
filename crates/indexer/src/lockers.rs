@@ -61,13 +61,18 @@ impl Lockers {
                 .as_slice()
                 .try_into()
                 .map(Some)
-                .map_err(|_| IndexError::Store(v, "malformed locker_of row".into())),
+                .map_err(|_| malformed(v, Table::LockerOf)),
         }
     }
 }
 
 pub(super) fn bad(version: u64) -> impl Fn(StoreError) -> IndexError {
     move |e| IndexError::Store(version, format!("{e:?}"))
+}
+
+/// The refusal of a row of `table` that is not one this index writes.
+pub(super) fn malformed(version: u64, table: Table) -> IndexError {
+    IndexError::Store(version, format!("malformed {table:?} row"))
 }
 
 /// One transaction's claims, vault writes and touches. `kv` is the transaction's key-value

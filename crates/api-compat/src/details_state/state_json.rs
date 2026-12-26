@@ -13,13 +13,15 @@ use radixd_ingest::{blueprint_definition, unversion};
 use serde_json::{Value, json};
 
 use super::access_controller::{access_controller_json, access_controller_state};
+use super::encode;
 use super::validator::{ValidatorState, validator_json};
 use super::vaults::vault_reference;
-use super::{BLUEPRINT_DEFINITIONS, encode};
 use crate::account_rules::{default_rule, default_rule_name};
 use crate::nf_data::{DataError, substitution_schema};
 use crate::sbor_json::programmatic_json_named;
-use crate::substates::{decode_value, field_payload, substate_at};
+use crate::substates::{decode_value, substate_at};
+use radixd_ingest::BLUEPRINT_DEFINITIONS_PARTITION;
+use radixd_ingest::field_payload;
 
 /// `Reference` or `Own`, or a newtype around one → its node.
 pub(super) fn node_of(value: &ScryptoValue) -> Option<NodeId> {
@@ -109,6 +111,7 @@ pub(super) fn native_state(
 ) -> Result<Option<Value>, DataError> {
     let value = || {
         field_payload(row)
+            .ok()
             .and_then(unversion)
             .ok_or(DataError::Malformed)
     };
@@ -149,7 +152,7 @@ pub(super) fn scrypto_state(
         version: blueprint.blueprint_version,
     })
     .map_err(|_| DataError::Malformed)?;
-    let Some(definition) = substate_at(store, &package, BLUEPRINT_DEFINITIONS, &key, at)?
+    let Some(definition) = substate_at(store, &package, BLUEPRINT_DEFINITIONS_PARTITION, &key, at)?
         .and_then(|row| blueprint_definition(&row))
     else {
         return Ok(None);
@@ -177,7 +180,7 @@ pub(super) fn scrypto_state(
             substitution_schema(store, node, substitution)?
         }
     };
-    let payload = field_payload(row).ok_or(DataError::Malformed)?;
+    let payload = field_payload(row).map_err(|_| DataError::Malformed)?;
     let payload = scrypto_encode(&payload).map_err(|_| DataError::Malformed)?;
     Ok(programmatic_json_named(&payload, &schema, type_id, enc))
 }

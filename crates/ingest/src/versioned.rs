@@ -35,6 +35,28 @@ pub fn decode_versioned<T: ScryptoDecode>(payload: &[u8]) -> Result<T, NotAnEntr
     scrypto_decode(&unversioned(payload)?).map_err(|_| NotAnEntry)
 }
 
+/// A field substate's payload (`FieldSubstate::V1 { payload, lock }`), itself versioned.
+///
+/// # Errors
+/// [`NotAnEntry`] for a substate that is not a first-version field.
+pub fn field_payload(substate: &[u8]) -> Result<ScryptoValue, NotAnEntry> {
+    let substate = scrypto_decode(substate).map_err(|_| NotAnEntry)?;
+    let Some(ScryptoValue::Tuple { fields }) = unversion(substate) else {
+        return Err(NotAnEntry);
+    };
+    fields.into_iter().next().ok_or(NotAnEntry)
+}
+
+/// A field substate's value, decoded as `T`.
+///
+/// # Errors
+/// As [`field_payload`], and when its payload is not a first-version `T`.
+pub fn field_value<T: ScryptoDecode>(substate: &[u8]) -> Result<T, NotAnEntry> {
+    let value = unversion(field_payload(substate)?).ok_or(NotAnEntry)?;
+    let bytes = scrypto_encode(&value).map_err(|_| NotAnEntry)?;
+    scrypto_decode(&bytes).map_err(|_| NotAnEntry)
+}
+
 #[cfg(test)]
 #[path = "versioned_tests.rs"]
 mod tests;

@@ -5,10 +5,10 @@ use radixd_index_store::{
     SEEDED_AT, UPTIME_FROM, Uptime, UptimeRow, u64_value, uptime_key, uptime_row_of,
 };
 
+use super::fixture::{cases, entity};
 use super::submit::{Api, TableRow};
 use super::tx_stream::old_rounds::first_ones_and;
 use super::*;
-use crate::http::parse::decode_address;
 
 const ROUTE: &str = "/statistics/validators/uptime";
 /// The version and epoch the Gateway was at.
@@ -18,12 +18,7 @@ const TIP: (u64, u64) = (580_095_803, 370_334);
 type Did = (u64, u64, u64);
 
 fn recorded(part: &str) -> Vec<Value> {
-    let file: Value = serde_json::from_str(include_str!("uptime.json")).unwrap();
-    file[part].as_array().unwrap().clone()
-}
-
-fn entity(address: &str) -> NodeId {
-    decode_address(address, &NetworkDefinition::mainnet()).unwrap()
+    cases(include_str!("uptime.json"), part)
 }
 
 /// The validators asked about in most requests: the first two have been active, the last never.

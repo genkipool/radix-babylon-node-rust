@@ -1,25 +1,14 @@
 //! A list of made-up validators: its order, its pages, the active set and the fee factor.
 
 use radix_common::data::scrypto::model::Own;
-use radix_common::data::scrypto::{ScryptoEncode, ScryptoValue, scrypto_decode, scrypto_encode};
 use radix_common::network::NetworkDefinition;
 use radix_common::prelude::{Epoch, ResourceAddress};
 use radixd_index_store::{Store, entity_vault_value, substate_key, vault_balance_value};
 use radixd_ledger_types::test_support::test_node as node;
 
 use super::*;
+use crate::details_state::tests::field_row;
 use crate::details_state::validator::FeeChange;
-
-/// A field substate as the node stores it: `V1 { payload: V1(value), lock }`.
-fn field_row(value: &impl ScryptoEncode) -> Vec<u8> {
-    let v1 = |fields| ScryptoValue::Enum {
-        discriminator: 0,
-        fields,
-    };
-    let value = scrypto_decode(&scrypto_encode(value).unwrap()).unwrap();
-    let fields = vec![v1(vec![value]), v1(vec![])];
-    scrypto_encode(&v1(vec![ScryptoValue::Tuple { fields }])).unwrap()
-}
 
 fn validator(n: u8) -> NodeId {
     node(EntityType::GlobalValidator, n)
@@ -54,7 +43,7 @@ fn state(n: u8) -> ValidatorState {
 pub(crate) type Rows3 = Vec<(Table, Vec<u8>, Vec<u8>)>;
 
 fn substate(node: &NodeId, field: u8, version: u64, row: Vec<u8>) -> (Table, Vec<u8>, Vec<u8>) {
-    let key = substate_key(node.as_bytes(), MAIN_FIELDS, &[field], version);
+    let key = substate_key(node.as_bytes(), MAIN_FIELDS_PARTITION, &[field], version);
     (Table::Substate, key, row)
 }
 

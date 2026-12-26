@@ -18,9 +18,10 @@ use serde_json::{Value, json};
 
 use super::state_json::{native_state, scrypto_state};
 use super::vaults::royalty_balance;
-use super::{DetailsOptIns, MAIN_FIELDS, ROYALTY_CONFIG, encode};
+use super::{DetailsOptIns, encode};
 use crate::nf_data::DataError;
 use crate::substates::{dated_map_at, entry, substate_at};
+use radixd_ingest::{MAIN_FIELDS_PARTITION, ROYALTY_CONFIG_PARTITION};
 
 /// The packages whose blueprints are native: their components' state is not Scrypto SBOR.
 const NATIVE_PACKAGES: [radix_common::types::PackageAddress; 13] = [
@@ -57,7 +58,7 @@ pub(super) fn component_details(
         "blueprint_name": name,
         "blueprint_version": format!("{}.{}.{}", version.major, version.minor, version.patch),
     });
-    let state = substate_at(store, node, MAIN_FIELDS, &[0], at)?;
+    let state = substate_at(store, node, MAIN_FIELDS_PARTITION, &[0], at)?;
     let state = match state {
         None => None,
         Some(row) if NATIVE_PACKAGES.contains(&package) => native_state(enc, package, name, &row)?,
@@ -76,7 +77,7 @@ pub(super) fn component_details(
         // The Gateway puts each rule first as a receipt writes it, so the latest written lead;
         // one receipt writes a node's entries by the hash of each key (which leads its sort
         // key): within a version, by that hash, descending.
-        let mut config = dated_map_at(store, node, ROYALTY_CONFIG, at)?;
+        let mut config = dated_map_at(store, node, ROYALTY_CONFIG_PARTITION, at)?;
         config.sort_by_cached_key(|(key, written, _)| std::cmp::Reverse((*written, hash(key).0)));
         for (key, _, value) in config {
             let method: String = scrypto_decode(&key).map_err(|_| DataError::Malformed)?;

@@ -9,7 +9,7 @@ use crate::newtonsoft::BASE_MARK;
 const MAX_STREAM_FILTERS: usize = 10;
 
 /// Whether `text` is the hex of whole bytes (`HexValidator`).
-fn is_hex(text: &str) -> bool {
+pub(super) fn is_hex(text: &str) -> bool {
     text.len().is_multiple_of(2) && text.bytes().all(|b| b.is_ascii_hexdigit())
 }
 

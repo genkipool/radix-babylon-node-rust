@@ -5,9 +5,9 @@
 use radix_common::math::{Decimal, I192};
 use radixd_index_store::{HOLDERS_KNOWN, holder_order_key, u64_value};
 
+use super::fixture::entity;
 use super::submit::{Api, TableRow};
 use super::*;
-use crate::http::parse::decode_address;
 use crate::paging::{cursor_text, dotnet_base64};
 
 const PAGE: &str = "/extensions/resource-holders/page";
@@ -18,10 +18,6 @@ const TIP: (u64, u64) = (580_126_835, 370_340);
 
 fn recorded() -> Value {
     serde_json::from_str(include_str!("resource_holders.json")).unwrap()
-}
-
-fn entity(address: &str) -> NodeId {
-    decode_address(address, &NetworkDefinition::mainnet()).unwrap()
 }
 
 fn attos(amount: &str) -> I192 {

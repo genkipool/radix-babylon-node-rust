@@ -7,8 +7,9 @@ use radix_common::crypto::hash;
 use radix_common::prelude::*;
 use radixd_index_store::{CREATION_ORDER_UNKNOWN, Table, entity_vault_value};
 use radixd_ingest::{
-    blueprint_types, data_type, entry_parts, entry_payload, entry_value, fungible_vault_amount,
-    id_type, is_burned_entry, kv_types, metadata_entry, vault_resource,
+    MAIN_FIELDS_PARTITION, TYPE_INFO_PARTITION, blueprint_types, data_type, entry_parts,
+    entry_payload, entry_value, fungible_vault_amount, id_type, is_burned_entry, kv_types,
+    metadata_entry, vault_resource,
 };
 use radixd_ledger_types::{LedgerHashes, decode_identifiers, decode_receipt, is_epoch_change};
 use sbor::define_single_versioned;
@@ -24,11 +25,6 @@ pub type SeedRow = (Table, Vec<u8>, Vec<u8>);
 
 /// `SpreadPrefixKeyMapper::HASHED_PREFIX_LENGTH`.
 const HASHED_PREFIX: usize = 20;
-
-/// A vault's `TypeInfo` field and its balance field: field 0 of partitions 0 and 64.
-const TYPE_INFO_PARTITION: u8 = 0;
-
-const MAIN_PARTITION: u8 = 64;
 
 /// A non-fungible vault's index of the ids it holds.
 pub const ID_INDEX_PARTITION: u8 = 65;
@@ -284,7 +280,7 @@ pub fn creation_leaf(vault: &NodeId) -> (Vec<u8>, u8, Vec<u8>) {
 /// Where a vault's last balance change is read: its balance field.
 #[must_use]
 pub fn balance_leaf(vault: &NodeId) -> (Vec<u8>, u8, Vec<u8>) {
-    field_zero_key(vault, MAIN_PARTITION)
+    field_zero_key(vault, MAIN_FIELDS_PARTITION)
 }
 
 /// `state_manager::SubstateReference`, mirrored so it decodes the same.

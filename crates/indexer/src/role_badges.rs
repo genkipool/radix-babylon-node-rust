@@ -31,12 +31,7 @@ impl StretchState<'_> {
         decode_role_badge_order_key(key)
             .filter(|(of, ..)| *of == badge)
             .and_then(|_| decode_u64_value(value))
-            .ok_or_else(|| {
-                IndexError::Store(
-                    version,
-                    format!("malformed {:?} row", Table::RoleBadgeOrder),
-                )
-            })
+            .ok_or_else(|| malformed(version, Table::RoleBadgeOrder))
     }
 }
 

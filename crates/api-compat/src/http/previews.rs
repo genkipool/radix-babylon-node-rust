@@ -13,7 +13,7 @@ use tokio::sync::Semaphore;
 
 use crate::http::ApiState;
 use crate::http::errors::{failed, other_error};
-use crate::http::node::{NO_NODE, message_in, on_its_own_thread, refused};
+use crate::http::node::{asked, does_not_read, message_in, refused};
 use crate::http::parse::parse_body;
 use crate::http::reads::{Answer, ok_page};
 use crate::shapes;
@@ -153,15 +153,12 @@ async fn ask(
     form: fn(Map<String, Value>) -> Value,
 ) -> Answer {
     let not_given = |why: String| failed("the node did not give the preview", why);
-    let node = (api.node.clone()).ok_or_else(|| not_given(NO_NODE.into()))?;
-    let body = request.to_string();
-    let answer =
-        on_its_own_thread(&PREVIEWS, move || node.post(path, body.as_bytes(), WITHIN)).await;
+    let answer = asked(&api, &PREVIEWS, (path, request), WITHIN, |answer| answer).await;
     let (status, body) = answer.flatten().map_err(not_given)?;
     if status == 200 {
         return match serde_json::from_slice(&body) {
-            Ok(Value::Object(said)) => ok_page(form(said)),
-            _ => Err(not_given("its answer does not read".into())),
+            Ok(said) => ok_page(form(said)),
+            Err(why) => Err(not_given(does_not_read(why))),
         };
     }
     match (status, message_in(&body)) {

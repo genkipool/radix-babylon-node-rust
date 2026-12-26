@@ -1,5 +1,6 @@
 use super::*;
 use radixd_index_store::Store;
+use radixd_ingest::{ROYALTY_CONFIG_PARTITION, ROYALTY_FIELDS_PARTITION};
 
 #[test]
 fn an_account_s_details_hold_its_deposit_rule_and_royalty_config() {
@@ -153,14 +154,14 @@ fn a_component_s_royalty_vault_balance_is_shown_and_an_unreadable_rule_skipped()
             ),
             row(
                 &component,
-                ROYALTY_FIELDS,
+                ROYALTY_FIELDS_PARTITION,
                 &[0],
                 1,
                 field_row(&(Own(vault),)),
             ),
             row(
                 &component,
-                ROYALTY_CONFIG,
+                ROYALTY_CONFIG_PARTITION,
                 &scrypto_encode("m").unwrap(),
                 1,
                 entry_row(&"not an amount"),
@@ -204,15 +205,15 @@ fn a_component_s_royalty_vault_balance_is_shown_and_an_unreadable_rule_skipped()
 /// A substate that is not a versioned field gives no payload.
 #[test]
 fn a_field_payload_is_read_only_from_a_versioned_tuple() {
-    use crate::substates::field_payload;
+    use radixd_ingest::field_payload;
     let encode = |v: ScryptoValue| scrypto_encode(&v).unwrap();
-    assert!(field_payload(&encode(ScryptoValue::U8 { value: 7 })).is_none());
+    assert!(field_payload(&encode(ScryptoValue::U8 { value: 7 })).is_err());
     let not_a_tuple = ScryptoValue::Enum {
         discriminator: 0,
         fields: vec![ScryptoValue::U8 { value: 7 }],
     };
-    assert!(field_payload(&encode(not_a_tuple)).is_none());
-    assert!(field_payload(&field_row(&7u8)).is_some());
+    assert!(field_payload(&encode(not_a_tuple)).is_err());
+    assert!(field_payload(&field_row(&7u8)).is_ok());
 }
 
 #[test]
@@ -313,7 +314,7 @@ fn kept_component_royalty_configs_come_out_the_same() {
             let method = write["method_name"].as_str().unwrap();
             rows.push(row(
                 &component,
-                ROYALTY_CONFIG,
+                ROYALTY_CONFIG_PARTITION,
                 &scrypto_encode(method).unwrap(),
                 version,
                 entry_row(&royalty_amount(&write["royalty_amount"])),

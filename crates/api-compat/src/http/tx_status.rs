@@ -14,10 +14,9 @@ use tokio::sync::Semaphore;
 
 use crate::http::at_state::current_state;
 use crate::http::errors::failed;
-use crate::http::node::{CoreApi, NO_NODE, on_its_own_thread, refused};
+use crate::http::node::{asked, does_not_read, refused};
 use crate::http::parse::{decode_intent, parse_body};
-use crate::http::reads::{Answer, ok_page};
-use crate::http::tx_details::read;
+use crate::http::reads::{Answer, ok_page, read};
 use crate::http::{ApiState, check_lag};
 use crate::shapes;
 use crate::submissions::Submissions;
@@ -36,10 +35,9 @@ fn committed_in(status: u16, body: &[u8]) -> Result<Option<Committed>, String> {
     if status != 200 {
         return Err(refused(status, body));
     }
-    let unread = |why: &str| format!("its answer does not read: {why}");
-    let body: Value = serde_json::from_slice(body).map_err(|e| unread(&e.to_string()))?;
+    let body: Value = serde_json::from_slice(body).map_err(does_not_read)?;
     let intent_status = body["intent_status"].as_str();
-    let failed = match intent_status.ok_or_else(|| unread("no intent status"))? {
+    let failed = match intent_status.ok_or_else(|| does_not_read("no intent status"))? {
         "CommittedSuccess" => false,
         "CommittedFailure" => true,
         _ => return Ok(None),
@@ -47,11 +45,11 @@ fn committed_in(status: u16, body: &[u8]) -> Result<Option<Committed>, String> {
     let mut payloads = body["known_payloads"].as_array().into_iter().flatten();
     let (payload, version) = payloads
         .find_map(|p| Some((p, p["state_version"].as_u64()?)))
-        .ok_or_else(|| unread("no committed payload"))?;
+        .ok_or_else(|| does_not_read("no committed payload"))?;
     let text = |name: &str| payload[name].as_str().map(str::to_owned);
     Ok(Some(Committed {
         version,
-        payload: text("payload_hash_bech32m").ok_or_else(|| unread("no payload hash"))?,
+        payload: text("payload_hash_bech32m").ok_or_else(|| does_not_read("no payload hash"))?,
         failure: failed.then(|| text("error_message").unwrap_or_default()),
     }))
 }
@@ -59,19 +57,16 @@ fn committed_in(status: u16, body: &[u8]) -> Result<Option<Committed>, String> {
 /// Where the node has `intent` committed, and as what.
 pub(super) async fn committed(api: &ApiState, intent: Hash) -> Result<Option<Committed>, Response> {
     let untold = |why: String| failed("the node did not tell the transaction's status", why);
-    let node: Arc<dyn CoreApi> = (api.node.clone()).ok_or_else(|| untold(NO_NODE.into()))?;
     let request = json!({
         "network": api.network.logical_name,
         "intent_hash": hex::encode(intent),
-    })
-    .to_string();
-    let said = on_its_own_thread(&LOOKUPS, move || {
-        node.post("/core/transaction/status", request.as_bytes(), WITHIN)
+    });
+    let request = ("/core/transaction/status", request);
+    let said = asked(api, &LOOKUPS, request, WITHIN, |answer| {
+        answer.and_then(|(status, body)| committed_in(status, &body))
     })
     .await;
-    said.flatten()
-        .and_then(|(status, body)| committed_in(status, &body))
-        .map_err(untold)
+    said.flatten().map_err(untold)
 }
 
 /// `/transaction/status`.

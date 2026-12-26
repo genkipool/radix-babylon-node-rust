@@ -14,12 +14,12 @@ use radix_engine_interface::types::{ObjectInfo, ObjectType};
 use radixd_index_store::View;
 use serde_json::{Value, json};
 
-use super::{AUTH_TEMPLATES, OWNER_ROLE, ROLE_RULES};
 use crate::details::{
     access_rule_json, metadata_module_owner_entries, role_key_json, royalty_module_owner_entries,
 };
 use crate::nf_data::DataError;
 use crate::substates::{entry, field, map_at, substate_at};
+use radixd_ingest::{OWNER_ROLE_PARTITION, PACKAGE_AUTH_TEMPLATE_PARTITION, ROLE_RULES_PARTITION};
 
 fn module_name(module: ModuleId) -> &'static str {
     match module {
@@ -41,7 +41,7 @@ pub(crate) fn role_assignments(
     info: &ObjectInfo,
     at: u64,
 ) -> Result<Option<Value>, DataError> {
-    let Some(owner) = substate_at(store, node, OWNER_ROLE, &[0], at)? else {
+    let Some(owner) = substate_at(store, node, OWNER_ROLE_PARTITION, &[0], at)? else {
         return Ok(None);
     };
     let owner: OwnerRoleEntry = field(&owner).ok_or(DataError::Malformed)?;
@@ -51,7 +51,7 @@ pub(crate) fn role_assignments(
         "updater": updater,
     });
     let mut explicit: HashMap<(String, &'static str), AccessRule> = HashMap::new();
-    for (key, value) in map_at(store, node, ROLE_RULES, at)? {
+    for (key, value) in map_at(store, node, ROLE_RULES_PARTITION, at)? {
         let key: ModuleRoleKey = scrypto_decode(&key).map_err(|_| DataError::Malformed)?;
         if let Some(rule) = entry::<AccessRule>(&value) {
             explicit.insert((key.key.key, module_name(key.module)), rule);
@@ -65,7 +65,13 @@ pub(crate) fn role_assignments(
     .map_err(|_| DataError::Malformed)?;
     let package = blueprint.blueprint_id.package_address.into_node_id();
     let mut entries = Vec::new();
-    if let Some(template) = substate_at(store, &package, AUTH_TEMPLATES, &template_key, at)? {
+    if let Some(template) = substate_at(
+        store,
+        &package,
+        PACKAGE_AUTH_TEMPLATE_PARTITION,
+        &template_key,
+        at,
+    )? {
         let config: AuthConfig = entry(&template).ok_or(DataError::Malformed)?;
         if let MethodAuthTemplate::StaticRoleDefinition(definition) = config.method_auth
             && let RoleSpecification::Normal(roles) = definition.roles

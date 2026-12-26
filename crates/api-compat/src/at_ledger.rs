@@ -79,12 +79,12 @@ pub(crate) fn resolve(store: &View<'_>, at: At, tip: u64) -> Result<u64, Unresol
         At::EpochRound(epoch, round) => {
             let first = rounds.first_at((epoch, round), tip)?;
             match first {
-                Some((version, info)) if (info.epoch, info.round) == (epoch, round) => Ok(version),
+                Some((version, info)) if at.names(&info) => Ok(version),
                 _ => Err(Unresolved::Gateway(at.not_in_the_ledger())),
             }
         }
         At::Epoch(epoch) => match rounds.first_at((epoch, 0), tip)? {
-            Some((version, info)) if info.epoch == epoch => Ok(version),
+            Some((version, info)) if at.names(&info) => Ok(version),
             _ => Err(Unresolved::Gateway(at.not_in_the_ledger())),
         },
         At::Timestamp(ms) => rounds.last_at_or_before_time(ms, tip),

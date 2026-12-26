@@ -89,7 +89,7 @@ fn mainnet_resources_are_what_the_gateway_tells() {
         }
         if let Some(supply) = record.get("supply") {
             let supply = field_row(&decimal(supply));
-            rows.push(row(&address, MAIN_FIELDS, &[1], 1, supply));
+            rows.push(row(&address, MAIN_FIELDS_PARTITION, &[1], 1, supply));
         }
         if let Some(state) = record.get("state") {
             let vaults: Vec<_> = state["vaults"]
@@ -103,7 +103,7 @@ fn mainnet_resources_are_what_the_gateway_tells() {
                 "Validator" => field_row(&validator(unit, id(&state["claim"]), vaults[0].1)),
                 pool => field_row(&pool_state(pool, &vaults, unit)),
             };
-            rows.push(row(&address, MAIN_FIELDS, &[0], 1, state));
+            rows.push(row(&address, MAIN_FIELDS_PARTITION, &[0], 1, state));
         }
     }
     let dir = tempfile::tempdir().unwrap();
@@ -145,7 +145,7 @@ fn an_access_controller_s_badge_is_the_one_its_state_names() {
         let says = hex::decode(record["metadata"].as_str().unwrap()).unwrap();
         let badge = id(&record["badge"]);
         let rows = [
-            row(&controller, MAIN_FIELDS, &[0], 1, state),
+            row(&controller, MAIN_FIELDS_PARTITION, &[0], 1, state),
             metadata_row(&badge, "access_controller", &says),
             metadata_row(&other, "access_controller", &says),
         ];
@@ -174,8 +174,14 @@ fn a_unit_backed_by_an_unknown_vault_is_not_told() {
     let state = field_row(&pool_state("OneResourcePool", &[(None, vault)], unit));
     let mut rows = vec![
         metadata_row(&unit, "pool", &scrypto_encode(&says).unwrap()),
-        row(&pool, MAIN_FIELDS, &[0], 1, state),
-        row(&unit, MAIN_FIELDS, &[1], 1, field_row(&Decimal::ONE)),
+        row(&pool, MAIN_FIELDS_PARTITION, &[0], 1, state),
+        row(
+            &unit,
+            MAIN_FIELDS_PARTITION,
+            &[1],
+            1,
+            field_row(&Decimal::ONE),
+        ),
     ];
     assert!(matches!(told(&rows, &unit), Err(DataError::Malformed)));
     rows.extend(vault_rows(&vault, XRD.as_node_id(), Decimal::ONE));
@@ -209,7 +215,8 @@ fn a_resource_its_issuer_does_not_name_is_not_native() {
         let issuer = MetadataValue::GlobalAddress(GlobalAddress::new_or_panic(issuer.0));
         metadata_row(&resource, key, &scrypto_encode(&issuer).unwrap())
     };
-    let state = |issuer: &NodeId, state: Vec<u8>| row(issuer, MAIN_FIELDS, &[0], 1, state);
+    let state =
+        |issuer: &NodeId, state: Vec<u8>| row(issuer, MAIN_FIELDS_PARTITION, &[0], 1, state);
     let of_pool = field_row(&pool_state("OneResourcePool", &[(None, vault)], other));
     for rows in [
         // The index holds no state of the issuer.

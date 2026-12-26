@@ -13,8 +13,8 @@ use radixd_index_store::{
 use radixd_ingest::{Implied, implied_blueprints, implied_by_user};
 use radixd_ledger_types::{LedgerTransactionReceipt, TransactionKind, Verified, signer_keys};
 
-use crate::IndexError;
 use crate::lockers::bad;
+use crate::{IndexError, marks};
 
 /// What a stretch's transactions made known, by badge, in order.
 #[derive(Default)]
@@ -74,13 +74,6 @@ pub fn implicit_rows(
         .collect()
 }
 
-/// Whether the index holds them from genesis, or this stretch, from `first`, starts there: else
-/// none are written.
-pub(crate) fn implicit_known(store: &Store, first: u64) -> Result<bool, IndexError> {
-    let marked = store.lookup(Table::Checkpoint, IMPLICIT_FROM_GENESIS);
-    Ok(first == 1 || marked.map_err(bad(first))?.is_some())
-}
-
 impl Implicit {
     /// Learns what one transaction makes known.
     pub(crate) fn learn(
@@ -104,13 +97,7 @@ impl Implicit {
         store: &Store,
         first: u64,
     ) -> Result<(), IndexError> {
-        if first == 1 {
-            batch.put(
-                Table::Checkpoint,
-                IMPLICIT_FROM_GENESIS.to_vec(),
-                Vec::new(),
-            );
-        }
+        marks::set(batch, first, IMPLICIT_FROM_GENESIS);
         let mut seen = HashSet::new();
         for (key, value) in self.rows {
             if !seen.insert(key.clone()) {

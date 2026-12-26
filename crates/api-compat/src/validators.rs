@@ -22,8 +22,8 @@ use radixd_index_store::{
 use serde::Serialize;
 use serde_json::{Value, json};
 
+use crate::details_state::encode;
 use crate::details_state::validator::{ValidatorState, validator_json};
-use crate::details_state::{MAIN_FIELDS, encode};
 use crate::kv::DEFINITIONS_READ_LIMIT;
 use crate::lockers::balance_at;
 use crate::metadata::metadata_page;
@@ -31,20 +31,21 @@ use crate::model::EntityMetadataItem;
 use crate::nf_data::DataError;
 use crate::paging::{cursor_bytes, cursor_text};
 use crate::substates::{field, substate_at};
+use radixd_ingest::{MAIN_FIELDS_PARTITION, VALIDATOR_SET_FIELD};
 
 /// The Gateway's `ValidatorsPageSize`.
 pub(crate) const PAGE_SIZE: usize = 1000;
 
-/// The Gateway's `DefaultPageSize`: how many metadata items each validator comes with.
-const METADATA_ITEMS: usize = 100;
+/// How many metadata items each validator comes with: the Gateway's `DefaultPageSize`.
+const METADATA_ITEMS: usize = crate::fungibles::PAGE_SIZE;
 
-/// The consensus manager's field that holds the epoch's active set.
-const VALIDATOR_SET_FIELD: u8 = radixd_ingest::VALIDATOR_SET_FIELD;
+/// The active validators, the most staked first.
+type Stakes = IndexMap<ComponentAddress, ActiveValidator>;
 
 /// radix-engine's `CurrentValidatorSetSubstate`, mirrored so it decodes the same.
 #[derive(Debug, Clone, PartialEq, Eq, ScryptoSbor)]
 pub(crate) struct ActiveSet {
-    pub(crate) validators_by_stake_desc: IndexMap<ComponentAddress, ActiveValidator>,
+    pub(crate) validators_by_stake_desc: Stakes,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, ScryptoSbor)]
@@ -128,9 +129,10 @@ fn validators_at(store: &View<'_>, at: u64) -> Result<BTreeMap<Place, ValidatorS
         if created > at {
             continue;
         }
-        let state: ValidatorState = substate_at(store, &NodeId(node), MAIN_FIELDS, &[0], at)?
-            .and_then(|row| field(&row))
-            .ok_or(DataError::Malformed)?;
+        let state: ValidatorState =
+            substate_at(store, &NodeId(node), MAIN_FIELDS_PARTITION, &[0], at)?
+                .and_then(|row| field(&row))
+                .ok_or(DataError::Malformed)?;
         let vault = state.stake_xrd_vault_id.as_node_id();
         let vault = entity_vault_key(&node, XRD.as_node_id().as_bytes(), vault.as_bytes());
         let (_, place) = store
@@ -169,6 +171,74 @@ fn fee_factor(state: &ValidatorState, epoch: u64) -> Value {
     })
 }
 
+/// The epoch's active set at `at`, and its whole stake; `None` before the first epoch change.
+fn active_set(store: &View<'_>, at: u64) -> Result<Option<(Stakes, Decimal)>, ListError> {
+    let manager = CONSENSUS_MANAGER.as_node_id();
+    let set = substate_at(
+        store,
+        manager,
+        MAIN_FIELDS_PARTITION,
+        &[VALIDATOR_SET_FIELD],
+        at,
+    )?
+    .ok_or(ListError::NoActiveSet)?;
+    let set: ActiveSet = field(&set).ok_or(DataError::Malformed)?;
+    let active = set.validators_by_stake_desc;
+    let total_stake = active
+        .values()
+        .try_fold(I192::ZERO, |sum, v| sum.checked_add(v.stake.attos()))
+        .map(Decimal::from_attos)
+        .ok_or(DataError::Malformed)?;
+    Ok((!active.is_empty()).then_some((active, total_stake)))
+}
+
+/// `active_in_epoch` of a validator of an active set whose whole stake is `total`.
+fn active_json(validator: &ActiveValidator, total: Decimal) -> Result<Value, DataError> {
+    Ok(json!({
+        "stake": validator.stake.to_string(),
+        "stake_percentage": percentage(validator.stake, total).ok_or(DataError::Malformed)?,
+        "key": {"key_type": "EcdsaSecp256k1", "key_hex": hex::encode(validator.key.0)},
+    }))
+}
+
+/// The list's item of the validator `node`, whose state at version `at`, in `epoch`, is `state`.
+fn validator_item(
+    store: &View<'_>,
+    enc: &AddressBech32Encoder,
+    (at, epoch): (u64, u64),
+    (node, state): (&NodeId, &ValidatorState),
+    active_in_epoch: Option<Value>,
+) -> Result<ValidatorItem, ListError> {
+    let vault = |node: &NodeId| -> Result<VaultItem, ListError> {
+        let (balance, written) = balance_at(store, node, at)?.ok_or(ListError::NoHistory)?;
+        Ok(VaultItem {
+            balance: balance.to_string(),
+            last_changed_at_state_version: written,
+            address: encode(enc, node)?,
+        })
+    };
+    let paging = (None, METADATA_ITEMS);
+    let (total_count, metadata, next_cursor) =
+        metadata_page(store, enc, node, at, paging, DEFINITIONS_READ_LIMIT)?;
+    Ok(ValidatorItem {
+        address: encode(enc, node)?,
+        stake_vault: vault(state.stake_xrd_vault_id.as_node_id())?,
+        pending_xrd_withdraw_vault: vault(state.pending_xrd_withdraw_vault_id.as_node_id())?,
+        locked_owner_stake_unit_vault: vault(state.locked_owner_stake_unit_vault_id.as_node_id())?,
+        pending_owner_stake_unit_unlock_vault: vault(
+            state.pending_owner_stake_unit_unlock_vault_id.as_node_id(),
+        )?,
+        state: validator_json(enc, state)?,
+        active_in_epoch,
+        metadata: MetadataItems {
+            total_count,
+            next_cursor,
+            items: metadata,
+        },
+        effective_fee_factor: fee_factor(state, epoch),
+    })
+}
+
 /// The page from `cursor` of the validators at version `at`, which stands in `epoch`.
 ///
 /// # Errors
@@ -179,25 +249,14 @@ pub(crate) fn validators_page(
     (at, epoch): (u64, u64),
     (cursor, limit): (Option<&str>, usize),
 ) -> Result<ValidatorsPage, ListError> {
-    let manager = CONSENSUS_MANAGER.as_node_id();
-    let set = substate_at(store, manager, MAIN_FIELDS, &[VALIDATOR_SET_FIELD], at)?
-        .ok_or(ListError::NoActiveSet)?;
-    let set: ActiveSet = field(&set).ok_or(DataError::Malformed)?;
-    let active = set.validators_by_stake_desc;
-    // Before the first epoch change the Gateway lists none.
-    if active.is_empty() {
+    let Some((active, total_stake)) = active_set(store, at)? else {
+        // Before the first epoch change the Gateway lists none.
         return Ok(ValidatorsPage {
             total_count: 0,
             next_cursor: None,
             items: Vec::new(),
         });
-    }
-    let total_stake = active
-        .values()
-        .try_fold(I192::ZERO, |sum, v| sum.checked_add(v.stake.attos()))
-        .map(Decimal::from_attos)
-        .ok_or(DataError::Malformed)?;
-
+    };
     let from = cursor.and_then(cursor_bytes).unwrap_or_default();
     let mut left = validators_at(store, at)?;
     left.retain(|place, _| place_bytes(place) >= from);
@@ -206,51 +265,22 @@ pub(crate) fn validators_page(
         .nth(limit)
         .map(|place| cursor_text(&place_bytes(place)));
 
-    let vault = |node: &NodeId| -> Result<VaultItem, ListError> {
-        let (balance, written) = balance_at(store, node, at)?.ok_or(ListError::NoHistory)?;
-        Ok(VaultItem {
-            balance: balance.to_string(),
-            last_changed_at_state_version: written,
-            address: encode(enc, node)?,
-        })
-    };
     let mut items = Vec::new();
     for ((_, _, node), state) in left.iter().take(limit) {
         let node = NodeId(*node);
         let active_in_epoch = ComponentAddress::try_from(node)
             .ok()
             .and_then(|address| active.get(&address))
-            .map(|v| {
-                Ok::<_, DataError>(json!({
-                    "stake": v.stake.to_string(),
-                    "stake_percentage":
-                        percentage(v.stake, total_stake).ok_or(DataError::Malformed)?,
-                    "key": {"key_type": "EcdsaSecp256k1", "key_hex": hex::encode(v.key.0)},
-                }))
-            })
+            .map(|validator| active_json(validator, total_stake))
             .transpose()?;
-        let paging = (None, METADATA_ITEMS);
-        let (total_count, metadata, next) =
-            metadata_page(store, enc, &node, at, paging, DEFINITIONS_READ_LIMIT)?;
-        items.push(ValidatorItem {
-            address: encode(enc, &node)?,
-            stake_vault: vault(state.stake_xrd_vault_id.as_node_id())?,
-            pending_xrd_withdraw_vault: vault(state.pending_xrd_withdraw_vault_id.as_node_id())?,
-            locked_owner_stake_unit_vault: vault(
-                state.locked_owner_stake_unit_vault_id.as_node_id(),
-            )?,
-            pending_owner_stake_unit_unlock_vault: vault(
-                state.pending_owner_stake_unit_unlock_vault_id.as_node_id(),
-            )?,
-            state: validator_json(enc, state)?,
+        let of = (&node, state);
+        items.push(validator_item(
+            store,
+            enc,
+            (at, epoch),
+            of,
             active_in_epoch,
-            metadata: MetadataItems {
-                total_count,
-                next_cursor: next,
-                items: metadata,
-            },
-            effective_fee_factor: fee_factor(state, epoch),
-        });
+        )?);
     }
     Ok(ValidatorsPage {
         total_count: left.len(),
