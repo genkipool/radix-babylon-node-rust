@@ -100,10 +100,12 @@ impl Certificate {
     /// [`TlsError`]; the certificate in use, if any, stays.
     pub fn reload(&self) -> Result<bool, TlsError> {
         let chain = self.certificates(&read(&self.chain)?)?;
-        if self.current.get().is_some_and(|c| c.cert == chain) {
+        // The key too when the certificate is the one in use: spoiled, it would only be told
+        // when radixd starts again and cannot serve.
+        let pair = self.pair(chain, &read(&self.key)?)?;
+        if self.current.get().is_some_and(|c| c.cert == pair.cert) {
             return Ok(false);
         }
-        let pair = self.pair(chain, &read(&self.key)?)?;
         let mut current = self
             .current
             .0

@@ -99,6 +99,14 @@ async fn a_renewed_certificate_is_used_and_a_broken_one_is_not() {
         assert!(answer.ends_with("\r\n\r\nok"), "{answer}");
     }
 
+    // The key's file spoiled under a certificate in use: told now, not when radixd starts again.
+    files.write("key.pem", &new.signing_key.serialize_pem());
+    let spoiled = files.certificate.reload();
+    assert!(matches!(spoiled, Err(TlsError::Unusable(_))), "{spoiled:?}");
+    assert!(ask(address, &old, v13).await.is_ok());
+    files.write_pair(&old);
+    assert_eq!(files.certificate.reload(), Ok(false));
+
     // Renewed half way: the new certificate with the old key.
     files.write("chain.pem", &new.cert.pem());
     let half = files.certificate.reload();
