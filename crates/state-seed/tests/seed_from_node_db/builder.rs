@@ -215,7 +215,11 @@ pub(crate) fn raw_transaction(version: u64) -> Vec<u8> {
         .unwrap()
         .as_slice()
         .to_vec(),
-        _ => b"not a round update".to_vec(),
+        _ => LedgerTransaction::Genesis(Box::new(GenesisTransaction::Flash))
+            .to_raw()
+            .unwrap()
+            .as_slice()
+            .to_vec(),
     }
 }
 

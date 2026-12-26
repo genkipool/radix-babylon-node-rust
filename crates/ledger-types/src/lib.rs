@@ -33,7 +33,7 @@ pub use proofs::{
 };
 pub use round::{RoundInfo, round_update};
 pub use signers::signer_keys;
-pub use verify::{StreamVerifier, Verified, VerifyError, is_epoch_change};
+pub use verify::{StreamVerifier, Verified, VerifyError, is_epoch_change, transaction_hashes};
 
 /// What a transaction did, as the ledger records it.
 #[derive(Debug, Clone, PartialEq, Eq, ScryptoSbor)]

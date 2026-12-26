@@ -11,11 +11,11 @@ use radixd_state_seed::{MarkerSeed, seed_markers};
 #[path = "../../../indexer/tests/common/links.rs"]
 mod links;
 
-type Transactions = Vec<radixd_ledger_source::Transaction>;
-type TableRows = Vec<(Vec<u8>, Vec<u8>)>;
+pub(crate) type Transactions = Vec<radixd_ledger_source::Transaction>;
+pub(crate) type TableRows = Vec<(Vec<u8>, Vec<u8>)>;
 
 /// A run of consecutive mainnet pages.
-fn pages(paths: &str) -> Transactions {
+pub(crate) fn pages(paths: &str) -> Transactions {
     let mut out = Vec::new();
     for path in paths.split(',') {
         let body = radixd_testdata::read(path).unwrap();
@@ -46,7 +46,11 @@ fn followed(txs: &Transactions, dir: &Path) -> [TableRows; 3] {
 }
 
 /// A node holding `txs`, but for the raw transactions of `without_raw`.
-fn node_with(dir: &Path, txs: &[radixd_ledger_source::Transaction], without_raw: &[u64]) -> NodeDb {
+pub(crate) fn node_with(
+    dir: &Path,
+    txs: &[radixd_ledger_source::Transaction],
+    without_raw: &[u64],
+) -> NodeDb {
     let mut options = Options::default();
     options.create_if_missing(true);
     options.create_missing_column_families(true);

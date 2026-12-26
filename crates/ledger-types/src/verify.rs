@@ -9,7 +9,7 @@ use radix_common::crypto::Hash;
 use radix_common::prelude::*;
 use radix_engine_interface::types::Emitter;
 use radix_transactions::model::{
-    LedgerTransactionHashesV2, PreparationSettings, RawLedgerTransaction,
+    LedgerTransactionHashesV2, PreparationSettings, PrepareError, RawLedgerTransaction,
 };
 
 use crate::accumulator::EpochAccumulator;
@@ -53,6 +53,22 @@ pub struct StreamVerifier {
     roots: LedgerHashes,
     receipts: EpochAccumulator,
     transactions: EpochAccumulator,
+}
+
+/// A raw ledger transaction's hashes, computed from its bytes.
+///
+/// # Errors
+/// [`PrepareError`] for bytes that are not one.
+pub fn transaction_hashes(raw: &[u8]) -> Result<LedgerTransactionHashesV2, PrepareError> {
+    // The preparation limits bound sizes only, not the hash; genesis transactions are larger
+    // than a user's, and whoever read the bytes already bounds them.
+    let settings = PreparationSettings {
+        max_ledger_payload_length: usize::MAX,
+        max_user_payload_length: usize::MAX,
+        ..PreparationSettings::latest()
+    };
+    let prepared = RawLedgerTransaction::from_slice(raw).prepare(&settings)?;
+    Ok(prepared.create_hashes())
 }
 
 /// The receipt ends its epoch (the consensus manager emitted `EpochChangeEvent`).
@@ -119,17 +135,7 @@ impl StreamVerifier {
         let undecodable = |what: String| VerifyError::Undecodable { version, what };
         let ids = decode_identifiers(identifiers).map_err(|e| undecodable(format!("{e:?}")))?;
         let receipt = decode_receipt(receipt).map_err(|e| undecodable(format!("{e:?}")))?;
-        // The preparation limits bound sizes only, not the hash; genesis transactions are larger
-        // than a user's, and the page's own byte cap already bounds them.
-        let settings = PreparationSettings {
-            max_ledger_payload_length: usize::MAX,
-            max_user_payload_length: usize::MAX,
-            ..PreparationSettings::latest()
-        };
-        let prepared = RawLedgerTransaction::from_slice(raw)
-            .prepare(&settings)
-            .map_err(|e| undecodable(format!("{e:?}")))?;
-        let hashes = prepared.create_hashes();
+        let hashes = transaction_hashes(raw).map_err(|e| undecodable(format!("{e:?}")))?;
         if hashes.ledger_transaction_hash != ids.transaction_hashes.ledger_transaction_hash {
             return Err(VerifyError::TransactionHash { version });
         }

@@ -33,7 +33,7 @@ pub const TREE: &str = "state_hash_tree_nodes";
 pub const RAW_TRANSACTIONS: &str = "raw_ledger_transactions";
 /// Each finalized subintent's hash → the version that finalized it.
 pub const SUBINTENTS: &str = "finalized_subintent_hashes";
-/// The families every node database has, all of them opened.
+/// The families opened, which every node database has (among others).
 pub const FAMILIES: [&str; 7] = [
     SUBSTATES,
     ANCESTRY,
@@ -43,8 +43,6 @@ pub const FAMILIES: [&str; 7] = [
     RAW_TRANSACTIONS,
     SUBINTENTS,
 ];
-/// Optional: only on nodes with `db.account_change_index.enable`.
-pub const ACCOUNT_CHANGES: &str = "account_change_state_versions";
 
 /// Where earlier fork builds keep the node's write-ahead log, inside the database directory.
 const WAL_SUBDIR: &str = "wal";
@@ -56,7 +54,6 @@ pub type StoredTransaction = (Vec<u8>, Vec<u8>);
 #[derive(Debug)]
 pub struct NodeDb {
     db: DB,
-    has_account_changes: bool,
     /// State-tree leaf lookups made, tree nodes read for them, and the time they took.
     leaf_lookups: std::cell::Cell<u64>,
     tree_reads: std::cell::Cell<u64>,
@@ -110,22 +107,14 @@ impl NodeDb {
         if wal.is_dir() {
             options.set_wal_dir(&wal);
         }
-        let mut families = FAMILIES.to_vec();
-        let has_account_changes = DB::list_cf(&options, primary)?
-            .iter()
-            .any(|name| name == ACCOUNT_CHANGES);
-        if has_account_changes {
-            families.push(ACCOUNT_CHANGES);
-        }
         // Each family takes these options too (opening by name would give them the defaults,
         // and the index cache would not apply).
-        let descriptors = families
+        let descriptors = FAMILIES
             .into_iter()
             .map(|name| rocksdb::ColumnFamilyDescriptor::new(name, options.clone()));
         let db = DB::open_cf_descriptors_as_secondary(&options, primary, secondary, descriptors)?;
         Ok(Self {
             db,
-            has_account_changes,
             leaf_lookups: std::cell::Cell::new(0),
             tree_reads: std::cell::Cell::new(0),
             leaf_time: std::cell::Cell::new(std::time::Duration::ZERO),
@@ -139,11 +128,7 @@ impl NodeDb {
     /// left out.
     #[must_use]
     pub fn reader_memory(&self) -> Vec<(&'static str, u64, u64)> {
-        let mut families = FAMILIES.to_vec();
-        if self.has_account_changes {
-            families.push(ACCOUNT_CHANGES);
-        }
-        families
+        FAMILIES
             .into_iter()
             .filter_map(|name| {
                 let family = self.db.cf_handle(name)?;
@@ -198,6 +183,16 @@ impl NodeDb {
         Ok(receipt.zip(ids))
     }
 
+    /// The stored receipt of `version` alone (`None`: pruned or not committed).
+    ///
+    /// # Errors
+    /// RocksDB's.
+    pub fn receipt(&self, version: u64) -> Result<Option<Vec<u8>>, SeedFailure> {
+        Ok(self
+            .db
+            .get_cf(self.family(RECEIPTS)?, version.to_be_bytes())?)
+    }
+
     /// The stored identifiers of `version` alone (`None`: pruned or not committed).
     ///
     /// # Errors
@@ -216,20 +211,6 @@ impl NodeDb {
         Ok(self
             .db
             .get_cf(self.family(RAW_TRANSACTIONS)?, version.to_be_bytes())?)
-    }
-
-    /// Calls `f` on the stored receipts below `below`, newest first and one after another, until
-    /// `f` returns `Ok(true)` or a version is missing (pruned): one reverse scan, not a lookup
-    /// per version, and without filling the block cache. See [`Receipts::back`].
-    ///
-    /// # Errors
-    /// RocksDB's, a key that is not a version, or the first error `f` returns.
-    pub fn receipts_back(
-        &self,
-        below: u64,
-        f: impl FnMut(u64, &[u8]) -> Result<bool, SeedFailure>,
-    ) -> Result<(), SeedFailure> {
-        self.receipts().back(below, f)
     }
 
     /// A view of the stored receipts alone that threads can share: it borrows the database
@@ -257,43 +238,6 @@ impl NodeDb {
         for item in iter {
             let (key, value) = item?;
             f(&key, &value)?;
-        }
-        Ok(())
-    }
-}
-
-impl NodeDb {
-    /// Calls `f` on the versions before `before` at which `account`'s balances changed, newest
-    /// first, as the node's account change index holds them, until `f` returns `Ok(true)` (nothing
-    /// is called when the node keeps no such index).
-    ///
-    /// # Errors
-    /// RocksDB's, a key that is not an address and a version, or `f`'s.
-    pub fn account_changes_before(
-        &self,
-        account: &[u8],
-        before: u64,
-        mut f: impl FnMut(u64) -> Result<bool, SeedFailure>,
-    ) -> Result<(), SeedFailure> {
-        if !self.has_account_changes || before == 0 {
-            return Ok(());
-        }
-        let from = [account, &(before - 1).to_be_bytes()].concat();
-        let iter = self.db.iterator_cf(
-            self.family(ACCOUNT_CHANGES)?,
-            IteratorMode::From(&from, rocksdb::Direction::Reverse),
-        );
-        for item in iter {
-            let (key, _) = item?;
-            let Some(version) = key.strip_prefix(account) else {
-                break;
-            };
-            let version: [u8; 8] = version.try_into().map_err(|_| {
-                SeedFailure::NodeLayout("an account change key is not address ‖ version".into())
-            })?;
-            if f(u64::from_be_bytes(version))? {
-                break;
-            }
         }
         Ok(())
     }

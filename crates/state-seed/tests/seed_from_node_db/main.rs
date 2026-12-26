@@ -23,10 +23,12 @@ use radix_substate_store_interface::interface::{
     DatabaseUpdates, DbSortKey, PartitionDatabaseUpdates,
 };
 use radix_transactions::model::{
+    GenesisTransaction, LedgerTransaction, RoundUpdateTransactionV1, TransactionPayload,
+};
+use radix_transactions::model::{
     KindedTransactionHashesV2, LedgerTransactionHash, LedgerTransactionHashesV2,
     RoundUpdateTransactionHash,
 };
-use radix_transactions::model::{LedgerTransaction, RoundUpdateTransactionV1, TransactionPayload};
 use radixd_index_store::{
     CREATION_ORDER_UNKNOWN, Rows, Store, StoreError, Table, decode_vault_balance,
     entity_vault_value, nf_location_value, nf_order_key, nf_order_value, vault_balance_value,
@@ -40,8 +42,8 @@ use radixd_ledger_types::{
     VersionedLedgerTransactionReceipt,
 };
 use radixd_state_seed::node_db::{
-    ACCOUNT_CHANGES, ANCESTRY, FAMILIES, IDENTIFIERS, NodeDb, RAW_TRANSACTIONS, RECEIPTS,
-    SUBINTENTS, SUBSTATES, TREE,
+    ANCESTRY, FAMILIES, IDENTIFIERS, NodeDb, RAW_TRANSACTIONS, RECEIPTS, SUBINTENTS, SUBSTATES,
+    TREE,
 };
 use radixd_state_seed::rules::{
     AncestryRecordV1, SeedError, SubstateReference, VersionedAncestryRecord,
@@ -50,6 +52,7 @@ use radixd_state_seed::{SeedFailure, seed};
 use rocksdb::{DB, Options};
 
 mod account_rules;
+mod badges;
 mod builder;
 mod details;
 mod kv;
@@ -91,14 +94,13 @@ fn write_node_with(
     write_node_full(path, epoch_end, wal_subdir, extra, &History::default())
 }
 
-/// Which receipts change the main vault's balance, and the account change index (absent when
-/// `None`, as on a node without `db.account_change_index.enable`).
+/// Which receipts change what, and which the node no longer keeps.
 #[derive(Default)]
 struct History {
+    /// Receipts that change the main vault's balance.
     vault_changed_at: Vec<u64>,
     /// Receipts that change the main vault, but not its balance.
     vault_touched_at: Vec<u64>,
-    account_changes: Option<Vec<u64>>,
     /// Receipts below this version are gone, as on a pruned node.
     pruned_below: u64,
     /// Receipts that burn the badge's id #9 (its tombstone is in the substates when any).
@@ -111,8 +113,6 @@ struct History {
     metadata_updated_at: Vec<MetadataCreated>,
     /// Receipts that write the badge's id #1's data again (not a mint).
     data_updated_at: Vec<u64>,
-    /// The main vault hangs from a component, not from the account: no change index covers it.
-    vault_owned_by_component: bool,
 }
 
 fn write_node_full(
@@ -128,11 +128,7 @@ fn write_node_full(
     if wal_subdir {
         options.set_wal_dir(path.join("wal"));
     }
-    let mut families = FAMILIES.to_vec();
-    if history.account_changes.is_some() {
-        families.push(ACCOUNT_CHANGES);
-    }
-    let db = DB::open_cf(&options, path, families).unwrap();
+    let db = DB::open_cf(&options, path, FAMILIES).unwrap();
     let w = World {
         account: node(EntityType::GlobalAccount, 3),
         vault: node(EntityType::InternalFungibleVault, 7),
@@ -219,23 +215,13 @@ fn write_node_full(
     for (key, value) in substates.iter().skip(1).chain(std::iter::once(&late)) {
         db.put_cf(cf(SUBSTATES), key, value).unwrap();
     }
-    let vault_ancestry = if history.vault_owned_by_component {
-        let component = node(EntityType::GlobalGenericComponent, 12);
-        ancestry(component, 64, component)
-    } else {
-        ancestry(w.account, 64, w.account)
-    };
     for (child, value) in [
-        (w.vault, vault_ancestry),
+        (w.vault, ancestry(w.account, 64, w.account)),
         (store, ancestry(w.account, 65, w.account)),
         (w.nf_vault, ancestry(store, 64, w.account)),
         (other_vault, ancestry(w.account, 64, w.account)),
     ] {
         db.put_cf(cf(ANCESTRY), child.as_bytes(), value).unwrap();
-    }
-    for v in history.account_changes.iter().flatten() {
-        let key = [w.account.as_bytes(), &v.to_be_bytes()[..]].concat();
-        db.put_cf(cf(ACCOUNT_CHANGES), key, []).unwrap();
     }
     db.flush_cf(cf(SUBSTATES)).unwrap();
     (db, w)

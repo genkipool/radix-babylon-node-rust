@@ -57,30 +57,32 @@ fn main() -> Result<(), String> {
         let started = Instant::now();
         let (mut read, mut bytes, mut hits, mut failed) = (0u64, 0u64, 0u64, 0u64);
         let mut lowest = tip;
-        view.receipts_back(tip + 1, |version, value| {
-            lowest = version;
-            read += 1;
-            bytes += value.len() as u64;
-            match mode {
-                "filter" => hits += u64::from(finder.is_match(value)),
-                "writes" => {
-                    if let Ok(r) = radixd_ledger_types::decode_receipt(value) {
-                        hits += radixd_ingest::kv_writes(&r).map_or(0, |w| w.len() as u64);
-                        hits += radixd_ingest::metadata_writes(&r).map_or(0, |w| w.len() as u64);
-                        hits +=
-                            radixd_ingest::account_rule_writes(&r).map_or(0, |w| w.len() as u64);
-                    } else {
-                        failed += 1;
+        view.receipts()
+            .back(tip + 1, |version, value| {
+                lowest = version;
+                read += 1;
+                bytes += value.len() as u64;
+                match mode {
+                    "filter" => hits += u64::from(finder.is_match(value)),
+                    "writes" => {
+                        if let Ok(r) = radixd_ledger_types::decode_receipt(value) {
+                            hits += radixd_ingest::kv_writes(&r).map_or(0, |w| w.len() as u64);
+                            hits +=
+                                radixd_ingest::metadata_writes(&r).map_or(0, |w| w.len() as u64);
+                            hits += radixd_ingest::account_rule_writes(&r)
+                                .map_or(0, |w| w.len() as u64);
+                        } else {
+                            failed += 1;
+                        }
                     }
+                    "decode" => {
+                        failed += u64::from(radixd_ledger_types::decode_receipt(value).is_err())
+                    }
+                    _ => {}
                 }
-                "decode" => {
-                    failed += u64::from(radixd_ledger_types::decode_receipt(value).is_err())
-                }
-                _ => {}
-            }
-            Ok(read >= count)
-        })
-        .map_err(|e| format!("{e:?}"))?;
+                Ok(read >= count)
+            })
+            .map_err(|e| format!("{e:?}"))?;
         println!(
             "{mode:<6} {read} receipts down to {lowest}, {bytes} B, {:?}, hits {hits}, \
              decode failures {failed}",

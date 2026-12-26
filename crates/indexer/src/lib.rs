@@ -7,6 +7,7 @@ mod links;
 mod lockers;
 mod maps;
 mod markers;
+pub use implicit::implicit_rows;
 pub use links::{RowError, StoreLookup, stored_parent};
 pub use lockers::{Pair as LockerPair, locker_pair};
 pub use maps::{
@@ -23,6 +24,7 @@ mod substates;
 mod sweep;
 
 pub use pipeline::{DEFAULT_ROUND_WINDOW, Fed, Pipeline, PipelineError, seed_end};
+pub use role_badges::named_badges;
 pub use rounds::{first_round, ledger_round, markers_from, round_at, rounds_known_from, seeded_at};
 
 use radix_common::prelude::*;

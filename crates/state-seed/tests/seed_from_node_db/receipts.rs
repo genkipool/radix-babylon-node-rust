@@ -16,7 +16,6 @@ fn seeded_balance_version(history: &History) -> (u64, radixd_state_seed::SeedRep
 fn a_leaf_version_the_receipt_confirms_is_kept() {
     let (version, report) = seeded_balance_version(&History {
         vault_changed_at: vec![4],
-        account_changes: Some(vec![2, 4]),
         ..History::default()
     });
     assert_eq!(version, 4);
@@ -26,44 +25,11 @@ fn a_leaf_version_the_receipt_confirms_is_kept() {
 }
 
 #[test]
-fn a_rewrite_without_change_moves_back_to_the_last_real_change() {
-    // The tree's leaf says 4 (a rewrite); the receipts say the balance last changed at 2.
-    let (version, report) = seeded_balance_version(&History {
-        vault_changed_at: vec![2],
-        account_changes: Some(vec![1, 2, 3]),
-        ..History::default()
-    });
-    assert_eq!(version, 2);
-    assert_eq!(
-        (
-            report.balance_versions_corrected,
-            report.balance_versions_unverifiable,
-        ),
-        (1, 0)
-    );
-}
-
-#[test]
-fn a_change_index_pointing_at_a_pruned_receipt_leaves_the_leaf_version() {
-    // The index lists 3 (no change) then 2, whose receipt is pruned: nothing can tell, and the
-    // scan stops at the same pruned receipt.
-    let (version, report) = seeded_balance_version(&History {
-        vault_changed_at: vec![2],
-        account_changes: Some(vec![1, 2, 3]),
-        pruned_below: 3,
-        ..History::default()
-    });
-    assert_eq!(version, 4);
-    assert_eq!(report.balance_versions_corrected, 0);
-}
-
-#[test]
 fn a_receipt_missing_between_the_leaf_and_the_change_stops_the_walk() {
-    // Simulated: receipt 3 alone is gone (pruning only takes the oldest). The index lists 3
-    // then 2; what 3 held cannot be told, so 2 is not taken and the leaf version stays.
+    // Simulated: receipt 3 alone is gone (pruning only takes the oldest). What it held
+    // cannot be told, so 2 is not taken and the leaf version stays.
     let history = History {
         vault_changed_at: vec![2],
-        account_changes: Some(vec![1, 2, 3]),
         ..History::default()
     };
     let dir = tempfile::tempdir().unwrap();
@@ -83,12 +49,12 @@ fn a_receipt_missing_between_the_leaf_and_the_change_stops_the_walk() {
 }
 
 #[test]
-fn without_an_account_change_index_the_receipts_are_read_back_to_the_last_real_change() {
+fn a_rewrite_without_change_moves_back_to_the_last_real_change() {
+    // The tree's leaf says 4 (a rewrite); the receipts say the balance last changed at 2.
     // Version 3 changes the vault, but not its balance: it is passed over.
     let history = History {
         vault_changed_at: vec![2],
         vault_touched_at: vec![3],
-        account_changes: None,
         ..History::default()
     };
     let (version, report) = seeded_balance_version(&history);
@@ -107,7 +73,6 @@ fn the_scan_stops_at_a_pruned_receipt_and_leaves_the_leaf_version() {
     // The real change at 2 is below the pruned receipts: nothing can tell.
     let (version, report) = seeded_balance_version(&History {
         vault_changed_at: vec![2],
-        account_changes: None,
         pruned_below: 3,
         ..History::default()
     });
@@ -168,34 +133,11 @@ fn a_pruned_creating_receipt_leaves_the_place_unknown_and_counted() {
     );
 }
 
-#[test]
-fn a_rewritten_vault_no_account_owns_is_read_back_past_the_change_index() {
-    // The index lists the account's changes, but the vault hangs from a component: the
-    // receipts are read back instead, passing over 3 (a change, not to the balance).
-    let history = History {
-        vault_changed_at: vec![2],
-        vault_touched_at: vec![3],
-        account_changes: Some(vec![1, 2, 3]),
-        vault_owned_by_component: true,
-        ..History::default()
-    };
-    let (version, report) = seeded_balance_version(&history);
-    assert_eq!(version, 2);
-    assert_eq!(
-        (
-            report.balance_versions_corrected,
-            report.balance_versions_unverifiable,
-        ),
-        (1, 0)
-    );
-}
-
 /// The seed of the usual node, with the receipt at `corrupt` (if any) overwritten by bytes that
 /// are not a receipt and `leftover` rows already in the index (a seed cut short).
 fn seed_result(corrupt: Option<u64>, leftover: &[(Table, Vec<u8>, Vec<u8>)]) -> String {
     let history = History {
         vault_changed_at: vec![2],
-        account_changes: Some(vec![1, 2, 3]),
         ..History::default()
     };
     seed_result_of(&history, &[], corrupt, leftover)

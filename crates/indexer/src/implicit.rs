@@ -5,12 +5,13 @@
 use std::collections::HashSet;
 
 use radix_common::prelude::{NonFungibleLocalId, PublicKey};
+use radix_transactions::model::UserTransactionHashesV2;
 use radixd_index_store::{
-    Batch, IMPLICIT_FROM_GENESIS, Rows as _, StandsFor, Store, Table, implicit_badge_key,
+    Batch, IMPLICIT_FROM_GENESIS, Row, Rows as _, StandsFor, Store, Table, implicit_badge_key,
     implicit_badge_value,
 };
 use radixd_ingest::{Implied, implied_blueprints, implied_by_user};
-use radixd_ledger_types::{TransactionKind, Verified, signer_keys};
+use radixd_ledger_types::{LedgerTransactionReceipt, TransactionKind, Verified, signer_keys};
 
 use crate::IndexError;
 use crate::lockers::bad;
@@ -18,11 +19,11 @@ use crate::lockers::bad;
 /// What a stretch's transactions made known, by badge, in order.
 #[derive(Default)]
 pub(crate) struct Implicit {
-    rows: Vec<(Vec<u8>, Vec<u8>)>,
+    rows: Vec<Row>,
 }
 
 /// The row of what `implied` tells, first seen at `version`.
-fn row(implied: &Implied, version: u64) -> Option<(Vec<u8>, Vec<u8>)> {
+fn row(implied: &Implied, version: u64) -> Option<Row> {
     let (resource, id) = implied.badge().into_parts();
     let NonFungibleLocalId::Bytes(id) = id else {
         return None;
@@ -50,6 +51,29 @@ fn row(implied: &Implied, version: u64) -> Option<(Vec<u8>, Vec<u8>)> {
     Some((key, value))
 }
 
+/// The `ImplicitBadge` rows of what the transaction at `version` makes known, as if none were
+/// known before; `hashes` are its own, when a user sent it.
+///
+/// # Errors
+/// [`IndexError::Substate`] for a signature that gives no key.
+pub fn implicit_rows(
+    version: u64,
+    receipt: &LedgerTransactionReceipt,
+    kind: Option<&TransactionKind>,
+    hashes: Option<&UserTransactionHashesV2>,
+) -> Result<Vec<Row>, IndexError> {
+    let refused = |what: &str| IndexError::Substate(version, what.to_owned());
+    let mut found = implied_blueprints(receipt);
+    if let Some(TransactionKind::User(user)) = kind {
+        let keys = hashes.and_then(|hashes| signer_keys(user, hashes));
+        let keys = keys.ok_or_else(|| refused("a signature without a key"))?;
+        found.extend(implied_by_user(keys, receipt));
+    }
+    let rows = found.iter().map(|implied| row(implied, version));
+    rows.map(|row| row.ok_or_else(|| refused("implicit badge's id")))
+        .collect()
+}
+
 /// Whether the index holds them from genesis, or this stretch, from `first`, starts there: else
 /// none are written.
 pub(crate) fn implicit_known(store: &Store, first: u64) -> Result<bool, IndexError> {
@@ -64,19 +88,12 @@ impl Implicit {
         transaction: &Verified,
         kind: Option<&TransactionKind>,
     ) -> Result<(), IndexError> {
-        let version = transaction.state_version;
-        let refused = |what: &str| IndexError::Substate(version, what.to_owned());
-        let mut found = implied_blueprints(&transaction.receipt);
-        if let Some(TransactionKind::User(user)) = kind {
-            let hashes = transaction.hashes.as_user();
-            let keys = hashes.and_then(|hashes| signer_keys(user, hashes));
-            let keys = keys.ok_or_else(|| refused("a signature without a key"))?;
-            found.extend(implied_by_user(keys, &transaction.receipt));
-        }
-        for implied in &found {
-            self.rows
-                .push(row(implied, version).ok_or_else(|| refused("implicit badge's id"))?);
-        }
+        self.rows.extend(implicit_rows(
+            transaction.state_version,
+            &transaction.receipt,
+            kind,
+            transaction.hashes.as_user(),
+        )?);
         Ok(())
     }
 

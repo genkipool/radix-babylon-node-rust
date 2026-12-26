@@ -14,7 +14,7 @@ use radixd_ledger_types::LedgerTransactionReceipt;
 use crate::chunked::{Chunked, pieces};
 use crate::history::VersionedBalance;
 use crate::node_db::NodeDb;
-use crate::pending::{Budget, Pending, PendingTag, Spill};
+use crate::pending::{Pending, PendingTag, Spill};
 use crate::receipt_pass::{Source, Wanted};
 use crate::rules::SeedError;
 use crate::{SeedFailure, SeedReport, decoded_receipt};

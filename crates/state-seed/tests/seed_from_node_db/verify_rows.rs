@@ -1,12 +1,10 @@
-//! Rows a seed cut short left in the index, checked against the receipts: what no change index
-//! or receipt can date stays as it is and is counted, and a receipt that cannot be read stops
+//! Rows a seed cut short left in the index, checked against the receipts: what no
+//! receipt can date stays as it is and is counted, and a receipt that cannot be read stops
 //! the seed.
 use super::*;
 use radixd_index_store::Rows;
 
-/// The seed of the usual node (its vault changed at 2, the account's changes indexed, the ids
-/// minted at 2), with
-/// `leftover` rows already in the index and the node's database changed by `edit`.
+/// The seed of the usual node (its vault changed at 2, the ids minted at 2), with `leftover` rows already in the index and the node's database changed by `edit`.
 fn seed_left(
     leftover: &[(Table, Vec<u8>, Vec<u8>)],
     edit: impl FnOnce(&DB),
@@ -17,7 +15,6 @@ fn seed_left(
 ) {
     let history = History {
         vault_changed_at: vec![2],
-        account_changes: Some(vec![1, 2, 3]),
         // Mints confirmed at the leaf: their read back does not reach 1.
         minted_at: vec![(2, NF_IDS.to_vec())],
         ..History::default()
@@ -78,8 +75,7 @@ fn unreadable_first(db: &DB) {
 
 #[test]
 fn a_balance_left_for_a_vault_without_parents_is_counted_unverifiable() {
-    // No parent row ties the vault to an account: no change index can date it, so the receipts
-    // below its version are read back (3, 2 and 1), and none changes it.
+    // The receipts below its version are read back (3, 2 and 1), and none changes it.
     let orphan = node(EntityType::InternalFungibleVault, 50);
     let left = vec![(
         Table::VaultBalance,

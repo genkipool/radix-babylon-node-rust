@@ -10,6 +10,7 @@
 pub mod node_db;
 pub mod rules;
 
+mod badges_seed;
 mod blueprints_seed;
 mod chunked;
 mod codes_seed;

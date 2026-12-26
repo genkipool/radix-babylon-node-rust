@@ -14,7 +14,7 @@ use crate::kv_seed::{Entries, EntryWrites, entry_writes};
 use crate::mints::{Mints, data_events, mint_events};
 use crate::node_db::NodeDb;
 use crate::pending::Budget;
-use crate::totals_seed::{Moved, Totals};
+use crate::totals_seed::{Moved, Reader, Totals};
 use crate::verify_versions::{Balances, Locations, location_events};
 use crate::{SeedFailure, SeedReport, decode_stored};
 
@@ -88,7 +88,12 @@ struct Told {
 
 impl Told {
     /// `None` for a receipt that tells nothing of use, as most do.
-    fn by(version: u64, bytes: &[u8], wanted: &Wanted) -> Result<Option<Self>, SeedFailure> {
+    fn by(
+        version: u64,
+        bytes: &[u8],
+        wanted: &Wanted,
+        reader: &mut Reader<'_>,
+    ) -> Result<Option<Self>, SeedFailure> {
         let receipt = decode_stored(version, bytes)?;
         let mut vaults = vault_balance_writes(&receipt);
         vaults.retain(|vault| wanted.has(vault.as_bytes()));
@@ -105,7 +110,7 @@ impl Told {
             mints: mints.filter(|(key, _)| wanted.has(key)).collect(),
             data: data.filter(|key| wanted.has(key)).collect(),
             entries,
-            moved: Moved::by(&receipt, version)?,
+            moved: reader.read(&receipt, version)?,
         };
         let nothing = told.vaults.is_empty()
             && told.locations.is_empty()
@@ -131,12 +136,18 @@ pub(super) fn read_receipts(
     waiting.locations.want(&mut wanted)?;
     waiting.mints.want(&mut wanted)?;
     waiting.entries.want(&mut wanted)?;
-    let mut totals = Totals::start(store)?;
-    let read = node.receipts().back_parallel(
+    let mut totals = Totals::start(node, store)?;
+    let reads = totals.reads();
+    let receipts = node.receipts();
+    let read = receipts.back_parallel(
         report.tip.saturating_add(1),
         report.tip,
         threads,
-        |version, bytes| Told::by(version, bytes, &wanted),
+        || {
+            let mut reader = reads.reader(receipts);
+            let wanted = &wanted;
+            move |version, bytes: &[u8]| Told::by(version, bytes, wanted, &mut reader)
+        },
         |version, told| {
             waiting.balances.apply(version, &told.vaults, report)?;
             waiting.locations.apply(version, &told.locations, report)?;

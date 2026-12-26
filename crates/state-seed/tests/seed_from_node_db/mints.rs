@@ -14,7 +14,6 @@ fn seeded_burn(history: &History) -> (Option<Vec<u8>>, radixd_state_seed::SeedRe
 #[test]
 fn a_burn_is_located_at_its_receipt_or_read_back_to_it() {
     let history = |burned_at: Vec<u64>, pruned_below| History {
-        account_changes: None,
         pruned_below,
         burned_at,
         ..History::default()

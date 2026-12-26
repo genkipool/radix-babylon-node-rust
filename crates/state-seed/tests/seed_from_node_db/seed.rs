@@ -69,7 +69,7 @@ fn a_seed_reads_a_fixed_view_and_the_pipeline_resumes_at_the_epoch_start() {
     assert_eq!(store.cursor(), Ok(Some(5)));
     assert_seeded_inside_its_round(&store);
     // The tree's leaf says 4, but no receipt after the vault's creation at 2 changes its
-    // balance (no account change index here): read back from 4, the last real change is 2.
+    // balance: read back from 4, the last real change is 2.
     // The vault was created at version 2, second there.
     assert_eq!(
         store.lookup(Table::VaultBalance, w.vault.as_bytes()),

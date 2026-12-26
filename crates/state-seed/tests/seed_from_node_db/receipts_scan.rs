@@ -15,19 +15,21 @@ fn reading_receipts_back_stops_at_the_first_missing_version() {
         .unwrap();
     let view = NodeDb::open_secondary(&dir.path().join("node"), &dir.path().join("sec")).unwrap();
     let mut seen = Vec::new();
-    view.receipts_back(5, |version, _| {
-        seen.push(version);
-        Ok(false)
-    })
-    .unwrap();
+    view.receipts()
+        .back(5, |version, _| {
+            seen.push(version);
+            Ok(false)
+        })
+        .unwrap();
     assert_eq!(seen, [4, 3]);
     // Stopping when asked.
     let mut seen = Vec::new();
-    view.receipts_back(5, |version, _| {
-        seen.push(version);
-        Ok(true)
-    })
-    .unwrap();
+    view.receipts()
+        .back(5, |version, _| {
+            seen.push(version);
+            Ok(true)
+        })
+        .unwrap();
     assert_eq!(seen, [4]);
 }
 
@@ -75,7 +77,7 @@ fn reading_receipts_back_in_threads_sees_what_one_thread_sees() {
     };
     let serial = |view: &NodeDb, below: u64, count: u64, stop: Option<u64>, fail: Option<u64>| {
         let (mut seen, mut read, map) = (Vec::new(), 0u64, map(fail));
-        let end = view.receipts_back(below, |version, bytes| {
+        let end = view.receipts().back(below, |version, bytes| {
             read += 1;
             if let Some(v) = map(version, bytes)? {
                 seen.push(v);
@@ -92,13 +94,17 @@ fn reading_receipts_back_in_threads_sees_what_one_thread_sees() {
                     threads: usize|
      -> ScanOutcome {
         let mut seen = Vec::new();
-        let end = view
-            .receipts()
-            .back_parallel(below, count, threads, map(fail), |version, v| {
+        let end = view.receipts().back_parallel(
+            below,
+            count,
+            threads,
+            || map(fail),
+            |version, v| {
                 assert_eq!(version, v);
                 seen.push(v);
                 Ok(Some(version) == stop)
-            });
+            },
+        );
         (seen, end.map_err(|e| format!("{e:?}")))
     };
     let cases: [ScanCase<'_>; 8] = [
@@ -152,7 +158,7 @@ fn a_window_that_leaves_a_thread_without_work_repeats_no_version() {
         15,
         5,
         4,
-        |version, _| Ok(Some(version)),
+        || |version, _: &[u8]| Ok(Some(version)),
         |version, _| {
             seen.push(version);
             Ok(false)

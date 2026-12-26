@@ -9,8 +9,7 @@ use radixd_index_store::{
 use radixd_ingest::{minted_ids, nf_data_writes};
 
 use crate::chunked::{Chunked, pieces};
-use crate::node_db::NodeDb;
-use crate::pending::{Budget, Pending, PendingTag};
+use crate::pending::{Pending, PendingTag};
 use crate::receipt_pass::{Source, Wanted};
 use crate::rules::SeedError;
 use crate::{SeedFailure, SeedReport, decoded_receipt};

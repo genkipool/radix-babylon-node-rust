@@ -53,22 +53,25 @@ impl<'a> Receipts<'a> {
 
     /// Reads at most `count` stored receipts below `below`, newest first, as [`Receipts::back`]
     /// does, but `threads` at a time: each window of versions is split into one contiguous
-    /// range per thread, `map` runs on every receipt in those threads, and `sink` then gets what
-    /// `map` gave, newest first, in this thread. Stops, as the one-thread scan would, where
+    /// range per thread, each runs what `map` makes on every receipt of its range, and `sink` then gets what
+    /// that gave, newest first, in this thread. Stops, as the one-thread scan would, where
     /// `sink` returns `Ok(true)`, at the first missing (pruned) version or at the newest error.
     /// Gives how many receipts the one-thread scan would have read (below `below` down to the
     /// last one handed on). Memory grows with what `map` gives for one window, not the scan.
     ///
     /// # Errors
     /// RocksDB's, a key that is not a version, or the newest error of `map` or `sink`.
-    pub fn back_parallel<T: Send>(
+    pub fn back_parallel<T: Send, M>(
         &self,
         below: u64,
         count: u64,
         threads: usize,
-        map: impl Fn(u64, &[u8]) -> Result<Option<T>, SeedFailure> + Sync,
+        map: impl Fn() -> M + Sync,
         mut sink: impl FnMut(u64, T) -> Result<bool, SeedFailure>,
-    ) -> Result<u64, SeedFailure> {
+    ) -> Result<u64, SeedFailure>
+    where
+        M: FnMut(u64, &[u8]) -> Result<Option<T>, SeedFailure>,
+    {
         let threads = threads.max(1) as u64;
         let bottom = below.saturating_sub(count);
         let mut high = below;
@@ -86,7 +89,7 @@ impl<'a> Receipts<'a> {
             let results: Vec<Slice<T>> = std::thread::scope(|scope| {
                 let workers: Vec<_> = ranges
                     .iter()
-                    .map(|&(from, to)| scope.spawn(move || self.read_slice(from, to, map)))
+                    .map(|&(from, to)| scope.spawn(move || self.read_slice(from, to, map())))
                     .collect();
                 workers
                     .into_iter()
@@ -126,7 +129,7 @@ impl<'a> Receipts<'a> {
         &self,
         from: u64,
         to: u64,
-        map: &(impl Fn(u64, &[u8]) -> Result<Option<T>, SeedFailure> + Sync),
+        mut map: impl FnMut(u64, &[u8]) -> Result<Option<T>, SeedFailure>,
     ) -> Slice<T> {
         let mut out = Slice {
             items: Vec::new(),

@@ -44,14 +44,15 @@ fn main() -> Result<(), String> {
     }
     let started = Instant::now();
     let (mut read, mut bytes) = (0u64, 0u64);
-    view.receipts_back(tip, |_, receipt| {
-        read += 1;
-        bytes += receipt.len() as u64;
-        radixd_ledger_types::decode_receipt(receipt)
-            .map_err(|e| radixd_state_seed::SeedFailure::NodeLayout(format!("{e:?}")))?;
-        Ok(read >= count)
-    })
-    .map_err(|e| format!("{e:?}"))?;
+    view.receipts()
+        .back(tip, |_, receipt| {
+            read += 1;
+            bytes += receipt.len() as u64;
+            radixd_ledger_types::decode_receipt(receipt)
+                .map_err(|e| radixd_state_seed::SeedFailure::NodeLayout(format!("{e:?}")))?;
+            Ok(read >= count)
+        })
+        .map_err(|e| format!("{e:?}"))?;
     let secs = started.elapsed().as_secs_f64();
     println!(
         "reverse scan, decoded: {read} receipts, {} MB, {secs:.1} s, {:.0}/s",

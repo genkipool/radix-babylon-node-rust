@@ -54,10 +54,7 @@ pub(crate) fn seed_metadata(
         NodeDb::open_secondary(&dir.path().join("node"), &dir.path().join("sec-view")).unwrap();
     // Every family the view opens reports its readers' and memtables' memory.
     let families: Vec<_> = view.reader_memory().iter().map(|f| f.0).collect();
-    assert_eq!(
-        families.len(),
-        7 + usize::from(history.account_changes.is_some())
-    );
+    assert_eq!(families, FAMILIES);
     (store, report, dir)
 }
 

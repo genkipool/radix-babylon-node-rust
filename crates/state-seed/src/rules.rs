@@ -71,6 +71,10 @@ pub enum SeedError {
     /// At this version, a receipt whose markers cannot be told: a node it names has no owner, or
     /// a vault no resource, in the seeded rows.
     Markers(u64, radixd_ingest::ChangeError),
+    /// A transaction whose badges cannot be told: a rule or a signature that does not read.
+    Badges(radixd_indexer::IndexError),
+    /// A raw transaction (at this version) that does not decode, or a row of badges as malformed.
+    Transaction(u64, String),
     /// A vault whose seeded rows do not tell what it holds and for whom, or a global entity whose
     /// row does not read.
     Holder(NodeId),
