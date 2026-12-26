@@ -30,6 +30,9 @@ fn a_time_of_day_counts_and_one_that_is_not_a_date_is_refused() {
     };
     assert_eq!(at(UTC_TIME, "700102030405Z"), Some((97_445, 0)));
     assert_eq!(at(GENERALIZED_TIME, "19700102030405Z"), Some((97_445, 0)));
+    // Two digits of a year go from 1950 to 2049.
+    assert_eq!(at(UTC_TIME, "500101000000Z"), Some((-631_152_000, 0)));
+    assert_eq!(at(UTC_TIME, "490101000000Z"), Some((2_493_072_000, 0)));
     for text in [
         "",
         "Z",
