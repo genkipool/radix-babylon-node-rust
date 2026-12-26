@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use radix_common::types::NodeId;
-use radixd_index_store::{Marker, Store, Table, marker_key};
+use radixd_index_store::{Marker, Store, Table, VaultEvent, marker_key};
 use radixd_testdata::fuzz::Rng;
 use serde_json::json;
 
@@ -178,6 +178,25 @@ fn users_are_looked_for_unless_a_filter_or_a_kind_says_otherwise() {
         (
             json!({"transaction_status_filter": 2}),
             vec![user, vec![Marker::Failed]],
+            vec![],
+        ),
+        (
+            json!({"events_filter": [
+                {"event": "Deposit", "emitter_address": "4"},
+                {"event": "Withdrawal", "resource_address": "5"},
+            ]}),
+            vec![
+                vec![Marker::VaultEvent {
+                    event: VaultEvent::Deposit,
+                    emitter: Some([4; 30]),
+                    resource: None,
+                }],
+                vec![Marker::VaultEvent {
+                    event: VaultEvent::Withdrawal,
+                    emitter: None,
+                    resource: Some([5; 30]),
+                }],
+            ],
             vec![],
         ),
         (
