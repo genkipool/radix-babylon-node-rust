@@ -8,6 +8,7 @@ use std::convert::Infallible;
 use std::future::Future;
 use std::net::IpAddr;
 use std::pin::pin;
+use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
@@ -22,6 +23,10 @@ use tokio_rustls::TlsAcceptor;
 use tower::ServiceExt as _;
 
 use crate::guard::GuardedListener;
+use crate::public::Public;
+
+/// What an encrypted connection needs: the certificate's side of it, and who may open one.
+type Door = (TlsAcceptor, Arc<Public>);
 
 /// The whole time a client has to send a request head, as Kestrel (the Gateway's server) gives.
 pub const HEAD_TIME: Duration = Duration::from_secs(30);
@@ -40,20 +45,20 @@ pub async fn serve_guarded(
 }
 
 /// [`serve_guarded`] with every connection inside `tls`. A client has [`HEAD_TIME`] to agree on
-/// the encryption, and then as long again for its request head.
+/// the encryption, which `public` charges it for, and then as long again for its request head.
 pub async fn serve_https(
     listener: GuardedListener,
-    tls: TlsAcceptor,
+    (tls, public): (TlsAcceptor, Arc<Public>),
     app: Router,
     shutdown: impl Future<Output = ()>,
 ) {
-    serve_for(listener, Some(tls), app, shutdown, HEAD_TIME).await;
+    serve_for(listener, Some((tls, public)), app, shutdown, HEAD_TIME).await;
 }
 
-/// [`serve_guarded`], or [`serve_https`] with `tls`, and `head_time` for a request head.
+/// [`serve_guarded`], or [`serve_https`] with a `door`, and `head_time` for a request head.
 async fn serve_for(
     mut listener: GuardedListener,
-    tls: Option<TlsAcceptor>,
+    door: Option<Door>,
     app: Router,
     shutdown: impl Future<Output = ()>,
     head_time: Duration,
@@ -67,9 +72,12 @@ async fn serve_for(
             (io, from) = listener.accept() => {
                 let app = app.clone().layer(axum::Extension(Peer(from.ip())));
                 let closed = closed.clone();
-                match tls.clone() {
+                match door.clone() {
                     None => connections.spawn(connection(io, app, closed, head_time)),
-                    Some(tls) => connections.spawn(encrypted(tls, io, app, closed, head_time)),
+                    Some(door) => {
+                        let from = from.ip();
+                        connections.spawn(encrypted(door, (io, from), app, closed, head_time))
+                    }
                 };
             }
             Some(_) = connections.join_next(), if !connections.is_empty() => {}
@@ -79,19 +87,20 @@ async fn serve_for(
     while connections.join_next().await.is_some() {}
 }
 
-/// [`connection`] once `io` is encrypted; closed if that is not done in `head_time`.
+/// [`connection`] once `io` is encrypted; closed if that is not done in `head_time`, or if its
+/// client has opened too many.
 async fn encrypted(
-    tls: TlsAcceptor,
-    io: crate::guard::GuardedIo,
+    (tls, public): Door,
+    (io, from): (crate::guard::GuardedIo, IpAddr),
     app: Router,
     mut closing: watch::Receiver<bool>,
     head_time: Duration,
 ) {
     let agreed = tokio::select! {
-        agreed = tokio::time::timeout(head_time, tls.accept(io)) => agreed,
+        agreed = tokio::time::timeout(head_time, public.opened(from, tls.accept(io))) => agreed,
         _ = closing.wait_for(|closing| *closing) => return,
     };
-    if let Ok(Ok(io)) = agreed {
+    if let Ok(Some(Ok(io))) = agreed {
         connection(io, app, closing, head_time).await;
     }
 }

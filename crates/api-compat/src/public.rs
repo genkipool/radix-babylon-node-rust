@@ -29,6 +29,8 @@ const ANSWER_TIME: Duration = Duration::from_secs(60);
 #[derive(Debug)]
 pub struct Public {
     budgets: Option<Budgets>,
+    /// What clients spend on opening encrypted connections.
+    connections: Option<Budgets>,
     proxies: Proxies,
     answer_time: Duration,
 }
@@ -39,9 +41,21 @@ impl Public {
     pub fn new(budget: Option<Budget>, proxies: Proxies) -> Self {
         Self {
             budgets: budget.map(Budgets::new),
+            connections: budget.map(|b| Budgets::new(b.of_connections())),
             proxies,
             answer_time: ANSWER_TIME,
         }
+    }
+
+    /// What `agree`, which opens an encrypted connection from `peer`, comes to; `None` if that
+    /// client has opened too many lately. The proxies believed bring everyone's: no limit.
+    pub(crate) async fn opened<F: Future>(&self, peer: IpAddr, agree: F) -> Option<F::Output> {
+        let limited = self.connections.as_ref();
+        let Some(budgets) = limited.filter(|_| !self.proxies.believes(peer)) else {
+            return Some(agree.await);
+        };
+        let account = budgets.admit(peer, Instant::now()).ok()?;
+        Some(crate::cost::polled(Arc::new(account), agree).await)
     }
 
     /// The answer of `app` to a request that came from `peer`: `429` when its client has spent

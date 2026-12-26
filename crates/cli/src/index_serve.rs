@@ -178,6 +178,7 @@ async fn serve_public(public: PublicListener, ready: &Ready, stopped: impl Futur
     let guarded = GuardedListener::new(listener, limits).behind(settings.proxies.clone());
     let public = Arc::new(Public::new(settings.budget, settings.proxies));
     let ready = Arc::clone(ready);
+    let door = Arc::clone(&public);
     let app = axum::Router::new().fallback(
         move |axum::Extension(Peer(peer)): axum::Extension<Peer>, request: Request| {
             let (public, ready) = (Arc::clone(&public), Arc::clone(&ready));
@@ -194,7 +195,7 @@ async fn serve_public(public: PublicListener, ready: &Ready, stopped: impl Futur
     let certificate = Certificate::new(chain.into(), key.into());
     match certificate.acceptor() {
         Ok(tls) => tokio::select! {
-            () = serve_https(guarded, tls, app, stopped) => {}
+            () = serve_https(guarded, (tls, door), app, stopped) => {}
             () = keep_certificate(&certificate, &events) => {}
         },
         Err(error) => say(&events, Event::CertificateError { error, kept: false }),

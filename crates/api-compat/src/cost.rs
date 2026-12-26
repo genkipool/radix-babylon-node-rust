@@ -63,6 +63,20 @@ pub(crate) fn measured<R>(
     }
 }
 
+/// `work`, done on the thread that waits for it: `payer` pays for the time it keeps that thread,
+/// not for the time it waits, also when it is given up.
+pub(crate) async fn polled<F: Future>(payer: Arc<dyn Payer>, work: F) -> F::Output {
+    let mut work = std::pin::pin!(work);
+    std::future::poll_fn(|cx| {
+        let _bill = Bill {
+            payer: Arc::clone(&payer),
+            from: Instant::now(),
+        };
+        work.as_mut().poll(cx)
+    })
+    .await
+}
+
 #[cfg(test)]
 #[path = "cost_tests.rs"]
 mod tests;

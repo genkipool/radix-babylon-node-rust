@@ -24,6 +24,9 @@ const AT_LEAST: Duration = Duration::from_micros(200);
 /// How many clients' budgets one network has.
 const CLIENTS_PER_NETWORK: u32 = 4;
 
+/// Agreeing on the encryption of its connections gets this part of a client's budget, besides it.
+const CONNECTIONS_PART: u32 = 10;
+
 /// The pause between two sweeps of a full table, each of which reads it whole.
 const SWEEP_EVERY: Duration = Duration::from_secs(1);
 
@@ -37,6 +40,15 @@ pub struct Budget {
 }
 
 impl Budget {
+    /// What it may spend on opening encrypted connections, apart from the rest: a client that has
+    /// spent everything else is still told so.
+    pub(super) fn of_connections(self) -> Self {
+        Self {
+            per_second: self.per_second / CONNECTIONS_PART,
+            saved: self.saved / CONNECTIONS_PART,
+        }
+    }
+
     fn of_a_network(self) -> Self {
         Self {
             per_second: self.per_second.saturating_mul(CLIENTS_PER_NETWORK),

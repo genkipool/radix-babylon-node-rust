@@ -147,3 +147,27 @@ async fn browsers_are_answered_as_the_gateway_answers_them() {
         assert_eq!(answer.status(), 405, "{headers:?}");
     }
 }
+
+#[tokio::test]
+async fn opening_connections_is_charged_apart_and_not_to_the_proxies() {
+    let public = public(WORK * 10);
+    // A tenth of what the client may save up, spent at once by one costly agreement.
+    let agree = || async { std::thread::sleep(WORK) };
+    assert_eq!(public.opened(CLIENT, agree()).await, Some(()));
+    assert_eq!(public.opened(CLIENT, agree()).await, None);
+    // Its requests, on a connection it already had, are still answered.
+    let answer = public.answer(CLIENT, request(Method::POST, "/read", &[]), app());
+    assert_eq!(answer.await.status(), 200);
+    let other = IpAddr::V4(std::net::Ipv4Addr::new(198, 51, 100, 7));
+    assert_eq!(public.opened(other, agree()).await, Some(()));
+    for _ in 0..3 {
+        let proxy = IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
+        assert_eq!(public.opened(proxy, agree()).await, Some(()));
+    }
+    // Waiting costs nothing.
+    let patient = IpAddr::V4(std::net::Ipv4Addr::new(203, 0, 113, 7));
+    for _ in 0..3 {
+        let waited = public.opened(patient, tokio::time::sleep(WORK)).await;
+        assert_eq!(waited, Some(()));
+    }
+}

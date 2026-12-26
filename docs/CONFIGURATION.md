@@ -67,7 +67,8 @@ has none of these limits.
 - **HTTPS** (TLS 1.2 or 1.3) needs `public.certificate` and `public.private_key`; both files must be
   readable by the user `radixd` runs as. They are read again every minute, so a renewed certificate
   is used without a restart. One that cannot be used never replaces one that can; with none usable,
-  the public address answers nobody, never in clear, and `radixd run` says why.
+  the public address answers nobody, never in clear, and `radixd run` says why. Opening encrypted
+  connections has its own share for each client, a tenth of the other; past it they are closed.
 - **Without a certificate it speaks plain HTTP**, and `doctor` warns about it. A reverse proxy with
   the certificate can go in front instead: set `public.bind` to an address only the proxy reaches.
 - **Behind a reverse proxy**, the client is the address the proxy adds to `X-Forwarded-For`. A proxy

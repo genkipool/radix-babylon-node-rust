@@ -10,6 +10,7 @@ use tokio_rustls::TlsConnector;
 
 use super::*;
 use crate::guard::{GuardedListener, LIMITS};
+use crate::public::{Proxies, Public};
 use crate::serve::serve_https;
 
 /// A certificate for `node.example`, as its chain and key files.
@@ -72,8 +73,9 @@ async fn serve(certificate: &Certificate) -> std::net::SocketAddr {
     let address = listener.local_addr().unwrap();
     let app = Router::new().route("/", get(|| async { "ok" }));
     let guarded = GuardedListener::new(listener, LIMITS);
-    let tls = certificate.acceptor().unwrap();
-    tokio::spawn(serve_https(guarded, tls, app, std::future::pending()));
+    let public = Arc::new(Public::new(None, Proxies::default()));
+    let door = (certificate.acceptor().unwrap(), public);
+    tokio::spawn(serve_https(guarded, door, app, std::future::pending()));
     address
 }
 

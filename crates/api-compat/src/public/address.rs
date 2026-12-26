@@ -53,6 +53,11 @@ impl Proxies {
         })
     }
 
+    /// Whether what `peer` says about whom it was asked by is believed.
+    pub(super) fn believes(&self, peer: IpAddr) -> bool {
+        peer.to_canonical().is_loopback() || self.names(peer)
+    }
+
     /// Who asks: `peer`, or while the one asking is a proxy believed, whom it says it was asked
     /// by. What a client writes in the header itself is before what the proxies add, so it is
     /// never reached. Clients of this machine have the private address, so one that comes to the
@@ -62,7 +67,7 @@ impl Proxies {
         let said = headers.get_all(FORWARDED).iter().rev();
         let hops = said.flat_map(|line| line.to_str().unwrap_or_default().rsplit(','));
         for hop in hops {
-            if !(client.is_loopback() || self.names(client)) {
+            if !self.believes(client) {
                 break;
             }
             let Some(asked_by) = read_hop(hop.trim()) else {
