@@ -76,3 +76,7 @@ pub(crate) fn schemas_page(
     let all = schema_order(store, entity, at)?;
     cut_page(&all, page, |hash| schema_item(store, entity, hash))
 }
+
+#[cfg(test)]
+#[path = "entity_schemas_tests.rs"]
+mod tests;

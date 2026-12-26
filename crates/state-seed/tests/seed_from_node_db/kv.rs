@@ -138,6 +138,16 @@ fn schemas_blueprint_types_and_data_types_are_seeded() {
         store.lookup(Table::Schema, &[package.as_bytes(), &[3; 32][..]].concat()),
         Ok(Some(vec![0x5c, 0x07, 9]))
     );
+    // Alone in its transaction: first in its order, and no receipt needed.
+    let order = radixd_index_store::first_seen_order_key(package.as_bytes(), 2, 0, &[3; 32]);
+    assert_eq!(
+        store.scan_prefix(Table::SchemaOrder, &[]),
+        Ok(vec![(order, vec![])])
+    );
+    assert_eq!(
+        (report.schema_ties_ordered, report.schema_ties_unverifiable),
+        (0, 0)
+    );
     assert_eq!(
         store.lookup(
             Table::BlueprintType,

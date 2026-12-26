@@ -9,8 +9,8 @@ files cover the same versions. Epoch proofs and the vault seed are
 copied whole, and the first COUNT transactions of a recent page
 (n10a-575632398.b64.json) cover another era for the decoding tests. The first page from genesis
 (versions 1-9) and the pages between three epoch proofs (ep/) are copied whole, as are the
-pages of epoch 32816 with the proofs around it and one proof of each kind (tracker/). Files are
-written zstd-compressed (Python 3.14+)."""
+pages of epoch 32816 with the proofs around it and one proof of each kind (tracker/), and two
+transactions that publish a package with several schemas (schemas/). Files are written zstd-compressed (Python 3.14+)."""
 import json
 import sys
 from compression import zstd
@@ -59,6 +59,8 @@ write("vault-seed", json.loads((data / "fee2" / "seed.json").read_text()))
 write("epoch-proofs", json.loads((data / "ep" / "proofs.json").read_text()))
 for t, page in enumerate(sorted((data / "tracker").glob("p*.b64.json"))):
     write(f"tracker-reset-{t}", json.loads(page.read_text()))
+for p, page in enumerate(sorted((data / "schemas").glob("p*.b64.json"))[:2]):
+    write(f"schemas-{p}", json.loads(page.read_text()))
 write("tracker-proofs", json.loads((data / "tracker" / "proofs.json").read_text()))
 write("proof-kinds", json.loads((data / "tracker" / "kinds.json").read_text()))
 print(f"{i} slices of {count} transactions ({users} user transactions) in {out}")

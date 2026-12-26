@@ -10,6 +10,7 @@
 #   ep/p0*.b64.json           N10a pages across epoch changes; ep/proofs.json = epoch proofs
 #   fee2/n*.b64.json          N10a pages; fee2/o*.json the same versions from /stream/transactions;
 #   fee2/b*.json              the same with balance_changes=true; fee2/seed.json vault seed
+#   schemas/p*.b64.json       N10a pages of one transaction publishing a package with several schemas
 set -uo pipefail
 export LC_ALL=C
 # Usage: scripts/qa/real-data-tests.sh [DATA_DIR]; default $RADIXD_REAL_DATA, then

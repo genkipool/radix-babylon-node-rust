@@ -26,6 +26,8 @@ every `cargo test` (crate `radixd-testdata`), so they are not only run by hand.
 - `proof-kinds.json.zst`: one proof of each kind `/stream/proofs` gives (inside an epoch, starting
   a protocol update, a protocol update's own), with the epoch proofs announcing the sets that sign
   them.
+- `schemas-<i>.json.zst`: N10a pages of one transaction each, publishing a package with several
+  schemas (version 958, three schemas; version 42 672 513, two).
 
 Made with `scripts/testdata/mainnet-corpus.py DATA_DIR` from the larger data that
 `scripts/qa/real-data-tests.sh` reads; set the variables the tests document to run them on that

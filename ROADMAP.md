@@ -97,6 +97,7 @@ Limits: [F1 §5](docs/phases/F1.md#5-limitations).
     them from. A page whose filters seldom meet, or whose transactions are very large, may end early,
     with a `next_cursor` that goes on from there)
   - `state/validators/list` (from the index)
+  - `state/entity/page/schemas` (from the index)
   - `statistics/validators/uptime` (from the index, which adds up each validator's proposals epoch by
     epoch; the node is asked only for the epoch of a `from_ledger_state` older than the rounds the
     index keeps. An index seeded from a node that prunes does not have the totals from genesis: a

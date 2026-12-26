@@ -21,6 +21,7 @@ mod mints;
 mod pending;
 mod report;
 mod rows;
+mod schemas_seed;
 mod subintents_seed;
 mod tip;
 mod totals_seed;
@@ -197,6 +198,7 @@ pub fn seed_with_limits(
     let mut ids: Option<VaultIds> = None;
     let mut last_resource: Option<(NodeId, NodeId)> = None;
     let mut counting = kv_seed::Counting::default();
+    let mut schemas = schemas_seed::Schemas::default();
     node.for_each(node_db::SUBSTATES, |key, value| {
         report.substates_read += 1;
         entity_rows(node, tip, (key, value), &mut out, &mut report)?;
@@ -211,12 +213,14 @@ pub fn seed_with_limits(
             Some(VaultFact::Data(data)) => {
                 return data_rows(node, tip, data, &mut out, &mut report);
             }
+            Some(VaultFact::Schema(schema)) => {
+                return schemas.entry((node, tip), schema, &mut out, &mut report);
+            }
             Some(VaultFact::Map(fact)) => {
                 return counting.entry((node, tip), fact, &mut out, &mut report);
             }
             Some(
-                fact @ (VaultFact::Schema { .. }
-                | VaultFact::BlueprintTypes { .. }
+                fact @ (VaultFact::BlueprintTypes { .. }
                 | VaultFact::DataType { .. }
                 | VaultFact::IdType { .. }
                 | VaultFact::KvType { .. }),
@@ -250,10 +254,42 @@ pub fn seed_with_limits(
         write_vault_ids(node, tip, last, &mut out, &mut report)?;
     }
     counting.finish(tip, &mut out, &mut report)?;
+    schemas.finish(node, &mut out, &mut report)?;
     out.flush()?;
     report.substates_time = started.elapsed();
 
-    // The resources are all in the tables now; the ancestry pass reads them back.
+    ancestry_pass(node, store, &mut out, &mut report)?;
+    if report.vault_balances != report.entity_vaults {
+        return Err(SeedFailure::Inconsistent {
+            balances: report.vault_balances,
+            owned: report.entity_vaults,
+        });
+    }
+
+    check_and_derive(node, store, limits, &mut report)?;
+
+    let (round_version, round) = last_round(node, tip, epoch_search)?;
+    report.round = Some(round);
+    let end = seed_end(tip, epoch_start, &roots, (round_version, &round)).ok_or(
+        SeedFailure::NoEpochStart {
+            tip,
+            searched: epoch_search,
+        },
+    )?;
+    store.commit(&end)?;
+    (report.leaf_lookups, report.tree_reads, report.leaf_time) = node.leaf_stats();
+    Ok(report)
+}
+
+/// The ancestry records' rows: each entity's parent and the vaults it owns. The vaults' resources
+/// are in the tables by now, and read back from them.
+fn ancestry_pass(
+    node: &NodeDb,
+    store: &Store,
+    out: &mut Chunked<'_>,
+    report: &mut SeedReport,
+) -> Result<(), SeedFailure> {
+    let tip = report.tip;
     let started = Instant::now();
     let mut lookup_error = None;
     node.for_each(node_db::ANCESTRY, |key, value| {
@@ -288,26 +324,7 @@ pub fn seed_with_limits(
     })?;
     out.flush()?;
     report.ancestry_time = started.elapsed();
-    if report.vault_balances != report.entity_vaults {
-        return Err(SeedFailure::Inconsistent {
-            balances: report.vault_balances,
-            owned: report.entity_vaults,
-        });
-    }
-
-    check_and_derive(node, store, limits, &mut report)?;
-
-    let (round_version, round) = last_round(node, tip, epoch_search)?;
-    report.round = Some(round);
-    let end = seed_end(tip, epoch_start, &roots, (round_version, &round)).ok_or(
-        SeedFailure::NoEpochStart {
-            tip,
-            searched: epoch_search,
-        },
-    )?;
-    store.commit(&end)?;
-    (report.leaf_lookups, report.tree_reads, report.leaf_time) = node.leaf_stats();
-    Ok(report)
+    Ok(())
 }
 
 pub(crate) fn decoded_receipt(

@@ -217,7 +217,14 @@ fn schema_fact(key: &[u8], value: &[u8]) -> Result<Option<VaultFact>, SeedError>
     let Ok(hash) = scrypto_decode::<SchemaHash>(map_key(node, sort)?) else {
         return Ok(None);
     };
-    Ok(entry_value(value).map(|schema| VaultFact::Schema { node, hash, schema }))
+    Ok(entry_value(value).map(|schema| {
+        VaultFact::Schema(SchemaEntry {
+            node,
+            hash,
+            sort: sort.to_vec(),
+            schema,
+        })
+    }))
 }
 
 /// A package's blueprint definition: the types its interface names.

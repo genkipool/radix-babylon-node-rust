@@ -73,11 +73,12 @@ fn schemas_blueprint_types_and_data_types_are_read_from_any_node_that_stores_the
                 &db_key(&owner, 1, &map_sort(&hash_key)),
                 &kv_entry(Some(held.clone()))
             ),
-            Ok(Some(VaultFact::Schema {
+            Ok(Some(VaultFact::Schema(SchemaEntry {
                 node: owner,
                 hash: SchemaHash(Hash([3; 32])),
+                sort: map_sort(&hash_key),
                 schema: vec![0x5c, 0x07, 9],
-            }))
+            })))
         );
     }
     // An empty entry, or a key that is not a hash: nothing; a bad hash prefix: refused.

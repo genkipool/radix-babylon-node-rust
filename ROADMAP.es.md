@@ -99,6 +99,7 @@ Límites: [F1 §5](docs/phases/F1.es.md#5-limitaciones).
     que puede encontrarlas. Una página cuyos filtros coinciden pocas veces, o cuyas transacciones son muy
     grandes, puede acabar antes, con un `next_cursor` que sigue desde ahí)
   - `state/validators/list` (del índice)
+  - `state/entity/page/schemas` (del índice)
   - `statistics/validators/uptime` (del índice, que suma las propuestas de cada validador época a época;
     al nodo solo se le pregunta la época de un `from_ledger_state` anterior a las rondas que conserva el
     índice. Un índice sembrado desde un nodo que poda no tiene los totales desde el génesis: la petición

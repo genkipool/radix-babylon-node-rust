@@ -48,7 +48,7 @@ enum Of {
     Package,
 }
 
-/// A page of a package, or `of` any entity: the request checked (`R`, its validator), the package looked up at the
+/// A page of a package, or `of` any entity: the request checked (`R`, its validator), it looked up at the
 /// asked version, then `read` with the store, the package and its address, the state and the
 /// (offset, limit); its `None` is the Gateway's null result.
 async fn heavy_page<R, P, F>(api: Arc<ApiState>, body: Bytes, of: Of, read: F) -> Answer

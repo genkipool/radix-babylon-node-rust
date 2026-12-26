@@ -63,6 +63,7 @@ mod metadata_scan;
 mod mints;
 mod receipts;
 mod receipts_scan;
+mod schemas;
 mod seed;
 mod subintents;
 mod supply;

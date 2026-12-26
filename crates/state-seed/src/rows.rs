@@ -5,7 +5,7 @@ use radix_common::prelude::{NodeId, ScopedTypeId, scrypto_encode};
 use radixd_index_store::{
     PLACE_UNKNOWN, Store, Table, blueprint_type_key, blueprint_type_value, first_seen_value,
     map_entry_key, nf_data_value, nf_entry_value, nf_location_value, nf_order_key, nf_order_value,
-    node_entry_key, schema_row_key, substate_key, u64_value,
+    node_entry_key, substate_key, u64_value,
 };
 use radixd_ingest::vault_id_changes;
 
@@ -143,21 +143,13 @@ pub(super) fn check_and_derive(
 /// An id's entry in its resource's data: its `nf_mint` row, at the leaf's version (the mint's,
 /// unless the entry was written since: a data update, a burn; checked against the receipts
 /// later), pushed here; and for a burned id its `nf_location` row, given back.
-/// The rows of a schema, of a blueprint's named types, or of a resource's data type.
+/// The rows of a blueprint's named types, or of a resource's data type.
 pub(super) fn type_rows(
     fact: VaultFact,
     out: &mut Chunked<'_>,
     report: &mut SeedReport,
 ) -> Result<(), SeedFailure> {
     let row = match fact {
-        VaultFact::Schema { node, hash, schema } => {
-            report.schemas += 1;
-            (
-                Table::Schema,
-                schema_row_key(node.as_bytes(), &hash.0.0),
-                schema,
-            )
-        }
         VaultFact::BlueprintTypes {
             package,
             blueprint,

@@ -130,6 +130,19 @@ pub enum MapFact {
     AccountRule { partition: u8, entry: KvEntry },
 }
 
+/// A schema a node stores.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SchemaEntry {
+    /// The node.
+    pub node: NodeId,
+    /// The schema's hash, its key.
+    pub hash: SchemaHash,
+    /// The key as stored, where the schema's leaf is read.
+    pub sort: Vec<u8>,
+    /// The schema's SBOR.
+    pub schema: Vec<u8>,
+}
+
 /// What one substate says about a vault.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VaultFact {
@@ -147,12 +160,8 @@ pub enum VaultFact {
     },
     /// An id's entry in its resource's data.
     Data(DataEntry),
-    /// A schema a node stores (its schema partition), as SBOR.
-    Schema {
-        node: NodeId,
-        hash: SchemaHash,
-        schema: Vec<u8>,
-    },
+    /// A schema a node stores (its schema partition).
+    Schema(SchemaEntry),
     /// The types a package blueprint's interface names.
     BlueprintTypes {
         package: NodeId,

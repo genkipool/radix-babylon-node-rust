@@ -172,6 +172,12 @@ pub struct SeedReport {
     pub schemas: u64,
     pub blueprint_types: u64,
     pub nf_data_types: u64,
+    /// Schemas their entity stored in the same transaction as another, their order read from
+    /// that receipt.
+    pub schema_ties_ordered: u64,
+    /// Those whose receipt is pruned or does not name them all: ordered as receipts were seen
+    /// to (see `schemas_seed`).
+    pub schema_ties_unverifiable: u64,
     /// Key-value stores' entries (each at its leaf's version, first seen there, place
     /// unknown), the stores holding at least one value (a count row at the tip), and the
     /// stores' types.
