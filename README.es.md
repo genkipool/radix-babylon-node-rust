@@ -104,9 +104,9 @@ api_read_threads = 2   # por defecto: la mitad de los núcleos
 ```
 
 Cada clave, qué hace y su valor por defecto: [Referencia de configuración](docs/CONFIGURATION.es.md).
-`public_http`, `iroh.*`, `archive.*` y `snapshots.enabled` se aceptan y se comprueban ya, para que
-los ficheros escritos hoy sigan valiendo, pero aún no hacen nada (F3–F5): la API escucha solo en
-loopback diga lo que diga `public_http`.
+La API escucha solo en esta máquina salvo con `public_http = true`, que abre una segunda dirección
+con límites por cliente. `iroh.*`, `archive.*` y `snapshots.enabled` se aceptan y se comprueban ya,
+para que los ficheros escritos hoy sigan valiendo, pero aún no hacen nada (F3–F5).
 
 ## Licencia
 

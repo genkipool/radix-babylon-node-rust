@@ -23,6 +23,7 @@ KEY_OF = {
     "DEFAULT_INDEX_DIR": "index.dir",
     "DEFAULT_INDEX_API_BIND": "index.api_bind",
     "MAX_INDEX_API_READ_THREADS": "index.api_read_threads",
+    "DEFAULT_PUBLIC_BIND": "public.bind",
     "DEFAULT_ADMIN_SOCKET": "admin.socket",
     "DEFAULT_AUDIT_LOG": "admin.audit_log",
     "DEFAULT_HEALTH_URL": "java.health_url",

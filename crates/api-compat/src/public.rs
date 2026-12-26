@@ -2,6 +2,7 @@
 //! checked before anything of the request is read, and web pages of any site may call it, as they
 //! may the Gateway. This machine's own clients use the private address, without budgets.
 
+mod address;
 mod budget;
 mod cors;
 
@@ -15,6 +16,8 @@ use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse as _, Response};
 use tower::ServiceExt as _;
 
+pub use address::Proxies;
+pub(crate) use address::subscriber;
 pub use budget::Budget;
 use budget::Budgets;
 
@@ -25,31 +28,42 @@ const ANSWER_TIME: Duration = Duration::from_secs(60);
 /// What the public address keeps between requests.
 #[derive(Debug)]
 pub struct Public {
-    budgets: Budgets,
+    budgets: Option<Budgets>,
+    proxies: Proxies,
     answer_time: Duration,
 }
 
 impl Public {
-    /// Gives each client `budget`.
+    /// Gives each client `budget`, or no limit without one; who the client is, `proxies` say.
     #[must_use]
-    pub fn new(budget: Budget) -> Self {
+    pub fn new(budget: Option<Budget>, proxies: Proxies) -> Self {
         Self {
-            budgets: Budgets::new(budget),
+            budgets: budget.map(Budgets::new),
+            proxies,
             answer_time: ANSWER_TIME,
         }
     }
 
-    /// The answer of `app` to a request of `client`: `429` when the client has spent its budget,
-    /// `408` when the request takes too long.
-    pub async fn answer(&self, client: IpAddr, request: Request, app: Router) -> Response {
-        let account = match self.budgets.admit(client, Instant::now()) {
+    /// The answer of `app` to a request that came from `peer`: `429` when its client has spent
+    /// its budget, `408` when the request takes too long.
+    pub async fn answer(&self, peer: IpAddr, request: Request, app: Router) -> Response {
+        let client = self.proxies.client(peer, request.headers());
+        let admitted = (self.budgets.as_ref()).map(|b| b.admit(client, Instant::now()));
+        let account = match admitted.transpose() {
             Ok(account) => account,
             Err(wait) => return cors::open_to_pages(spent(wait)),
         };
         if let Some(answer) = cors::preflight(&request) {
             return answer;
         }
-        let answer = crate::cost::paid_by(Arc::new(account), app.oneshot(request));
+        let answer = async {
+            match account {
+                Some(account) => {
+                    crate::cost::paid_by(Arc::new(account), app.oneshot(request)).await
+                }
+                None => app.oneshot(request).await,
+            }
+        };
         let answer = match tokio::time::timeout(self.answer_time, answer).await {
             Ok(Ok(answer)) => answer,
             Ok(Err(never)) => match never {},

@@ -22,7 +22,7 @@ default). Any key can be overridden with `RADIXD_<SECTION>__<KEY>`, for example
 | `schema_version` | Version of the file's schema, for migration on upgrade. | `1`, required |
 | `network` | `mainnet`, `stokenet` or `localnet`. | required |
 | `node_type` | `validator` (consensus only) or `full`. | required |
-| `public_http` | Opens the Gateway-compatible API to the network. No effect yet. | `false` |
+| `public_http` | Opens the Gateway-compatible API to other machines, at `public.bind`. Needs the index. | `false` |
 
 ## `[index]`: radixd's index and the Gateway-compatible API
 
@@ -43,6 +43,31 @@ same way; until then the API does not answer.
 
 The `Host` check stops DNS rebinding: a web page cannot reach the API through a name that points
 at this machine.
+
+## `[public]`: the API for other machines
+
+Read only while `public_http` is `true`. This machine's programs keep using `index.api_bind`, which
+has none of these limits.
+
+| Key | What it does | Default |
+|---|---|---|
+| `public.bind` | `IP:port` the API listens on for other machines. | `[::]:5209`: every address of this machine, IPv4 and IPv6 |
+| `public.limits` | Gives each client a share of the work and at most 64 connections. `false` removes both. | `true` |
+| `public.client_work_ms` | Milliseconds of read thread each client gets per second. | an eighth of `index.api_read_threads` (125 for each thread) |
+| `public.client_saved_ms` | Milliseconds of read thread an idle client saves up, to spend at once. | ten times `public.client_work_ms` |
+| `public.trusted_proxies` | Addresses or networks (`["192.0.2.0/24"]`) of your reverse proxies on other machines. | none |
+
+- **What a request costs is measured**, not estimated: the time it keeps threads reading the index or
+  waiting for the node. A client that has spent its share gets `429` and, in `Retry-After`, the
+  seconds to wait.
+- **A client** is an IPv4 address or an IPv6 /64. All the clients of one network (/24, or /48 in
+  IPv6) share four times what one client gets.
+- **It speaks plain HTTP.** For HTTPS, put a reverse proxy with the certificate in front, and set
+  `public.bind` to an address only the proxy reaches.
+- **Behind a reverse proxy**, the client is the address the proxy adds to `X-Forwarded-For`. A proxy
+  on this machine is believed without being listed; one on another machine must be in
+  `public.trusted_proxies`, or all its clients share one budget. From anyone else the header is
+  ignored.
 
 ## `[java]`: the Java node `radixd` runs as its child
 
@@ -82,8 +107,7 @@ refuses both at once. With neither, the environment file holds the password.
 ## Keys with no effect yet
 
 These keys are accepted and checked today, so that files written now keep working, but nothing
-reads them yet (F3–F5 of the [roadmap](../ROADMAP.md)). `public_http` (top level) has no effect yet
-either: the API stays on loopback whatever it says.
+reads them yet (F3–F5 of the [roadmap](../ROADMAP.md)).
 
 | Key | What it will do | Default |
 |---|---|---|

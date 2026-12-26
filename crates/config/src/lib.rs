@@ -23,9 +23,10 @@ pub use edit::{Edited, set_key};
 pub use model::{
     AdminSection, ArchiveSection, Config, DEFAULT_ADMIN_SOCKET, DEFAULT_AUDIT_LOG,
     DEFAULT_HEALTH_URL, DEFAULT_INDEX_API_BIND, DEFAULT_INDEX_DIR, DEFAULT_METRICS_BIND,
-    DEFAULT_STOP_GRACE_SECONDS, Destination, IndexSection, IndexStart, IrohSection, JavaSection,
-    MAX_INDEX_API_READ_THREADS, MetricsSection, Network, NodeType, RelaySection, ServeMode,
-    SnapshotsSection, UnknownName, default_index_api_read_threads,
+    DEFAULT_PUBLIC_BIND, DEFAULT_STOP_GRACE_SECONDS, Destination, IndexSection, IndexStart,
+    IrohSection, JavaSection, MAX_INDEX_API_READ_THREADS, MetricsSection, Network, NodeType,
+    PublicSection, RelaySection, ServeMode, SnapshotsSection, UnknownName,
+    default_index_api_read_threads,
 };
 pub use overrides::{ENV_PREFIX, Origin, Origins};
 pub use tiers::{OPERATION_KEYS, Tier, key_tier};
@@ -166,6 +167,7 @@ fn check_with(text: &str, env: &[(&str, &str)]) -> Result<Checked, ConfigError> 
     if !(1..=MAX_INDEX_API_READ_THREADS).contains(&config.index_api_read_threads()) {
         return Err(refuse("index.api_read_threads"));
     }
+    check_public(&config).map_err(refuse)?;
     for (key, hosts) in [
         ("index.api_hosts", config.index_api_hosts()),
         ("metrics.hosts", config.metrics_hosts()),
@@ -190,6 +192,41 @@ fn check_with(text: &str, env: &[(&str, &str)]) -> Result<Checked, ConfigError> 
         origins,
         warnings,
     })
+}
+
+/// The key of `[public]` whose value cannot be used, if any.
+fn check_public(config: &Config) -> Result<(), &'static str> {
+    if config
+        .public_bind()
+        .parse::<std::net::SocketAddr>()
+        .is_err()
+    {
+        return Err("public.bind");
+    }
+    if config.public_client_work_ms() == 0 {
+        return Err("public.client_work_ms");
+    }
+    if config.public_client_saved_ms() == 0 {
+        return Err("public.client_saved_ms");
+    }
+    let mut proxies = config.public.trusted_proxies.iter().flatten();
+    if proxies.any(|p| parse_network(p).is_none()) {
+        return Err("public.trusted_proxies");
+    }
+    Ok(())
+}
+
+/// The network `text` names (`192.0.2.0/24`, or a lone address): its address and how many of its
+/// first bits count.
+pub(crate) fn parse_network(text: &str) -> Option<(std::net::IpAddr, u8)> {
+    let (address, bits) = match text.split_once('/') {
+        Some((address, bits)) => (address, Some(bits)),
+        None => (text, None),
+    };
+    let address: std::net::IpAddr = address.parse().ok()?;
+    let most = if address.is_ipv4() { 32 } else { 128 };
+    let bits = bits.map_or(Some(most), |b| b.parse().ok())?;
+    (bits <= most).then_some((address, bits))
 }
 
 /// Whether `name` is `"*"`, or a host name or IP address as a `Host` header carries it (no
@@ -279,5 +316,7 @@ mod fuzz_tests;
 mod keystore_tests;
 #[cfg(test)]
 mod metrics_tests;
+#[cfg(test)]
+mod public_tests;
 #[cfg(test)]
 mod tests;

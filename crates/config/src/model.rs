@@ -6,7 +6,7 @@ mod defaults;
 
 pub use defaults::{
     DEFAULT_ADMIN_SOCKET, DEFAULT_AUDIT_LOG, DEFAULT_HEALTH_URL, DEFAULT_INDEX_API_BIND,
-    DEFAULT_INDEX_DIR, DEFAULT_METRICS_BIND, DEFAULT_STOP_GRACE_SECONDS,
+    DEFAULT_INDEX_DIR, DEFAULT_METRICS_BIND, DEFAULT_PUBLIC_BIND, DEFAULT_STOP_GRACE_SECONDS,
     MAX_INDEX_API_READ_THREADS, default_index_api_read_threads,
 };
 
@@ -163,6 +163,26 @@ pub struct IndexSection {
     pub start: Option<IndexStart>,
 }
 
+/// `[public]`: the API's address for other machines, open while `public_http` is on.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PublicSection {
+    /// `IP:port` it listens on. Unset means [`DEFAULT_PUBLIC_BIND`].
+    pub bind: Option<String>,
+    /// Whether each client has a share of this machine's work and of its connections; on unless
+    /// turned off.
+    pub limits: Option<bool>,
+    /// Milliseconds of read thread each client gets per second. Unset means an eighth of what
+    /// `[index] api_read_threads` can do.
+    pub client_work_ms: Option<u32>,
+    /// Milliseconds of read thread a client saves up while idle, to spend at once. Unset means
+    /// ten seconds of its share.
+    pub client_saved_ms: Option<u32>,
+    /// Addresses or networks (`192.0.2.0/24`) of the operator's reverse proxies: what they say in
+    /// `X-Forwarded-For` is who the client is. This machine's own are always believed.
+    pub trusted_proxies: Option<Vec<String>>,
+}
+
 /// `[iroh.relay]`: the operator's own iroh relay.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -274,13 +294,16 @@ pub struct Config {
     pub network: Network,
     /// Which node type.
     pub node_type: NodeType,
-    /// Opens the Gateway-compatible API to the network (no effect yet: it stays on loopback). A
-    /// separate question from serving over iroh, off unless chosen (O9).
+    /// Opens the Gateway-compatible API to the network, on `[public] bind`. A separate question
+    /// from serving over iroh, off unless chosen (O9).
     #[serde(default)]
     pub public_http: bool,
     /// `[index]`.
     #[serde(default)]
     pub index: IndexSection,
+    /// `[public]`.
+    #[serde(default)]
+    pub public: PublicSection,
     /// `[iroh]`.
     #[serde(default)]
     pub iroh: IrohSection,

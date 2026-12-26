@@ -1,8 +1,11 @@
 //! The defaults of `radixd.toml`, some of which depend on the node type.
 
+use std::net::IpAddr;
+
 use super::{
     AdminSection, ArchiveSection, Config, Destination, IndexSection, IndexStart, IrohSection,
-    JavaSection, MetricsSection, Network, NodeType, RelaySection, ServeMode, SnapshotsSection,
+    JavaSection, MetricsSection, Network, NodeType, PublicSection, RelaySection, ServeMode,
+    SnapshotsSection,
 };
 
 /// Default metrics address: this machine only, next to the node's own ports (3333 to 3336).
@@ -14,6 +17,10 @@ pub const DEFAULT_INDEX_DIR: &str = "/var/lib/radixd/index";
 /// Where the Gateway-compatible API listens by default: the Gateway API's own HTTP port in its
 /// development settings (`apps/GatewayApi/Properties/launchSettings.json`), on this machine only.
 pub const DEFAULT_INDEX_API_BIND: &str = "127.0.0.1:5208";
+
+/// Where the API listens for other machines by default (`public_http`): every address of this
+/// one, next to the private port.
+pub const DEFAULT_PUBLIC_BIND: &str = "[::]:5209";
 
 /// Threads the API reads the index on by default: half of this machine's cores (at least 1), so
 /// the API leaves the other half to the node. Measured on 8 cores shared with a mainnet node:
@@ -78,6 +85,42 @@ impl Config {
         self.index
             .api_read_threads
             .unwrap_or_else(default_index_api_read_threads)
+    }
+
+    /// Where the API listens for other machines, after the default.
+    #[must_use]
+    pub fn public_bind(&self) -> &str {
+        self.public.bind.as_deref().unwrap_or(DEFAULT_PUBLIC_BIND)
+    }
+
+    /// Whether the public API's clients have limits, after the default.
+    #[must_use]
+    pub fn public_limits(&self) -> bool {
+        self.public.limits.unwrap_or(true)
+    }
+
+    /// Milliseconds of read thread each public client gets per second, after the default: an
+    /// eighth of the read threads, so it follows the machine and one client never fills it.
+    #[must_use]
+    pub fn public_client_work_ms(&self) -> u32 {
+        self.public
+            .client_work_ms
+            .unwrap_or_else(|| u32::from(self.index_api_read_threads()) * 1000 / 8)
+    }
+
+    /// Milliseconds of read thread a public client may save up, after the default.
+    #[must_use]
+    pub fn public_client_saved_ms(&self) -> u32 {
+        self.public
+            .client_saved_ms
+            .unwrap_or_else(|| self.public_client_work_ms().saturating_mul(10))
+    }
+
+    /// The operator's reverse proxies, as addresses and how many of their bits count.
+    #[must_use]
+    pub fn trusted_proxies(&self) -> Vec<(IpAddr, u8)> {
+        let named = self.public.trusted_proxies.iter().flatten();
+        named.filter_map(|n| crate::parse_network(n)).collect()
     }
 
     /// How an empty index is filled, after the default.
@@ -154,6 +197,10 @@ impl Config {
         out.index.api_bind = Some(self.index_api_bind().to_owned());
         out.index.api_read_threads = Some(self.index_api_read_threads());
         out.index.start = Some(self.index_start());
+        out.public.bind = Some(self.public_bind().to_owned());
+        out.public.limits = Some(self.public_limits());
+        out.public.client_work_ms = Some(self.public_client_work_ms());
+        out.public.client_saved_ms = Some(self.public_client_saved_ms());
         out.iroh.serve = Some(self.serve_mode());
         out.snapshots.enabled = Some(self.snapshots_enabled());
         out.java.health_url = Some(self.health_url().to_owned());
@@ -181,6 +228,13 @@ impl Config {
                 api_hosts: Some(Vec::new()),
                 api_read_threads: Some(1),
                 start: Some(IndexStart::Genesis),
+            },
+            public: PublicSection {
+                bind: Some(String::new()),
+                limits: Some(true),
+                client_work_ms: Some(1),
+                client_saved_ms: Some(1),
+                trusted_proxies: Some(Vec::new()),
             },
             iroh: IrohSection {
                 serve: Some(ServeMode::Off),

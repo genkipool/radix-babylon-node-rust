@@ -61,6 +61,8 @@ pub(crate) struct Settings {
     pub(crate) api_hosts: Vec<String>,
     /// `[index] api_read_threads`: the threads the API reads the index on at most.
     pub(crate) api_read_threads: usize,
+    /// The API's address for other machines, while `public_http` is on.
+    pub(crate) public: Option<PublicSettings>,
     /// The node's Core API and System API, `http://host:port`.
     pub(crate) core_api: String,
     pub(crate) system_api: String,
@@ -115,6 +117,7 @@ pub(crate) struct IndexService {
     /// Open from the start, or once a seed in another process is in.
     store: Arc<OnceLock<Arc<Store>>>,
     api_addr: SocketAddr,
+    public_addr: Option<std::io::Result<SocketAddr>>,
 }
 
 fn definition(network: Network) -> (NetworkDefinition, &'static str) {
@@ -143,9 +146,9 @@ pub(crate) fn start(settings: &Settings) -> Result<IndexService, StartError> {
         .unfollow_other_format()
         .map_err(|e| StartError::Store(format!("{e:?}")))?;
     // Taken here, so a busy address is reported now and not from a thread later.
-    let listener = std::net::TcpListener::bind(addr).map_err(StartError::Listen)?;
-    listener.set_nonblocking(true).map_err(StartError::Listen)?;
+    let listener = listen(addr).map_err(StartError::Listen)?;
     let api_addr = listener.local_addr().map_err(StartError::Listen)?;
+    let (public, public_addr) = open_public(settings.public.as_ref());
     let (definition, network) = definition(settings.network);
     let stop = Arc::new(AtomicBool::new(false));
     let tip = Arc::new(NodeTip::new());
@@ -159,7 +162,11 @@ pub(crate) fn start(settings: &Settings) -> Result<IndexService, StartError> {
         let (ready, stop) = (Arc::clone(&api.ready), Arc::clone(&stop));
         let hosts = HostRule::new(&settings.api_hosts);
         let read_threads = settings.api_read_threads;
-        std::thread::spawn(move || serve(listener, &ready, &stop, hosts, read_threads))
+        let listeners = Listeners {
+            own: listener,
+            public,
+        };
+        std::thread::spawn(move || serve(listeners, &ready, &stop, hosts, read_threads))
     };
     let events = Arc::new(Mutex::new(Vec::new()));
     let source = radixd_sync::Source {
@@ -224,6 +231,7 @@ pub(crate) fn start(settings: &Settings) -> Result<IndexService, StartError> {
         server: Some(server),
         store: opened,
         api_addr,
+        public_addr,
     })
 }
 
@@ -329,6 +337,11 @@ impl IndexService {
         self.api_addr
     }
 
+    /// Where the API listens for other machines, or why it could not; `None` when not asked to.
+    pub(crate) fn public_addr(&self) -> Option<&std::io::Result<SocketAddr>> {
+        self.public_addr.as_ref()
+    }
+
     /// The last version committed to the index, if any.
     pub(crate) fn indexed_version(&self) -> Option<u64> {
         self.store.get()?.cursor().ok().flatten()
@@ -367,7 +380,8 @@ use node::CoreClient;
 
 #[path = "index_serve.rs"]
 mod serving;
-use serving::serve;
+pub(crate) use serving::PublicSettings;
+use serving::{Listeners, listen, open_public, serve};
 
 #[path = "index_seed.rs"]
 mod seed;
@@ -375,20 +389,3 @@ mod seed;
 #[cfg(test)]
 #[path = "index_service_tests.rs"]
 mod tests;
-
-#[cfg(test)]
-mod definition_tests {
-    use super::*;
-
-    #[test]
-    fn each_network_reads_with_its_own_definition() {
-        for (network, id) in [
-            (Network::Mainnet, 1),
-            (Network::Stokenet, 2),
-            (Network::Localnet, 240),
-        ] {
-            let (found, name) = definition(network);
-            assert_eq!((found.id, name), (id, network.name()));
-        }
-    }
-}

@@ -275,6 +275,11 @@ fn known_keys_come_from_the_schema_and_cover_every_field() {
         "index.api_hosts",
         "index.api_read_threads",
         "index.start",
+        "public.bind",
+        "public.limits",
+        "public.client_work_ms",
+        "public.client_saved_ms",
+        "public.trusted_proxies",
         "iroh.serve",
         "iroh.relay.enabled",
         "archive.enabled",
@@ -298,7 +303,7 @@ fn known_keys_come_from_the_schema_and_cover_every_field() {
     ] {
         assert!(keys.iter().any(|x| x == k), "{k} missing");
     }
-    assert_eq!(keys.len(), 30);
+    assert_eq!(keys.len(), 35);
     // Every key can be overridden from the environment.
     for k in &keys {
         let name = format!("{ENV_PREFIX}{}", k.to_ascii_uppercase().replace('.', "__"));

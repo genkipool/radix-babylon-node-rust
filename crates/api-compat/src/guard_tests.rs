@@ -9,16 +9,21 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::time::{Instant, timeout};
 
 use super::{GuardedListener, Limits};
+use crate::public::Proxies;
 
 const REQUEST: &[u8] = b"POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 2\r\n\r\n{}";
 
 /// A server answering "ok" behind the guard; the test gets its address.
 async fn server(limits: Limits) -> String {
+    server_behind(limits, Proxies::default()).await
+}
+
+async fn server_behind(limits: Limits, proxies: Proxies) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap().to_string();
     // Reads the whole body before answering, as the real routes do.
     let app = Router::new().route("/", post(|_body: axum::body::Bytes| async { "ok" }));
-    let guarded = GuardedListener::new(listener, limits);
+    let guarded = GuardedListener::new(listener, limits).behind(proxies);
     tokio::spawn(crate::serve::serve_guarded(
         guarded,
         app,
@@ -176,6 +181,21 @@ fn clients_on_this_machine_share_no_per_address_limit() {
             &read_for(&mut next, Duration::from_secs(3)).await.unwrap()
         ));
         drop(held);
+    });
+}
+
+#[test]
+fn the_operator_s_proxy_has_no_per_address_limit() {
+    run(async {
+        let limits = Limits { per_ip: 0, ..LAX };
+        for (named, served) in [([127, 0, 0, 1], true), ([127, 0, 0, 2], false)] {
+            let proxies = Proxies::new(vec![(named.into(), 32)]);
+            let addr = server_behind(limits, proxies).await;
+            let mut client = TcpStream::connect(&addr).await.unwrap();
+            client.write_all(REQUEST).await.ok();
+            let got = read_for(&mut client, Duration::from_secs(3)).await;
+            assert_eq!(answered(&got.unwrap()), served);
+        }
     });
 }
 

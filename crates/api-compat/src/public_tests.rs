@@ -23,7 +23,7 @@ fn app() -> Router {
 
 fn public(saved: Duration) -> Public {
     let per_second = Duration::from_millis(1);
-    let mut public = Public::new(Budget { per_second, saved });
+    let mut public = Public::new(Some(Budget { per_second, saved }), Proxies::default());
     public.answer_time = Duration::from_millis(200);
     public
 }
@@ -74,6 +74,28 @@ async fn a_client_pays_what_its_reads_take_and_then_waits_while_others_go_on() {
     assert!(body["message"].is_string() && body["trace_id"].is_string());
     let other = IpAddr::from([203, 0, 113, 1]);
     assert_eq!(ask(other).await.status(), 200);
+}
+
+#[tokio::test]
+async fn clients_behind_this_machine_s_proxy_have_a_budget_each() {
+    let public = public(WORK);
+    let ask = async |client| {
+        let request = request(Method::POST, "/read", &[("x-forwarded-for", client)]);
+        let here = IpAddr::from([127, 0, 0, 1]);
+        public.answer(here, request, app()).await.status()
+    };
+    assert_eq!(ask("192.0.2.7").await, 200);
+    assert_eq!(ask("192.0.2.7").await, 429);
+    assert_eq!(ask("203.0.113.1").await, 200);
+}
+
+#[tokio::test]
+async fn without_a_budget_nobody_waits() {
+    let public = Public::new(None, Proxies::default());
+    for _ in 0..5 {
+        let answer = public.answer(CLIENT, request(Method::POST, "/read", &[]), app());
+        assert_eq!(said(answer.await).await.0, 200);
+    }
 }
 
 #[tokio::test]

@@ -3,7 +3,7 @@
 //! connections alike); at most `max_connections` are served at once (more wait in the
 //! backlog); and one address gets at most `per_ip` of them (more are closed at once), so a
 //! single client cannot take every slot, except this machine's own clients, which all share a
-//! loopback address. axum's own server sets no timeout: 2000 half-sent requests stayed open
+//! loopback address, and the reverse proxies the operator names, which bring everyone's. axum's own server sets no timeout: 2000 half-sent requests stayed open
 //! indefinitely. A head sent too slowly to trip `idle` is [`crate::serve`]'s to close.
 
 use std::collections::HashMap;
@@ -20,6 +20,8 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::time::{Instant, Sleep};
+
+use crate::public::{Proxies, subscriber};
 
 /// The guard's limits.
 #[derive(Debug, Clone, Copy)]
@@ -50,6 +52,7 @@ pub struct GuardedListener {
     permits: Arc<Semaphore>,
     per_ip: PerIp,
     limits: Limits,
+    proxies: Proxies,
 }
 
 impl GuardedListener {
@@ -60,7 +63,20 @@ impl GuardedListener {
             permits: Arc::new(Semaphore::new(limits.max_connections)),
             per_ip: Arc::default(),
             limits,
+            proxies: Proxies::default(),
         }
+    }
+
+    /// The same, with `proxies` left out of `per_ip`.
+    #[must_use]
+    pub fn behind(self, proxies: Proxies) -> Self {
+        Self { proxies, ..self }
+    }
+
+    /// Whether an address has any number of connections.
+    fn unlimited(&self, address: IpAddr) -> bool {
+        (self.limits.loopback_unlimited && address.to_canonical().is_loopback())
+            || self.proxies.names(address)
     }
 }
 
@@ -116,9 +132,10 @@ impl Listener for GuardedListener {
                     continue;
                 }
             };
-            let slot = if self.limits.loopback_unlimited && addr.ip().is_loopback() {
+            let client = subscriber(addr.ip());
+            let slot = if self.unlimited(addr.ip()) {
                 None
-            } else if let Some(slot) = IpSlot::take(&self.per_ip, addr.ip(), self.limits.per_ip) {
+            } else if let Some(slot) = IpSlot::take(&self.per_ip, client, self.limits.per_ip) {
                 Some(slot)
             } else {
                 drop(stream);

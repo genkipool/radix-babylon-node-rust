@@ -14,6 +14,10 @@ public_http = false
 [index]
 enabled = true
 
+[public]
+bind = \"0.0.0.0:5209\"
+client_work_ms = 500
+
 [iroh]
 serve = \"private\"
 
@@ -66,6 +70,9 @@ const KEYS: &[&str] = &[
     "public_http",
     "index.enabled",
     "index.start",
+    "public.bind",
+    "public.client_work_ms",
+    "public.trusted_proxies",
     "iroh.serve",
     "java.dist_dir",
     "java.stop_grace_seconds",

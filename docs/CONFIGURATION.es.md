@@ -22,7 +22,7 @@ defecto). Cualquier clave se puede cambiar con `RADIXD_<SECCIÓN>__<CLAVE>`, por
 | `schema_version` | Versión del esquema del fichero, para migrarlo al actualizar. | `1`, obligatoria |
 | `network` | `mainnet`, `stokenet` o `localnet`. | obligatoria |
 | `node_type` | `validator` (solo consenso) o `full`. | obligatoria |
-| `public_http` | Abre la API compatible con el Gateway a la red. Aún sin efecto. | `false` |
+| `public_http` | Abre la API compatible con el Gateway a otras máquinas, en `public.bind`. Necesita el índice. | `false` |
 
 ## `[index]`: el índice de radixd y la API compatible con el Gateway
 
@@ -43,6 +43,31 @@ de esta misma forma; hasta entonces la API no responde.
 
 La comprobación de `Host` frena el *DNS rebinding*: una página web no puede llegar a la API a
 través de un nombre que apunte a esta máquina.
+
+## `[public]`: la API para otras máquinas
+
+Solo se lee con `public_http` en `true`. Los programas de esta máquina siguen usando
+`index.api_bind`, que no tiene ninguno de estos límites.
+
+| Clave | Qué hace | Por defecto |
+|---|---|---|
+| `public.bind` | `IP:puerto` donde la API escucha para otras máquinas. | `[::]:5209`: todas las direcciones de esta máquina, IPv4 e IPv6 |
+| `public.limits` | Da a cada cliente una parte del trabajo y 64 conexiones como máximo. `false` quita las dos cosas. | `true` |
+| `public.client_work_ms` | Milisegundos de hilo de lectura que tiene cada cliente por segundo. | un octavo de `index.api_read_threads` (125 por cada hilo) |
+| `public.client_saved_ms` | Milisegundos de hilo de lectura que ahorra un cliente parado, para gastarlos de golpe. | diez veces `public.client_work_ms` |
+| `public.trusted_proxies` | Direcciones o redes (`["192.0.2.0/24"]`) de tus proxies inversos de otras máquinas. | ninguno |
+
+- **El coste de una petición se mide**, no se estima: es el tiempo que ocupa hilos leyendo el índice
+  o esperando al nodo. Quien ha gastado su parte recibe `429` y, en `Retry-After`, los segundos que
+  debe esperar.
+- **Un cliente** es una dirección IPv4 o un /64 de IPv6. Todos los clientes de una misma red (/24, o
+  /48 en IPv6) comparten cuatro veces lo que tiene uno.
+- **Habla HTTP sin cifrar.** Para HTTPS, pon delante un proxy inverso con el certificado, y en
+  `public.bind` una dirección a la que solo llegue el proxy.
+- **Detrás de un proxy inverso**, el cliente es la dirección que el proxy añade a `X-Forwarded-For`.
+  A un proxy de esta máquina se le cree sin ponerlo en la lista; uno de otra máquina tiene que estar
+  en `public.trusted_proxies`, o todos sus clientes compartirán un solo presupuesto. A cualquier
+  otro no se le hace caso.
 
 ## `[java]`: el nodo Java que `radixd` ejecuta como hijo
 
@@ -82,8 +107,7 @@ las dos a la vez. Sin ninguna, la contraseña está en el fichero de entorno.
 ## Claves aún sin efecto
 
 Estas claves se aceptan y se comprueban ya, para que los ficheros escritos ahora sigan valiendo,
-pero todavía nada las lee (F3–F5 de la [hoja de ruta](../ROADMAP.es.md)). `public_http` (nivel superior)
-tampoco tiene efecto aún: la API sigue en loopback diga lo que diga.
+pero todavía nada las lee (F3–F5 de la [hoja de ruta](../ROADMAP.es.md)).
 
 | Clave | Qué hará | Por defecto |
 |---|---|---|

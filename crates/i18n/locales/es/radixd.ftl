@@ -53,12 +53,12 @@ config-warnings = { $count ->
 }
 warning-validator-index = Validador con índices: más disco y memoria en la máquina que no debe perder propuestas. Las consultas las atienden los nodos completos.
 warning-validator-serves-public = Validador sirviendo a otros: lecturas, vista previa y sincronización compiten con el consenso. Sírvelo desde un nodo completo.
-warning-validator-public-http = Validador con public_http activado (aún sin efecto): cuando actúe abrirá un puerto en la máquina que no debe perder propuestas.
+warning-validator-public-http = Validador con public_http activado: abre un puerto en la máquina que no debe perder propuestas.
 warning-validator-archive = Validador con la opción Archivo: el historial completo va en un nodo completo.
 warning-validator-relay = Validador con relé: el tráfico del relé compite con el consenso.
 warning-validator-snapshots = Validador haciendo snapshots: trabajo de disco y red que compite con el consenso.
 warning-serve-without-index = Sirviendo a otros sin índices: solo se ofrecen vista previa, protocolo ligero, suscripciones y sincronización.
-warning-http-without-index = public_http activado (aún sin efecto) sin índices: las rutas compatibles con el Gateway no tendrían qué leer.
+warning-http-without-index = public_http activado sin índices: las rutas compatibles con el Gateway no tendrían qué leer.
 warning-destinations-unused = Hay destinos de subida, pero la opción Archivo está desactivada, así que no se sube nada.
 warning-archive-without-destination = Opción Archivo activada sin destino: el historial se queda solo en esta máquina.
 run-no-dist-dir = { $path } no dice dónde está el nodo Java: fija [java] dist_dir.
@@ -121,6 +121,9 @@ run-no-socket = No se pudo abrir el socket de administración { $socket } (otro 
 run-metrics = Métricas en http://{ $bind }/metrics (radixd y el nodo Java).
 run-no-metrics = No se pudo escuchar las métricas en { $bind } (dirección en uso, o sin permiso); el nodo sigue sin ellas.
 run-index = Índice { $dir } en la versión { $version }, siguiendo al nodo en { $core }; API compatible con el Gateway en http://{ $bind }.
+run-public = La API está abierta a otras máquinas en http://{ $bind }; cada cliente tiene { $work } ms de hilo de lectura por segundo ([public] client_work_ms).
+run-public-no-limits = La API está abierta a otras máquinas en http://{ $bind } sin límites por cliente ([public] limits = false): cualquiera puede ocupar todos los hilos con los que lee la API.
+run-no-public = No se pudo abrir la API a otras máquinas en { $bind }: { $reason }. A los programas de esta máquina se les responde como siempre; libera la dirección o cambia [public] bind, y arranca de nuevo.
 run-no-index-store = No se pudo abrir el índice { $dir }: { $reason }. El nodo sigue sin su índice ni su API.
 run-no-index-api = No se pudo escuchar la API en { $bind } (dirección en uso, o sin permiso: { $reason }); el nodo sigue sin su índice ni su API.
 run-index-sync-error = El índice dejó de seguir al nodo: { $reason }. Vuelve a empezar desde donde estaba cada 5 s; el mismo error se repite aquí como mucho una vez por hora.

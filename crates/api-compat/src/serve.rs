@@ -6,6 +6,7 @@
 
 use std::convert::Infallible;
 use std::future::Future;
+use std::net::IpAddr;
 use std::pin::pin;
 use std::time::Duration;
 
@@ -21,6 +22,10 @@ use crate::guard::GuardedListener;
 
 /// The whole time a client has to send a request head, as Kestrel (the Gateway's server) gives.
 pub const HEAD_TIME: Duration = Duration::from_secs(30);
+
+/// The address a request's connection came from, among the request's extensions.
+#[derive(Debug, Clone, Copy)]
+pub struct Peer(pub IpAddr);
 
 /// Answers `app` on `listener` until `shutdown` ends, then lets open requests finish.
 pub async fn serve_guarded(
@@ -44,8 +49,9 @@ async fn serve_for(
     loop {
         tokio::select! {
             () = &mut shutdown => break,
-            (io, _) = listener.accept() => {
-                connections.spawn(connection(io, app.clone(), closed.clone(), head_time));
+            (io, from) = listener.accept() => {
+                let app = app.clone().layer(axum::Extension(Peer(from.ip())));
+                connections.spawn(connection(io, app, closed.clone(), head_time));
             }
             Some(_) = connections.join_next(), if !connections.is_empty() => {}
         }

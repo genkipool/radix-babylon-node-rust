@@ -12,6 +12,7 @@ pub(super) fn settings(dir: &str, api_bind: &str, node: &str) -> Settings {
         api_bind: api_bind.to_owned(),
         api_hosts: Vec::new(),
         api_read_threads: 1,
+        public: None,
         core_api: node.to_owned(),
         system_api: node.to_owned(),
         start: IndexStart::Genesis,
@@ -376,3 +377,18 @@ fn a_request_naming_another_host_is_refused() {
         assert!(line.contains(" 200 "), "{host:?}: {line}");
     }
 }
+
+#[test]
+fn each_network_reads_with_its_own_definition() {
+    for (network, id) in [
+        (Network::Mainnet, 1),
+        (Network::Stokenet, 2),
+        (Network::Localnet, 240),
+    ] {
+        let (found, name) = definition(network);
+        assert_eq!((found.id, name), (id, network.name()));
+    }
+}
+
+#[path = "index_public_tests.rs"]
+mod public_tests;

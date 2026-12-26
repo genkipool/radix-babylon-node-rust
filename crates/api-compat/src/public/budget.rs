@@ -7,10 +7,11 @@
 //! bounded: past [`MOST`] buckets, the clients without one share a single one.
 
 use std::collections::HashMap;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::net::IpAddr;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use super::address::{first_bits, subscriber};
 use crate::cost::Payer;
 
 /// The most buckets kept.
@@ -113,19 +114,11 @@ impl Bucket {
 /// A client or a network: the first bits of the address, and how many they are.
 type Name = (IpAddr, u8);
 
-/// What an address is charged to: itself (an IPv6 one, its /64, which is one subscriber's) and
-/// its network (/24, or /48 in IPv6). An IPv4 address written as an IPv6 one is the IPv4 one.
+/// What an address is charged to: the subscriber it is of, and its network (/24, or /48 in IPv6).
 fn charged_to(address: IpAddr) -> [Name; 2] {
-    match address.to_canonical() {
-        IpAddr::V4(v4) => {
-            let network = Ipv4Addr::from_bits(v4.to_bits() & (u32::MAX << 8));
-            [(v4.into(), 32), (network.into(), 24)]
-        }
-        IpAddr::V6(v6) => [64u8, 48].map(|kept| {
-            let network = Ipv6Addr::from_bits(v6.to_bits() & (u128::MAX << (128 - kept)));
-            (network.into(), kept)
-        }),
-    }
+    let own = subscriber(address);
+    let (whole, network) = if own.is_ipv4() { (32, 24) } else { (64, 48) };
+    [(own, whole), (first_bits(own, network), network)]
 }
 
 #[derive(Debug)]

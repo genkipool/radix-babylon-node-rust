@@ -99,9 +99,9 @@ api_read_threads = 2   # default: half of the cores
 ```
 
 Every key, what it does and its default: [Configuration reference](docs/CONFIGURATION.md).
-`public_http`, `iroh.*`, `archive.*` and `snapshots.enabled` are accepted and checked today so
-that files written now keep working, but they do nothing yet (F3–F5): the API listens only on
-loopback whatever `public_http` says.
+The API listens only on this machine unless `public_http = true`, which opens a second address with
+limits for each client. `iroh.*`, `archive.*` and `snapshots.enabled` are accepted and checked today
+so that files written now keep working, but they do nothing yet (F3–F5).
 
 ## Licence
 

@@ -1,5 +1,7 @@
 //! What `radixd run` says about its index, in the operator's language.
 
+use radixd_api_compat::public::{Budget, Proxies};
+
 use super::*;
 
 /// What `event` means, in the catalog's language.
@@ -35,6 +37,48 @@ pub(super) fn describe(event: Event, catalog: &Catalog) -> String {
     }
 }
 
+/// `[public]` while `public_http` is on.
+fn public_settings(config: &radixd_config::Config) -> Option<PublicSettings> {
+    let time = |ms: u32| Duration::from_millis(ms.into());
+    config.public_http.then(|| PublicSettings {
+        bind: config.public_bind().to_owned(),
+        budget: config.public_limits().then(|| Budget {
+            per_second: time(config.public_client_work_ms()),
+            saved: time(config.public_client_saved_ms()),
+        }),
+        proxies: Proxies::new(config.trusted_proxies()),
+    })
+}
+
+/// Where the API answers other machines and what each client gets, or why it does not.
+fn describe_public(
+    public: &std::io::Result<SocketAddr>,
+    config: &radixd_config::Config,
+    catalog: &Catalog,
+) -> String {
+    let work = config.public_client_work_ms().to_string();
+    match public {
+        Ok(address) => {
+            let id = if config.public_limits() {
+                "run-public"
+            } else {
+                "run-public-no-limits"
+            };
+            let bind = address.to_string();
+            let args = [("bind", Arg::Text(&bind)), ("work", Arg::Text(&work))];
+            catalog.text(id, &args)
+        }
+        Err(e) => {
+            let reason = e.to_string();
+            let args = [
+                ("bind", Arg::Text(config.public_bind())),
+                ("reason", Arg::Text(&reason)),
+            ];
+            catalog.text("run-no-public", &args)
+        }
+    }
+}
+
 /// Starts the index and its API when `[index] enabled`; on failure says why and the node runs
 /// without them.
 pub(crate) fn start_reported(
@@ -52,6 +96,7 @@ pub(crate) fn start_reported(
         api_bind: config.index_api_bind().to_owned(),
         api_hosts: config.index_api_hosts().to_vec(),
         api_read_threads: usize::from(config.index_api_read_threads()),
+        public: public_settings(config),
         core_api: node.core_api(),
         system_api: node.system_api(),
         start: config.index_start(),
@@ -72,6 +117,9 @@ pub(crate) fn start_reported(
                 ("core", Arg::Text(&settings.core_api)),
             ];
             eprintln!("radixd: {}", catalog.text("run-index", &args));
+            if let Some(public) = index.public_addr() {
+                eprintln!("radixd: {}", describe_public(public, config, catalog));
+            }
             Some(index)
         }
         Err(e) => {
@@ -234,5 +282,44 @@ fn every_event_is_told_in_each_language() {
         told(Event::ClearedOtherFormat, &[]);
         told(Event::ClearError("busy".into()), &["busy"]);
         told(Event::ReopenError("gone".into()), &["gone"]);
+    }
+}
+
+#[test]
+fn the_public_address_is_told_in_each_language() {
+    let text = "schema_version = 1\nnetwork = \"stokenet\"\nnode_type = \"full\"\n";
+    let config = |more: &str| {
+        let file = format!("{text}{more}");
+        radixd_config::check(&file, []).unwrap().config
+    };
+    assert_eq!(public_settings(&config("")), None);
+    let open =
+        config("public_http = true\n[public]\nclient_work_ms = 321\nclient_saved_ms = 654\n");
+    let settings = public_settings(&open).unwrap();
+    assert_eq!(settings.bind, radixd_config::DEFAULT_PUBLIC_BIND);
+    let budget = settings.budget.unwrap();
+    assert_eq!(budget.per_second, Duration::from_millis(321));
+    assert_eq!(budget.saved, Duration::from_millis(654));
+    let free = config("public_http = true\n[public]\nlimits = false\n");
+    assert_eq!(public_settings(&free).unwrap().budget, None);
+    let at = SocketAddr::from(([192, 0, 2, 1], 5209));
+    for lang in radixd_i18n::Lang::ALL {
+        let catalog = Catalog::new(lang).unwrap();
+        let told = describe_public(&Ok(at), &open, &catalog);
+        assert!(
+            told.contains("192.0.2.1:5209") && told.contains("321"),
+            "{told}"
+        );
+        let told = describe_public(&Ok(at), &free, &catalog);
+        assert!(
+            told.contains("192.0.2.1:5209") && told.contains("limits = false"),
+            "{told}"
+        );
+        let busy = Err(std::io::ErrorKind::AddrInUse.into());
+        let told = describe_public(&busy, &open, &catalog);
+        assert!(
+            told.contains("[::]:5209") && told.contains("in use"),
+            "{told}"
+        );
     }
 }
