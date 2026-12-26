@@ -4,7 +4,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
-use axum::routing::get;
+use axum::body::{Body, HttpBody};
+use axum::routing::{get, post};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::time::Instant;
@@ -21,11 +22,20 @@ fn run(test: impl Future<Output = ()>) {
         .block_on(test);
 }
 
-/// A server answering `GET /` with "ok" until `stop` resolves; the test gets its address.
+/// What a route is told of its request's body before reading it, and then the body.
+async fn about(body: Body) -> String {
+    let (ended, length) = (body.is_end_stream(), body.size_hint().exact());
+    let read = axum::body::to_bytes(body, 100).await.unwrap();
+    format!("{ended} {length:?} {}", String::from_utf8_lossy(&read))
+}
+
+/// A server answering `GET /` with "ok" and `POST /about` with [`about`] until `stop` resolves; the test gets its address.
 async fn server(head_time: Duration, stop: impl Future<Output = ()> + Send + 'static) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap().to_string();
-    let app = Router::new().route("/", get(|| async { "ok" }));
+    let app = Router::new()
+        .route("/", get(|| async { "ok" }))
+        .route("/about", post(about));
     // An idle limit far above the head time, so only the head time can close a slow client.
     let limits = Limits {
         idle: Duration::from_secs(30),
@@ -219,5 +229,43 @@ fn a_body_not_worth_reading_ends_the_connection_and_the_answer_says_so() {
         assert!(asks.1 < Duration::from_secs(2), "{:?}", asks.1);
         let given_up = Duration::from_millis(4900)..Duration::from_secs(9);
         assert!(given_up.contains(&slow.1), "{:?}", slow.1);
+    });
+}
+
+#[test]
+fn a_route_reads_its_body_as_it_was_sent() {
+    run(async {
+        let addr = server(HEAD_TIME, std::future::pending()).await;
+        let mut client = TcpStream::connect(&addr).await.unwrap();
+        for (body, about) in [("hello", "false Some(5) hello"), ("", "true Some(0) ")] {
+            let length = body.len();
+            let head =
+                format!("POST /about HTTP/1.1\r\nHost: x\r\nContent-Length: {length}\r\n\r\n");
+            let answer = exchange(&mut client, &head, body.as_bytes(), about.len()).await;
+            assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+            assert!(answer.ends_with(&format!("\r\n\r\n{about}")), "{answer}");
+        }
+    });
+}
+
+/// A body that does not say its length, of 4 MiB in pieces: read whole. One byte more and it is
+/// given up at once, though the client has not ended it.
+#[test]
+fn a_body_of_unknown_length_is_read_as_far_as_the_longest_one_a_route_takes() {
+    run(async {
+        let head = "POST /none HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n";
+        let piece = format!("10000\r\n{}\r\n", "a".repeat(0x1_0000));
+        let whole = piece.repeat(64);
+        let addr = server(HEAD_TIME, std::future::pending()).await;
+        let mut client = TcpStream::connect(&addr).await.unwrap();
+        let ended = format!("{whole}0\r\n\r\n");
+        let answer = exchange(&mut client, head, ended.as_bytes(), 0).await;
+        assert!(answer.starts_with("HTTP/1.1 404"), "{answer}");
+        assert!(!answer.contains("connection: close"), "{answer}");
+
+        let (answer, took) = until_closed(&format!("{head}{whole}1\r\na\r\n")).await;
+        assert!(answer.starts_with("HTTP/1.1 404"), "{answer}");
+        assert!(answer.contains("connection: close"), "{answer}");
+        assert!(took < Duration::from_secs(4), "{took:?}");
     });
 }
