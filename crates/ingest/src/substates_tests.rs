@@ -39,7 +39,11 @@ fn only_the_details_substates_of_global_entities_are_kept() {
         (package, 69, SubstateKey::Map(vec![1]), true),
         (package, 70, SubstateKey::Map(vec![1]), false),
         (vault, 64, f(0), false),
-        (consensus, 64, f(0), false),
+        (consensus, 0, f(0), false),
+        (consensus, 64, f(2), false),
+        (consensus, 64, f(3), true),
+        (consensus, 64, f(4), false),
+        (consensus, 65, f(3), false),
     ] {
         assert_eq!(kept(&n, p, &k), keep, "{n:?} {p} {k:?}");
     }

@@ -5,7 +5,9 @@
 //! code's VM types (fields, blueprint definitions and dependencies, royalties, auth templates
 //! and VM types). Each is kept as the node stores it (the field or entry substate's SBOR).
 //!
-//! Left out: the consensus manager and the transaction tracker (written every round), the
+//! Of the consensus manager only the active validator set is kept, written at each epoch change.
+//!
+//! Left out: its other fields and the transaction tracker (written every round), the
 //! collections of other entities (an account's vaults, a resource's non-fungible data...) and
 //! packages' code.
 
@@ -29,18 +31,20 @@ pub const MAIN_FIELDS_PARTITION: u8 = 64;
 /// A package's partition of code VM types, the last kept.
 pub const PACKAGE_VM_TYPE_PARTITION: u8 = 69;
 
+/// The consensus manager's main field that holds the epoch's active validator set.
+pub const VALIDATOR_SET_FIELD: u8 = 3;
+
 /// Whether a substate is one this module keeps.
 #[must_use]
 pub fn kept(node: &NodeId, partition: u8, key: &SubstateKey) -> bool {
     let Some(kind) = node.entity_type() else {
         return false;
     };
-    if !kind.is_global()
-        || matches!(
-            kind,
-            EntityType::GlobalConsensusManager | EntityType::GlobalTransactionTracker
-        )
-    {
+    if kind == EntityType::GlobalConsensusManager {
+        return partition == MAIN_FIELDS_PARTITION
+            && *key == SubstateKey::Field(VALIDATOR_SET_FIELD);
+    }
+    if !kind.is_global() || kind == EntityType::GlobalTransactionTracker {
         return false;
     }
     let field = matches!(key, SubstateKey::Field(_));

@@ -15,30 +15,30 @@ use crate::nf_data::DataError;
 
 /// radix-engine's `ValidatorSubstate`, mirrored so it decodes the same.
 #[derive(Debug, Clone, PartialEq, Eq, ScryptoSbor)]
-pub(super) struct ValidatorState {
-    pub(super) sorted_key: Option<([u8; 2], Vec<u8>)>,
-    pub(super) key: Secp256k1PublicKey,
-    pub(super) is_registered: bool,
-    pub(super) accepts_delegated_stake: bool,
-    pub(super) validator_fee_factor: Decimal,
-    pub(super) validator_fee_change_request: Option<FeeChange>,
-    pub(super) stake_unit_resource: ResourceAddress,
-    pub(super) stake_xrd_vault_id: Own,
-    pub(super) claim_nft: ResourceAddress,
-    pub(super) pending_xrd_withdraw_vault_id: Own,
-    pub(super) locked_owner_stake_unit_vault_id: Own,
-    pub(super) pending_owner_stake_unit_unlock_vault_id: Own,
-    pub(super) pending_owner_stake_unit_withdrawals: BTreeMap<Epoch, Decimal>,
-    pub(super) already_unlocked_owner_stake_unit_amount: Decimal,
+pub(crate) struct ValidatorState {
+    pub(crate) sorted_key: Option<([u8; 2], Vec<u8>)>,
+    pub(crate) key: Secp256k1PublicKey,
+    pub(crate) is_registered: bool,
+    pub(crate) accepts_delegated_stake: bool,
+    pub(crate) validator_fee_factor: Decimal,
+    pub(crate) validator_fee_change_request: Option<FeeChange>,
+    pub(crate) stake_unit_resource: ResourceAddress,
+    pub(crate) stake_xrd_vault_id: Own,
+    pub(crate) claim_nft: ResourceAddress,
+    pub(crate) pending_xrd_withdraw_vault_id: Own,
+    pub(crate) locked_owner_stake_unit_vault_id: Own,
+    pub(crate) pending_owner_stake_unit_unlock_vault_id: Own,
+    pub(crate) pending_owner_stake_unit_withdrawals: BTreeMap<Epoch, Decimal>,
+    pub(crate) already_unlocked_owner_stake_unit_amount: Decimal,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, ScryptoSbor)]
-pub(super) struct FeeChange {
-    pub(super) epoch_effective: Epoch,
-    pub(super) new_fee_factor: Decimal,
+pub(crate) struct FeeChange {
+    pub(crate) epoch_effective: Epoch,
+    pub(crate) new_fee_factor: Decimal,
 }
 
-pub(super) fn validator_json(
+pub(crate) fn validator_json(
     enc: &AddressBech32Encoder,
     v: &ValidatorState,
 ) -> Result<Value, DataError> {

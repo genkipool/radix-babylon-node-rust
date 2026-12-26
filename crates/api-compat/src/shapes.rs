@@ -295,6 +295,17 @@ request!(
 );
 
 request!(
+    /// `/state/validators/list` (`StateValidatorsListRequestValidator`).
+    StateValidatorsListRequest,
+    &[AT, CURSOR],
+    |r, cx, f| {
+        f.ledger_state(r, cx);
+        f.cursor(r);
+        f.paginable(r);
+    }
+);
+
+request!(
     /// `/state/package/page/codes` (`StatePackageCodePageRequestValidator`, the same).
     StatePackageCodePageRequest,
     &[AT, CURSOR, LIMIT, required("package_address", STR)],

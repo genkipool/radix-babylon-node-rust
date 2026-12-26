@@ -35,7 +35,7 @@ use vaults::royalty_balance;
 mod component;
 mod roles;
 mod state_json;
-mod validator;
+pub(crate) mod validator;
 mod vaults;
 pub(crate) use roles::role_assignments;
 pub(crate) use vaults::royalty_vault;
@@ -50,7 +50,7 @@ const OWNER_ROLE: u8 = 5;
 
 const ROLE_RULES: u8 = 6;
 
-const MAIN_FIELDS: u8 = 64;
+pub(crate) const MAIN_FIELDS: u8 = 64;
 
 const BLUEPRINT_DEFINITIONS: u8 = 65;
 
@@ -64,7 +64,7 @@ pub(crate) struct DetailsOptIns {
     pub package_royalty_vault_balance: bool,
 }
 
-fn encode(enc: &AddressBech32Encoder, node: &NodeId) -> Result<String, DataError> {
+pub(crate) fn encode(enc: &AddressBech32Encoder, node: &NodeId) -> Result<String, DataError> {
     enc.encode(node.as_bytes())
         .map_err(|_| DataError::Malformed)
 }
