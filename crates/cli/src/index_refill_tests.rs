@@ -51,7 +51,8 @@ fn a_seeded_index_the_node_has_pruned_past_is_emptied_and_filled_again_by_itself
     };
     assert_eq!(*version, ASKED);
     // Pruned past again without ever having kept up: told, and not filled over and over.
-    assert_eq!(*last, pruned(&s));
+    let (version, dir) = (ASKED, s.dir.clone());
+    assert_eq!(*last, Event::SyncError(Failure::Overtaken { version, dir }));
     std::thread::sleep(RETRY + Duration::from_secs(1));
     assert_eq!(index.take_events(), []);
     // The new index is the one read and served, without the old one's rows.

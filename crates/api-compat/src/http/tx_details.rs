@@ -48,15 +48,21 @@ impl Untold {
     pub(super) fn unread(why: impl std::fmt::Display) -> Self {
         Self::Unusable(format!("its answer does not read: {why}"))
     }
+
+    /// Why, for the operator.
+    fn in_words(self) -> String {
+        match self {
+            Self::Unusable(why) => why,
+            Self::Pruned(first) => {
+                format!("it has pruned that version; the first it still has is {first}")
+            }
+        }
+    }
 }
 
 /// The answer to a client whose transactions the node did not give.
 pub(super) fn not_told(why: Untold) -> Response {
-    const WHAT: &str = "the node did not give the transaction";
-    match why {
-        Untold::Unusable(why) => failed(WHAT, why),
-        Untold::Pruned(_) => failed(WHAT, why),
-    }
+    failed("the node did not give the transaction", why.in_words())
 }
 
 /// The first version a node that has pruned still has, as its `410 Gone` tells it: the only
@@ -164,4 +170,12 @@ pub(super) async fn committed_details(State(api): State<Arc<ApiState>>, body: By
         ledger_state,
         transaction,
     })
+}
+
+#[cfg(test)]
+#[test]
+fn a_node_that_pruned_a_transaction_is_told_in_words() {
+    let why = Untold::Pruned(47).in_words();
+    assert!(why.ends_with("the first it still has is 47"), "{why}");
+    assert_eq!(Untold::Unusable("refused".into()).in_words(), "refused");
 }

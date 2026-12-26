@@ -85,7 +85,7 @@ run-ended-alone = El nodo Java ha terminado sin que radixd se lo dijera ({ $how 
 run-end-code = código de salida { $number }
 run-end-signal = señal { $number }
 run-end-killed = lo cerró la señal { $number }, y no fue radixd: si nadie lo hizo, lo más probable es que el sistema se quedara sin memoria (compruébalo con «journalctl -k»)
-run-hung = El nodo Java funcionaba y lleva { $minutes } min sin contestar a la comprobación de salud: se para y se arranca de nuevo.
+run-hung = El nodo Java funcionaba y lleva { $minutes } min sin decir cómo está: se para y se arranca de nuevo.
 run-stopping = Parando el nodo Java.
 run-admin-action = Hecho, a petición del usuario { $uid } por el socket de administración: { $method }.
 run-admin-accepted = El usuario { $uid } pidió { $method } por el socket de administración; radixd lo ha aceptado.
@@ -100,6 +100,7 @@ run-health-out-of-sync = El nodo Java contesta, pero va por detrás de la red.
 run-health-pre-genesis = El nodo Java contesta, pero todavía está antes de la génesis.
 run-health-unknown = El nodo Java contestó a la comprobación de salud algo que este radixd no conoce.
 run-health-refused = Algo contesta a la comprobación de salud en { $url }, pero con el estado HTTP { $status }, así que no se sabe cómo está el nodo. Revisa [java] health_url.
+run-health-silent = El nodo Java lleva { $minutes } min en marcha y todavía no ha dicho cómo está en { $url } ({ $reason }). radixd lo deja en marcha y sigue preguntando.
 run-health-unreachable = El nodo Java ha dejado de contestar a la comprobación de salud en { $url } ({ $reason }).
 run-no-signals = El sistema no deja a radixd escuchar las señales de parada ({ $reason }), así que no arranca.
 write-permission-denied = No se pudo escribir { $path }: permiso denegado. No se ha cambiado nada.
@@ -127,6 +128,7 @@ admin-refused-not-root = Rechazado: este ajuste solo lo puede cambiar root en es
 admin-refused-no-audit = Rechazado: radixd no pudo escribir su registro de auditoría, así que no actúa. Revisa [admin] audit_log y su carpeta.
 admin-refused-config-refused = Rechazado: el ajuste o su valor no es válido. No se ha cambiado nada.
 admin-refused-config-read = Rechazado: radixd no pudo leer su fichero de configuración ({ $reason }). No se ha cambiado nada.
+admin-refused-config-syntax = Rechazado: el propio fichero de configuración no es TOML válido (línea y columna { $reason }), así que no se puede cambiar ningún ajuste en él. No se ha cambiado nada.
 admin-refused-config-write = Rechazado: no se pudo escribir el fichero de configuración ({ $reason }). No se ha cambiado nada. Si el fichero es de root, cámbialo con "radix-cli config set" como root.
 admin-reason-changed = cambió mientras radixd trabajaba
 admin-reason-link = no es un fichero, o en el camino hay un enlace que hizo otro usuario
@@ -151,7 +153,7 @@ run-public-no-limits = La API está abierta a otras máquinas en { $scheme }://{
 run-no-public = No se pudo abrir la API a otras máquinas en { $bind }: { $reason }. A los programas de esta máquina se les responde como siempre. radixd lo vuelve a intentar dentro de { $minutes } min; si esa dirección debe seguir siendo de otro programa, cambia [public] bind y arranca radixd de nuevo.
 run-public-new-certificate = La API para otras máquinas usa el certificado nuevo desde ahora.
 run-public-certificate-restored = Los ficheros del certificado de la API para otras máquinas vuelven a servir; el certificado en uso no ha cambiado.
-run-public-certificate-kept = El certificado nuevo de la API para otras máquinas no sirve: { $reason }. Se sigue usando el anterior; los ficheros se vuelven a leer cada minuto.
+run-public-certificate-kept = Los ficheros del certificado de la API para otras máquinas no sirven ahora: { $reason }. Se sigue usando el certificado ya cargado; los ficheros se vuelven a leer cada minuto.
 run-public-no-certificate = La API no responde a otras máquinas porque su certificado no sirve: { $reason }. Los ficheros se vuelven a leer cada minuto, así que empezará a responder en cuanto estén bien; a los programas de esta máquina se les responde como siempre.
 run-tls-read = no se pudo leer { $path } ({ $reason })
 run-tls-no-certificate = { $path } no contiene ningún certificado PEM, o alguno está cortado o dañado
@@ -168,6 +170,7 @@ run-no-index-node-config = No se pudo leer la configuración del nodo { $path }:
 run-api-stopped = La API no contesta: el sistema no dio a radixd lo que necesita para servirla ({ $reason }). El nodo sigue como siempre. Arranca radixd de nuevo.
 run-index-sync-error = El índice no sigue ahora al nodo: { $reason }. radixd lo sigue intentando desde la versión en la que está el índice; mientras dure, el mismo error se repite aquí como mucho una vez por hora.
 run-index-pruned = El nodo ya ha podado la versión { $version }, la siguiente que necesita el índice { $dir }, así que el índice no puede ponerse al día. Para radixd, borra { $dir } y arráncalo de nuevo: con [index] start = "seed" (lo predeterminado) el índice se llena desde el estado actual del nodo; "genesis" necesita un nodo que guarde toda su historia. Al borrarlo se pierde la historia que el nodo ya no guarda. Hasta entonces la API responde «no sincronizado».
+run-index-overtaken = El nodo ha podado la versión { $version }, la siguiente que necesita el índice { $dir }, antes de que el índice, recién llenado, pudiera ponerse al día. Llenarlo otra vez ahora acabaría igual, así que radixd no lo hace. El nodo tiene que guardar más historia; después, arranca radixd de nuevo y volverá a llenar el índice. Hasta entonces la API contesta «no sincronizado».
 run-index-old-node = el nodo es de una compilación más antigua de la que necesita este radixd; actualiza el nodo
 run-index-no-answer = el nodo no ha dado una página ({ $detail })
 run-index-bad-page = la página del nodo no ha pasado una comprobación y no se ha usado nada de ella ({ $detail })
@@ -186,16 +189,16 @@ run-api-fault = { $count ->
 run-submission-fault = { $count ->
     [one] No se pudo entregar una transacción al nodo
    *[other] No se pudieron entregar transacciones al nodo { $count } veces
-}{ $cause }. radixd vuelve a entregar cada una mientras sea válida. El mismo fallo se repite aquí como mucho una vez por minuto.
+}{ $cause }. radixd intenta entregar cada una hasta 5 veces, durante dos minutos y medio, y después la abandona: si para entonces el nodo no ha vuelto, hay que enviarla otra vez. El mismo fallo se repite aquí como mucho una vez por minuto.
 run-connection-fault = { $count ->
     [one] La API no pudo aceptar una conexión
    *[other] La API no pudo aceptar { $count } conexiones
 }{ $cause }. Lo sigue intentando. El mismo fallo se repite aquí como mucho una vez por minuto.
-run-index-seed-error = No se pudo llenar el índice desde { $node }: { $reason }. radixd borra lo que se escribió y lo vuelve a intentar dentro de { $minutes } min; hasta que se llene, la API contesta «no sincronizado».
+run-index-seed-error = No se pudo llenar el índice desde { $node }: { $reason }. radixd lo vuelve a intentar dentro de { $minutes } min, tras borrar lo que se escribió; hasta que se llene, la API contesta «no sincronizado».
 run-index-cleared-leftovers = El índice tenía filas de un llenado anterior que no terminó; se han borrado y se empieza de nuevo.
 run-index-cleared-other-format = El índice lo escribió un radixd que guardaba otras tablas; se ha borrado.
 run-index-refilling = El nodo ya ha podado la versión { $version }, la siguiente que necesita el índice { $dir }: radixd vacía el índice y lo llena de nuevo desde el estado actual del nodo. Lo ocurrido antes deja de estar en el índice. Hasta que acabe, la API contesta «no sincronizado».
-run-index-clear-error = No se pudieron borrar las filas que dejó en el índice un llenado anterior que no terminó: { $reason }. radixd lo vuelve a intentar dentro de { $minutes } min; hasta que el índice se llene, la API contesta «no sincronizado».
+run-index-clear-error = No se pudo vaciar el índice: { $reason }. radixd lo vuelve a intentar dentro de { $minutes } min; hasta que el índice se llene, la API contesta «no sincronizado».
 run-index-reopen-error = El índice no se abre: { $reason }. radixd lo vuelve a intentar dentro de { $minutes } min; hasta entonces la API contesta «no sincronizado».
 run-index-no-node-db = El índice está vacío y [index] start = "seed", pero el .config del nodo no dice db.location: no hay de dónde sembrar. El índice no sigue al nodo. Pon db.location, o [index] start = "genesis", y arranca radixd de nuevo.
 systemd-absolute-path = { $path } es una ruta relativa: indica la ruta absoluta de la configuración, porque systemd arranca el servicio desde /.

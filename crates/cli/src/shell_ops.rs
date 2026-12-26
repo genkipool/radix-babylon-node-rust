@@ -40,7 +40,7 @@ impl Runner<'_> {
         }
     }
 
-    fn carry_out(
+    pub(super) fn carry_out(
         &mut self,
         request: &Request,
         caller: Option<Caller>,
@@ -89,6 +89,8 @@ impl Runner<'_> {
             let id = if self.supervisor.phase() == before {
                 "run-admin-nothing"
             } else {
+                // How a start asked for ends is told, even if it is as the last one did.
+                self.failed_start = None;
                 "run-admin-accepted"
             };
             let args = [

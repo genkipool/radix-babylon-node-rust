@@ -271,12 +271,17 @@ impl Life {
                 if !keep_going() {
                     return None;
                 }
-                let failure = Failure::of(error, &self.dir);
-                if let Failure::Pruned { version, .. } = &failure
-                    && again.load(Ordering::Relaxed)
+                let mut failure = Failure::of(error, &self.dir);
+                if let Failure::Pruned { version, dir } = &failure
                     && let Some(seed) = self.refill(store)
                 {
-                    return Some((seed, *version));
+                    if again.load(Ordering::Relaxed) {
+                        return Some((seed, *version));
+                    }
+                    failure = Failure::Overtaken {
+                        version: *version,
+                        dir: dir.clone(),
+                    };
                 }
                 if telling().stopped(&failure, Instant::now()) {
                     say(events, Event::SyncError(failure));

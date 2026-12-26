@@ -102,6 +102,7 @@ pub(crate) fn run(
         next_probe: 0,
         last_probe: None,
         answered: false,
+        silent_at: None,
         held: false,
         failed_start: None,
         admin,
@@ -138,6 +139,8 @@ struct Runner<'a> {
     last_probe: Option<Probed>,
     /// Whether this child has ever answered a probe with its health.
     answered: bool,
+    /// When to say that this child has never told its health; none once said.
+    silent_at: Option<u64>,
     /// Whether the node was held at the last look.
     held: bool,
     /// The failed start told last, and when; none once the node has started.
@@ -283,6 +286,7 @@ impl Runner<'_> {
             self.tell_health(&probed);
         }
         self.answered |= matches!(probed, Probed::Health(_));
+        self.tell_silence(&probed, at);
         self.last_probe = Some(probed);
         Some(Event::Probe { at, health })
     }

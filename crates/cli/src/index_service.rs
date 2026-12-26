@@ -117,12 +117,13 @@ pub(crate) fn start(settings: &Settings) -> Result<IndexService, StartError> {
         Store::open(Path::new(&settings.dir), false)
             .map_err(|e| StartError::Store(e.to_string()))?,
     );
+    // Taken here, so a busy address is reported now and not from a thread later, and
+    // before the index is changed: the next try finds it as it was.
+    let listener = listen(addr).map_err(StartError::Listen)?;
+    let api_addr = listener.local_addr().map_err(StartError::Listen)?;
     let outdated = store
         .unfollow_other_format()
         .map_err(|e| StartError::Store(e.to_string()))?;
-    // Taken here, so a busy address is reported now and not from a thread later.
-    let listener = listen(addr).map_err(StartError::Listen)?;
-    let api_addr = listener.local_addr().map_err(StartError::Listen)?;
     let events = Arc::new(Mutex::new(Vec::new()));
     let (definition, network) = definition(settings.network);
     let stop = Arc::new(AtomicBool::new(false));

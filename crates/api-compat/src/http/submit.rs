@@ -33,7 +33,7 @@ use crate::http::tx_details::read;
 use crate::http::{ApiState, check_lag, previews};
 use crate::node_said::Said;
 use crate::shapes;
-use crate::submissions::{Submissions, Submitted};
+use crate::submissions::{FIRST_WAIT, Submissions, Submitted};
 
 /// The Gateway's `SubmitTransactionNodeRequestTimeoutMilliseconds`.
 const WITHIN: Duration = Duration::from_secs(4);
@@ -184,11 +184,20 @@ async fn keep_submitting(
             // Nobody listens when the client is gone.
             let _ = first.send(());
         }
-        match next {
-            Ok(Some(next)) => tokio::time::sleep_until(next).await,
-            _ => return,
-        }
+        let Some(next) = next_attempt(next, now) else {
+            return;
+        };
+        tokio::time::sleep_until(next).await;
     }
+}
+
+/// When to go on after the attempt at `asked`. One that could not even be made is told to the
+/// operator, and made after the first wait.
+fn next_attempt(made: Result<Option<Instant>, String>, asked: Instant) -> Option<Instant> {
+    made.unwrap_or_else(|why| {
+        record_submission(&why);
+        Some(asked + FIRST_WAIT)
+    })
 }
 
 /// `/transaction/submit`.
@@ -226,4 +235,15 @@ pub(super) async fn submit(
         Some(why) => Err(invalid_transaction(why)),
         None => ok_page(json!({"duplicate": !new})),
     }
+}
+
+/// The system had no thread for it: the transaction is still to be given to the node.
+#[cfg(test)]
+#[test]
+fn an_attempt_that_could_not_be_made_is_made_later() {
+    let (asked, wait) = (Instant::now(), Duration::from_secs(10));
+    let none = Err("no thread to ask it from".to_owned());
+    assert_eq!(next_attempt(none, asked), Some(asked + wait));
+    assert_eq!(next_attempt(Ok(None), asked), None);
+    assert_eq!(next_attempt(Ok(Some(asked)), asked), Some(asked));
 }

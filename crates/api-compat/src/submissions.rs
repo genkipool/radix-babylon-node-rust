@@ -16,7 +16,7 @@ use crate::node_said::{IntentStatus, PayloadStatus, Said};
 
 /// The Gateway's defaults (`MempoolOptions`): the wait after the first attempt, doubled after
 /// each; how many attempts; and for how long since the transaction came.
-const FIRST_WAIT: Duration = Duration::from_secs(10);
+pub(crate) const FIRST_WAIT: Duration = Duration::from_secs(10);
 const ATTEMPTS: u32 = 5;
 const GIVE_UP_AFTER: Duration = Duration::from_secs(5 * 60);
 

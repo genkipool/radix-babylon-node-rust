@@ -4,8 +4,8 @@
 //! Tiers are enforced here, in the service, never in the MCP or the CLI: a client that talks to
 //! the socket directly gets the same answer.
 
-use radixd_admin_core::{Refusal, Request, refuse_with};
-use radixd_config::{Tier, key_tier, set_key};
+use radixd_admin_core::{Refusal, Request, refuse_because, refuse_with};
+use radixd_config::{ConfigError, Tier, key_tier, set_key};
 
 /// The process at the other end of the socket, from the kernel (`SO_PEERCRED`), never from what
 /// the client says.
@@ -35,7 +35,8 @@ pub fn authorize(request: &Request, caller: Option<Caller>) -> Result<(), Refusa
 /// The new file text for `config_set`, checked as `config set` checks it.
 ///
 /// # Errors
-/// `config-refused` when the file or the value is not acceptable, `config-hidden` when a
+/// `config-syntax` when the file itself does not read, `config-refused` when the key or its new
+/// value is not acceptable, `config-hidden` when a
 /// `RADIXD_…` variable overrides the key (the change would look applied and not be).
 pub fn prepare_config(
     text: &str,
@@ -44,7 +45,12 @@ pub fn prepare_config(
     env: &[(String, String)],
 ) -> Result<String, Refusal> {
     let pairs: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
-    let edited = set_key(text, key, value, &pairs).map_err(|_| refuse_with("config-refused"))?;
+    let edited = set_key(text, key, value, &pairs).map_err(|e| match e {
+        ConfigError::Syntax { line, column } => {
+            refuse_because("config-syntax", format!("{line}:{column}"))
+        }
+        _ => refuse_with("config-refused"),
+    })?;
     if edited.hidden_by.is_some() {
         return Err(refuse_with("config-hidden"));
     }

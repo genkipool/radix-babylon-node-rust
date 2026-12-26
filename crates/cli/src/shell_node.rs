@@ -46,6 +46,7 @@ impl Runner<'_> {
                 self.next_probe = service_rules::next_probe_after(at);
                 self.last_probe = None;
                 self.answered = false;
+                self.silent_at = Some(at.saturating_add(service_rules::SILENT_MS));
                 let _ = self.supervisor.on(Event::Started { at });
             }
             Err(e) => {
@@ -129,6 +130,25 @@ impl Runner<'_> {
             ("reason", Arg::Text(reason)),
         ];
         self.say(service_rules::health_message(self.answered, probed), &args);
+    }
+
+    /// Says once, at `at`, that the node has been running for long and has never told its health.
+    pub(super) fn tell_silence(&mut self, probed: &Probed, at: u64) {
+        if self.answered || self.silent_at.is_none_or(|due| at < due) {
+            return;
+        }
+        self.silent_at = None;
+        let reason = match probed {
+            Probed::Nothing(reason) => reason.clone(),
+            Probed::Status(status) => format!("HTTP {status}"),
+            Probed::Health(_) => return,
+        };
+        let args = [
+            ("minutes", Arg::Count(service_rules::SILENT_MS / 60_000)),
+            ("url", Arg::Text(&self.health_url)),
+            ("reason", Arg::Text(&reason)),
+        ];
+        self.say("run-health-silent", &args);
     }
 
     /// Kills the child, past its grace; whether it had not been killed before.

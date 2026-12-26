@@ -1,5 +1,8 @@
 use std::os::unix::process::ExitStatusExt as _;
 
+use radix_babylon_node_rust::admin_actions::Caller;
+use radixd_admin_core::Request;
+
 use super::*;
 
 const FILE: &str = "schema_version = 1\nnetwork = \"localnet\"\nnode_type = \"full\"\n";
@@ -30,6 +33,7 @@ fn with_runner(child: Option<Child>, test: impl FnOnce(&mut Runner<'_>)) {
         next_probe: 0,
         last_probe: None,
         answered: false,
+        silent_at: None,
         held: false,
         failed_start: None,
         admin: crate::admin_server::AdminServer::bind(socket.to_str().unwrap()).unwrap(),
@@ -84,5 +88,47 @@ fn a_configuration_file_that_is_not_replaced_is_told_why() {
         assert_eq!(changed, runner.catalog.text("admin-reason-changed", &[]));
         assert_eq!(link, runner.catalog.text("admin-reason-link", &[]));
         assert_eq!(runner.unwritten(&Error::other("disk full")), "disk full");
+    });
+}
+
+/// A node that never tells its health is told once more when it has run for long, and only then.
+#[test]
+fn a_node_that_never_tells_its_health_is_told_once_after_a_while() {
+    with_runner(None, |runner| {
+        let due = service_rules::SILENT_MS;
+        runner.silent_at = Some(due);
+        runner.tell_silence(&Probed::Status(404), due - 1);
+        assert_eq!(runner.silent_at, Some(due));
+        runner.tell_silence(&Probed::Status(404), due);
+        assert_eq!(runner.silent_at, None);
+        runner.tell_silence(&Probed::Nothing("refused".into()), due + 1);
+        runner.silent_at = Some(due);
+        runner.tell_silence(&Probed::Nothing("refused".into()), due);
+        assert_eq!(runner.silent_at, None);
+        // One that has told it is not silent, however long ago.
+        runner.silent_at = Some(due);
+        runner.answered = true;
+        runner.tell_silence(&Probed::Nothing("refused".into()), due);
+        assert_eq!(runner.silent_at, Some(due));
+    });
+}
+
+/// The operator asked for the start and waits for how it ends, the same as the last one or not.
+#[test]
+fn a_start_asked_for_tells_its_failure_again() {
+    with_runner(None, |runner| {
+        runner.start(0);
+        let told = runner.failed_start.clone();
+        assert!(matches!(told, Some((_, 0))));
+        runner.start(1);
+        assert_eq!(runner.failed_start, told);
+        let audit = tempfile::tempdir().unwrap();
+        let path = audit.path().join("audit.jsonl");
+        let text = format!("{FILE}[admin]\naudit_log = \"{}\"\n", path.display());
+        runner.current = radixd_config::check(&text, []).unwrap().config;
+        let root = Caller { uid: 0, pid: 1 };
+        let asked = runner.carry_out(&Request::NodeRestart, Some(root), 2);
+        assert!(asked.is_ok());
+        assert!(!matches!(runner.failed_start, Some((_, 0))));
     });
 }

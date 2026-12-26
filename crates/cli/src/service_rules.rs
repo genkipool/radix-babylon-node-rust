@@ -103,6 +103,9 @@ pub const fn health_message(answered: bool, now: &Probed) -> &'static str {
     }
 }
 
+/// How long a node may run without ever telling its health before that is told once more.
+pub const SILENT_MS: u64 = 600_000;
+
 /// How often a node that cannot be started for the same reason is told again.
 pub const RETELL_MS: u64 = 3_600_000;
 

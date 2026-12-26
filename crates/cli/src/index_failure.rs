@@ -10,6 +10,8 @@ pub(crate) enum Failure {
     /// The node has pruned `version`, the next the index in `dir` needs: only filling the
     /// index again gets it out.
     Pruned { version: u64, dir: String },
+    /// The same, of an index radixd has just filled again: once more would end the same.
+    Overtaken { version: u64, dir: String },
     /// The node's build serves the stream in its older form.
     OldNode,
     /// The node did not answer, or not with a page.
@@ -39,9 +41,14 @@ impl Failure {
     pub(super) fn describe(&self, catalog: &Catalog) -> String {
         let why = |id, detail: &str| catalog.text(id, &[("detail", Arg::Text(detail))]);
         let reason = match self {
-            Self::Pruned { version, dir } => {
+            Self::Pruned { version, dir } | Self::Overtaken { version, dir } => {
+                let id = if matches!(self, Self::Pruned { .. }) {
+                    "run-index-pruned"
+                } else {
+                    "run-index-overtaken"
+                };
                 return catalog.text(
-                    "run-index-pruned",
+                    id,
                     &[
                         ("version", Arg::Text(&version.to_string())),
                         ("dir", Arg::Text(dir)),
@@ -71,6 +78,13 @@ mod tests {
             (
                 of(SyncError::Pruned { from: 575_632_399 }),
                 vec!["575632399", "/index/here", "[index] start"],
+            ),
+            (
+                Failure::Overtaken {
+                    version: 47,
+                    dir: "/index/here".into(),
+                },
+                vec!["47", "/index/here"],
             ),
             (page(PageError::HexFields), vec!["radixd"]),
             (of(SyncError::Http("refused".into())), vec!["refused"]),

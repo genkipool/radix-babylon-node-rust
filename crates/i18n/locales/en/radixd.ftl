@@ -85,7 +85,7 @@ run-ended-alone = The Java node has ended without radixd telling it to ({ $how }
 run-end-code = exit code { $number }
 run-end-signal = signal { $number }
 run-end-killed = killed with signal { $number }, and not by radixd: if nobody did it, the system most likely ran out of memory (check with "journalctl -k")
-run-hung = The Java node had been working and has not answered its health check for { $minutes } min: it is stopped and started again.
+run-hung = The Java node had been working and has not told its health for { $minutes } min: it is stopped and started again.
 run-stopping = Stopping the Java node.
 run-admin-action = Done, asked over the administration socket by user { $uid }: { $method }.
 run-admin-accepted = User { $uid } asked for { $method } over the administration socket; radixd accepted it.
@@ -100,6 +100,7 @@ run-health-out-of-sync = The Java node answers, but it is behind the network.
 run-health-pre-genesis = The Java node answers, but it is still before the genesis.
 run-health-unknown = The Java node answered its health check with something this radixd does not know.
 run-health-refused = Something answers the health check at { $url }, but with HTTP status { $status }, so the state of the node is not known. Check [java] health_url.
+run-health-silent = The Java node has been running for { $minutes } min and has not told its health at { $url } yet ({ $reason }). radixd leaves it running and keeps asking.
 run-health-unreachable = The Java node has stopped answering its health check at { $url } ({ $reason }).
 run-no-signals = The system does not let radixd listen for the stop signals ({ $reason }), so it does not start.
 write-permission-denied = Could not write { $path }: permission denied. Nothing was changed.
@@ -127,6 +128,7 @@ admin-refused-not-root = Refused: this setting can only be changed by root on th
 admin-refused-no-audit = Refused: radixd could not write its audit record, so it does not act. Check [admin] audit_log and its folder.
 admin-refused-config-refused = Refused: the setting or its value is not valid. Nothing was changed.
 admin-refused-config-read = Refused: radixd could not read its configuration file ({ $reason }). Nothing was changed.
+admin-refused-config-syntax = Refused: the configuration file itself is not valid TOML (line and column { $reason }), so no setting can be changed in it. Nothing was changed.
 admin-refused-config-write = Refused: the configuration file could not be written ({ $reason }). Nothing was changed. If the file belongs to root, change it with "radix-cli config set" as root.
 admin-reason-changed = it changed while radixd was working
 admin-reason-link = it is not a file, or a link another user made is on the way to it
@@ -151,7 +153,7 @@ run-public-no-limits = The API is open to other machines at { $scheme }://{ $bin
 run-no-public = Could not open the API to other machines at { $bind }: { $reason }. This machine's programs are answered as usual. radixd tries again in { $minutes } min; if another program is to keep that address, change [public] bind and start radixd again.
 run-public-new-certificate = The API for other machines uses the new certificate from now on.
 run-public-certificate-restored = The certificate files of the API for other machines can be used again; the certificate in use has not changed.
-run-public-certificate-kept = The new certificate of the API for other machines cannot be used: { $reason }. The previous one stays in use; the files are read again every minute.
+run-public-certificate-kept = The certificate files of the API for other machines cannot be used now: { $reason }. The certificate already loaded stays in use; the files are read again every minute.
 run-public-no-certificate = The API does not answer other machines, because its certificate cannot be used: { $reason }. The files are read again every minute, so it starts answering once they are right; this machine's programs are answered as usual.
 run-tls-read = { $path } could not be read ({ $reason })
 run-tls-no-certificate = { $path } holds no PEM certificate, or one of them is cut or damaged
@@ -168,6 +170,7 @@ run-no-index-node-config = Could not read the node's configuration { $path }: { 
 run-api-stopped = The API does not answer: the system did not give radixd what it needs to serve it ({ $reason }). The node runs as usual. Start radixd again.
 run-index-sync-error = The index does not follow the node now: { $reason }. radixd keeps trying, from the version the index is at; while this lasts, the same error is told at most once an hour.
 run-index-pruned = The node has already pruned version { $version }, the next one the index { $dir } needs, so the index cannot catch up. Stop radixd, delete { $dir } and start it again: with [index] start = "seed" (the default) the index is filled from the node's present state; "genesis" needs a node that keeps its whole history. Deleting it loses the history the node no longer keeps. Until then the API answers "not synced".
+run-index-overtaken = The node has pruned version { $version }, the next one the index { $dir } needs, before the index, just filled, could catch up. Filling it again now would end the same, so radixd does not. The node has to keep more history; start radixd again after that, and it fills the index once more. Until then the API answers "not synced".
 run-index-old-node = the node is an older build than this radixd needs; update the node
 run-index-no-answer = the node did not give a page ({ $detail })
 run-index-bad-page = the node's page failed a check and nothing of it was used ({ $detail })
@@ -186,16 +189,16 @@ run-api-fault = { $count ->
 run-submission-fault = { $count ->
     [one] A transaction could not be given to the node
    *[other] Transactions could not be given to the node { $count } times
-}{ $cause }. radixd gives each one again while it is valid. The same failure is told again at most once a minute.
+}{ $cause }. radixd tries each one up to 5 times, over two and a half minutes, and then gives it up: if the node is not back by then, it has to be submitted again. The same failure is told again at most once a minute.
 run-connection-fault = { $count ->
     [one] The API could not take a connection
    *[other] The API could not take { $count } connections
 }{ $cause }. It keeps trying. The same failure is told again at most once a minute.
-run-index-seed-error = Could not fill the index from { $node }: { $reason }. radixd deletes what was written and tries again in { $minutes } min; until it is filled the API answers "not synced".
+run-index-seed-error = Could not fill the index from { $node }: { $reason }. radixd tries again in { $minutes } min, after deleting what was written; until it is filled the API answers "not synced".
 run-index-cleared-leftovers = The index held rows of an earlier filling that did not finish; they were deleted and it starts again.
 run-index-cleared-other-format = The index was written by a radixd that kept other tables; it was deleted.
 run-index-refilling = The node has already pruned version { $version }, the next one the index { $dir } needs: radixd empties the index and fills it again from the node's present state. What happened before then is no longer in the index. Until it is done the API answers "not synced".
-run-index-clear-error = Could not delete the rows an earlier filling that did not finish left in the index: { $reason }. radixd tries again in { $minutes } min; until the index is filled the API answers "not synced".
+run-index-clear-error = Could not empty the index: { $reason }. radixd tries again in { $minutes } min; until the index is filled the API answers "not synced".
 run-index-reopen-error = The index does not open: { $reason }. radixd tries again in { $minutes } min; until then the API answers "not synced".
 run-index-no-node-db = The index is empty and [index] start = "seed", but the node's .config sets no db.location: there is nothing to seed from. The index does not follow the node. Set db.location, or [index] start = "genesis", and start radixd again.
 systemd-absolute-path = { $path } is relative: give the configuration's absolute path, because systemd starts the service from /.

@@ -72,7 +72,7 @@ impl Event {
     /// The severity its line carries in the log.
     pub(super) fn level(&self) -> Level {
         match self {
-            Self::SyncError(Failure::Pruned { .. })
+            Self::SyncError(Failure::Pruned { .. } | Failure::Overtaken { .. })
             | Self::SeedError { .. }
             | Self::ClearError { .. }
             | Self::NoNodeDb

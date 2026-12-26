@@ -46,6 +46,11 @@ fn a_config_change_is_checked_and_keeps_the_file() {
             "config-refused"
         );
     }
+    // The file itself was left broken by hand: the setting asked for is not to blame.
+    let broken = format!("{FILE}[java\n");
+    let refused = prepare_config(&broken, "java.stop_grace_seconds", "90", &[]).unwrap_err();
+    assert_eq!(refused.error, "config-syntax");
+    assert!(refused.reason.unwrap().starts_with("5:"));
     let env = vec![(
         "RADIXD_JAVA__STOP_GRACE_SECONDS".to_owned(),
         "30".to_owned(),

@@ -205,6 +205,15 @@ fn an_index_of_another_format_is_deleted_and_filled_again() {
         db.delete_cf(db.cf_handle("meta").unwrap(), b"format")
             .unwrap();
     }
+    // A start whose address is taken leaves it as it was, for the next one to tell.
+    let busy = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = busy.local_addr().unwrap().to_string();
+    let taken = start(&settings(
+        dir.path().to_str().unwrap(),
+        &addr,
+        &broken_node(),
+    ));
+    assert!(matches!(taken, Err(StartError::Listen(_))));
     assert_emptied(dir.path(), Event::ClearedOtherFormat);
 }
 
