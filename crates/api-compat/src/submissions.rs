@@ -156,14 +156,12 @@ impl Known {
         }
     }
 
-    /// Takes anew one that was given up on; whether its attempts are to begin. They are not when
-    /// it was dropped for room between two of them: those go on.
-    fn take_again(&mut self, hash: &Hash, payload: &[u8], now: Instant) -> bool {
-        let Some(entry) = self.by_hash.get_mut(hash) else {
-            return false;
-        };
+    /// Takes anew one that was given up on; whether its attempts are to begin, or `None` if it is
+    /// not known. They are not when it was dropped for room between two of them: those go on.
+    fn take_again(&mut self, hash: &Hash, payload: &[u8], now: Instant) -> Option<bool> {
+        let entry = self.by_hash.get_mut(hash)?;
         if entry.payload.is_some() || entry.tracked.payload_status.ends().is_some() {
-            return false;
+            return Some(false);
         }
         entry.payload = Some(payload.into());
         entry.tracked.handling = true;
@@ -173,7 +171,7 @@ impl Known {
         self.bytes += payload.len();
         self.order.retain(|other| other != hash);
         self.order.push_back(*hash);
-        std::mem::take(&mut entry.ended)
+        Some(std::mem::take(&mut entry.ended))
     }
 
     fn forget(&mut self, hash: &Hash) {
@@ -239,8 +237,7 @@ impl Submissions {
     /// gives it to the node again.
     pub(crate) fn add(&self, of: Submitted, payload: &[u8], now: Instant) -> bool {
         let mut known = self.known();
-        if known.by_hash.contains_key(&of.hash) {
-            let begin = known.take_again(&of.hash, payload, now);
+        if let Some(begin) = known.take_again(&of.hash, payload, now) {
             known.trim(self.limits);
             return begin;
         }

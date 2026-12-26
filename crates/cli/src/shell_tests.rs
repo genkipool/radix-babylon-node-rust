@@ -105,6 +105,10 @@ fn a_node_that_never_tells_its_health_is_told_once_after_a_while() {
         runner.silent_at = Some(due);
         runner.tell_silence(&Probed::Nothing("refused".into()), due);
         assert_eq!(runner.silent_at, None);
+        // Told at the very end: there is nothing to say.
+        runner.silent_at = Some(due);
+        runner.tell_silence(&Probed::Health(radixd_supervisor::Health::Up), due);
+        assert_eq!(runner.silent_at, None);
         // One that has told it is not silent, however long ago.
         runner.silent_at = Some(due);
         runner.answered = true;
