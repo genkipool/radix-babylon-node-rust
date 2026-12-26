@@ -19,7 +19,7 @@ pub(crate) const SEED_COMMAND: &str = "index-seed";
 const LOOK: Duration = Duration::from_millis(100);
 /// How often a seed that goes on is told, with what it has written: on mainnet it takes over an
 /// hour, and silence reads as a hang.
-const STILL: Duration = Duration::from_secs(600);
+pub(super) const STILL: Duration = Duration::from_secs(600);
 /// The most of the child's error output kept for the operator.
 const REASON_BYTES: usize = 4096;
 
@@ -49,10 +49,10 @@ impl Seeder {
 }
 
 /// Seeds the empty index at `dir` in a child process, waiting for it; the seconds it took, if
-/// following may start. On `stop` the child is killed: its rows stay without a cursor, and the
+/// following may start. One that goes on is told every `tell_every`. On `stop` the child is killed: its rows stay without a cursor, and the
 /// next start deletes them before seeding again.
 pub(crate) fn fill(
-    dir: &str,
+    (dir, tell_every): (&str, Duration),
     seed: &Seed,
     seeder: &Seeder,
     stop: &AtomicBool,
@@ -68,11 +68,11 @@ pub(crate) fn fill(
         node_db: seed.node_db.clone(),
     });
     let started = Instant::now();
-    let mut next = STILL;
+    let mut next = tell_every;
     let result = run_child(dir, seed, seeder, stop, &mut || {
         let gone = started.elapsed();
         if gone >= next {
-            next = gone + STILL;
+            next = gone + tell_every;
             say(still(gone, Path::new(dir)));
         }
     });

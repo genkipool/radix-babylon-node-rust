@@ -2,7 +2,7 @@ use std::path::Path;
 
 use rustix::io::Errno;
 
-use super::{is_wal_name, ledger_of, refused_by_another, stock_wal_layout};
+use super::{is_wal_name, ledger_of, refusal, refused_by_another, stock_wal_layout};
 
 #[test]
 fn names() {
@@ -11,6 +11,18 @@ fn names() {
     assert!(is_wal_name("000123.log"));
     assert!(!is_wal_name(".log") && !is_wal_name("LOG") && !is_wal_name("a1.log"));
     assert!(!is_wal_name("000123.sst"));
+}
+
+#[test]
+fn each_refusal_has_its_own_message() {
+    use std::io::ErrorKind::{AlreadyExists, PermissionDenied, ResourceBusy};
+    let ids = ["in use", "conflict", "unread"];
+    for (kind, id) in [ResourceBusy, AlreadyExists, PermissionDenied]
+        .iter()
+        .zip(ids)
+    {
+        assert_eq!(refusal(&(*kind).into(), ids), id);
+    }
 }
 
 #[test]

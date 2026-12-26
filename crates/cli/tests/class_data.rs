@@ -121,3 +121,18 @@ fn an_archive_others_can_write_is_not_used() {
     assert!(err.contains("is not used"), "{err}");
     assert_eq!(opts.trim(), "-Xmx1g");
 }
+
+/// The stamp cannot be written (a folder has its name): the node starts as without an archive.
+#[test]
+fn an_archive_whose_stamp_cannot_be_written_is_not_made() {
+    let dir = tempfile::tempdir().unwrap();
+    setup(dir.path());
+    let cds = dir.path().join("cds");
+    std::fs::create_dir_all(cds.join("classes.jsa.stamp/taken")).unwrap();
+    for made in [cds.join("classes.jsa.stamp"), cds] {
+        std::fs::set_permissions(&made, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let (err, opts) = run_once(dir.path());
+    assert!(err.contains("is not used"), "{err}");
+    assert_eq!(opts.trim(), "-Xmx1g");
+}

@@ -188,3 +188,31 @@ fn sighup_applies_hot_settings_lists_the_rest_and_keeps_a_broken_file_out() {
     );
     assert!(err.contains("Stopping the Java node"), "{err}");
 }
+
+/// A file where the socket's folder would go: radixd says which socket and starts nothing. Outside the journal
+/// no line carries a severity mark.
+#[test]
+fn a_socket_that_cannot_be_made_is_refused_before_the_node_starts() {
+    let dir = waiting_node("exit 0");
+    let config = dir.path().join("radixd.toml");
+    let (d, socket) = (dir.path().display(), dir.path().join("none/admin.sock"));
+    let text = format!(
+        "schema_version = 1\nnetwork = \"localnet\"\nnode_type = \"full\"\n[java]\n\
+         dist_dir = \"{d}\"\nconfig_file = \"{d}/node.config\"\n[admin]\nsocket = \"{}\"\n",
+        socket.display()
+    );
+    std::fs::write(&config, text).unwrap();
+    std::fs::write(dir.path().join("none"), "a file").unwrap();
+    let child = common::radixd()
+        .args(["run", config.to_str().unwrap()])
+        .env_remove("JOURNAL_STREAM")
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let (code, err) = finish(child, Duration::from_secs(10));
+    assert_eq!(code, 2, "{err}");
+    assert!(err.contains(socket.to_str().unwrap()), "{err}");
+    assert!(err.starts_with("radixd: "), "{err}");
+    assert!(!err.contains("Another radixd"), "{err}");
+    assert!(!dir.path().join("up").exists(), "{err}");
+}

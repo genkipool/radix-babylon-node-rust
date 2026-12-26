@@ -184,7 +184,8 @@ pub(crate) fn start(settings: &Settings) -> Result<IndexService, StartError> {
                 Some(Some(seed)) => {
                     // The child takes the index's lock: this process lets go of it first.
                     drop(store);
-                    let Some(seconds) = fill(&dir, &seed, &seeder, &stop, &events) else {
+                    let Some(seconds) = fill((&dir, seed::STILL), &seed, &seeder, &stop, &events)
+                    else {
                         return;
                     };
                     let store = match Store::open(Path::new(&dir), false) {
@@ -259,6 +260,20 @@ fn clear_leftovers(store: &Store, outdated: bool, events: &Mutex<Vec<Event>>) ->
     go_on
 }
 
+/// The index has all the node has: the API is told the node's top, and the operator once it lasts.
+fn keeps_up(
+    top: radixd_sync::NodeTop,
+    now: Instant,
+    tip: &NodeTip,
+    telling: &mut telling::Telling,
+    events: &Mutex<Vec<Event>>,
+) {
+    tip.record(top.top, top.target, system_now_ms());
+    if telling.in_step(now) {
+        say(events, Event::InStep { version: top.top });
+    }
+}
+
 /// Follows the tip until `stop`, starting again from the index's cursor after each error.
 fn follow(
     (store, dir): (&Arc<Store>, &str),
@@ -270,12 +285,7 @@ fn follow(
     let keep_going = || !stop.load(Ordering::Relaxed);
     let telling = Mutex::new(telling::Telling::default());
     let telling = || telling.lock().unwrap_or_else(PoisonError::into_inner);
-    let on_top = |top: radixd_sync::NodeTop| {
-        tip.record(top.top, top.target, system_now_ms());
-        if telling().in_step(Instant::now()) {
-            say(events, Event::InStep { version: top.top });
-        }
-    };
+    let on_top = |top| keeps_up(top, Instant::now(), tip, &mut telling(), events);
     while keep_going() {
         let result = radixd_indexer::Pipeline::resume(Arc::clone(store), PIPELINE_CACHE)
             .map_err(radixd_sync::SyncError::Pipeline)

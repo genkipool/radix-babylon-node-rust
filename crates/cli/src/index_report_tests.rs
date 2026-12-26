@@ -67,6 +67,18 @@ fn the_certificate_s_news_name_their_cause_and_their_severity() {
 }
 
 #[test]
+fn a_certificate_that_cannot_be_used_is_told_with_its_file_or_its_reason() {
+    let path = || std::path::PathBuf::from("/tls/x.pem");
+    for (error, holds) in [
+        (TlsError::NoCertificate(path()), "/tls/x.pem"),
+        (TlsError::NoKey(path()), "/tls/x.pem"),
+        (TlsError::Unusable("not a pair".into()), "not a pair"),
+    ] {
+        says(&[holds], |c| describe_tls(&error, c));
+    }
+}
+
+#[test]
 fn the_public_address_is_told_with_its_scheme_its_limits_or_why_it_is_closed() {
     let open = || Ok(SocketAddr::from(([127, 0, 0, 1], 5209)));
     let told = |public: &std::io::Result<SocketAddr>, more, level, holds: &[&str]| {

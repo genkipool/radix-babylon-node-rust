@@ -243,3 +243,68 @@ fn a_seed_that_goes_on_is_told_with_its_time_and_what_it_has_written() {
     let gone = seed::still(Duration::from_secs(60), Path::new("/nowhere/at/all"));
     assert_eq!(gone, Event::StillSeeding { minutes: 1, mib: 0 });
 }
+
+#[test]
+fn a_seed_that_takes_long_is_told_again_and_again_until_it_is_stopped() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("index");
+    drop(Store::open(&dir, true).unwrap());
+    let from = Seed {
+        node_db: root.path().display().to_string(),
+        secondary: root.path().join("scratch").display().to_string(),
+    };
+    let (stop, events) = (AtomicBool::new(false), Mutex::new(Vec::new()));
+    let still = || {
+        let events = events.lock().unwrap();
+        let told = |e: &&Event| matches!(e, Event::StillSeeding { .. });
+        events.iter().filter(told).count()
+    };
+    let seeder = stub_seeder("hangs");
+    let every = (dir.to_str().unwrap(), Duration::from_millis(150));
+    std::thread::scope(|scope| {
+        let seed = scope.spawn(|| fill(every, &from, &seeder, &stop, &events));
+        let until = Instant::now() + Duration::from_secs(20);
+        while still() < 2 && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        stop.store(true, Ordering::Relaxed);
+        assert_eq!(seed.join().unwrap(), None);
+    });
+    assert!(still() >= 2, "{events:?}");
+}
+
+#[test]
+fn an_index_that_keeps_up_tells_the_api_the_top_and_the_operator_once() {
+    let (tip, events) = (NodeTip::new(), Mutex::new(Vec::new()));
+    let mut telling = telling::Telling::default();
+    let top = radixd_sync::NodeTop {
+        top: 9,
+        target: Some(9),
+    };
+    let start = Instant::now();
+    for seconds in [0, 3600, 3601] {
+        let now = start + Duration::from_secs(seconds);
+        keeps_up(top, now, &tip, &mut telling, &events);
+    }
+    let events = events.into_inner().unwrap();
+    assert_eq!(events, [Event::InStep { version: 9 }]);
+}
+
+/// A node with nothing on its ledger yet: followed, with nothing to say and nothing written.
+#[test]
+fn a_node_with_an_empty_ledger_is_followed_without_a_word() {
+    let dir = tempfile::tempdir().unwrap();
+    let node = node_answering(
+        "200 OK",
+        r#"{"from_state_version":1,"max_ledger_state_version":0,"transactions":[]}"#,
+    );
+    let index = start(&settings(
+        dir.path().to_str().unwrap(),
+        "127.0.0.1:0",
+        &node,
+    ))
+    .unwrap();
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(index.take_events(), []);
+    assert_eq!(index.indexed_version(), None);
+}
