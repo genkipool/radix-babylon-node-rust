@@ -77,7 +77,7 @@ Solo se lee con `public_http` en `true`. Los programas de esta máquina siguen u
   tres semanas como mucho) o ya ha caducado.
 - **Sin certificado habla HTTP sin cifrar**, y `doctor` lo avisa. En su lugar se puede poner delante
   un proxy inverso con el certificado: pon en `public.bind` una dirección a la que solo llegue el
-  proxy.
+  proxy. Solo habla HTTP/1.1; ese mismo proxy es la forma de ofrecer HTTP/2.
 - **Detrás de un proxy inverso**, el cliente es la dirección que el proxy añade a `X-Forwarded-For`.
   A un proxy de esta máquina se le cree sin ponerlo en la lista; uno de otra máquina tiene que estar
   en `public.trusted_proxies`, o todos sus clientes compartirán un solo presupuesto. A cualquier

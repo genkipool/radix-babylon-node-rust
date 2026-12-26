@@ -76,6 +76,7 @@ has none of these limits.
   (a fifth of its time left, three weeks at most) or has ended.
 - **Without a certificate it speaks plain HTTP**, and `doctor` warns about it. A reverse proxy with
   the certificate can go in front instead: set `public.bind` to an address only the proxy reaches.
+  It speaks HTTP/1.1 only; the same proxy is the way to offer HTTP/2.
 - **Behind a reverse proxy**, the client is the address the proxy adds to `X-Forwarded-For`. A proxy
   on this machine is believed without being listed; one on another machine must be in
   `public.trusted_proxies`, or all its clients share one budget. From anyone else the header is
