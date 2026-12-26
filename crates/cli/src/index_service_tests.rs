@@ -55,6 +55,9 @@ pub(super) fn node_answering(status: &str, body: &str) -> String {
             let mut buf = [0_u8; 4096];
             let _ = stream.read(&mut buf);
             let _ = stream.write_all(answer.as_bytes());
+            // Closed with a part of the request unread, the system would drop the answer.
+            let _ = stream.shutdown(std::net::Shutdown::Write);
+            let _ = std::io::copy(&mut stream, &mut std::io::sink());
         }
     });
     url

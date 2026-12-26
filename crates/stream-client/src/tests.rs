@@ -25,6 +25,9 @@ fn server(answers: Vec<&'static str>) -> String {
                 answer.len()
             );
             s.write_all(reply.as_bytes()).unwrap();
+            // Closed with a part of the request unread, the system would drop the answer.
+            s.shutdown(std::net::Shutdown::Write).unwrap();
+            let _ = std::io::copy(&mut s, &mut std::io::sink());
         }
     });
     url
