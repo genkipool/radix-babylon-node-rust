@@ -97,6 +97,8 @@ pub trait Host {
     fn random_hex(&self, bytes: usize) -> Option<String>;
     /// Waits `seconds`.
     fn pause(&self, seconds: u64);
+    /// Where this very program is on disk; `None` when the system does not say.
+    fn own_program(&self) -> Option<String>;
     /// The names of the entries of a directory, sorted; none when it cannot be read.
     fn list(&self, dir: &str) -> Vec<String>;
     /// Runs a command on this terminal (it may ask the person something); whether it succeeded.

@@ -13,7 +13,8 @@ git config core.hooksPath .githooks
 ```
 
 Antes de un *pull request*, ejecuta lo mismo que ejecutará la CI. Las herramientas que necesita se
-instalan en [`qa.yml`](.github/workflows/qa.yml):
+instalan en [`qa.yml`](.github/workflows/qa.yml), salvo `jq` y Python 3, que las máquinas de GitHub ya
+traen:
 
 ```sh
 for part in lint tests coverage; do QA_GROUP=$part scripts/qa/all.sh || break; done
@@ -21,10 +22,11 @@ for part in lint tests coverage; do QA_GROUP=$part scripts/qa/all.sh || break; d
 
 La cuarta parte, `local`, compara con datos del ledger que no están en el repositorio: no te hace falta.
 
-Lo que más a menudo rechazan las comprobaciones:
+Lo que rechazan las comprobaciones, entre otras cosas:
 
 - una línea de código nueva por la que no pasa ninguna prueba;
-- una página cambiada en un solo idioma: cada `X.md` tiene su `X.es.md`, con los mismos apartados;
+- una página a la que en el otro idioma le falta un apartado, una fila de tabla o un bloque de código.
+  Una frase cambiada en un solo idioma no la notan: cambia `X.md` y `X.es.md` a la vez;
 - una frase para el operador escrita en el código: viven en `crates/i18n/locales`, en los dos idiomas;
 - una clave de `radixd.toml` que falte en la [referencia de configuración](docs/guides/configuration.es.md);
 - un fichero de código de más de 400 líneas.

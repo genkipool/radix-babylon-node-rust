@@ -5,11 +5,15 @@
 use radixd_config::NodeType;
 
 use crate::host::Host;
+use crate::outcome::Refusal;
+use crate::steps::{run_step, step_failed};
 
 /// Where the configuration is when a command is not given a path.
 pub const DEFAULT_CONFIG: &str = "/etc/radixd/radixd.toml";
 /// The binary the units run.
 pub(crate) const RADIXD_BINARY: &str = "/usr/local/bin/radixd";
+/// The operator's name for it: a link beside it.
+const OPERATOR_LINK: &str = "/usr/local/bin/radix-cli";
 /// radixd's own state folder (`StateDirectory=radixd`), which systemd makes for the node's user.
 pub(crate) const STATE_DIR: &str = "/var/lib/radixd";
 /// The JVM class data archive, in [`STATE_DIR`].
@@ -21,6 +25,39 @@ pub(crate) const FIRST_UNIT: &str = "radixd.service";
 pub(crate) fn in_state_dir(path: &str) -> bool {
     path.strip_prefix(STATE_DIR)
         .is_some_and(|rest| rest.starts_with('/'))
+}
+
+/// Puts this program where the units run it, and the operator's link beside it, each only if
+/// nothing is there: what another node may be running is never replaced. Gives what it wrote.
+pub(crate) fn place_program(host: &dyn Host) -> Result<Vec<String>, Refusal> {
+    let mut written = Vec::new();
+    if host.mode(RADIXD_BINARY).is_none() {
+        let own = host
+            .own_program()
+            .ok_or_else(|| step_failed("readlink", &["/proc/self/exe"]))?;
+        // Renamed once whole: a copy cut short would pass for the program on the next run.
+        let part = format!("{RADIXD_BINARY}.new");
+        run_step(
+            host,
+            "install",
+            &["-m", "0755", "-o", "root", "-g", "root", &own, &part],
+        )?;
+        run_step(host, "mv", &["-T", &part, RADIXD_BINARY])?;
+        written.push(RADIXD_BINARY.to_owned());
+    }
+    if host.mode(OPERATOR_LINK).is_none() {
+        run_step(host, "ln", &["-sfn", "radixd", OPERATOR_LINK])?;
+        written.push(OPERATOR_LINK.to_owned());
+    }
+    Ok(written)
+}
+
+/// The modes of a machine where both are already in place.
+#[cfg(test)]
+pub(crate) fn placed() -> std::collections::BTreeMap<String, u32> {
+    [RADIXD_BINARY, OPERATOR_LINK]
+        .map(|path| (path.to_owned(), 0o755))
+        .into()
 }
 
 /// The node a configuration and a unit belong to.

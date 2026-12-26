@@ -23,8 +23,8 @@ use crate::{
 
 use crate::kv_seed::Entries;
 use crate::mints::Mints;
-use crate::pending::Budget;
-use crate::receipt_pass::{Source, Waiting, read_receipts};
+use crate::pending::{Budget, Source};
+use crate::receipt_pass::{Waiting, read_receipts};
 use crate::supply_seed::seed_supply;
 
 /// A global entity's row, when `key` is its `TypeInfo`: dated by that leaf (its creation).
@@ -144,9 +144,6 @@ pub(super) fn check_and_derive(
     Ok(())
 }
 
-/// An id's entry in its resource's data: its `nf_mint` row, at the leaf's version (the mint's,
-/// unless the entry was written since: a data update, a burn; checked against the receipts
-/// later), pushed here; and for a burned id its `nf_location` row, given back.
 /// The rows of a blueprint's named types, or of a resource's data type.
 pub(super) fn type_rows(
     fact: VaultFact,
@@ -199,6 +196,9 @@ pub(super) fn type_rows(
     Ok(())
 }
 
+/// An id's entry in its resource's data: its `nf_mint` row, at the leaf's version (the mint's,
+/// unless the entry was written since: a data update, a burn; checked against the receipts
+/// later), pushed here; and for a burned id its `nf_location` row, given back.
 pub(super) fn data_rows(
     node: &NodeDb,
     tip: u64,

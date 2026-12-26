@@ -53,3 +53,42 @@ fn a_count_or_entry_row_of_the_wrong_size_stops_the_stretch() {
         IndexError::Store(20, "malformed LockerOf row".into())
     );
 }
+
+/// A real damaged disk: bytes of the index's file changed under it. `RocksDB`'s checksum refuses
+/// the row, and the stretch stops there with its words.
+#[test]
+fn a_row_the_disk_damaged_stops_the_stretch() {
+    #![allow(clippy::unwrap_used, reason = "test")]
+    use radixd_ledger_types::SubstateChangeAction::Update;
+    let vault = node(EntityType::InternalFungibleVault, 5);
+    let dir = tempfile::tempdir().unwrap();
+    // All different, so that the file holds them as they are, not compressed.
+    let row: Vec<u8> = (100..160).collect();
+    let mut seed = Batch::new(1, 1);
+    seed.put(Table::LockerOf, vault.as_bytes().to_vec(), row.clone());
+    let store = Store::open(dir.path(), false).unwrap();
+    store.commit(&seed).unwrap();
+    drop(store);
+    // Opened again, it writes what its log held to a file of its own.
+    drop(Store::open(dir.path(), false).unwrap());
+    let mut damaged = 0;
+    for file in std::fs::read_dir(dir.path()).unwrap() {
+        let path = file.unwrap().path();
+        let mut bytes = std::fs::read(&path).unwrap_or_default();
+        let found = bytes.windows(row.len()).position(|w| w == row);
+        if let (Some(at), Some("sst")) = (found, path.extension().and_then(|e| e.to_str())) {
+            bytes[at] ^= 0xff;
+            std::fs::write(&path, bytes).unwrap();
+            damaged += 1;
+        }
+    }
+    assert_eq!(damaged, 1);
+    let store = Store::open(dir.path(), false).unwrap();
+    let (new, previous) = (balance_field(2.into()), balance_field(1.into()));
+    let changed = balance(vault, Update { new, previous });
+    let err = stretch_batch(&[(20, changed)], &mut Ancestry::default(), &store).unwrap_err();
+    assert!(
+        matches!(&err, IndexError::Store(20, why) if why.contains("Corruption")),
+        "{err:?}"
+    );
+}

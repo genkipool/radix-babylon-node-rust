@@ -14,6 +14,8 @@ pub(crate) enum Failure {
     Overtaken { version: u64, dir: String },
     /// The node's build serves the stream in its older form.
     OldNode,
+    /// The node does not serve its ledger, as the official releases do not.
+    NotServed,
     /// The node did not answer, or not with a page.
     NoAnswer(String),
     /// The page failed a check; nothing of it was used.
@@ -30,6 +32,7 @@ impl Failure {
                 dir: dir.to_owned(),
             },
             SyncError::Page(PageError::HexFields) => Self::OldNode,
+            SyncError::NotServed => Self::NotServed,
             SyncError::Http(why) => Self::NoAnswer(why),
             SyncError::Page(why) => Self::BadPage(format!("{why:?}")),
             SyncError::Request(why) => Self::Index(format!("{why:?}")),
@@ -56,6 +59,7 @@ impl Failure {
                 );
             }
             Self::OldNode => catalog.text("run-index-old-node", &[]),
+            Self::NotServed => catalog.text("run-index-not-served", &[]),
             Self::NoAnswer(detail) => why("run-index-no-answer", detail),
             Self::BadPage(detail) => why("run-index-bad-page", detail),
             Self::Index(detail) => why("run-index-own-error", detail),
@@ -87,6 +91,10 @@ mod tests {
                 vec!["47", "/index/here"],
             ),
             (page(PageError::HexFields), vec!["radixd"]),
+            (
+                of(SyncError::NotServed),
+                vec!["java.dist_dir", "enabled = false", "[index]"],
+            ),
             (of(SyncError::Http("refused".into())), vec!["refused"]),
             (page(PageError::BadVersion(-3)), vec!["-3"]),
             (

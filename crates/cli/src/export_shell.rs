@@ -31,6 +31,7 @@ impl LedgerPages for HttpPages {
         };
         let bytes = post.send(&body).map_err(|e| match e {
             PostError::Pruned => PageError::Pruned { from },
+            PostError::NotServed => PageError::NotServed,
             PostError::Failed(why) => PageError::Http(why),
         })?;
         parse_page(&bytes, from, limit, MAX_PAGE_BYTES).map_err(PageError::Refused)

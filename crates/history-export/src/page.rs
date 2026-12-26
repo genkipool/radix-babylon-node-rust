@@ -34,6 +34,8 @@ pub enum PageError {
     BadRequest(RequestError),
     /// The node could not be reached or answered with an error status.
     Http(String),
+    /// The node does not serve its ledger, as the official releases do not.
+    NotServed,
     /// The node has pruned the versions asked for.
     Pruned {
         /// The version asked from.

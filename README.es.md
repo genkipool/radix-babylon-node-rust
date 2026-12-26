@@ -62,7 +62,7 @@ docker run --rm -e ARCH=aarch64 -v "$PWD":/src:ro -v radixd-build:/cache \
 ## Poner en marcha un nodo
 
 ```sh
-sudo radix-cli init --network=stokenet --dist=DIR
+sudo target/release/radixd init --network=stokenet --dist=DIR
 sudo radix-cli systemd start                        # espera a que el nodo responda
 sudo radix-cli status && sudo radix-cli doctor
 curl -X POST -H 'content-type: application/json' -d '{}' \

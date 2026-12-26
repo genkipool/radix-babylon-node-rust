@@ -17,6 +17,8 @@
 | [Phase F1](phases/F1.md) · [Phase F2](phases/F2.md) · [Phase F3](phases/F3.md) (in progress) | What each phase built, how it was tested, and its measurements before and after. | reviewers, operators |
 | [Official issues](OFFICIAL-ISSUES.md) | Faults found in the official Gateway and node, and what radixd does instead. | everyone |
 | [Roadmap](../ROADMAP.md) | The phases, what is done and what comes next. | everyone |
+| [Change log](../CHANGELOG.md) | What changes when you update radixd, and what you have to do. | operators |
+| [Contributing](../CONTRIBUTING.md) | How to check a change before proposing it. | contributors |
 
 ## Glossary
 

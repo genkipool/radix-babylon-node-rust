@@ -17,6 +17,8 @@
 | [Fase F1](phases/F1.es.md) · [Fase F2](phases/F2.es.md) · [Fase F3](phases/F3.es.md) (en curso) | Qué construyó cada fase, cómo se probó y sus mediciones antes y después. | revisores, operadores |
 | [Fallos oficiales](OFFICIAL-ISSUES.es.md) | Fallos encontrados en el Gateway y el nodo oficiales, y qué hace radixd en su lugar. | todos |
 | [Hoja de ruta](../ROADMAP.es.md) | Las fases, lo hecho y lo que viene. | todos |
+| [Registro de cambios](../CHANGELOG.es.md) | Qué cambia al actualizar radixd y qué tienes que hacer. | operadores |
+| [Colaborar](../CONTRIBUTING.es.md) | Cómo comprobar un cambio antes de proponerlo. | colaboradores |
 
 ## Glosario
 

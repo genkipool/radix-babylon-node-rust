@@ -9,8 +9,7 @@ any node you cannot afford to resync.
 ## What you need
 
 - A machine that is big enough: [what machine a node needs](requirements.md).
-- `radixd`, and a link to it named `radix-cli`, in a folder of root's `PATH`:
-  [how to build them](../../README.md#build-and-check).
+- `radixd`, [built](../../README.md#build-and-check): `target/release/radixd`.
 - A build of the Java node, in a folder called `DIR` here:
   [how to build the fork](../ARCHITECTURE.md#the-java-node-fork). The official release works too, but
   it cannot feed the index, so that node has no Gateway-compatible API.
@@ -18,9 +17,12 @@ any node you cannot afford to resync.
 ## A new node
 
 ```sh
-sudo radix-cli init --network=stokenet --dist=DIR
+sudo target/release/radixd init --network=stokenet --dist=DIR
 sudo radix-cli systemd start
 ```
+
+`init` copies `radixd` to `/usr/local/bin`, where the service looks for it, and makes a link to it
+named `radix-cli`, unless they are already there.
 
 `init` makes the user, the files, the password of the node's key and the service; it never replaces
 an installation. `systemd start` waits until the node answers. The node makes its key on the first
@@ -59,6 +61,8 @@ journalctl -u radixd -f
 `import` reads the old installation and changes nothing in it. The node keeps its key and its data.
 
 ```sh
+sudo install -m 755 target/release/radixd /usr/local/bin/radixd
+sudo ln -sf radixd /usr/local/bin/radix-cli
 sudo radix-cli import > radixd.toml
 head -8 radixd.toml
 ```
@@ -90,3 +94,6 @@ After a reboot the first node comes back.
 - Update the node: `sudo radix-cli update check` says what there is, and `sudo radix-cli update apply
   VERSION --yes` installs it, going back by itself if the node does not come back healthy. It
   installs official releases, which replace the fork.
+- Update `radixd`: read the [change log](../../CHANGELOG.md), build the new version, put it in
+  place with `sudo install -m 755 target/release/radixd /usr/local/bin/radixd` and run
+  `sudo radix-cli systemd restart`, which restarts the node too.

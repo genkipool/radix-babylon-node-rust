@@ -8,7 +8,7 @@ the entries go by phase.
 
 ## F3, in progress (since F2, December 2026)
 
-**When you update**
+**When you update** ([how to](docs/guides/install.md#what-to-do-next))
 
 - The index's tables have changed. The first start empties the index and fills it again by itself;
   the API answers "not synced" meanwhile ([how long it takes](docs/phases/F3.md#4-measurements-before-and-after)).
@@ -21,10 +21,11 @@ the entries go by phase.
 - Every route of the Gateway API ([list](docs/phases/F3.md#every-route-of-the-gateway-api)).
 - The API can be opened to other machines, with HTTPS and a share of the work for each client:
   [guide](docs/guides/open-the-api.md).
+- `init` puts `radixd` in `/usr/local/bin`, with its `radix-cli` link, if they are not there.
 
 **Changed**
 
-- The index answers about its last 8,000,000 versions, not 1,000,000. One already made reaches them as
-  it follows the ledger ([what it costs](docs/phases/F3.md#5-differences-from-the-gateway)).
+- The index answers about its last 8,000,000 versions, not 1,000,000
+  ([what it costs](docs/phases/F3.md#5-differences-from-the-gateway)).
 - With an official node, which cannot feed the index, `radixd` no longer spends hours filling one that
-  would never follow the ledger: it says so and leaves it empty.
+  would never follow the ledger: it says so and leaves it empty. An index already filled says it too.

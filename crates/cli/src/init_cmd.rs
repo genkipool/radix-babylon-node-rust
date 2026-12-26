@@ -13,7 +13,7 @@ use crate::init_cred::{Tpm2, keystore_credential};
 use crate::init_dist::{Release, fetch, known_versions, release, release_dir};
 use crate::init_files::{InitSpec, environment, node_config, radixd_toml};
 use crate::init_shared::first_node;
-use crate::install::{FIRST_UNIT, RADIXD_BINARY};
+use crate::install::{FIRST_UNIT, RADIXD_BINARY, place_program};
 use crate::launch::KEYSTORE_PASSWORD_CREDENTIAL;
 use crate::node_user::{can_open, open_folder, planted_link, release_home};
 use crate::outcome::Refusal;
@@ -182,6 +182,7 @@ fn steps(
     if fetched.is_none() {
         check_dist(&spec.dist, host)?;
     }
+    let mut written = place_program(host)?;
     // A user made here runs this node alone, so its unit may clear the user's IPC on stop.
     let created_user = host.command("id", &["-u", user]).is_none();
     if created_user {
@@ -245,7 +246,7 @@ fn steps(
         .map_err(|e| Refusal::new(e.message_id(), "path", unit_file.clone()))?;
     // A unit holds no secret, and `systemctl cat` should work for anyone.
     run_step(host, "chmod", &["0644", &unit_file])?;
-    let mut written = vec![config, env, toml];
+    written.extend([config, env, toml]);
     written.extend(cred);
     written.push(unit_file);
     Ok((written, sealed))

@@ -9,9 +9,9 @@ use radixd_index_store::{
 use radixd_ingest::{minted_ids, nf_data_writes};
 
 use crate::chunked::{Chunked, pieces};
-use crate::pending::{Pending, PendingTag};
-use crate::receipt_pass::{Source, Wanted};
+use crate::pending::{Pending, PendingTag, Source};
 use crate::rules::SeedError;
+use crate::wanted::Wanted;
 use crate::{SeedFailure, SeedReport, decoded_receipt};
 
 /// Data moves applied per atomic write.

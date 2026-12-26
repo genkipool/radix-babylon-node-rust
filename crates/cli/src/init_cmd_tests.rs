@@ -283,3 +283,43 @@ fn a_distribution_the_node_user_cannot_reach_is_refused_before_any_file() {
         )
     );
 }
+
+#[test]
+fn init_puts_the_program_where_the_unit_runs_it_unless_one_is_there() {
+    let words = ["--network=stokenet", &format!("--dist={DIST}")];
+    let copy = "install -m 0755 -o root -g root /opt/build/radixd /usr/local/bin/radixd.new";
+    let rename = "mv -T /usr/local/bin/radixd.new /usr/local/bin/radixd";
+    let link = "ln -sfn radixd /usr/local/bin/radix-cli";
+    let placed = |h: &FakeHost| -> Vec<String> {
+        let ran = h.ran.borrow();
+        let about = ran.iter().filter(|r| r.contains("/usr/local/bin/"));
+        about.cloned().collect()
+    };
+
+    let h = host();
+    h.modes
+        .borrow_mut()
+        .retain(|p, _| !p.starts_with("/usr/local/bin/"));
+    let own = ("own-program".to_owned(), "/opt/build/radixd".to_owned());
+    h.http.borrow_mut().extend([own]);
+    let out = init_with(&h, &words);
+    assert_eq!(out.code, exit::OK, "{out:?}");
+    assert_eq!(placed(&h), [copy, rename, link]);
+    assert!(out.stdout.contains("Escrito: /usr/local/bin/radixd\n"));
+    assert!(out.stdout.contains("Escrito: /usr/local/bin/radix-cli\n"));
+
+    // One is there, maybe another node's: neither it nor its link is touched.
+    let h = host();
+    let out = init_with(&h, &words);
+    assert_eq!(out.code, exit::OK, "{out:?}");
+    assert_eq!(placed(&h), Vec::<String>::new());
+    assert!(!out.stdout.contains("/usr/local/bin/"));
+
+    // Where this program is cannot be told: said, and nothing is made.
+    let h = host();
+    h.modes.borrow_mut().remove("/usr/local/bin/radixd");
+    let out = init_with(&h, &words);
+    assert_eq!(out.code, exit::CRITICAL);
+    assert!(out.stderr.contains("readlink /proc/self/exe"), "{out:?}");
+    assert!(h.ran.borrow().is_empty());
+}

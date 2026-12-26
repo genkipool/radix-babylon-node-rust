@@ -36,6 +36,14 @@ impl Host for RealHost {
             .ok()
     }
 
+    fn own_program(&self) -> Option<String> {
+        std::env::current_exe()
+            .ok()?
+            .into_os_string()
+            .into_string()
+            .ok()
+    }
+
     fn mode(&self, path: &str) -> Option<u32> {
         use std::os::unix::fs::PermissionsExt as _;
         std::fs::metadata(path)

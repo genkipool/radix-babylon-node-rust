@@ -14,9 +14,9 @@ use radixd_ledger_types::LedgerTransactionReceipt;
 use crate::chunked::{Chunked, pieces};
 use crate::history::VersionedBalance;
 use crate::node_db::NodeDb;
-use crate::pending::{Pending, PendingTag, Spill};
-use crate::receipt_pass::{Source, Wanted};
+use crate::pending::{Pending, PendingTag, Source, Spill};
 use crate::rules::SeedError;
+use crate::wanted::Wanted;
 use crate::{SeedFailure, SeedReport, decoded_receipt};
 
 /// A row as a check needs it, with the version that dates it.

@@ -11,8 +11,9 @@ use super::dating::{Dating, ReceiptWrites, apply, receipt_writes, write_entry};
 use super::{Dated, Row};
 use crate::chunked::{Chunked, pieces};
 use crate::node_db::NodeDb;
+use crate::pending::Source;
 use crate::pending::{Pending, PendingTag};
-use crate::receipt_pass::{Source, Wanted};
+use crate::wanted::Wanted;
 use crate::{SeedFailure, SeedReport, decoded_receipt};
 
 /// One collection's entries still being dated, and what the seed did with it.

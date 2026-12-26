@@ -9,8 +9,7 @@ un nodo que no puedas permitirte volver a sincronizar.
 ## Qué necesitas
 
 - Una máquina suficiente: [qué máquina necesita un nodo](requirements.es.md).
-- `radixd`, y un enlace a él llamado `radix-cli`, en una carpeta del `PATH` de root:
-  [cómo compilarlos](../../README.es.md#compilación-y-comprobaciones).
+- `radixd`, [compilado](../../README.es.md#compilación-y-comprobaciones): `target/release/radixd`.
 - Una compilación del nodo Java, en una carpeta que aquí se llama `DIR`:
   [cómo compilar el fork](../ARCHITECTURE.es.md#el-fork-del-nodo-java). La versión oficial también
   sirve, pero no puede alimentar el índice, así que ese nodo no tiene API compatible con el Gateway.
@@ -18,9 +17,12 @@ un nodo que no puedas permitirte volver a sincronizar.
 ## Un nodo nuevo
 
 ```sh
-sudo radix-cli init --network=stokenet --dist=DIR
+sudo target/release/radixd init --network=stokenet --dist=DIR
 sudo radix-cli systemd start
 ```
+
+`init` copia `radixd` a `/usr/local/bin`, donde lo busca el servicio, y crea un enlace a él llamado
+`radix-cli`, salvo que ya estén.
 
 `init` crea el usuario, los ficheros, la contraseña de la clave del nodo y el servicio; nunca
 sustituye una instalación. `systemd start` espera a que el nodo responda. El nodo crea su clave en el
@@ -60,6 +62,8 @@ journalctl -u radixd -f
 `import` lee la instalación vieja y no cambia nada en ella. El nodo conserva su clave y sus datos.
 
 ```sh
+sudo install -m 755 target/release/radixd /usr/local/bin/radixd
+sudo ln -sf radixd /usr/local/bin/radix-cli
 sudo radix-cli import > radixd.toml
 head -8 radixd.toml
 ```
@@ -91,3 +95,6 @@ Tras un reinicio de la máquina vuelve el primer nodo.
 - Actualizar el nodo: `sudo radix-cli update check` dice qué hay, y `sudo radix-cli update apply VERSIÓN
   --yes` lo instala, y vuelve atrás solo si el nodo no queda sano. Instala versiones oficiales, que
   sustituyen al fork.
+- Actualizar `radixd`: lee el [registro de cambios](../../CHANGELOG.es.md), compila la versión nueva,
+  ponla en su sitio con `sudo install -m 755 target/release/radixd /usr/local/bin/radixd` y ejecuta
+  `sudo radix-cli systemd restart`, que también reinicia el nodo.

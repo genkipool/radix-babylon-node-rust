@@ -8,6 +8,7 @@
 
 use radixd_api_compat::http::CoreApi as _;
 use radixd_index_store::StoreError;
+use radixd_stream_client::NO_SUCH_ROUTE;
 
 use super::seed::{Filled, Reason, fill};
 use super::*;
@@ -29,12 +30,10 @@ const MENDS: (Duration, Duration) = if cfg!(test) {
 /// How long a node that does not answer is waited for before the index is filled: one that is
 /// starting takes minutes to open its Core API, and only then says whether it feeds an index.
 const NODE_STARTS: Duration = if cfg!(test) {
-    Duration::from_millis(300)
+    Duration::from_secs(1)
 } else {
     Duration::from_secs(300)
 };
-/// The status of a node without the route asked for.
-const NO_SUCH_ROUTE: u16 = 404;
 /// How long the node has to answer that.
 const NODE_ANSWERS: Duration = Duration::from_secs(5);
 
@@ -140,17 +139,17 @@ impl Life {
     /// Whether the node serves its ledger to an index, asked again until `until` while it does
     /// not answer. An official node answers that it has no such route: an index filled from its
     /// database, hours on mainnet, would never follow it. One still silent by then is taken for
-    /// one that does.
-    fn feeds(&self, until: Instant) -> bool {
+    /// one that does. `None` on the stop.
+    fn feeds(&self, until: Instant) -> Option<bool> {
         let node = CoreClient::new(&self.source.core_api);
         while !self.stopped() {
             match node.post(radixd_ledger_source::STREAM_PATH, b"{}", NODE_ANSWERS) {
-                Ok((status, _)) => return status != NO_SUCH_ROUTE,
-                Err(_) if Instant::now() >= until => return true,
+                Ok((status, _)) => return Some(status != NO_SUCH_ROUTE),
+                Err(_) if Instant::now() >= until => return Some(true),
                 Err(_) => pause(Duration::from_secs(1).min(NODE_STARTS / 3), &self.stop),
             }
         }
-        true
+        None
     }
 
     /// Seeds the empty index until it is in, serves from it and gives it; `None` on the stop.
@@ -199,7 +198,7 @@ impl Life {
             left = Leftovers::CutShort;
             // The child takes the index's lock: this process lets go of it first.
             drop(store);
-            if !self.feeds(starts) {
+            if !self.feeds(starts)? {
                 if !std::mem::replace(&mut unfed, true) {
                     let node = self.source.core_api.clone();
                     say(&self.events, Event::NotFed { node });

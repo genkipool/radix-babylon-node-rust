@@ -50,16 +50,33 @@ fn an_index_is_filled_if_the_node_serves_its_ledger_or_does_not_say() {
 /// The node starts later than radixd does, and turns out to be an official one.
 #[test]
 fn a_node_that_is_starting_is_waited_for() {
-    let free = TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = free.local_addr().unwrap();
-    drop(free);
+    let node = TcpListener::bind("127.0.0.1:0").unwrap();
     let root = tempfile::tempdir().unwrap();
     let mut s = seeding(root.path(), stub_seeder("seeds"));
-    s.core_api = format!("http://{address}");
+    s.core_api = format!("http://{}", node.local_addr().unwrap());
     let index = start(&s).unwrap();
-    std::thread::sleep(Duration::from_millis(50));
-    let node = TcpListener::bind(address).unwrap();
+    // The first question gets no answer.
+    drop(node.accept().unwrap());
     answer_all(node, "404 Not Found", "{}");
     let events = events_until(&index, |e| !e.is_empty());
     assert_eq!(events, [Event::NotFed { node: s.core_api }]);
+}
+
+/// A stop while the node says nothing ends the wait: nothing is filled on the way out.
+#[test]
+fn a_stop_while_the_node_is_waited_for_fills_nothing() {
+    let node = TcpListener::bind("127.0.0.1:0").unwrap();
+    let root = tempfile::tempdir().unwrap();
+    // Told as an error as soon as it is tried, however soon the stop ends it.
+    let seeder = Seeder {
+        program: root.path().join("none").into_os_string(),
+        args: Vec::new(),
+    };
+    let mut s = seeding(root.path(), seeder);
+    s.core_api = format!("http://{}", node.local_addr().unwrap());
+    let index = start(&s).unwrap();
+    drop(node.accept().unwrap());
+    let events = Arc::clone(&index.events);
+    index.stop();
+    assert_eq!(*events.lock().unwrap(), []);
 }

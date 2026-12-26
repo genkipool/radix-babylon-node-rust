@@ -13,7 +13,7 @@ git config core.hooksPath .githooks
 ```
 
 Before a pull request, run what CI will run. The tools it needs are installed in
-[`qa.yml`](.github/workflows/qa.yml):
+[`qa.yml`](.github/workflows/qa.yml), except `jq` and Python 3, which GitHub's machines already have:
 
 ```sh
 for part in lint tests coverage; do QA_GROUP=$part scripts/qa/all.sh || break; done
@@ -21,10 +21,11 @@ for part in lint tests coverage; do QA_GROUP=$part scripts/qa/all.sh || break; d
 
 The fourth part, `local`, compares with ledger data that is not in the repository: you do not need it.
 
-What the checks refuse most often:
+What the checks refuse, among other things:
 
 - a new line of code that no test runs;
-- a page changed in one language only: every `X.md` has its `X.es.md`, with the same sections;
+- a page whose other language lacks a section, a table row or a code block. A sentence changed in one
+  language only is not noticed: change `X.md` and `X.es.md` together;
 - a sentence for the operator written in the code: they live in `crates/i18n/locales`, in both languages;
 - a key of `radixd.toml` missing from the [configuration reference](docs/guides/configuration.md);
 - a file of code over 400 lines.

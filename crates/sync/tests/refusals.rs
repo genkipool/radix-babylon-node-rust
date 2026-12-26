@@ -31,6 +31,16 @@ fn sync_with(
     (result, store.cursor().unwrap())
 }
 
+/// An official node: told as what it is, not as a failed request, and not asked again.
+#[test]
+fn a_node_that_does_not_serve_its_ledger_stops_the_sync() {
+    let node = Node::always("404 Not Found", r#"{"code":404,"message":"Not found!"}"#);
+    let (result, cursor) = sync_with(&node.url, |s| s.attempts = 3);
+    assert!(matches!(result, Err(SyncError::NotServed)), "{result:?}");
+    assert_eq!(cursor, None);
+    assert_eq!(node.asked(), 1, "nothing is asked after a refusal");
+}
+
 #[test]
 fn a_pruned_node_stops_the_sync() {
     let node = Node::always("410 Gone", PRUNED);

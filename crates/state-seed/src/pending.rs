@@ -15,7 +15,8 @@ use radixd_index_store::{Rows, Store, Table};
 
 use crate::SeedFailure;
 use crate::chunked::PIECE;
-use crate::receipt_pass::Wanted;
+use crate::node_db::NodeDb;
+use crate::wanted::Wanted;
 
 /// Bytes of pending entries a step holds in memory, all its maps together, when none are named:
 /// what a mainnet seed needed of them stays under its 4 GiB budget with room to spare, and past
@@ -52,6 +53,14 @@ impl Spill for u64 {
     fn from_bytes(bytes: &[u8]) -> Option<Self> {
         bytes.try_into().ok().map(u64::from_be_bytes)
     }
+}
+
+/// Where every step of the check reads and writes.
+#[derive(Clone, Copy)]
+pub(crate) struct Source<'n, 's> {
+    pub(crate) node: &'n NodeDb,
+    pub(crate) store: &'s Store,
+    pub(crate) budget: &'s Budget,
 }
 
 /// The memory a step's maps share, in estimated bytes.

@@ -172,6 +172,7 @@ run-index-sync-error = El índice no sigue ahora al nodo: { $reason }. radixd lo
 run-index-pruned = El nodo ya ha podado la versión { $version }, la siguiente que necesita el índice { $dir }, así que el índice no puede ponerse al día. Para radixd, borra { $dir } y arráncalo de nuevo: con [index] start = "seed" (lo predeterminado) el índice se llena desde el estado actual del nodo; "genesis" necesita un nodo que guarde toda su historia. Al borrarlo se pierde la historia que el nodo ya no guarda. Hasta entonces la API responde «no sincronizado».
 run-index-overtaken = El nodo ha podado la versión { $version }, la siguiente que necesita el índice { $dir }, antes de que el índice, recién llenado, pudiera ponerse al día. Llenarlo otra vez ahora acabaría igual, así que radixd no lo hace. El nodo tiene que guardar más historia; después, arranca radixd de nuevo y volverá a llenar el índice. Hasta entonces la API contesta «no sincronizado».
 run-index-old-node = el nodo es de una compilación más antigua de la que necesita este radixd; actualiza el nodo
+run-index-not-served = el nodo no le da su ledger a radixd, como las versiones oficiales; para tener la API, pon en java.dist_dir una compilación del fork del nodo de radixd y, si no la quieres, pon enabled = false en [index]
 run-index-no-answer = el nodo no ha dado una página ({ $detail })
 run-index-bad-page = la página del nodo no ha pasado una comprobación y no se ha usado nada de ella ({ $detail })
 run-index-own-error = el índice no ha podido guardar la página del nodo ({ $detail })
@@ -277,7 +278,7 @@ doctor-disk-ok = { $gb } GB libres donde está el ledger ({ $path }).
 doctor-disk-low = Solo quedan { $gb } GB libres donde está el ledger ({ $path }). Libera espacio o poda.
 doctor-disk-unknown = No se pudo saber cuánto espacio libre hay en { $path }.
 doctor-index-present = Índice en { $dir }: radixd run lo sigue desde donde está. Si el nodo ya ha podado lo que le falta al índice, radixd run lo llena de nuevo desde el estado actual del nodo, o explica cómo hacerlo si no se llenó así; esta comprobación no puede saberlo.
-doctor-index-will-seed = El índice { $dir } está vacío: radixd run lo sembrará desde la base del nodo ({ $node }), solo leyendo (en mainnet ~2 h y ~2,2 GiB; la API contesta «no sincronizado» mientras).
+doctor-index-will-seed = El índice { $dir } está vacío: radixd run lo sembrará desde la base del nodo ({ $node }), solo leyendo, si el nodo es el fork de radixd: uno oficial no puede alimentarlo (en mainnet ~2 h y ~2,2 GiB; la API contesta «no sincronizado» mientras).
 doctor-index-empty-genesis = El índice { $dir } está vacío y [index] start = "genesis": radixd run lo llenará desde la génesis por la Core API, días en mainnet (~2000 versiones/s), y solo si el nodo guarda todo su historial. Quita start para sembrarlo desde la base del nodo (~2 h).
 doctor-index-no-node-db = El índice { $dir } está vacío y el .config del nodo no dice db.location: radixd run no tendrá de dónde sembrarlo y el índice no seguirá al nodo. Pon db.location, o [index] start = "genesis".
 doctor-index-node-db-missing = El índice { $dir } está vacío y no hay base del nodo en { $node } (¿el nodo no ha arrancado nunca, o db.location está mal?): el índice espera hasta que exista.

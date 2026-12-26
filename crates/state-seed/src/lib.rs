@@ -33,6 +33,7 @@ mod totals_seed;
 mod uptime_seed;
 mod vault_ids_seed;
 mod verify_versions;
+mod wanted;
 
 pub use holders_seed::seed_holders;
 pub use kv_seed::Dated;

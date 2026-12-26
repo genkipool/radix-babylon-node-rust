@@ -129,7 +129,11 @@ fn a_manifest_of_another_network_and_a_failing_node_are_refused() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("not a manifest of this network"));
 
     let empty = tempfile::tempdir().unwrap();
-    for (status, told) in [("500 Internal Server Error", "500"), ("410 Gone", "Pruned")] {
+    for (status, told) in [
+        ("500 Internal Server Error", "500"),
+        ("410 Gone", "Pruned"),
+        ("404 Not Found", "NotServed"),
+    ] {
         let node = fake_node(10, Some(status));
         let out = export(&node, empty.path(), &["--retries=1"]);
         assert_eq!(out.status.code(), Some(2));

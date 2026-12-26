@@ -73,7 +73,7 @@ impl FakeHost {
             write_fails_at: std::cell::RefCell::new(BTreeSet::new()),
             answer: Err(AskError::NotRunning),
             http: std::cell::RefCell::new(BTreeMap::new()),
-            modes: std::cell::RefCell::new(BTreeMap::new()),
+            modes: std::cell::RefCell::new(crate::install::placed()),
             free: std::cell::RefCell::new(BTreeMap::new()),
             commands: std::cell::RefCell::new(BTreeMap::new()),
             now: 0,
@@ -119,6 +119,10 @@ impl Host for FakeHost {
 
     fn get(&self, url: &str) -> Option<String> {
         self.http.borrow().get(url).cloned()
+    }
+
+    fn own_program(&self) -> Option<String> {
+        Host::get(self, "own-program")
     }
 
     fn mode(&self, path: &str) -> Option<u32> {

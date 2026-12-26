@@ -8,7 +8,7 @@ versión, así que las entradas van por fases.
 
 ## F3, en curso (desde F2, diciembre de 2026)
 
-**Al actualizar**
+**Al actualizar** ([cómo](docs/guides/install.es.md#qué-hacer-después))
 
 - Han cambiado las tablas del índice. El primer arranque lo vacía y lo vuelve a llenar solo; la API
   contesta «no sincronizado» mientras tanto ([cuánto tarda](docs/phases/F3.es.md#4-mediciones-antes-y-después)).
@@ -21,10 +21,11 @@ versión, así que las entradas van por fases.
 - Todas las rutas de la API del Gateway ([lista](docs/phases/F3.es.md#todas-las-rutas-de-la-api-del-gateway)).
 - La API se puede abrir a otras máquinas, con HTTPS y una parte del trabajo para cada cliente:
   [guía](docs/guides/open-the-api.es.md).
+- `init` pone `radixd` en `/usr/local/bin`, con su enlace `radix-cli`, si no están.
 
 **Cambiado**
 
-- El índice responde sobre sus últimas 8 000 000 de versiones, no 1 000 000. Uno ya hecho llega a ellas
-  según sigue el ledger ([qué cuesta](docs/phases/F3.es.md#5-diferencias-con-el-gateway)).
+- El índice responde sobre sus últimas 8 000 000 de versiones, no 1 000 000
+  ([qué cuesta](docs/phases/F3.es.md#5-diferencias-con-el-gateway)).
 - Con un nodo oficial, que no puede alimentar el índice, `radixd` ya no pasa horas llenando uno que
-  nunca seguiría el ledger: lo dice y lo deja vacío.
+  nunca seguiría el ledger: lo dice y lo deja vacío. Un índice ya lleno también lo dice.

@@ -31,12 +31,17 @@ pub fn next_wait(wait: Duration) -> Duration {
 pub enum PostError {
     /// The node has pruned the versions asked for (`410 Gone`): asking again changes nothing.
     Pruned,
+    /// The node has no such stream (`404 Not Found`), as the official releases: asking again
+    /// changes nothing.
+    NotServed,
     /// The last failure's text.
     Failed(String),
 }
 
 /// The status a node answers with when it has pruned the versions asked for.
 const GONE: u16 = 410;
+/// The status of a node without the stream's route.
+pub const NO_SUCH_ROUTE: u16 = 404;
 
 /// How to post a page request.
 pub struct Post<'a> {
@@ -66,7 +71,7 @@ impl Post<'_> {
     /// Posts `body` (a JSON page request) and returns the answer's bytes. A failed request is
     /// tried again after [`FIRST_WAIT`], doubling up to [`MAX_WAIT`]; a body that cannot be read
     /// whole is not, because the node answered, nor is a request for versions the node has
-    /// pruned. After the last attempt nothing waits.
+    /// pruned or to a node without the stream. After the last attempt nothing waits.
     ///
     /// # Errors
     /// [`PostError`].
@@ -93,6 +98,7 @@ impl Post<'_> {
                         .map_err(|e| PostError::Failed(e.to_string()));
                 }
                 Err(ureq::Error::StatusCode(GONE)) => return Err(PostError::Pruned),
+                Err(ureq::Error::StatusCode(NO_SUCH_ROUTE)) => return Err(PostError::NotServed),
                 Err(e) => last = e.to_string(),
             }
             if attempt == attempts {

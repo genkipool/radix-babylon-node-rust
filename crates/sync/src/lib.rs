@@ -49,6 +49,8 @@ pub enum SyncError {
     Request(RequestError),
     /// The node could not be asked, or refused: why.
     Http(String),
+    /// The node does not serve its ledger, as the official releases do not.
+    NotServed,
     /// The node has pruned version `from`, the next one the index needs: it cannot go on from
     /// where it stands.
     Pruned {
@@ -163,6 +165,7 @@ fn download(
                     PostError::Pruned => SyncError::Pruned {
                         from: cursor.next_version(),
                     },
+                    PostError::NotServed => SyncError::NotServed,
                     PostError::Failed(why) => SyncError::Http(why),
                 })
             })

@@ -28,7 +28,8 @@ Todavía no existe un nodo escrito entero en Rust: véase [la última sección](
   ficheros.
 - No se ha probado un disco mecánico.
 - El objetivo del proyecto es que un nodo entero quepa en la memoria que fija la fase F13 de la
-  [hoja de ruta](../../ROADMAP.es.md). Todavía no lo cumple mientras llena el índice.
+  [hoja de ruta](../../ROADMAP.es.md). Todavía no lo cumple: lo supera el validador de Stokenet
+  medido más abajo, y también un nodo completo mientras llena el índice.
 
 ## Memoria
 
@@ -44,14 +45,17 @@ Todavía no existe un nodo escrito entero en Rust: véase [la última sección](
 
 Así, un nodo de mainnet usa unos 3,1 GiB mientras sigue la red, y llegaría a unos 5,3 GiB la primera
 vez que llena el índice (la suma de los dos picos). El índice se llena una vez; solo se vuelve a
-llenar si se pierde o si se queda por detrás de lo que guarda el nodo.
+llenar si se pierde, si se queda por detrás de lo que guarda el nodo o tras una actualización de
+`radixd` que cambie sus tablas.
 
 Son las cifras de los ajustes que escribe `radix-cli init`: 2 GiB de memoria de Java (*heap*) y medio
 GiB para la memoria directa y otro medio para la caché de la base de datos. Con los ajustes
 oficiales, el nodo Java ocupó 9,2 GiB en la misma máquina.
 
-Están redondeadas. Las cifras exactas y cómo se midieron: [F1 §4](../phases/F1.es.md) para el nodo Java y
-[F3 §4](../phases/F3.es.md#4-mediciones-antes-y-después) para `radixd`.
+Están redondeadas. Cómo se midieron casi todas:
+[F1 §4](../phases/F1.es.md#4-mediciones-antes-y-después) para el nodo Java y
+[F3 §4](../phases/F3.es.md#4-mediciones-antes-y-después) para `radixd` en mainnet. La fila sin el índice
+y el llenado en Stokenet solo están aquí.
 
 ## Disco
 
@@ -64,8 +68,11 @@ Están redondeadas. Las cifras exactas y cómo se midieron: [F1 §4](../phases/F
 
 - Medido en diciembre de 2026, en mainnet con unos 575 millones de versiones. El ledger crece unos
   85 millones de versiones al año: unos 50 GB al año con el tamaño de la segunda fila (*estimado*).
-- El nodo oficial no tiene los ajustes de la segunda y la tercera fila: son del
-  [fork](../ARCHITECTURE.es.md#el-fork-del-nodo-java).
+- La segunda y la tercera fila necesitan el [fork](../ARCHITECTURE.es.md#el-fork-del-nodo-java). Comprime
+  los ficheros que escribe; para lo demás, cómo
+  [convertir un ledger existente](https://github.com/genkipool/babylon-node/blob/radixd-f2/docs/guides/configuration.es.md#rocksdb)
+  y cómo
+  [podarlo](https://github.com/genkipool/babylon-node/blob/radixd-f2/docs/guides/prune-history.es.md).
 - La poda borra la historia para siempre. Está apagada si el operador no la enciende.
 - Deja espacio libre: con el disco lleno, el nodo se para hasta que vuelve a haber sitio.
 
@@ -78,8 +85,10 @@ Están redondeadas. Las cifras exactas y cómo se midieron: [F1 §4](../phases/F
 
 ## Red
 
-- Siguiendo mainnet: unos 40 KB/s de entrada y 31 KB/s de salida, unos 190 GB al mes en total. Aparte
-  van la primera sincronización y lo que responde la API.
+- Siguiendo mainnet: unos 40 KB/s de entrada y 31 KB/s de salida, medidos durante 90 segundos en un
+  nodo al que no se había conectado ningún otro. Serían unos 190 GB al mes (*estimado*); con el puerto
+  30000 accesible desde fuera pueden ser más (*sin probar*). Aparte van la primera sincronización y lo
+  que responde la API.
 - El puerto 30000 (TCP) abierto a la red, para los demás nodos. No hace falta abrir nada más, salvo que
   [abras la API](open-the-api.es.md).
 
