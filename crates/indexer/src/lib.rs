@@ -45,6 +45,7 @@ use radixd_ingest::{MapWrite, Supply, SupplyError, kv_type_writes, kv_writes};
 use radixd_ledger_types::LedgerTransactionReceipt;
 
 mod holders;
+mod implicit;
 mod role_badges;
 mod supply;
 mod transaction;

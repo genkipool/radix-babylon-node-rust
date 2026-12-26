@@ -13,9 +13,11 @@ use radixd_ingest::Ancestry;
 use radixd_ledger_source::Transaction;
 use radixd_ledger_types::{
     LedgerHashes, LedgerTransactionReceipt, RoundInfo, StreamVerifier, VerifyError, round_update,
+    transaction_kind,
 };
 
-use crate::markers::transaction_markers;
+use crate::implicit::{Implicit, implicit_known};
+use crate::markers::sender_markers;
 use crate::prune::{Cuts, fees_to_prune, history_floor, history_to_prune, rounds_to_prune};
 use crate::rounds::{markers_from, round_row};
 use crate::subintents::finalized_subintents;
@@ -223,6 +225,7 @@ impl Pipeline {
         let mut rounds = Vec::new();
         let mut subintents = Vec::new();
         let mut markers = Vec::new();
+        let mut implicit = None;
         for t in page {
             let v = self
                 .verifier
@@ -238,8 +241,19 @@ impl Pipeline {
                 rounds.push(round_row(t.state_version, &r));
             }
             subintents.extend(finalized_subintents(&v));
-            let of_transaction = transaction_markers(&t.raw, &v.receipt.outcome).into_iter();
+            let kind = transaction_kind(&t.raw);
+            let of_transaction = sender_markers(kind.as_ref(), &v.receipt.outcome).into_iter();
             markers.extend(of_transaction.map(|marker| marker_key(marker, v.state_version)));
+            if fresh.is_empty()
+                && implicit_known(&self.store, v.state_version).map_err(PipelineError::Index)?
+            {
+                implicit = Some(Implicit::default());
+            }
+            if let Some(implicit) = &mut implicit {
+                implicit
+                    .learn(&v, kind.as_ref())
+                    .map_err(PipelineError::Index)?;
+            }
             fresh.push((v.state_version, v.receipt));
         }
         let written = fresh.len();
@@ -266,6 +280,13 @@ impl Pipeline {
         }
         for (key, value) in subintents {
             batch.put(Table::Subintent, key, value);
+        }
+        if let (Some(implicit), Some(&(first, _))) = (implicit, fresh.first()) {
+            let written = implicit.write(&mut batch, &self.store, first);
+            written.map_err(|e| {
+                self.ancestry.discard();
+                PipelineError::Index(e)
+            })?;
         }
         for key in markers {
             batch.put(Table::TxMarker, key, Vec::new());

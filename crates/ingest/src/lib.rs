@@ -12,6 +12,7 @@ mod ancestry;
 mod balances;
 mod emissions;
 mod entity_changes;
+mod implicit;
 mod lockers;
 mod map_writes;
 mod metadata;
@@ -40,6 +41,7 @@ pub use balances::{
 };
 pub use emissions::{Emission, validator_emissions};
 pub use entity_changes::{ChangeError, EntityChanges, FeeKind, entity_changes};
+pub use implicit::{Implied, implied_blueprints, implied_by_user};
 pub use lockers::{
     ACCOUNT_CLAIMS_PARTITION, LockerClaim, locker_claim, locker_claims, owned_node, referenced_node,
 };

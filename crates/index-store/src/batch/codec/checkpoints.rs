@@ -35,3 +35,8 @@ pub const BADGES_FROM_GENESIS: &[u8] = b"badges_from_genesis";
 /// every resource. Without it those rows are not written: sums that miss earlier deposits would be
 /// wrong.
 pub const HOLDERS_KNOWN: &[u8] = b"holders_known";
+
+/// The `checkpoint` key, empty value, set when `implicit_badge` holds everything transactions made
+/// known since genesis. Without it those rows are not written: a badge of an earlier signer would
+/// look like nobody's.
+pub const IMPLICIT_FROM_GENESIS: &[u8] = b"implicit_from_genesis";

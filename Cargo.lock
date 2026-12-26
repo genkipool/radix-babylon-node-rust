@@ -1579,6 +1579,7 @@ dependencies = [
 name = "radixd-ingest"
 version = "0.0.1"
 dependencies = [
+ "hex",
  "radix-common",
  "radix-engine-interface",
  "radixd-ledger-source",

@@ -21,4 +21,4 @@ pub(crate) fn finalized_subintents(transaction: &Verified) -> Vec<(Vec<u8>, Vec<
 
 #[cfg(test)]
 #[path = "subintents_tests.rs"]
-mod tests;
+pub(crate) mod tests;

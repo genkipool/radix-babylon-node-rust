@@ -35,7 +35,7 @@ const BEFORE: LedgerHashes = LedgerHashes {
 
 /// Transactions with subintents as both Gateways gave them (recorded 2026-12-05): their bytes,
 /// how they ended, and the hashes the Gateway names their intent and subintents by.
-fn recorded() -> Vec<Value> {
+pub(crate) fn recorded() -> Vec<Value> {
     serde_json::from_str(include_str!("subintents_from_ledger.json")).unwrap()
 }
 
@@ -43,11 +43,11 @@ fn bytes(hex: &Value) -> Vec<u8> {
     hex::decode(hex.as_str().unwrap()).unwrap()
 }
 
-/// `cases` (of consecutive versions) as a node would serve them right after an epoch's end: their
-/// real bytes, and a receipt that holds how each ended and changes nothing.
-fn page(cases: &[&Value]) -> Vec<Transaction> {
-    let mut receipts = EpochAccumulator::new(BEFORE.receipt_root);
-    let mut transactions = EpochAccumulator::new(BEFORE.transaction_root);
+/// `cases` (of consecutive versions) as a node would serve them right after an epoch's end, which
+/// left `before`: their real bytes, and a receipt that holds how each ended and changes nothing.
+pub(crate) fn page(before: &LedgerHashes, cases: &[&Value]) -> Vec<Transaction> {
+    let mut receipts = EpochAccumulator::new(before.receipt_root);
+    let mut transactions = EpochAccumulator::new(before.transaction_root);
     let one = |case: &&Value| {
         let raw = RawNotarizedTransaction::from_vec(bytes(&case["raw_hex"]));
         let user = NotarizedTransactionV2::from_raw(&raw).unwrap();
@@ -62,7 +62,7 @@ fn page(cases: &[&Value]) -> Vec<Transaction> {
         let identifiers = CommittedTransactionIdentifiersV2 {
             transaction_hashes,
             resultant_ledger_hashes: LedgerHashes {
-                state_root: BEFORE.state_root,
+                state_root: before.state_root,
                 transaction_root: transactions.add_leaf(ledger_hash),
                 receipt_root: receipts.add_leaf(consensus_receipt_hash(&receipt)),
             },
@@ -83,7 +83,7 @@ fn page(cases: &[&Value]) -> Vec<Transaction> {
 
 /// The `subintent` rows an index that stood right before `cases` holds after following them.
 fn followed(cases: &[&Value]) -> Vec<(Vec<u8>, Vec<u8>)> {
-    let page = page(cases);
+    let page = page(&BEFORE, cases);
     let before = page[0].state_version - 1;
     let round = RoundInfo {
         epoch: 9,

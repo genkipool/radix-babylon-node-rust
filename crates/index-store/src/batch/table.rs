@@ -25,7 +25,8 @@ pub enum Table {
     VaultResource,
     /// `epoch_start` → state version (8 bytes, big-endian) ‖ state, transaction and receipt roots
     /// (32 each): where stream verification restarts after a restart.
-    /// [`SUPPLY_FROM_GENESIS`], [`BADGES_FROM_GENESIS`] and [`HOLDERS_KNOWN`] → empty; [`UPTIME_FROM`] → the first epoch of `validator_epoch`.
+    /// [`SUPPLY_FROM_GENESIS`], [`BADGES_FROM_GENESIS`], [`HOLDERS_KNOWN`] and
+    /// [`IMPLICIT_FROM_GENESIS`] → empty; [`UPTIME_FROM`] → the first epoch of `validator_epoch`.
     /// [`SEEDED_AT`], [`MARKERS_FROM`] and [`ROUNDS_FROM`] → state version (8, big-endian).
     Checkpoint,
     /// state version (8, big-endian) of a round update → epoch (8) ‖ round (8) ‖ proposer
@@ -206,6 +207,9 @@ pub enum Table {
     /// resource (30) alone, before them → how many it has (8, big-endian). See
     /// [`holder_order_key`].
     HolderOrder,
+    /// badge resource (30) ‖ id's bytes → first seen (8) ‖ what the badge stands for: the Gateway's
+    /// `implicit_requirements`. See [`implicit_badge_value`].
+    ImplicitBadge,
     /// tag (1) ‖ key → value: entries a seed is still checking that no longer fit its memory
     /// budget (see `radixd_state_seed`'s pending maps). Empty outside a seed, and emptied when
     /// the seed ends.
@@ -213,7 +217,7 @@ pub enum Table {
 }
 
 impl Table {
-    pub const ALL: [Self; 54] = [
+    pub const ALL: [Self; 55] = [
         Self::EntityTx,
         Self::TxFee,
         Self::VaultBalance,
@@ -267,6 +271,7 @@ impl Table {
         Self::RoleBadgeOrder,
         Self::Holding,
         Self::HolderOrder,
+        Self::ImplicitBadge,
         Self::SeedPending,
     ];
 
@@ -327,6 +332,7 @@ impl Table {
             Self::RoleBadgeOrder => "role_badge_order",
             Self::Holding => "holding",
             Self::HolderOrder => "holder_order",
+            Self::ImplicitBadge => "implicit_badge",
             Self::SeedPending => "seed_pending",
         }
     }

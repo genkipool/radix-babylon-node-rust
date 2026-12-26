@@ -19,6 +19,7 @@ radix-engine-interface.workspace = true
 test-support = []
 
 [dev-dependencies]
+hex.workspace = true
 radixd-ledger-types = { workspace = true, features = ["test-support"] }
 radixd-testdata.workspace = true
 radixd-ledger-source.workspace = true

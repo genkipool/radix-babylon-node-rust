@@ -20,6 +20,7 @@ mod kind;
 mod merkle;
 mod proofs;
 mod round;
+mod signers;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 mod verify;
@@ -31,6 +32,7 @@ pub use proofs::{
     CheckedProof, ProofError, Validator, ValidatorSet, announced_set, check_proof, quorum,
 };
 pub use round::{RoundInfo, round_update};
+pub use signers::signer_keys;
 pub use verify::{StreamVerifier, Verified, VerifyError, is_epoch_change};
 
 /// What a transaction did, as the ledger records it.

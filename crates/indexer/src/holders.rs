@@ -158,8 +158,7 @@ fn hold(
             batch.put(Table::Holding, key.clone(), holding_value(held));
             batch.put(Table::HolderOrder, place(held), u64_value(version));
         }
-        None if before.is_some() => batch.delete(Table::Holding, key.clone()),
-        None => {}
+        None => batch.delete(Table::Holding, key.clone()),
     }
     if before.is_some() != after.is_some() {
         let counts = &entries.holders.counts;

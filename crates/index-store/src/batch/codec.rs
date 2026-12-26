@@ -11,8 +11,8 @@ pub use markers::{Marker, VaultEvent, decode_marker_version, marker_key, marker_
 
 mod checkpoints;
 pub use checkpoints::{
-    BADGES_FROM_GENESIS, HOLDERS_KNOWN, MARKERS_FROM, ROUNDS_FROM, SEEDED_AT, SUPPLY_FROM_GENESIS,
-    UPTIME_FROM,
+    BADGES_FROM_GENESIS, HOLDERS_KNOWN, IMPLICIT_FROM_GENESIS, MARKERS_FROM, ROUNDS_FROM,
+    SEEDED_AT, SUPPLY_FROM_GENESIS, UPTIME_FROM,
 };
 
 mod uptime;
@@ -23,6 +23,9 @@ pub use balances::{
     HolderPlace, Holding, decode_holder_order_key, decode_holding, decode_vault_balance,
     holder_order_key, holding_key, holding_value, vault_balance_value,
 };
+
+mod implicit;
+pub use implicit::{StandsFor, decode_implicit_badge, implicit_badge_key, implicit_badge_value};
 
 mod role_badges;
 pub use role_badges::decode_role_badge_order_key;

@@ -99,13 +99,21 @@ pub fn receipt_markers(
 /// only for a success, as the Gateway does.
 #[must_use]
 pub fn transaction_markers(raw: &[u8], outcome: &LedgerTransactionOutcome) -> BTreeSet<Marker> {
-    let user = match transaction_kind(raw) {
+    sender_markers(transaction_kind(raw).as_ref(), outcome)
+}
+
+/// [`transaction_markers`] of a transaction already read.
+pub(crate) fn sender_markers(
+    kind: Option<&TransactionKind>,
+    outcome: &LedgerTransactionOutcome,
+) -> BTreeSet<Marker> {
+    let user = match kind {
         Some(TransactionKind::User(user)) => user,
         Some(TransactionKind::System) => return BTreeSet::from([Marker::System]),
         Some(TransactionKind::RoundUpdate) | None => return BTreeSet::new(),
     };
     let mut out = BTreeSet::from([Marker::User]);
-    let classes = manifest_classes(&user);
+    let classes = manifest_classes(user);
     if let Some(first) = classes.first() {
         out.insert(Marker::MostSpecificClass(first.code()));
     }
@@ -114,7 +122,7 @@ pub fn transaction_markers(raw: &[u8], outcome: &LedgerTransactionOutcome) -> BT
         out.insert(Marker::Failed);
         return out;
     }
-    let uses = manifest_uses(&user).unwrap_or_default();
+    let uses = manifest_uses(user).unwrap_or_default();
     let mut add = |nodes: BTreeSet<NodeId>, marker: fn([u8; NodeId::LENGTH]) -> Marker| {
         out.extend(nodes.into_iter().map(|node| marker(node.0)));
     };
