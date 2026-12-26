@@ -17,7 +17,7 @@ use tokio::sync::Semaphore;
 use crate::http::ApiState;
 use crate::http::at_state::pinned;
 use crate::http::errors::{failed, internal, transaction_not_found, unread};
-use crate::http::node::on_its_own_thread;
+use crate::http::node::{NO_NODE, message_in, on_its_own_thread, refused};
 use crate::http::node_rounds::NodeRounds;
 use crate::http::parse::{decode_intent, parse_at_version, parse_body};
 use crate::http::reads::{Answer, Reading, ok_page};
@@ -35,24 +35,36 @@ pub(super) const AT_ONCE: usize = 8;
 static TRANSACTIONS: Semaphore = Semaphore::const_new(AT_ONCE);
 
 /// Why the node's stream gave no transactions.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Untold {
     /// It has pruned some of what was asked for: the first version it still has.
     Pruned(u64),
-    Silent,
+    /// It gave nothing of use: why, for the operator.
+    Unusable(String),
+}
+
+impl Untold {
+    /// Its answer is not what this API knows how to read.
+    pub(super) fn unread(why: impl std::fmt::Display) -> Self {
+        Self::Unusable(format!("its answer does not read: {why}"))
+    }
 }
 
 /// The answer to a client whose transactions the node did not give.
 pub(super) fn not_told(why: Untold) -> Response {
-    failed("the node did not give the transaction", why)
+    const WHAT: &str = "the node did not give the transaction";
+    match why {
+        Untold::Unusable(why) => failed(WHAT, why),
+        Untold::Pruned(_) => failed(WHAT, why),
+    }
 }
 
 /// The first version a node that has pruned still has, as its `410 Gone` tells it: the only
 /// number of its message.
 fn first_kept(refusal: &[u8]) -> Option<u64> {
-    let refusal: Value = serde_json::from_slice(refusal).ok()?;
-    let message = refusal["message"].as_str()?;
-    message.split(' ').find_map(|word| word.parse().ok())
+    message_in(refusal)?
+        .split(' ')
+        .find_map(|word| word.parse().ok())
 }
 
 /// What the node's stream answers `request` with.
@@ -66,17 +78,25 @@ pub(super) async fn ask<R: DeserializeOwned + Send + 'static>(
     path: &'static str,
     request: Value,
 ) -> Result<R, Untold> {
-    let node = api.node.clone().ok_or(Untold::Silent)?;
+    let node = api
+        .node
+        .clone()
+        .ok_or_else(|| Untold::Unusable(NO_NODE.into()))?;
     let request = request.to_string();
     let said = on_its_own_thread(&TRANSACTIONS, move || {
-        match node.post(path, request.as_bytes(), WITHIN)? {
-            (200, body) => serde_json::from_slice(&body).ok().map(Ok),
-            (410, body) => first_kept(&body).map(|first| Err(Untold::Pruned(first))),
-            _ => None,
+        let (status, body) = node
+            .post(path, request.as_bytes(), WITHIN)
+            .map_err(Untold::Unusable)?;
+        if status == 200 {
+            return serde_json::from_slice(&body).map_err(Untold::unread);
+        }
+        match (status, first_kept(&body)) {
+            (410, Some(first)) => Err(Untold::Pruned(first)),
+            _ => Err(Untold::Unusable(refused(status, &body))),
         }
     })
     .await;
-    said.flatten().unwrap_or(Err(Untold::Silent))
+    said.map_err(Untold::Unusable)?
 }
 
 /// The error of a transaction whose round neither the index nor the node tells.

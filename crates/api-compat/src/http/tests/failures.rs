@@ -3,10 +3,11 @@
 use std::time::Duration;
 
 use super::committed_details::LATE;
-use super::submit::{Api, EPOCH};
+use super::submit::{Api, Asked, EPOCH};
 use super::*;
 use crate::http::reads::{Answer, blocking};
-use crate::http::tx_details::read;
+use crate::http::tx_details::{Untold, ask, read};
+use crate::http::{CoreApi, NodeAnswer};
 
 fn state(dir: &std::path::Path) -> Arc<ApiState> {
     Arc::new(ApiState {
@@ -115,5 +116,81 @@ async fn an_old_start_a_node_does_not_tell_is_an_error() {
             let want = "the node did not give the transaction";
             assert!(why.ends_with(want), "{route}: {why}");
         }
+    }
+}
+
+/// A node that answers everything alike.
+#[derive(Debug)]
+struct Says(NodeAnswer);
+
+impl CoreApi for Says {
+    fn post(&self, _: &str, _: &[u8], _: Duration) -> NodeAnswer {
+        self.0.clone()
+    }
+}
+
+/// The operator is told what went wrong with the node: whether it answered, and what.
+#[tokio::test]
+async fn why_the_node_told_nothing_is_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut api = Arc::into_inner(state(dir.path())).unwrap();
+    let body = |text: &str| text.as_bytes().to_vec();
+    for (answer, want) in [
+        (Err("Connection refused".into()), "Connection refused"),
+        (
+            Ok((500, body(r#"{"message":"out of memory"}"#))),
+            "it answered with status 500: out of memory",
+        ),
+        (Ok((410, body("gone"))), "it answered with status 410"),
+        (
+            Ok((200, body("<html>"))),
+            "its answer does not read: expected value at line 1 column 1",
+        ),
+    ] {
+        api.node = Some(Arc::new(Says(answer)));
+        let told: Result<Value, Untold> = ask(&api, "/core/x", json!({})).await;
+        assert_eq!(told, Err(Untold::Unusable(want.into())));
+    }
+    api.node = None;
+    let told: Result<Value, Untold> = ask(&api, "/core/x", json!({})).await;
+    assert_eq!(
+        told,
+        Err(Untold::Unusable("there is no node to ask".into()))
+    );
+}
+
+/// A node with no transactions that says `status` of its network.
+#[derive(Debug)]
+struct OddGenesis {
+    status: Value,
+    asked: tokio::sync::mpsc::UnboundedSender<Asked>,
+}
+
+impl CoreApi for OddGenesis {
+    fn post(&self, path: &str, body: &[u8], within: Duration) -> NodeAnswer {
+        if path == "/core/status/network-status" {
+            return Ok((200, self.status.to_string().into_bytes()));
+        }
+        let body = serde_json::from_slice(body).unwrap();
+        let _ = self.asked.send((path.to_owned(), body, within));
+        Ok((200, br#"{"transactions":[]}"#.to_vec()))
+    }
+}
+
+/// An end of the genesis that does not read is not taken for a pruned genesis; nor is a genesis
+/// taken for pruned while the node answers for it.
+#[tokio::test]
+async fn where_the_genesis_ends_is_never_guessed() {
+    let unread = json!({"post_genesis_state_identifier": {"state_version": "x"}});
+    for (status, looked) in [(unread, 0), (json!({}), 1)] {
+        let network = NetworkDefinition::mainnet();
+        let mut api = Api::with_node(&[], (LATE, EPOCH), network, |asked| {
+            Arc::new(OddGenesis { status, asked })
+        });
+        let request = json!({"from_ledger_state": {"epoch": 1, "round": 1}});
+        let (code, answer) = api.post("/stream/transactions", request.to_string()).await;
+        assert_eq!(code, 500, "{answer}");
+        let asked = std::iter::from_fn(|| api.asked.try_recv().ok()).count();
+        assert_eq!(asked, looked);
     }
 }

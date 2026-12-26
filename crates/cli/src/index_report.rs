@@ -3,7 +3,7 @@
 use radixd_api_compat::public::{Budget, Proxies};
 
 use radix_babylon_node_rust::{describe_dates, describe_tls, service_log};
-use radixd_api_compat::faults::{self, Fault};
+use radixd_api_compat::faults::{self, About, Fault};
 
 use super::*;
 use service_log::Level;
@@ -27,7 +27,7 @@ fn lines(events: Vec<Event>, faults: &[Fault], catalog: &Catalog) -> Vec<(Level,
     events.chain(faults).collect()
 }
 
-/// Answers of the API with status 500: what failed, how often and the first one's `trace_id`.
+/// What failed, how often and, of answers with status 500, the first one's `trace_id`.
 fn describe_fault(fault: &Fault, catalog: &Catalog) -> String {
     let why = if fault.cause.is_empty() {
         fault.what.to_owned()
@@ -39,7 +39,11 @@ fn describe_fault(fault: &Fault, catalog: &Catalog) -> String {
         ("why", Arg::Text(&why)),
         ("trace", Arg::Text(&fault.trace_id)),
     ];
-    catalog.text("run-api-fault", &args)
+    let id = match fault.about {
+        About::Answer => "run-api-fault",
+        About::Submission => "run-submission-fault",
+    };
+    catalog.text(id, &args)
 }
 
 /// What `event` means, in the catalog's language.
@@ -296,6 +300,7 @@ fn every_event_is_told_in_each_language() {
 #[test]
 fn an_api_failure_is_told_with_its_cause_its_count_and_its_trace_id() {
     let fault = |cause: &str, count| Fault {
+        about: About::Answer,
         what: "index unread",
         cause: cause.into(),
         trace_id: "00-ab-01-00".into(),

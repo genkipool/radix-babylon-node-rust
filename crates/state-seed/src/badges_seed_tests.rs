@@ -4,6 +4,9 @@ use radixd_index_store::Rows as _;
 
 use super::*;
 
+/// Bytes of an entity's address.
+const ENTITY: usize = 30;
+
 fn empty() -> (tempfile::TempDir, Store) {
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(dir.path(), false).unwrap();

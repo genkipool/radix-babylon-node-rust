@@ -10,3 +10,10 @@ pub fn decode_role_badge_order_key(key: &[u8]) -> Option<(&[u8], u64, u32, [u8; 
     let (version, place, entity) = split_sighting(rest)?;
     Some((badge, version, place, entity.try_into().ok()?))
 }
+
+/// A `RoleBadge` key back into (badge, entity); `None` when malformed.
+#[must_use]
+pub fn decode_role_badge_key(key: &[u8]) -> Option<(&[u8], [u8; 30])> {
+    let (badge, entity) = key.split_last_chunk::<30>()?;
+    Some((badge, *entity))
+}

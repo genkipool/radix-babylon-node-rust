@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use radix_common::network::NetworkDefinition;
-use radixd_api_compat::http::{ApiState, CoreApi, router};
+use radixd_api_compat::http::{ApiState, CoreApi, NodeAnswer, router};
 use radixd_index_store::Store;
 
 /// The node at one Core API address.
@@ -17,7 +17,7 @@ use radixd_index_store::Store;
 struct Node(String);
 
 impl CoreApi for Node {
-    fn post(&self, path: &str, body: &[u8], within: Duration) -> Option<(u16, Vec<u8>)> {
+    fn post(&self, path: &str, body: &[u8], within: Duration) -> NodeAnswer {
         let mut answer = ureq::post(&format!("{}{path}", self.0))
             .config()
             .http_status_as_error(false)
@@ -27,11 +27,11 @@ impl CoreApi for Node {
             // As `radixd` itself: the end of a large answer would wait 40 ms.
             .header("Connection", "close")
             .send(body)
-            .ok()?;
+            .map_err(|e| e.to_string())?;
         let status = answer.status().as_u16();
         // As much as `radixd` itself reads: genesis alone fills an answer of 16 MB.
         let body = answer.body_mut().with_config().limit(64 << 20);
-        Some((status, body.read_to_vec().ok()?))
+        Ok((status, body.read_to_vec().map_err(|e| e.to_string())?))
     }
 }
 

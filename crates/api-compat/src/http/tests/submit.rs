@@ -13,16 +13,22 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 
 use super::*;
-use crate::http::CoreApi;
+use crate::http::{CoreApi, NodeAnswer};
 
 /// A request to the node: its path, its body and how long its answer is waited for.
 pub(super) type Asked = (String, Value, Duration);
 
 /// What a node whose genesis is one transaction says of its network. The API asks it once for
 /// all requests, so the nodes of these tests do not tell of it.
-pub(super) fn one_genesis_transaction() -> Option<(u16, Vec<u8>)> {
+pub(super) fn one_genesis_transaction() -> NodeAnswer {
     let status = json!({"post_genesis_state_identifier": {"state_version": 1}});
-    Some((200, status.to_string().into_bytes()))
+    Ok((200, status.to_string().into_bytes()))
+}
+
+/// What it says when it has pruned its genesis: not where that ends.
+pub(super) fn pruned_genesis() -> NodeAnswer {
+    let status = json!({"current_state_identifier": {"state_version": 1_000_000}});
+    Ok((200, status.to_string().into_bytes()))
 }
 
 /// Gives the answers in order, the last one for good, and tells of each request.
@@ -33,9 +39,15 @@ struct FakeNode {
 }
 
 impl CoreApi for FakeNode {
-    fn post(&self, path: &str, body: &[u8], within: Duration) -> Option<(u16, Vec<u8>)> {
+    fn post(&self, path: &str, body: &[u8], within: Duration) -> NodeAnswer {
         if path == "/core/status/network-status" {
-            return one_genesis_transaction();
+            let answers = self.answers.lock().unwrap();
+            let prunes = answers.iter().flatten().any(|(status, _)| *status == 410);
+            return if prunes {
+                pruned_genesis()
+            } else {
+                one_genesis_transaction()
+            };
         }
         let body = serde_json::from_slice(body).unwrap();
         let _ = self.asked.send((path.to_owned(), body, within));
@@ -44,8 +56,8 @@ impl CoreApi for FakeNode {
             1 => answers[0].clone(),
             _ => answers.remove(0),
         };
-        let (status, body) = answer?;
-        Some((status, body.to_string().into_bytes()))
+        let (status, body) = answer.ok_or("no answer")?;
+        Ok((status, body.to_string().into_bytes()))
     }
 }
 

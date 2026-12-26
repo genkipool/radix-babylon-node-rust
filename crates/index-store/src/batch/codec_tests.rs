@@ -303,3 +303,11 @@ fn a_marker_key_matches_its_hand_written_bytes_and_none_starts_another_s() {
         }
     }
 }
+
+#[test]
+fn a_role_badge_key_gives_its_badge_and_entity_back() {
+    let entity = [7; 30];
+    let key = [&[92, 1][..], &entity].concat();
+    assert_eq!(decode_role_badge_key(&key), Some((&[92, 1][..], entity)));
+    assert_eq!(decode_role_badge_key(&entity[1..]), None);
+}

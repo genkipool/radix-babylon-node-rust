@@ -170,6 +170,10 @@ run-api-fault = { $count ->
     [one] One API answer failed with status 500
    *[other] { $count } API answers failed with status 500
 }: { $why } (trace_id of the first: { $trace }). The same failure is told again at most once a minute.
+run-submission-fault = { $count ->
+    [one] A transaction could not be given to the node
+   *[other] Transactions could not be given to the node { $count } times
+}: { $why }. radixd gives each one again while it is valid. The same failure is told again at most once a minute.
 run-index-seed-error = Could not fill the index from { $node }: { $reason }. The index does not follow the node, and the API answers "not synced". Put it right and start radixd again (whatever was written is deleted first), or set [index] start = "genesis".
 run-index-cleared-leftovers = The index held rows of an earlier filling that did not finish; they were deleted and it starts again.
 run-index-cleared-other-format = The index was written by a radixd that kept other tables; it was deleted and is being filled again. Until that is done the API answers "not synced".

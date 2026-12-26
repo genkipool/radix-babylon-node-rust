@@ -42,7 +42,7 @@ fn an_answer_comes_with_its_status_whatever_it_is() {
     for (status, code) in [("200 OK", 200), ("400 Bad Request", 400)] {
         let (url, asked) = node(status, "{\"a\":1}");
         let answer = CoreClient::new(&url).post("/core/x", b"{}", SOON);
-        assert_eq!(answer, Some((code, b"{\"a\":1}".to_vec())));
+        assert_eq!(answer, Ok((code, b"{\"a\":1}".to_vec())));
         let (line, sent) = asked.join().unwrap();
         assert_eq!(line, "POST /core/x HTTP/1.1\r\n");
         assert_eq!(sent, "{}");
@@ -54,7 +54,10 @@ fn a_node_that_is_not_there_gives_no_answer() {
     let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", taken.local_addr().unwrap());
     drop(taken);
-    assert_eq!(CoreClient::new(&url).post("/core/x", b"{}", SOON), None);
+    let why = CoreClient::new(&url)
+        .post("/core/x", b"{}", SOON)
+        .unwrap_err();
+    assert!(why.contains("refused"), "{why}");
 }
 
 #[test]
@@ -63,6 +66,7 @@ fn a_node_that_says_nothing_is_waited_for_only_so_long() {
     let url = format!("http://{}", silent.local_addr().unwrap());
     let began = std::time::Instant::now();
     let within = Duration::from_millis(200);
-    assert_eq!(CoreClient::new(&url).post("/core/x", b"{}", within), None);
+    let answer = CoreClient::new(&url).post("/core/x", b"{}", within);
+    assert_eq!(answer.unwrap_err(), "timeout after 200ms");
     assert!(began.elapsed() < SOON);
 }

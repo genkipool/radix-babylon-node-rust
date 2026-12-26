@@ -316,6 +316,11 @@ fn pause(total: Duration, stop: &AtomicBool) {
 }
 
 impl IndexService {
+    /// Stops it, as dropping it does.
+    pub(crate) fn stop(self) {
+        drop(self);
+    }
+
     /// What happened since the last call.
     pub(crate) fn take_events(&self) -> Vec<Event> {
         std::mem::take(&mut *self.events.lock().unwrap_or_else(PoisonError::into_inner))

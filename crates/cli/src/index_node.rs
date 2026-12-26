@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use radixd_api_compat::http::CoreApi;
+use radixd_api_compat::http::{CoreApi, NodeAnswer};
 
 /// A receipt of the largest transaction is far below this.
 const MAX_ANSWER: u64 = 64 * 1024 * 1024;
@@ -28,7 +28,11 @@ impl CoreClient {
 }
 
 impl CoreApi for CoreClient {
-    fn post(&self, path: &str, body: &[u8], within: Duration) -> Option<(u16, Vec<u8>)> {
+    fn post(&self, path: &str, body: &[u8], within: Duration) -> NodeAnswer {
+        let why = |error: ureq::Error| match error {
+            ureq::Error::Timeout(_) => format!("timeout after {within:?}"),
+            other => other.to_string(),
+        };
         let mut answer = self
             .agent
             .post(&format!("{}{path}", self.base))
@@ -40,15 +44,15 @@ impl CoreApi for CoreClient {
             // which takes 40 ms; closing sends it at once, and a connection costs 0.1.
             .header("Connection", "close")
             .send(body)
-            .ok()?;
+            .map_err(why)?;
         let status = answer.status().as_u16();
         let bytes = answer
             .body_mut()
             .with_config()
             .limit(MAX_ANSWER)
             .read_to_vec()
-            .ok()?;
-        Some((status, bytes))
+            .map_err(why)?;
+        Ok((status, bytes))
     }
 }
 

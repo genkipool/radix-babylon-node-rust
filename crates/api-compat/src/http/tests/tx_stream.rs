@@ -8,9 +8,9 @@ use radixd_index_store::{MARKERS_FROM, Marker, SEEDED_AT, marker_key, u64_value}
 use tokio::sync::mpsc;
 
 use super::committed_details::{LATE, Recorded, given, pruned, recorded, version_of};
-use super::submit::{Api, Asked, EPOCH, TableRow, one_genesis_transaction};
+use super::submit::{Api, Asked, EPOCH, TableRow, one_genesis_transaction, pruned_genesis};
 use super::*;
-use crate::http::CoreApi;
+use crate::http::{CoreApi, NodeAnswer};
 use crate::tx_stream::cursor_of;
 
 mod asked_of_the_node;
@@ -43,9 +43,12 @@ struct LedgerNode {
 }
 
 impl CoreApi for LedgerNode {
-    fn post(&self, path: &str, body: &[u8], within: Duration) -> Option<(u16, Vec<u8>)> {
+    fn post(&self, path: &str, body: &[u8], within: Duration) -> NodeAnswer {
         if path == "/core/status/network-status" {
-            return one_genesis_transaction();
+            return match self.ledger.kept_from {
+                0 | 1 => one_genesis_transaction(),
+                _ => pruned_genesis(),
+            };
         }
         let body: Value = serde_json::from_slice(body).unwrap();
         let number = |name: &str| body[name].as_u64().unwrap();
@@ -54,7 +57,7 @@ impl CoreApi for LedgerNode {
         let _ = self.asked.send((path.to_owned(), body, within));
         if from < self.ledger.kept_from {
             let (status, answer) = pruned(self.ledger.kept_from);
-            return Some((status, answer.to_string().into_bytes()));
+            return Ok((status, answer.to_string().into_bytes()));
         }
         let answer = match self.ledger.rounds.get(&(from + limit)) {
             Some(rounds) if !self.ledger.transactions.contains_key(&from) => rounds.clone(),
@@ -79,7 +82,7 @@ impl CoreApi for LedgerNode {
         };
         let padding = "0".repeat(self.ledger.padding);
         let answer = answer.to_string().replace(PADDING, &padding);
-        Some((200, answer.into_bytes()))
+        Ok((200, answer.into_bytes()))
     }
 }
 

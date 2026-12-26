@@ -12,8 +12,8 @@ use serde_json::{Map, Value, json};
 use tokio::sync::Semaphore;
 
 use crate::http::ApiState;
-use crate::http::errors::{failed, internal, other_error};
-use crate::http::node::on_its_own_thread;
+use crate::http::errors::{failed, other_error};
+use crate::http::node::{NO_NODE, message_in, on_its_own_thread, refused};
 use crate::http::parse::parse_body;
 use crate::http::reads::{Answer, ok_page};
 use crate::shapes;
@@ -144,8 +144,6 @@ fn gateway_answer_v2(mut core: Map<String, Value>) -> Value {
     )
 }
 
-const SILENT: &str = "the node did not answer the preview";
-
 /// Asks the node and gives its answer through `form`. What the node says is wrong with the
 /// request is the client's error, in the node's words.
 async fn ask(
@@ -154,22 +152,21 @@ async fn ask(
     request: Value,
     form: fn(Map<String, Value>) -> Value,
 ) -> Answer {
-    let silent = || internal(SILENT);
-    let node = api.node.clone().ok_or_else(silent)?;
+    let not_given = |why: String| failed("the node did not give the preview", why);
+    let node = (api.node.clone()).ok_or_else(|| not_given(NO_NODE.into()))?;
     let body = request.to_string();
     let answer =
         on_its_own_thread(&PREVIEWS, move || node.post(path, body.as_bytes(), WITHIN)).await;
-    let (status, body) = answer.flatten().ok_or_else(silent)?;
-    let Ok(Value::Object(said)) = serde_json::from_slice(&body) else {
-        return Err(silent());
-    };
-    match status {
-        200 => ok_page(form(said)),
-        400..=499 => match said.get("message").and_then(Value::as_str) {
-            Some(why) => Err(other_error(why.to_owned())),
-            None => Err(silent()),
-        },
-        _ => Err(failed(SILENT, (status, said.get("message")))),
+    let (status, body) = answer.flatten().map_err(not_given)?;
+    if status == 200 {
+        return match serde_json::from_slice(&body) {
+            Ok(Value::Object(said)) => ok_page(form(said)),
+            _ => Err(not_given("its answer does not read".into())),
+        };
+    }
+    match (status, message_in(&body)) {
+        (400..=499, Some(why)) => Err(other_error(why)),
+        _ => Err(not_given(refused(status, &body))),
     }
 }
 

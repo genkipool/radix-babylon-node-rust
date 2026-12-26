@@ -1,4 +1,5 @@
-//! The API's own failures (its answers with status 500), kept for whoever runs it to tell the
+//! The API's own failures (its answers with status 500, and the transactions the node did not
+//! take in hand, which the client is not told: they are given again), kept for whoever runs it to tell the
 //! operator: the client only gets a `trace_id`, and without this nothing on the node says what
 //! that answer was about.
 //! A `NotSyncedUpError` is a 500 too and is not kept: that the index is behind is told by the
@@ -18,14 +19,25 @@ pub const RETELL: Duration = Duration::from_secs(60);
 /// The most characters kept of a cause.
 const CAUSE_CHARS: usize = 300;
 
+/// What failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum About {
+    /// An answer, which had status 500.
+    Answer,
+    /// Giving a client's transaction to the node; the answer was not a failure.
+    Submission,
+}
+
 /// One kind of failure: how many times since it was last told, and the first of them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Fault {
+    /// What it is a failure of.
+    pub about: About,
     /// What failed, as the client was told.
     pub what: &'static str,
     /// Why, in the failing part's own words, on one line; empty when nothing more is known.
     pub cause: String,
-    /// The `trace_id` the client was given.
+    /// The `trace_id` the client was given; empty for a [`About::Submission`].
     pub trace_id: String,
     /// The answers that failed this way.
     pub count: u64,
@@ -48,7 +60,12 @@ impl Faults {
 
     /// Counts a failure; its cause is only written down when it is the first of its kind since
     /// the last telling.
-    pub(crate) fn record(&self, what: &'static str, cause: Option<&dyn Debug>, trace_id: &str) {
+    pub(crate) fn record(
+        &self,
+        (about, what): (About, &'static str),
+        cause: Option<&dyn Debug>,
+        trace_id: &str,
+    ) {
         let mut kinds = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let known = kinds.iter().position(|k| k.fault.what == what);
         if let Some(i) = known
@@ -60,6 +77,7 @@ impl Faults {
         // `Debug` escapes the line breaks of a text, so a cause cannot forge a log line.
         let cause = cause.map(|c| format!("{c:?}")).unwrap_or_default();
         let fault = Fault {
+            about,
             what,
             cause: cause.chars().take(CAUSE_CHARS).collect(),
             trace_id: trace_id.to_owned(),
@@ -92,7 +110,13 @@ impl Faults {
 static FAULTS: Faults = Faults::new();
 
 pub(crate) fn record(what: &'static str, cause: Option<&dyn Debug>, trace_id: &str) {
-    FAULTS.record(what, cause, trace_id);
+    FAULTS.record((About::Answer, what), cause, trace_id);
+}
+
+/// Counts a transaction the node neither took nor refused, and why.
+pub(crate) fn record_submission(why: &str) {
+    let what = "the node did not take the transaction";
+    FAULTS.record((About::Submission, what), Some(&why), "");
 }
 
 /// The failures of this process's API to tell the operator at `now`; each is given once.

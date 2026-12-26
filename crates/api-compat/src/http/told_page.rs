@@ -47,7 +47,7 @@ impl From<Untold> for Stop {
     fn from(why: Untold) -> Self {
         match why {
             Untold::Pruned(first) => Self::Pruned(first),
-            Untold::Silent => Self::Refused(not_told(why)),
+            Untold::Unusable(_) => Self::Refused(not_told(why)),
         }
     }
 }
@@ -88,7 +88,7 @@ async fn transactions_from(
         .transactions
         .into_iter()
         .map(|text| {
-            let parts: Parts = serde_json::from_str(text.get()).map_err(|_| Untold::Silent)?;
+            let parts: Parts = serde_json::from_str(text.get()).map_err(Untold::unread)?;
             let of = parts.ledger_transaction;
             let kind = serde_json::json!({"ledger_transaction": {
                 "type": of.name,
@@ -220,7 +220,7 @@ pub(super) async fn told(
         let places = next.places;
         let mut answer = match next.answer.join_next().await {
             Some(Ok(answer)) => answer?,
-            _ => return Err(Untold::Silent.into()),
+            _ => return Err(Untold::Unusable("the question to it was cut short".into()).into()),
         };
         if answer.len() == places.len() {
             if !places.is_sorted_by_key(|&(version, _)| version) {
@@ -234,7 +234,8 @@ pub(super) async fn told(
         for place in places {
             let alone = transactions_from(api, opt_ins, place.0, 1).await?;
             if alone.is_empty() {
-                return Err(Untold::Silent.into());
+                let why = format!("it gave no transaction for version {}", place.0);
+                return Err(Untold::Unusable(why).into());
             }
             let place = std::slice::from_ref(place);
             told.add(api, rounds, opt_ins, (place, alone)).await?;

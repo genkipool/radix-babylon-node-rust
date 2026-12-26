@@ -23,9 +23,10 @@ use tower::ServiceBuilder;
 use tower::layer::util::{Identity, Stack};
 
 use crate::cost::still_paid;
+use crate::faults::record_submission;
 use crate::http::at_state::current_state;
 use crate::http::errors::{failed, internal, invalid_transaction};
-use crate::http::node::on_its_own_thread;
+use crate::http::node::{NO_NODE, on_its_own_thread, refused};
 use crate::http::parse::parse_body;
 use crate::http::reads::{Answer, Reading, ok_page};
 use crate::http::tx_details::read;
@@ -146,15 +147,18 @@ fn attempt(
         "notarized_transaction_hex": hex::encode(payload),
         "force_recalculate": false,
     });
-    let answer = api.node.as_ref().and_then(|node| {
-        node.post(
-            "/core/transaction/submit",
-            request.to_string().as_bytes(),
-            WITHIN,
-        )
-    });
+    let request = request.to_string();
+    let answer = match &api.node {
+        Some(node) => node.post("/core/transaction/submit", request.as_bytes(), WITHIN),
+        None => Err(NO_NODE.into()),
+    };
+    match &answer {
+        Ok((200 | 400..=499, _)) => {}
+        Ok((status, body)) => record_submission(&refused(*status, body)),
+        Err(why) => record_submission(why),
+    }
     let timed_out = (asked.elapsed() >= WITHIN).then_some(WITHIN);
-    let said = Said::of(answer.as_ref(), timed_out);
+    let said = Said::of(answer.as_ref().ok(), timed_out);
     submissions.said(hash, said, asked, epoch)
 }
 
@@ -179,7 +183,7 @@ async fn keep_submitting(
             let _ = first.send(());
         }
         match next {
-            Some(Some(next)) => tokio::time::sleep_until(next).await,
+            Ok(Some(next)) => tokio::time::sleep_until(next).await,
             _ => return,
         }
     }

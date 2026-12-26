@@ -11,6 +11,8 @@
 set -uo pipefail
 export LC_ALL=C
 ulimit -c 0
+# Where `cargo install` puts the tools of the gates: a service's or a job's PATH may lack it.
+export PATH="$PATH:${CARGO_HOME:-$HOME/.cargo}/bin"
 cd "$(dirname "$0")/../.." || exit 1
 
 # `radixd` reads every RADIXD_* variable as a setting and refuses one it does not know, so a data

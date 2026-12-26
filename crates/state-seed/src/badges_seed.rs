@@ -9,7 +9,8 @@
 
 use radixd_index_store::{
     BADGES_FROM_GENESIS, IMPLICIT_FROM_GENESIS, Store, Table, decode_first_seen,
-    decode_role_badge_order_key, first_seen_order_key, first_seen_value, u64_value,
+    decode_role_badge_key, decode_role_badge_order_key, first_seen_order_key, first_seen_value,
+    u64_value,
 };
 use radixd_indexer::{implicit_rows, named_badges};
 use radixd_ledger_types::{
@@ -21,9 +22,6 @@ use crate::chunked::{Chunked, pieces};
 use crate::node_db::{NodeDb, RawBack, Receipts};
 use crate::oldest::Oldest;
 use crate::rules::{SeedError, SeedRow};
-
-/// Bytes of an entity's address.
-const ENTITY: usize = 30;
 
 /// What the pass has to read: neither, when the node lacks the first receipt.
 #[derive(Clone, Copy)]
@@ -169,13 +167,11 @@ fn write_order(store: &Store) -> Result<u64, SeedFailure> {
     let mut out = Chunked::new(store);
     for piece in pieces(store, Table::RoleBadge) {
         for (pair, seen) in piece? {
-            let split = pair.len().checked_sub(ENTITY);
-            let (badge, entity) = split
-                .and_then(|at| pair.split_at_checked(at))
-                .ok_or_else(|| malformed(Table::RoleBadge))?;
+            let (badge, entity) =
+                decode_role_badge_key(&pair).ok_or_else(|| malformed(Table::RoleBadge))?;
             let (version, place) =
                 decode_first_seen(&seen).ok_or_else(|| malformed(Table::RoleBadge))?;
-            let key = first_seen_order_key(badge, version, place, entity);
+            let key = first_seen_order_key(badge, version, place, &entity);
             out.push((Table::RoleBadgeOrder, key, Vec::new()))?;
         }
     }

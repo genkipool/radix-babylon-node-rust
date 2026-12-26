@@ -32,7 +32,6 @@ NOT_ROWS = {
     "crates/api-compat/src/metadata.rs": (1, "the hash in a global address, for the native-token check"),
     "crates/indexer/src/pipeline.rs": (3, "the checkpoint's version and roots: one row, written and read only here"),
     "crates/state-seed/src/history.rs": (3, "`Spill`: the seed's own entries put aside on disk"),
-    "crates/state-seed/src/kv_seed/verify.rs": (4, "the seed's own provisional rows and work keys"),
     "crates/state-seed/src/pending.rs": (2, "`Spill`: the seed's own entries put aside on disk"),
     "crates/state-seed/src/verify_versions.rs": (4, "`Spill`: the seed's own entries put aside on disk"),
 }

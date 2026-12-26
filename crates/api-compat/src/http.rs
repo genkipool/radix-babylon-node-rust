@@ -60,7 +60,7 @@ use crate::http::reads::{Answer, Reading, blocking, ok_page};
 use crate::status::{gateway_status, network_configuration};
 use crate::submissions::Submissions;
 
-pub use crate::http::node::CoreApi;
+pub use crate::http::node::{CoreApi, NodeAnswer};
 pub(crate) use crate::http::previews::AT_ONCE as PREVIEWS_AT_ONCE;
 
 /// What the routes read.
@@ -81,7 +81,8 @@ pub struct ApiState {
     /// The node, for what only it can answer (previews); without it those routes fail.
     pub node: Option<Arc<dyn CoreApi>>,
     /// The genesis's last version, kept from the first time the node tells it: it never changes.
-    pub genesis_end: std::sync::OnceLock<u64>,
+    /// `None` inside when the node has pruned its genesis, which it does not get back.
+    pub genesis_end: std::sync::OnceLock<Option<u64>>,
 }
 
 /// What the follower last saw of the node, shared with the API (see [`ApiState::node_tip`]).

@@ -20,6 +20,11 @@ impl IndexService {
     pub(crate) fn report(&self, _catalog: &Catalog) {
         match *self {}
     }
+
+    /// Never called either.
+    pub(crate) fn stop(self) {
+        match self {}
+    }
 }
 
 /// Says that `[index] enabled` cannot be honoured by this build; never starts anything.

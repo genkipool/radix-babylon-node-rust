@@ -13,8 +13,8 @@ use serde_json::{Value, json};
 use tokio::sync::Semaphore;
 
 use crate::http::at_state::current_state;
-use crate::http::errors::internal;
-use crate::http::node::{CoreApi, on_its_own_thread};
+use crate::http::errors::failed;
+use crate::http::node::{CoreApi, NO_NODE, on_its_own_thread, refused};
 use crate::http::parse::{decode_intent, parse_body};
 use crate::http::reads::{Answer, ok_page};
 use crate::http::tx_details::read;
@@ -31,34 +31,35 @@ const AT_ONCE: usize = 16;
 static LOOKUPS: Semaphore = Semaphore::const_new(AT_ONCE);
 
 /// What the Core API's `/core/transaction/status` says of a commit: `Ok(None)` when there is
-/// none, `Err` when the answer does not read.
-fn committed_in(answer: &(u16, Vec<u8>)) -> Result<Option<Committed>, ()> {
-    let (200, body) = answer else {
-        return Err(());
-    };
-    let body: Value = serde_json::from_slice(body).map_err(|_| ())?;
-    let failed = match body["intent_status"].as_str().ok_or(())? {
+/// none, `Err` with the reason when the answer is of no use.
+fn committed_in(status: u16, body: &[u8]) -> Result<Option<Committed>, String> {
+    if status != 200 {
+        return Err(refused(status, body));
+    }
+    let unread = |why: &str| format!("its answer does not read: {why}");
+    let body: Value = serde_json::from_slice(body).map_err(|e| unread(&e.to_string()))?;
+    let intent_status = body["intent_status"].as_str();
+    let failed = match intent_status.ok_or_else(|| unread("no intent status"))? {
         "CommittedSuccess" => false,
         "CommittedFailure" => true,
         _ => return Ok(None),
     };
-    let payloads = body["known_payloads"].as_array().ok_or(())?;
-    let payload = payloads
-        .iter()
-        .find(|p| p["state_version"].is_u64())
-        .ok_or(())?;
+    let mut payloads = body["known_payloads"].as_array().into_iter().flatten();
+    let (payload, version) = payloads
+        .find_map(|p| Some((p, p["state_version"].as_u64()?)))
+        .ok_or_else(|| unread("no committed payload"))?;
     let text = |name: &str| payload[name].as_str().map(str::to_owned);
     Ok(Some(Committed {
-        version: payload["state_version"].as_u64().ok_or(())?,
-        payload: text("payload_hash_bech32m").ok_or(())?,
+        version,
+        payload: text("payload_hash_bech32m").ok_or_else(|| unread("no payload hash"))?,
         failure: failed.then(|| text("error_message").unwrap_or_default()),
     }))
 }
 
 /// Where the node has `intent` committed, and as what.
 pub(super) async fn committed(api: &ApiState, intent: Hash) -> Result<Option<Committed>, Response> {
-    let silent = || internal("the node did not answer about the transaction");
-    let node: Arc<dyn CoreApi> = api.node.clone().ok_or_else(silent)?;
+    let untold = |why: String| failed("the node did not tell the transaction's status", why);
+    let node: Arc<dyn CoreApi> = (api.node.clone()).ok_or_else(|| untold(NO_NODE.into()))?;
     let request = json!({
         "network": api.network.logical_name,
         "intent_hash": hex::encode(intent),
@@ -68,7 +69,9 @@ pub(super) async fn committed(api: &ApiState, intent: Hash) -> Result<Option<Com
         node.post("/core/transaction/status", request.as_bytes(), WITHIN)
     })
     .await;
-    committed_in(&said.flatten().ok_or_else(silent)?).map_err(|()| silent())
+    said.flatten()
+        .and_then(|(status, body)| committed_in(status, &body))
+        .map_err(untold)
 }
 
 /// `/transaction/status`.
@@ -107,3 +110,7 @@ pub(super) async fn status(
         },
     ))
 }
+
+#[cfg(test)]
+#[path = "tx_status_tests.rs"]
+mod tests;

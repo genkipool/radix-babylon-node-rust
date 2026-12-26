@@ -46,17 +46,20 @@ impl FirstOnes {
 }
 
 impl CoreApi for FirstOnes {
-    fn post(&self, path: &str, body: &[u8], within: Duration) -> Option<(u16, Vec<u8>)> {
+    fn post(&self, path: &str, body: &[u8], within: Duration) -> NodeAnswer {
         let body: Value = serde_json::from_slice(body).unwrap();
         let _ = self.asked.send((path.to_owned(), body.clone(), within));
         let answer = if path == "/core/status/network-status" {
+            if self.kept_from > 1 {
+                return pruned_genesis();
+            }
             json!({"post_genesis_state_identifier": {"state_version": 647}})
         } else {
             let number = |name: &str| body[name].as_u64().unwrap();
             let (from, limit) = (number("from_state_version"), number("limit"));
             if self.has_nothing || from < self.kept_from {
                 let (status, answer) = pruned(self.kept_from);
-                return Some((status, answer.to_string().into_bytes()));
+                return Ok((status, answer.to_string().into_bytes()));
             }
             let one = |version| match (from, limit) {
                 (2, 1) if body["substate_format_options"]["typed"] == true => {
@@ -68,7 +71,7 @@ impl CoreApi for FirstOnes {
             let given = (from..from + limit).map_while(one).take(AT_MOST);
             json!({"transactions": given.collect::<Vec<_>>()})
         };
-        Some((200, answer.to_string().into_bytes()))
+        Ok((200, answer.to_string().into_bytes()))
     }
 }
 

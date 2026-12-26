@@ -109,7 +109,9 @@ pub(crate) fn run(
     }
     .run(&stop, &reload);
     // The index stops after the node.
-    drop(index);
+    if let Some(index) = index {
+        index.stop();
+    }
     say(catalog, "run-stopped", &[]);
     outcome
 }

@@ -170,6 +170,10 @@ run-api-fault = { $count ->
     [one] Una respuesta de la API falló con estado 500
    *[other] { $count } respuestas de la API fallaron con estado 500
 }: { $why } (trace_id de la primera: { $trace }). El mismo fallo se repite aquí como mucho una vez por minuto.
+run-submission-fault = { $count ->
+    [one] No se pudo entregar una transacción al nodo
+   *[other] No se pudieron entregar transacciones al nodo { $count } veces
+}: { $why }. radixd vuelve a entregar cada una mientras sea válida. El mismo fallo se repite aquí como mucho una vez por minuto.
 run-index-seed-error = No se pudo llenar el índice desde { $node }: { $reason }. El índice no sigue al nodo y la API contesta «no sincronizado». Corrígelo y arranca radixd de nuevo (antes se borra lo que se escribió), o pon [index] start = "genesis".
 run-index-cleared-leftovers = El índice tenía filas de un llenado anterior que no terminó; se han borrado y se empieza de nuevo.
 run-index-cleared-other-format = El índice lo escribió un radixd que guardaba otras tablas; se ha borrado y se está llenando de nuevo. Hasta que termine, la API contesta «no sincronizado».

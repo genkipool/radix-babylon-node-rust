@@ -4,7 +4,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use super::*;
-use crate::http::CoreApi;
+use crate::http::{CoreApi, NodeAnswer};
 
 /// Answers every request alike and keeps what it was asked.
 #[derive(Debug)]
@@ -14,11 +14,11 @@ struct FakeNode {
 }
 
 impl CoreApi for FakeNode {
-    fn post(&self, path: &str, body: &[u8], _: Duration) -> Option<(u16, Vec<u8>)> {
+    fn post(&self, path: &str, body: &[u8], _: Duration) -> NodeAnswer {
         let body = serde_json::from_slice(body).unwrap();
         self.asked.lock().unwrap().push((path.to_owned(), body));
-        let (status, answer) = self.answer.clone()?;
-        Some((status, answer.to_string().into_bytes()))
+        let (status, answer) = self.answer.clone().ok_or("no answer")?;
+        Ok((status, answer.to_string().into_bytes()))
     }
 }
 

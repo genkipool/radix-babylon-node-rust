@@ -52,7 +52,8 @@ pub fn level_of(id: &str) -> Level {
         | "run-index-clear-error"
         | "run-index-reopen-error"
         | "run-index-no-node-db"
-        | "run-api-fault" => Level::Error,
+        | "run-api-fault"
+        | "run-submission-fault" => Level::Error,
         "run-ended-alone"
         | "run-exited"
         | "run-health-out-of-sync"

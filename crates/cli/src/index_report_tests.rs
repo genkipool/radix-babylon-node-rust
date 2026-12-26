@@ -25,6 +25,7 @@ fn says(holds: &[&str], text: impl Fn(&Catalog) -> String) {
 #[test]
 fn an_api_failure_is_told_with_its_cause_its_count_and_its_trace() {
     let mut fault = Fault {
+        about: About::Answer,
         what: "the index does not read",
         cause: "Rocks(\"I/O error\")".into(),
         trace_id: "00-abc-01-00".into(),
@@ -38,10 +39,36 @@ fn an_api_failure_is_told_with_its_cause_its_count_and_its_trace() {
     assert!(!text.contains("read:"), "no cause, no colon: {text}");
 }
 
+/// The client of a transaction the node does not take is told nothing: the line is not about an
+/// answer, nor has it a trace.
+#[test]
+fn a_transaction_the_node_does_not_take_is_told_as_such() {
+    let mut fault = Fault {
+        about: About::Submission,
+        what: "the node did not take the transaction",
+        cause: "\"refused\"".into(),
+        trace_id: String::new(),
+        count: 1,
+    };
+    for count in [1, 12] {
+        fault.count = count;
+        says(&["not take the transaction: \"refused\""], |c| {
+            let text = describe_fault(&fault, c);
+            assert!(
+                !text.contains("500") && !text.contains("trace_id"),
+                "{text}"
+            );
+            assert_eq!(text.contains("12"), count == 12, "{text}");
+            text
+        });
+    }
+}
+
 /// What happened comes first, then the API's failures, which are errors.
 #[test]
 fn news_and_failures_are_told_with_their_severity() {
     let fault = Fault {
+        about: About::Answer,
         what: "the index does not read",
         cause: String::new(),
         trace_id: "00-abc-01-00".into(),

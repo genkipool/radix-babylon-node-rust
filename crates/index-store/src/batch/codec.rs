@@ -28,7 +28,7 @@ mod implicit;
 pub use implicit::{StandsFor, decode_implicit_badge, implicit_badge_key, implicit_badge_value};
 
 mod role_badges;
-pub use role_badges::decode_role_badge_order_key;
+pub use role_badges::{decode_role_badge_key, decode_role_badge_order_key};
 
 mod subintents;
 pub use subintents::{decode_subintent, subintent_value};

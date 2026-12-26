@@ -85,7 +85,8 @@ impl<'a> NodeRounds<'a> {
     /// not tell it. The genesis is never looked through: it has no round, and the node's answer
     /// for one of its transactions takes megabytes.
     pub(super) async fn before(&mut self, version: u64) -> Result<Option<RoundInfo>, Untold> {
-        let first_in_a_round = self.genesis_end().await?.saturating_add(1);
+        let genesis_end = self.genesis_end().await?.unwrap_or(0);
+        let first_in_a_round = genesis_end.saturating_add(1);
         let mut before = version;
         for look in LOOK_BACK {
             let mut from = before
@@ -201,24 +202,33 @@ impl<'a> NodeRounds<'a> {
             return Ok(genesis);
         }
         let end = self.genesis_end().await?;
+        // A node that has pruned its genesis says so here.
         let second = self.answer(2, 1, true).await?;
+        let end = end.ok_or_else(|| Untold::unread("where its genesis ends is not told"))?;
         let genesis = Genesis {
             end,
-            round: genesis_round_in(&second).ok_or(Untold::Silent)?,
+            round: genesis_round_in(&second)
+                .ok_or_else(|| Untold::unread("no clock in its genesis"))?,
         };
         self.genesis = Some(genesis);
         Ok(genesis)
     }
 
-    async fn genesis_end(&self) -> Result<u64, Untold> {
+    /// The genesis's last version; `None` when the node has pruned it, and then does not say.
+    async fn genesis_end(&self) -> Result<Option<u64>, Untold> {
         if let Some(&end) = self.api.genesis_end.get() {
             return Ok(end);
         }
         let network = json!({"network": self.api.network.logical_name});
         let status: Value = ask(self.api, "/core/status/network-status", network).await?;
-        let end = status["post_genesis_state_identifier"]["state_version"]
-            .as_u64()
-            .ok_or(Untold::Silent)?;
+        let end = match &status["post_genesis_state_identifier"] {
+            Value::Null => None,
+            told => Some(
+                told["state_version"]
+                    .as_u64()
+                    .ok_or_else(|| Untold::unread("the end of its genesis has no version"))?,
+            ),
+        };
         Ok(*self.api.genesis_end.get_or_init(|| end))
     }
 
@@ -264,7 +274,7 @@ impl<'a> NodeRounds<'a> {
         });
         match stream(self.api, request).await?["transactions"].take() {
             Value::Array(transactions) => Ok(transactions),
-            _ => Err(Untold::Silent),
+            _ => Err(Untold::unread("no list of transactions")),
         }
     }
 }
