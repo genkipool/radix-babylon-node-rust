@@ -91,6 +91,10 @@ Limits: [F1 §5](docs/phases/F1.md#5-limitations).
     seeded from a node that prunes does not know those older than what that node keeps, and
     answers `Unknown`)
   - `transaction/account-deposit-pre-validation` (from the index)
+  - `stream/transactions` (found with the index and read from the node; with every filter, cursor and
+    opt-in. A node that prunes finds only what its index has marked: when older transactions may be
+    missing, the header `radixd-history-from` gives the first version it can find them from. A page
+    whose filters seldom meet may end early, with a `next_cursor` that goes on from there)
   - reads at past ledger versions (`at_ledger_state`).
 - Prototype of the F4 history export, run by hand (`radix-cli export run|verify`): N10a pages to
   Parquet segments with a manifest; not part of `radixd run` yet
