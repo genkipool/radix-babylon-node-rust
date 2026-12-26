@@ -111,6 +111,19 @@ fn https_status(address: SocketAddr, chain: &Path) -> Option<String> {
         .then(|| String::from_utf8(out.stdout).unwrap())
 }
 
+/// An index in `dir`, open to others with the certificate of these files.
+fn start_with_certificate(dir: &Path, chain: &Path, key: &Path) -> IndexService {
+    let text = |path: &Path| path.to_str().unwrap().to_owned();
+    let mut s = settings(&text(dir), "127.0.0.1:0", &broken_node());
+    s.public = Some(PublicSettings {
+        bind: "127.0.0.1:0".to_owned(),
+        budget: None,
+        proxies: Proxies::default(),
+        certificate: Some((text(chain), text(key))),
+    });
+    start(&s).unwrap()
+}
+
 #[test]
 fn a_certificate_put_right_or_renewed_is_used_without_a_restart() {
     let files = tempfile::tempdir().unwrap();
@@ -124,15 +137,7 @@ fn a_certificate_put_right_or_renewed_is_used_without_a_restart() {
         std::fs::rename(&whole, &chain).unwrap();
     };
     let dir = tempfile::tempdir().unwrap();
-    let mut s = settings(dir.path().to_str().unwrap(), "127.0.0.1:0", &broken_node());
-    let text = |path: &Path| path.to_str().unwrap().to_owned();
-    s.public = Some(PublicSettings {
-        bind: "127.0.0.1:0".to_owned(),
-        budget: None,
-        proxies: Proxies::default(),
-        certificate: Some((text(&chain), text(&key))),
-    });
-    let index = start(&s).unwrap();
+    let index = start_with_certificate(dir.path(), &chain, &key);
     let public = *index.public_addr().unwrap().as_ref().unwrap();
     let missing = next_event(&index);
     let Event::CertificateError {
@@ -160,4 +165,26 @@ fn a_certificate_put_right_or_renewed_is_used_without_a_restart() {
     assert_eq!(next_event(&index), Event::NewCertificate);
     assert_eq!(https_status(public, &chain).as_deref(), Some("200"));
     assert_eq!(https_status(public, &old), None);
+}
+
+#[test]
+fn a_certificate_whose_dates_are_against_it_is_used_and_said_once() {
+    let files = tempfile::tempdir().unwrap();
+    let [chain, key] = ["chain.pem", "key.pem"].map(|name| files.path().join(name));
+    let mut params = rcgen::CertificateParams::new(["node.example".to_owned()]).unwrap();
+    params.not_after = rcgen::date_time_ymd(2020, 1, 1);
+    let pair = rcgen::KeyPair::generate().unwrap();
+    let old = params.self_signed(&pair).unwrap();
+    std::fs::write(&key, pair.serialize_pem()).unwrap();
+    std::fs::write(&chain, old.pem()).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let index = start_with_certificate(dir.path(), &chain, &key);
+    assert_eq!(next_event(&index), Event::CertificateDates(Standing::Over));
+
+    // The same key, for longer: what is said next is that it is new, not the old dates again.
+    std::thread::sleep(Duration::from_millis(300));
+    params.not_after = rcgen::date_time_ymd(2999, 1, 1);
+    let new = params.self_signed(&pair).unwrap();
+    std::fs::write(&chain, new.pem()).unwrap();
+    assert_eq!(next_event(&index), Event::NewCertificate);
 }

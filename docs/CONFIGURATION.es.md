@@ -69,7 +69,9 @@ Solo se lee con `public_http` en `true`. Los programas de esta máquina siguen u
   certificado renovado se usa sin reiniciar. Uno que no sirve nunca sustituye a uno que sí; si no
   sirve ninguno, la dirección pública no responde a nadie, nunca sin cifrar, y `radixd run` dice por
   qué. Abrir conexiones cifradas tiene su propia parte para cada cliente, un décimo de la otra; quien
-  la gasta ve cerradas las siguientes.
+  la gasta ve cerradas las siguientes. `doctor` comprueba los dos ficheros, y tanto él como
+  `radixd run` avisan cuando el certificado está a punto de acabar (le queda un quinto de su tiempo,
+  tres semanas como mucho) o ya ha caducado.
 - **Sin certificado habla HTTP sin cifrar**, y `doctor` lo avisa. En su lugar se puede poner delante
   un proxy inverso con el certificado: pon en `public.bind` una dirección a la que solo llegue el
   proxy.

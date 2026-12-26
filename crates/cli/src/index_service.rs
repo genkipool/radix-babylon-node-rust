@@ -28,7 +28,7 @@ use radixd_admin_core::HostRule;
 use radixd_api_compat::http::{
     ApiState, MAX_LAG, NodeTip, router, system_now_ms, waiting_for_index,
 };
-use radixd_api_compat::tls::TlsError;
+use radixd_api_compat::tls::{Standing, TlsError};
 use radixd_config::{IndexStart, Network};
 use radixd_i18n::{Arg, Catalog};
 use radixd_index_store::{Rows, Store};
@@ -111,6 +111,8 @@ pub(crate) enum Event {
     NewCertificate,
     /// The certificate's files cannot be used; `kept` if an earlier one still answers.
     CertificateError { error: TlsError, kept: bool },
+    /// The dates of the certificate in use: it is ending, over, or not good yet.
+    CertificateDates(Standing),
 }
 
 /// The running index; dropping it stops it.

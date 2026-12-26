@@ -20,6 +20,8 @@ mod config_cmd;
 mod doctor_cmd;
 mod doctor_env;
 mod doctor_index;
+#[cfg(feature = "index")]
+mod doctor_public;
 mod doctor_system;
 pub mod export_args;
 mod host;
@@ -64,6 +66,8 @@ mod whole_file;
 
 pub use config_cmd::load_config;
 use config_cmd::{config_check, config_get, config_set};
+#[cfg(feature = "index")]
+pub use doctor_public::{describe_dates, describe_tls};
 pub use host::{AskError, CreateError, Host, ReadError, WriteError, list_dir};
 pub use install::DEFAULT_CONFIG;
 pub use launch::{

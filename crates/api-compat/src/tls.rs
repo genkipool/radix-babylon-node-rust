@@ -3,6 +3,8 @@
 //! the new certificate; those already open keep theirs. A certificate that cannot be used never
 //! takes the place of one that can, and without any, no connection is answered: never in clear.
 
+mod validity;
+
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError, RwLock};
 
@@ -12,6 +14,8 @@ use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use rustls::server::{ClientHello, ResolvesServerCert, ServerConfig};
 use rustls::sign::CertifiedKey;
 use tokio_rustls::TlsAcceptor;
+
+pub use validity::{Standing, Validity};
 
 /// Why a certificate cannot be used.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -95,14 +99,11 @@ impl Certificate {
     /// # Errors
     /// [`TlsError`]; the certificate in use, if any, stays.
     pub fn reload(&self) -> Result<bool, TlsError> {
-        let chain = certificates(&self.chain)?;
+        let chain = self.certificates(&read(&self.chain)?)?;
         if self.current.get().is_some_and(|c| c.cert == chain) {
             return Ok(false);
         }
-        let key = PrivateKeyDer::from_pem_slice(&read(&self.key)?)
-            .map_err(|_| TlsError::NoKey(self.key.clone()))?;
-        let pair = CertifiedKey::from_der(chain, key, &self.provider)
-            .map_err(|e| TlsError::Unusable(e.to_string()))?;
+        let pair = self.pair(chain, &read(&self.key)?)?;
         let mut current = self
             .current
             .0
@@ -111,6 +112,42 @@ impl Certificate {
         *current = Some(Arc::new(pair));
         Ok(true)
     }
+
+    /// The dates of the certificate in use.
+    #[must_use]
+    pub fn validity(&self) -> Option<Validity> {
+        Validity::of(self.current.get()?.cert.first()?)
+    }
+
+    /// Whether files that hold `chain` and `key` could be used, and between which dates.
+    ///
+    /// # Errors
+    /// [`TlsError`], as [`Self::reload`] would say.
+    pub fn check(&self, chain: &[u8], key: &[u8]) -> Result<Validity, TlsError> {
+        let pair = self.pair(self.certificates(chain)?, key)?;
+        let dates = pair.cert.first().and_then(|own| Validity::of(own));
+        dates.ok_or_else(|| TlsError::NoCertificate(self.chain.clone()))
+    }
+
+    /// Every certificate of `pem`, what the chain's file holds; at least one.
+    fn certificates(&self, pem: &[u8]) -> Result<Vec<CertificateDer<'static>>, TlsError> {
+        match CertificateDer::pem_slice_iter(pem).collect::<Result<Vec<_>, _>>() {
+            Ok(chain) if !chain.is_empty() => Ok(chain),
+            _ => Err(TlsError::NoCertificate(self.chain.clone())),
+        }
+    }
+
+    /// `chain` with the private key of `pem`, what the key's file holds.
+    fn pair(
+        &self,
+        chain: Vec<CertificateDer<'static>>,
+        pem: &[u8],
+    ) -> Result<CertifiedKey, TlsError> {
+        let key =
+            PrivateKeyDer::from_pem_slice(pem).map_err(|_| TlsError::NoKey(self.key.clone()))?;
+        CertifiedKey::from_der(chain, key, &self.provider)
+            .map_err(|e| TlsError::Unusable(e.to_string()))
+    }
 }
 
 fn read(path: &Path) -> Result<Vec<u8>, TlsError> {
@@ -118,15 +155,6 @@ fn read(path: &Path) -> Result<Vec<u8>, TlsError> {
         path: path.to_owned(),
         reason: e.to_string(),
     })
-}
-
-/// Every certificate of the PEM file at `path`; at least one.
-fn certificates(path: &Path) -> Result<Vec<CertificateDer<'static>>, TlsError> {
-    let pem = read(path)?;
-    match CertificateDer::pem_slice_iter(&pem).collect::<Result<Vec<_>, _>>() {
-        Ok(chain) if !chain.is_empty() => Ok(chain),
-        _ => Err(TlsError::NoCertificate(path.to_owned())),
-    }
 }
 
 #[cfg(test)]

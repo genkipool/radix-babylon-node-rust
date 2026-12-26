@@ -202,16 +202,26 @@ async fn serve_public(public: PublicListener, ready: &Ready, stopped: impl Futur
     }
 }
 
+/// This machine's clock, in Unix seconds.
+fn unix_now() -> i64 {
+    let now = std::time::UNIX_EPOCH.elapsed().unwrap_or_default();
+    i64::try_from(now.as_secs()).unwrap_or(i64::MAX)
+}
+
 /// Reads the certificate now and every [`CERTIFICATE_LOOK`], for ever; says when a new one takes
-/// over and, once for each reason, why one cannot be used.
+/// over and, once for each reason, why one cannot be used or that its dates are against it.
 async fn keep_certificate(certificate: &Certificate, events: &Mutex<Vec<Event>>) {
     let mut told = None;
+    let mut told_dates = None;
     let mut first = true;
     loop {
         match certificate.reload() {
             Ok(new) => {
                 if new && !first {
                     say(events, Event::NewCertificate);
+                }
+                if new {
+                    told_dates = None;
                 }
                 told = None;
             }
@@ -221,6 +231,13 @@ async fn keep_certificate(certificate: &Certificate, events: &Mutex<Vec<Event>>)
                 say(events, Event::CertificateError { error, kept });
             }
             Err(_) => {}
+        }
+        if let Some(standing) = certificate.validity().map(|dates| dates.at(unix_now())) {
+            let kind = std::mem::discriminant(&standing);
+            let changed = told_dates.replace(kind) != Some(kind);
+            if changed && !matches!(standing, Standing::Good(_)) {
+                say(events, Event::CertificateDates(standing));
+            }
         }
         first = false;
         tokio::time::sleep(CERTIFICATE_LOOK).await;

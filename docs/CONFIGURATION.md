@@ -69,6 +69,8 @@ has none of these limits.
   is used without a restart. One that cannot be used never replaces one that can; with none usable,
   the public address answers nobody, never in clear, and `radixd run` says why. Opening encrypted
   connections has its own share for each client, a tenth of the other; past it they are closed.
+  `doctor` checks both files, and it and `radixd run` warn when the certificate is about to end
+  (a fifth of its time left, three weeks at most) or has ended.
 - **Without a certificate it speaks plain HTTP**, and `doctor` warns about it. A reverse proxy with
   the certificate can go in front instead: set `public.bind` to an address only the proxy reaches.
 - **Behind a reverse proxy**, the client is the address the proxy adds to `X-Forwarded-For`. A proxy

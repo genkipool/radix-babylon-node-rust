@@ -230,6 +230,12 @@ pub(crate) fn doctor(
         node_db.as_deref(),
         host,
     ));
+    #[cfg(feature = "index")]
+    findings.extend(crate::doctor_public::certificate_findings(
+        &checked.config,
+        catalog,
+        host,
+    ));
     let user = Service::of(path).and_then(|s| unit_user(s, host).ok().flatten());
     findings.extend(folder_findings(
         &[java.config_file(), java.environment_file()],

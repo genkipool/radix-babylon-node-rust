@@ -22,6 +22,8 @@ mod bind;
 mod dotnet;
 mod reader;
 
+pub(crate) use dotnet::days_from_civil;
+
 pub(crate) use bind::{BASE_MARK, Class, Family, Field, Names, Ty, bind, bind_whole};
 
 /// ModelState keys and their errors, in the order the Gateway lists them.

@@ -1,7 +1,8 @@
 //! What `radixd run` says about its index, in the operator's language.
 
 use radixd_api_compat::public::{Budget, Proxies};
-use radixd_api_compat::tls::TlsError;
+
+use radix_babylon_node_rust::{describe_dates, describe_tls};
 
 use super::*;
 
@@ -45,20 +46,11 @@ pub(super) fn describe(event: Event, catalog: &Catalog) -> String {
             let reason = describe_tls(&error, catalog);
             catalog.text(id, &[("reason", Arg::Text(&reason))])
         }
+        Event::CertificateDates(standing) => {
+            let (id, days) = describe_dates(standing);
+            catalog.text(id, &[("days", Arg::Text(&days.to_string()))])
+        }
     }
-}
-
-/// Why a certificate cannot be used.
-fn describe_tls(error: &TlsError, catalog: &Catalog) -> String {
-    let (id, path, reason) = match error {
-        TlsError::Read { path, reason } => ("run-tls-read", Some(path), reason.as_str()),
-        TlsError::NoCertificate(path) => ("run-tls-no-certificate", Some(path), ""),
-        TlsError::NoKey(path) => ("run-tls-no-key", Some(path), ""),
-        TlsError::Unusable(reason) => ("run-tls-unusable", None, reason.as_str()),
-    };
-    let path = path.map_or_else(String::new, |p| p.display().to_string());
-    let args = [("path", Arg::Text(&path)), ("reason", Arg::Text(reason))];
-    catalog.text(id, &args)
 }
 
 /// `[public]` while `public_http` is on.

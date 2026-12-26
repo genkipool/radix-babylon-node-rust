@@ -139,8 +139,9 @@ fn a_client_that_never_agrees_on_the_encryption_is_closed_when_its_time_is_up() 
         let time = Duration::from_millis(500);
         let app = Router::new();
         tokio::spawn(serve_for(guarded, tls, app, std::future::pending(), time));
-        let mut silent = TcpStream::connect(addr).await.unwrap();
+        // Before connecting: the server may count from before this side knows it is connected.
         let began = Instant::now();
+        let mut silent = TcpStream::connect(addr).await.unwrap();
         let mut byte = [0; 1];
         let read = tokio::time::timeout(Duration::from_secs(10), silent.read(&mut byte));
         assert_eq!(read.await.expect("closed").unwrap_or(0), 0);
