@@ -26,6 +26,8 @@ const GIVE_UP_AFTER: Duration = Duration::from_secs(5 * 60);
 const MAX_KNOWN: usize = 10_000;
 const MAX_BYTES: usize = 64 * 1024 * 1024;
 
+const SUBMITTING: &str = "Submitting to the network due to being submitted to Gateway";
+
 /// What is known of a submitted transaction, as `/transaction/status` tells it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Tracked {
@@ -49,7 +51,7 @@ impl Tracked {
             hash,
             end_epoch,
             handling: true,
-            handling_reason: "Submitting to the network due to being submitted to Gateway",
+            handling_reason: SUBMITTING,
             payload_status: PayloadStatus::Unknown,
             intent_status: IntentStatus::Unknown,
             first_rejection: None,
@@ -108,6 +110,8 @@ struct Entry {
     payload: Option<Arc<[u8]>>,
     came: Instant,
     attempts: u32,
+    /// Whether whoever makes the attempts was told that there are no more.
+    ended: bool,
 }
 
 impl Entry {
@@ -150,6 +154,26 @@ impl Known {
             entry.tracked.handling = false;
             entry.tracked.handling_reason = why;
         }
+    }
+
+    /// Takes anew one that was given up on; whether its attempts are to begin. They are not when
+    /// it was dropped for room between two of them: those go on.
+    fn take_again(&mut self, hash: &Hash, payload: &[u8], now: Instant) -> bool {
+        let Some(entry) = self.by_hash.get_mut(hash) else {
+            return false;
+        };
+        if entry.payload.is_some() || entry.tracked.payload_status.ends().is_some() {
+            return false;
+        }
+        entry.payload = Some(payload.into());
+        entry.tracked.handling = true;
+        entry.tracked.handling_reason = SUBMITTING;
+        entry.came = now;
+        entry.attempts = 0;
+        self.bytes += payload.len();
+        self.order.retain(|other| other != hash);
+        self.order.push_back(*hash);
+        std::mem::take(&mut entry.ended)
     }
 
     fn forget(&mut self, hash: &Hash) {
@@ -210,11 +234,15 @@ impl Submissions {
         self.known.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Remembers a transaction; whether it was new.
+    /// Remembers a transaction; whether its attempts are to begin: it was new, or had been given
+    /// up on with its fate still open. The Gateway only calls the latter a duplicate, and never
+    /// gives it to the node again.
     pub(crate) fn add(&self, of: Submitted, payload: &[u8], now: Instant) -> bool {
         let mut known = self.known();
         if known.by_hash.contains_key(&of.hash) {
-            return false;
+            let begin = known.take_again(&of.hash, payload, now);
+            known.trim(self.limits);
+            return begin;
         }
         let entry = Entry {
             tracked: Tracked::new(of.hash, of.end_epoch),
@@ -222,6 +250,7 @@ impl Submissions {
             payload: Some(payload.into()),
             came: now,
             attempts: 0,
+            ended: false,
         };
         known.by_hash.insert(of.hash, entry);
         known.by_intent.entry(of.intent).or_default().push(of.hash);
@@ -258,7 +287,9 @@ impl Submissions {
     ) -> Option<Arc<[u8]>> {
         let mut known = self.known();
         let entry = known.by_hash.get_mut(hash)?;
-        if let Some(why) = entry.over(now, epoch) {
+        let over = entry.over(now, epoch);
+        entry.ended = over.is_some() || entry.payload.is_none();
+        if let Some(why) = over {
             known.stop(hash, why);
             return None;
         }
@@ -286,8 +317,9 @@ impl Submissions {
             known.stop(hash, why);
         }
         known.trim(self.limits);
-        let held = known.by_hash.get(hash)?.payload.is_some();
-        held.then(|| asked + wait)
+        let entry = known.by_hash.get_mut(hash)?;
+        entry.ended = entry.payload.is_none();
+        (!entry.ended).then(|| asked + wait)
     }
 }
 

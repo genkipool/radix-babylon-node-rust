@@ -296,6 +296,15 @@ async fn the_node_is_given_it_at_once_and_again_while_it_is_not_committed() {
     }
     let more = tokio::time::timeout(Duration::from_secs(3600), api.asked.recv()).await;
     assert!(more.is_err());
+
+    // Given up on, and sent again: the node is given it again.
+    let came = Instant::now();
+    assert_eq!(api.submit(&hex).await, (200, json!({"duplicate": false})));
+    for wait in [0, 10, 30, 70, 150] {
+        let (_, body, _) = api.asked.recv().await.unwrap();
+        assert_eq!(came.elapsed().as_secs(), wait);
+        assert_eq!(body["notarized_transaction_hex"], json!(hex));
+    }
 }
 
 #[tokio::test(start_paused = true)]

@@ -65,14 +65,15 @@ fn every_refusal_code_has_a_sentence_in_each_language() {
             "config-read",
             "config-write",
             "config-hidden",
+            "config-syntax",
             "bad-request",
             "too-long",
         ] {
             let text = refusal_text(code, Some("why"), &c);
             assert!(!text.contains("admin-refused"), "{code}: {text}");
             assert!(!text.contains(code), "{code}: {text}");
-            let from_the_system = ["config-read", "config-write"].contains(&code);
-            assert_eq!(text.contains("(why)"), from_the_system, "{code}: {text}");
+            let with_the_reason = ["config-read", "config-write", "config-syntax"].contains(&code);
+            assert_eq!(text.contains("why"), with_the_reason, "{code}: {text}");
         }
     }
 }

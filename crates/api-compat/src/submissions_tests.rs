@@ -306,8 +306,54 @@ fn past_the_most_bytes_the_oldest_are_known_but_not_asked_again() {
         tracked(&all, 2).handling_reason,
         "Concluded due to too many transactions being submitted"
     );
-    assert!(!all.add(of(2), b"tx", now));
     assert!(all.attempt(&hash(3), now, None).is_some());
+}
+
+#[test]
+fn one_given_up_on_is_taken_anew_when_it_comes_again() {
+    let (all, came) = one();
+    for _ in 0..ATTEMPTS {
+        assert!(!all.add(of(1), b"tx", came), "still being submitted");
+        assert!(all.attempt(&hash(1), came, None).is_some());
+        all.said(&hash(1), no_answer(), came, None);
+    }
+    assert!(!tracked(&all, 1).handling);
+
+    let again = came + GIVE_UP_AFTER * 2;
+    assert!(all.add(of(1), b"tx", again));
+    let known = tracked(&all, 1);
+    assert_eq!(
+        (known.handling, known.handling_reason),
+        (true, Tracked::new(hash(1), END).handling_reason)
+    );
+    assert_eq!(known.submit_error.as_deref(), Some("Unknown error"));
+    {
+        let held = all.known();
+        assert_eq!((held.bytes, held.order.len()), (2, 1));
+    }
+    assert!(!all.add(of(1), b"tx", again), "only once");
+    assert!(all.attempt(&hash(1), again, None).is_some());
+    let next = all.said(&hash(1), no_answer(), again, None);
+    assert_eq!(next, Some(again + FIRST_WAIT), "the waits start anew");
+}
+
+#[test]
+fn one_dropped_for_room_goes_on_in_its_own_attempts_when_it_comes_again() {
+    let (all, now) = (Submissions::with_limits(10, 4), Instant::now());
+    assert!(all.add(of(1), b"tx", now));
+    assert!(all.attempt(&hash(1), now, None).is_some());
+    assert!(all.add(of(2), b"txt", now));
+    assert!(!tracked(&all, 1).handling);
+    // Its attempts have not ended yet: a second series of them would be one too many.
+    assert!(!all.add(of(1), b"tx", now));
+    assert!(tracked(&all, 1).handling);
+    assert!(!tracked(&all, 2).handling, "now the oldest");
+    let next = all.said(&hash(1), Said::Accepted, now, None);
+    assert!(next.is_some());
+    assert!(all.attempt(&hash(1), now, None).is_some());
+    // Once they have, there is a new one.
+    assert_eq!(all.attempt(&hash(2), now, None), None);
+    assert!(all.add(of(2), b"txt", now));
 }
 
 #[test]

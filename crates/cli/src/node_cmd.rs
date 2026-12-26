@@ -37,6 +37,7 @@ pub fn refusal_text(code: &str, reason: Option<&str>, catalog: &Catalog) -> Stri
         "config-read",
         "config-write",
         "config-hidden",
+        "config-syntax",
         "bad-request",
         "too-long",
     ];

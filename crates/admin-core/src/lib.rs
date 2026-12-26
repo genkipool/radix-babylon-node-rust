@@ -110,8 +110,9 @@ pub struct Refusal {
     pub schema: u32,
     /// A stable code: `bad-request`, `too-long`, `not-root` (a dangerous change from anyone but
     /// root), `no-audit` (the action could not be recorded), `config-refused` (the file or the
-    /// new value), `config-read` or `config-write` (the file could not be read or written) or `config-hidden` (an
-    /// environment variable overrides the key, so the change would do nothing).
+    /// new value), `config-syntax` (the file itself is not valid TOML), `config-read` or
+    /// `config-write` (the file could not be read or written) or `config-hidden` (an environment
+    /// variable overrides the key, so the change would do nothing).
     pub error: String,
     /// What the system said, in the service's words, when that is what stopped it.
     #[serde(default, skip_serializing_if = "Option::is_none")]

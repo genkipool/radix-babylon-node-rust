@@ -220,8 +220,8 @@ pub(super) async fn submit(
         intent: transaction.intent,
         end_epoch: transaction.end.number(),
     };
-    let new = submissions.add(submitted, &payload, Instant::now());
-    if new {
+    let begin = submissions.add(submitted, &payload, Instant::now());
+    if begin {
         let (first, ended) = oneshot::channel();
         // On its own, so that it goes on when the client leaves.
         let submitting =
@@ -233,7 +233,7 @@ pub(super) async fn submit(
     }
     match submissions.never(&hash) {
         Some(why) => Err(invalid_transaction(why)),
-        None => ok_page(json!({"duplicate": !new})),
+        None => ok_page(json!({"duplicate": !begin})),
     }
 }
 
