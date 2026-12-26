@@ -114,3 +114,12 @@ async fn answers_past_the_memory_for_all_are_refused_until_there_is_room() {
     };
     assert_eq!(timeout(SOON, again).await.unwrap(), LARGE);
 }
+
+#[test]
+fn an_answer_of_one_piece_needs_no_room_and_still_says_its_length() {
+    let none = Memory::of(0);
+    let of = |size: usize| Response::new(Body::from(vec![0; size]));
+    let sent = none.send(of(PIECE), None).unwrap();
+    assert_eq!(sent.body().size_hint().exact(), Some(PIECE as u64));
+    assert!(none.send(of(PIECE + 1), None).is_none());
+}
