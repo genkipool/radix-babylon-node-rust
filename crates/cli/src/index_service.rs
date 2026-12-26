@@ -96,6 +96,8 @@ pub(crate) enum Event {
     /// The index held rows but no cursor (a seed cut short): they were deleted before
     /// seeding or following, so nothing from that earlier tip stays.
     ClearedLeftovers,
+    /// The index was of another `radixd`'s format: deleted, to be filled again.
+    ClearedOtherFormat,
     /// Those rows could not be deleted; the index is not followed until the next start.
     ClearError(String),
     /// The index is empty, a seed was asked for and the node's `.config` names no database.
@@ -137,6 +139,9 @@ pub(crate) fn start(settings: &Settings) -> Result<IndexService, StartError> {
         Store::open(Path::new(&settings.dir), false)
             .map_err(|e| StartError::Store(format!("{e:?}")))?,
     );
+    let outdated = store
+        .unfollow_other_format()
+        .map_err(|e| StartError::Store(format!("{e:?}")))?;
     // Taken here, so a busy address is reported now and not from a thread later.
     let listener = std::net::TcpListener::bind(addr).map_err(StartError::Listen)?;
     listener.set_nonblocking(true).map_err(StartError::Listen)?;
@@ -181,7 +186,7 @@ pub(crate) fn start(settings: &Settings) -> Result<IndexService, StartError> {
         let (opened, stop, events) = (Arc::clone(&opened), Arc::clone(&stop), Arc::clone(&events));
         let (dir, seeder) = (settings.dir.clone(), settings.seeder.clone());
         std::thread::spawn(move || {
-            if !clear_leftovers(&store, &events) {
+            if !clear_leftovers(&store, outdated, &events) {
                 return;
             }
             let store = match seed {
@@ -254,13 +259,14 @@ fn say(events: &Mutex<Vec<Event>>, event: Event) {
 }
 
 /// Deletes the rows of an index that has no cursor; whether seeding or following may start.
-fn clear_leftovers(store: &Store, events: &Mutex<Vec<Event>>) -> bool {
+fn clear_leftovers(store: &Store, outdated: bool, events: &Mutex<Vec<Event>>) -> bool {
     let event = match store.clear_unfollowed() {
         Ok(false) | Err(radixd_index_store::StoreError::AlreadyFollowing { .. }) => return true,
+        Ok(true) if outdated => Event::ClearedOtherFormat,
         Ok(true) => Event::ClearedLeftovers,
         Err(e) => Event::ClearError(format!("{e:?}")),
     };
-    let go_on = event == Event::ClearedLeftovers;
+    let go_on = !matches!(event, Event::ClearError(_));
     say(events, event);
     go_on
 }

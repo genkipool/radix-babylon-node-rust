@@ -9,6 +9,8 @@ use crate::{Batch, Rows, Table, View};
 
 pub(crate) const META: &str = "meta";
 pub(crate) const CURSOR_KEY: &[u8] = b"cursor";
+/// What the rows were written as ([`clear::format_name`]), from the first cursor on.
+pub(crate) const FORMAT_KEY: &[u8] = b"format";
 
 /// All memtables together, across every family. Without it each of the ~40 families keeps up
 /// to 2 × 64 MiB unflushed, so a node that writes a little at a time grows by its write rate
@@ -53,6 +55,8 @@ pub enum Applied {
 pub struct Store {
     db: Arc<DB>,
     sync: bool,
+    /// Families another `radixd` left here, none of [`Table::ALL`].
+    unknown: Vec<String>,
 }
 
 impl Store {
@@ -74,8 +78,12 @@ impl Store {
         let mut blocks = rocksdb::BlockBasedOptions::default();
         blocks.set_bloom_filter(10.0, false);
         pending.set_block_based_table_factory(&blocks);
-        let families = std::iter::once(META)
-            .chain(Table::ALL.iter().map(|t| t.cf_name()))
+        // RocksDB opens a database only with every family it has: those another `radixd` kept too.
+        let known = || std::iter::once(META).chain(Table::ALL.iter().map(|t| t.cf_name()));
+        let mut unknown = DB::list_cf(&options, path).unwrap_or_default();
+        unknown.retain(|name| name != "default" && known().all(|k| k != name));
+        let families = known()
+            .chain(unknown.iter().map(String::as_str))
             .map(|name| {
                 let options = if name == Table::SeedPending.cf_name() {
                     pending.clone()
@@ -88,6 +96,7 @@ impl Store {
         Ok(Self {
             db: Arc::new(db),
             sync,
+            unknown,
         })
     }
 
@@ -116,7 +125,8 @@ impl Store {
     /// # Errors
     /// RocksDB's, a gap or a partial overlap.
     pub fn commit(&self, batch: &Batch) -> Result<Applied, StoreError> {
-        if let Some(cursor) = self.cursor()? {
+        let cursor = self.cursor()?;
+        if let Some(cursor) = cursor {
             if batch.last() <= cursor {
                 return Ok(Applied::AlreadyApplied);
             }
@@ -140,6 +150,9 @@ impl Store {
                 Some(value) => write.put_cf(self.family(table.cf_name()), key, value),
                 None => write.delete_cf(self.family(table.cf_name()), key),
             }
+        }
+        if cursor.is_none() {
+            write.put_cf(self.family(META), FORMAT_KEY, clear::format_name());
         }
         write.put_cf(self.family(META), CURSOR_KEY, batch.last().to_be_bytes());
         let mut options = WriteOptions::default();

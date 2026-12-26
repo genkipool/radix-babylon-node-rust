@@ -38,6 +38,8 @@ defecto). Cualquier clave se puede cambiar con `RADIXD_<SECCIÓN>__<CLAVE>`, por
 `seed` lee la base del propio nodo en su versión actual y después sigue la punta. `genesis`
 transmite cada transacción por la Core API y necesita un nodo que haya guardado todo su
 historial. Siembra: medida en [F2 §4](phases/F2.es.md#4-mediciones-antes-y-después); génesis: estimada en [ADR 0005](adr/0005-seed-from-node-db.es.md).
+Tras una actualización que cambie lo que guarda el índice, `radixd run` lo vacía y lo llena de nuevo
+de esta misma forma; hasta entonces la API no responde.
 
 La comprobación de `Host` frena el *DNS rebinding*: una página web no puede llegar a la API a
 través de un nombre que apunte a esta máquina.

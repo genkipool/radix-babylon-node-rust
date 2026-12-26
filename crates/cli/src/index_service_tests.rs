@@ -237,6 +237,19 @@ fn a_seed_that_fails_leaves_the_index_empty_unfollowed_and_no_scratch_files() {
     assert!(!root.path().join("index-seed").exists());
 }
 
+/// Starts over the index at `dir`, which holds an `NfOrder` row: it says `why`, and nothing stays.
+fn assert_emptied(dir: &Path, why: Event) {
+    let mut s = settings(dir.to_str().unwrap(), "127.0.0.1:0", &broken_node());
+    s.start = IndexStart::Seed;
+    let index = start(&s).unwrap();
+    let events = events_until(&index, |e| e.len() >= 2);
+    assert_eq!(events, [why, Event::NoNodeDb]);
+    let store = index.store.get().unwrap();
+    let table = radixd_index_store::Table::NfOrder;
+    assert_eq!(store.scan_prefix(table, b"").unwrap(), []);
+    assert_eq!(index.indexed_version(), None);
+}
+
 /// A seed cut short leaves rows without a cursor; the next start deletes them before it
 /// seeds again, so a row for state gone since that seed's tip cannot stay.
 #[test]
@@ -247,14 +260,27 @@ fn rows_left_by_a_seed_cut_short_are_deleted_before_anything_starts() {
         let store = Store::open(dir.path(), true).unwrap();
         store.seed(&[(table, vec![1; 40], vec![1])]).unwrap();
     }
-    let mut s = settings(dir.path().to_str().unwrap(), "127.0.0.1:0", &broken_node());
-    s.start = IndexStart::Seed;
-    let index = start(&s).unwrap();
-    let events = events_until(&index, |e| e.len() >= 2);
-    assert_eq!(events, [Event::ClearedLeftovers, Event::NoNodeDb]);
-    let store = index.store.get().unwrap();
-    assert_eq!(store.scan_prefix(table, b"").unwrap(), []);
-    assert_eq!(index.indexed_version(), None);
+    assert_emptied(dir.path(), Event::ClearedLeftovers);
+}
+
+/// An index another `radixd` wrote (no format, as those before it was kept) is not followed on:
+/// its tables that are new here would lack all that came before.
+#[test]
+fn an_index_of_another_format_is_deleted_and_filled_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let table = radixd_index_store::Table::NfOrder;
+    {
+        let store = Store::open(dir.path(), true).unwrap();
+        store.seed(&[(table, vec![1; 40], vec![1])]).unwrap();
+        store.commit(&radixd_index_store::Batch::new(1, 1)).unwrap();
+        drop(store);
+        let options = rocksdb::Options::default();
+        let names = rocksdb::DB::list_cf(&options, dir.path()).unwrap();
+        let db = rocksdb::DB::open_cf(&options, dir.path(), names).unwrap();
+        db.delete_cf(db.cf_handle("meta").unwrap(), b"format")
+            .unwrap();
+    }
+    assert_emptied(dir.path(), Event::ClearedOtherFormat);
 }
 
 /// A node that takes each connection and never answers.

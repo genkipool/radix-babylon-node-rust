@@ -134,6 +134,7 @@ run-index-seeding = The index is empty: it is being seeded from the node's datab
 run-index-seeded = Index seeded at version { $version } in { $minutes } min; now following the node.
 run-index-seed-error = Could not seed the index from { $node }: { $reason }. The index does not follow the node; fix it and start again (whatever this seed wrote is deleted first), or set [index] start = "genesis".
 run-index-cleared-leftovers = The index held rows from an earlier seed that did not finish; they were deleted so that nothing from that older state stays.
+run-index-cleared-other-format = The index was written by a radixd that kept other tables; it was deleted and is being filled again. Until that is done, the API does not answer.
 run-index-clear-error = Could not delete the rows an earlier seed that did not finish left in the index: { $reason }. The index does not follow the node; fix it and start again.
 run-index-reopen-error = The seed is in, but the index does not open again: { $reason }. The index does not follow the node until the next start.
 run-index-no-node-db = The index is empty and [index] start = "seed", but the node's .config sets no db.location: there is nothing to seed from. The index does not follow the node; set db.location, or [index] start = "genesis".

@@ -19,6 +19,10 @@ the stream from that version. A failed seed leaves no cursor, so the index is no
 is reported; the next start deletes its rows and seeds again. It never falls back to genesis by
 itself. `start = "genesis"` keeps the slow path.
 
+An index written by a radixd that kept other tables, or other rows in them, is not followed on:
+its new tables would lack everything before the upgrade. The next start empties it and fills it
+again as an empty one. What the node has pruned by then does not come back.
+
 ## Rejected
 
 - **Replay from genesis by default**: about 80 hours on mainnet before the API can answer.
@@ -42,4 +46,5 @@ itself. `start = "genesis"` keeps the slow path.
 `crates/state-seed/tests/seed_from_node_db/` builds node databases with the node's column
 families and checks every table the seed writes, and that a malformed node row is refused. A
 failed seed leaving no cursor, and its rows deleted at the next start:
-`cli/src/index_service_tests.rs`.
+`cli/src/index_service_tests.rs`. An index of another format emptied:
+`index-store/src/store_format_tests.rs`.

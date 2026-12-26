@@ -134,6 +134,7 @@ run-index-seeding = El índice está vacío: se siembra desde la base del nodo (
 run-index-seeded = Índice sembrado en la versión { $version } en { $minutes } min; ahora sigue al nodo.
 run-index-seed-error = No se pudo sembrar el índice desde { $node }: { $reason }. El índice no sigue al nodo; arréglalo y vuelve a arrancar (antes se borra lo que escribió esta siembra), o pon [index] start = "genesis".
 run-index-cleared-leftovers = El índice tenía filas de una siembra anterior que no terminó; se han borrado para que no quede nada de aquel estado viejo.
+run-index-cleared-other-format = El índice lo escribió un radixd que guardaba otras tablas; se ha borrado y se está llenando de nuevo. Hasta que termine, la API no responde.
 run-index-clear-error = No se pudieron borrar las filas que dejó en el índice una siembra anterior que no terminó: { $reason }. El índice no sigue al nodo; arréglalo y vuelve a arrancar.
 run-index-reopen-error = La siembra terminó, pero el índice no se vuelve a abrir: { $reason }. El índice no sigue al nodo hasta el próximo arranque.
 run-index-no-node-db = El índice está vacío y [index] start = "seed", pero el .config del nodo no dice db.location: no hay de dónde sembrar. El índice no sigue al nodo; pon db.location, o [index] start = "genesis".

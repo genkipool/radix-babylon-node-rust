@@ -20,6 +20,10 @@ Después radixd sigue el stream desde esa versión. Una siembra fallida no deja 
 índice no se sigue, y se informa; el siguiente arranque borra sus filas y vuelve a sembrar. Nunca
 pasa a la génesis por su cuenta. `start = "genesis"` conserva el camino lento.
 
+Un índice escrito por un radixd que guardaba otras tablas, u otras filas en ellas, no se sigue: a
+sus tablas nuevas les faltaría todo lo anterior a la actualización. El siguiente arranque lo vacía
+y lo llena de nuevo como uno vacío. Lo que el nodo haya podado para entonces no vuelve.
+
 ## Descartado
 
 - **Repetir desde la génesis por defecto**: unas 80 horas en mainnet antes de que la API pueda
@@ -44,4 +48,5 @@ pasa a la génesis por su cuenta. `start = "genesis"` conserva el camino lento.
 `crates/state-seed/tests/seed_from_node_db/` construye bases del nodo con sus *column families* y
 comprueba cada tabla que escribe la siembra, y que una fila del nodo mal formada se rechaza. Que
 una siembra fallida no deja cursor, y sus filas se borran en el siguiente arranque:
-`cli/src/index_service_tests.rs`.
+`cli/src/index_service_tests.rs`. Que un índice de otro formato se vacía:
+`index-store/src/store_format_tests.rs`.

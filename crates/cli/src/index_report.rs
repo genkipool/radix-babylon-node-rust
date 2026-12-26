@@ -25,6 +25,7 @@ pub(super) fn describe(event: Event, catalog: &Catalog) -> String {
         ),
         Event::NoNodeDb => catalog.text("run-index-no-node-db", &[]),
         Event::ClearedLeftovers => catalog.text("run-index-cleared-leftovers", &[]),
+        Event::ClearedOtherFormat => catalog.text("run-index-cleared-other-format", &[]),
         Event::ClearError(reason) => {
             catalog.text("run-index-clear-error", &[("reason", Arg::Text(&reason))])
         }
@@ -230,6 +231,7 @@ fn every_event_is_told_in_each_language() {
         );
         told(Event::NoNodeDb, &["db.location"]);
         told(Event::ClearedLeftovers, &[]);
+        told(Event::ClearedOtherFormat, &[]);
         told(Event::ClearError("busy".into()), &["busy"]);
         told(Event::ReopenError("gone".into()), &["gone"]);
     }

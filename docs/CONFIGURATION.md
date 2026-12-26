@@ -38,6 +38,8 @@ default). Any key can be overridden with `RADIXD_<SECTION>__<KEY>`, for example
 `seed` reads the node's own database at its current version, then follows the tip. `genesis`
 streams every transaction through the Core API and needs a node that kept its whole history.
 Seed: measured in [F2 §4](phases/F2.md#4-measurements-before-and-after); genesis: estimated in [ADR 0005](adr/0005-seed-from-node-db.md).
+After an upgrade that changes what the index keeps, `radixd run` empties it and fills it again this
+same way; until then the API does not answer.
 
 The `Host` check stops DNS rebinding: a web page cannot reach the API through a name that points
 at this machine.

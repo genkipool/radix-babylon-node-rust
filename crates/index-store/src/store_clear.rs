@@ -1,11 +1,40 @@
-//! Emptying a store that holds rows but no cursor: what a seed cut short leaves.
+//! Emptying a store that holds rows but no cursor: what a seed cut short leaves, and what
+//! another `radixd` wrote in a format that is not this one's.
 
 use rocksdb::{IteratorMode, WriteBatch, WriteOptions};
 
-use super::{META, Store, StoreError};
+use super::{CURSOR_KEY, FORMAT_KEY, META, Store, StoreError};
 use crate::{Rows, Table};
 
+/// Raised when rows already in a table change their meaning or bytes. A table added, removed or
+/// renamed needs nothing: the tables are part of the format too.
+const FORMAT: u32 = 1;
+
+/// The format of the rows this build writes: [`FORMAT`] and the tables' names.
+pub(super) fn format_name() -> String {
+    let tables: Vec<_> = Table::ALL.iter().map(|t| t.cf_name()).collect();
+    format!("{FORMAT}:{}", tables.join(","))
+}
+
 impl Store {
+    /// Takes the cursor off a store whose rows another format wrote (or an earlier build, which
+    /// wrote none down), so that it is emptied and filled again as one a seed left half done:
+    /// followed on, its new tables would lack all that came before. Returns whether it did.
+    ///
+    /// # Errors
+    /// RocksDB's.
+    pub fn unfollow_other_format(&self) -> Result<bool, StoreError> {
+        let meta = self.family(META);
+        let format = self.db.get_cf(meta, FORMAT_KEY)?;
+        if self.cursor()?.is_none() || format.as_deref() == Some(format_name().as_bytes()) {
+            return Ok(false);
+        }
+        let mut options = WriteOptions::default();
+        options.set_sync(true);
+        self.db.delete_cf_opt(meta, CURSOR_KEY, &options)?;
+        Ok(true)
+    }
+
     /// Deletes every row of a store that has no cursor, in one atomic write, then compacts the
     /// tables so the space comes back. Such rows are left by a seed cut short: they describe
     /// the ledger at that seed's tip, and a later seed at a newer tip only writes what exists
@@ -17,7 +46,11 @@ impl Store {
         if let Some(cursor) = self.cursor()? {
             return Err(StoreError::AlreadyFollowing { cursor });
         }
-        let names = || std::iter::once(META).chain(Table::ALL.iter().map(|t| t.cf_name()));
+        let names = || {
+            let tables = Table::ALL.iter().map(|t| t.cf_name());
+            let unknown = self.unknown.iter().map(String::as_str);
+            std::iter::once(META).chain(tables).chain(unknown)
+        };
         let mut write = WriteBatch::default();
         let mut cleared = false;
         for name in names() {
@@ -78,3 +111,7 @@ impl Store {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "store_format_tests.rs"]
+mod tests;
