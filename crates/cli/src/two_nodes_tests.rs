@@ -119,6 +119,24 @@ fn a_snapshot_for_the_stopped_second_node_says_how_to_start_that_one() {
     }
 }
 
+/// Fallen, with systemd about to start it again: that would open the database being replaced.
+#[test]
+fn a_node_between_two_starts_is_stopped_before_its_database_is_replaced() {
+    let root = tempfile::tempdir().unwrap();
+    let ledger = root.path().join("ledger").display().to_string();
+    std::fs::create_dir_all(format!("{ledger}/state_manager")).unwrap();
+    let h = machine(&ledger);
+    stop(&h, "radixd");
+    let show = "systemctl show -p ActiveState --value radixd";
+    let mut commands = h.commands.borrow_mut();
+    commands.insert(show.to_owned(), "activating\n".to_owned());
+    drop(commands);
+    let _ = fetch(&ledger, &h, crate::DEFAULT_CONFIG);
+    let ran = h.ran.borrow();
+    let at = |what: &str| ran.iter().position(|r| r.starts_with(what)).unwrap();
+    assert!(at("systemctl stop radixd") < at("mv -T"), "{ran:?}");
+}
+
 /// The service stopped, but something else (a node started by hand) still has the database: it is
 /// left alone, and the service runs again.
 #[test]

@@ -111,7 +111,7 @@ impl Service {
     }
 
     /// Whether it runs, or systemd is between two tries of starting it.
-    fn up(self, host: &dyn Host) -> bool {
+    pub(crate) fn up(self, host: &dyn Host) -> bool {
         let unit = self.unit_name();
         let state = ["show", "-p", "ActiveState", "--value", &unit];
         let starting = |s: String| s.trim() == "activating";

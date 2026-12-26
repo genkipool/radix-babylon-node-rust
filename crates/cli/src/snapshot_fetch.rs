@@ -271,7 +271,8 @@ fn install(
         vars,
         catalog,
         host,
-        was_active: t.service.active(host),
+        // Between two tries counts: systemd would start it while its database is replaced.
+        was_active: t.service.up(host),
         aside: had_state.then(|| format!("{state}.before-snapshot-{}", host.now_unix())),
         state,
     };

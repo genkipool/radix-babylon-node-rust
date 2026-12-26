@@ -17,6 +17,12 @@ and a certificate for that name.
 | `radixd` holds it | Nothing else on the machine serves web pages. |
 | A reverse proxy holds it | You already have one (nginx, Caddy, HAProxy), or you want HTTP/2: `radixd` speaks HTTP/1.1 only. |
 
+Either way, the settings of step 2 go in `/etc/radixd/radixd.toml`, with `public_http` at the top of
+the file, above the first `[section]`. If the full node is the
+[second on the machine](install.md#a-second-node-on-the-same-machine), its file is
+`/etc/radixd/full.toml`: use that one here and in step 3, also after `doctor`, and `radixd-full` in
+`journalctl`.
+
 ## 2a. With the certificate in `radixd`
 
 certbot keeps its files where only root reads them. Let it hand them over each time it gets or renews
@@ -38,10 +44,7 @@ sudo certbot certonly --standalone -d api.example.org \
   --deploy-hook /usr/local/sbin/radixd-certificate
 ```
 
-Then write this in `/etc/radixd/radixd.toml`. If the full node is the
-[second on the machine](install.md#a-second-node-on-the-same-machine), its file is
-`/etc/radixd/full.toml`: use that one here and in step 3, also after `doctor`, and `radixd-full` in
-`journalctl`.
+Then write this in the settings file:
 
 ```toml
 public_http = true
@@ -51,12 +54,12 @@ certificate = "/etc/ssl/radixd/fullchain.pem"
 private_key = "/etc/ssl/radixd/privkey.pem"
 ```
 
-`public_http` goes at the top of the file, above the first `[section]`. The renewed certificate is
-used without a restart.
+The renewed certificate is used without a restart.
 
 ## 2b. Behind a reverse proxy
 
-Give `radixd` an address that only the proxy reaches. With the proxy on this same machine:
+Give `radixd` an address that only the proxy reaches. With the proxy on this same machine, write this
+in the settings file:
 
 ```toml
 public_http = true

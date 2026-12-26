@@ -17,6 +17,12 @@ Las billeteras y las páginas web necesitan HTTPS, así que tu nodo necesita un 
 | Lo tiene `radixd` | Nada más sirve páginas web en la máquina. |
 | Lo tiene un proxy inverso | Ya tienes uno (nginx, Caddy, HAProxy), o quieres HTTP/2: `radixd` solo habla HTTP/1.1. |
 
+En los dos casos, los ajustes del paso 2 van en `/etc/radixd/radixd.toml`, con `public_http` al
+principio del fichero, por encima de la primera `[sección]`. Si el nodo completo es el
+[segundo de la máquina](install.es.md#un-segundo-nodo-en-la-misma-máquina), su fichero es
+`/etc/radixd/full.toml`: usa ese aquí y en el paso 3, también detrás de `doctor`, y `radixd-full` en
+`journalctl`.
+
 ## 2a. Con el certificado en `radixd`
 
 certbot guarda sus ficheros donde solo los lee root. Haz que los entregue cada vez que consiga o renueve
@@ -39,10 +45,7 @@ sudo certbot certonly --standalone -d api.example.org \
   --deploy-hook /usr/local/sbin/radixd-certificate
 ```
 
-Después escribe esto en `/etc/radixd/radixd.toml`. Si el nodo completo es el
-[segundo de la máquina](install.es.md#un-segundo-nodo-en-la-misma-máquina), su fichero es
-`/etc/radixd/full.toml`: usa ese aquí y en el paso 3, también detrás de `doctor`, y `radixd-full` en
-`journalctl`.
+Después escribe esto en el fichero de configuración:
 
 ```toml
 public_http = true
@@ -52,12 +55,12 @@ certificate = "/etc/ssl/radixd/fullchain.pem"
 private_key = "/etc/ssl/radixd/privkey.pem"
 ```
 
-`public_http` va al principio del fichero, por encima de la primera `[sección]`. El certificado
-renovado se usa sin reiniciar.
+El certificado renovado se usa sin reiniciar.
 
 ## 2b. Detrás de un proxy inverso
 
-Da a `radixd` una dirección a la que solo llegue el proxy. Con el proxy en esta misma máquina:
+Da a `radixd` una dirección a la que solo llegue el proxy. Con el proxy en esta misma máquina, escribe
+esto en el fichero de configuración:
 
 ```toml
 public_http = true
