@@ -133,7 +133,15 @@ mod tests {
         let was = Some(Health::Up);
         assert_eq!(health_message(was, none), "run-health-unreachable");
         assert_eq!(health_message(None, Health::Up), "run-health-up");
-        assert_eq!(health_message(was, Health::Syncing), "run-health-syncing");
+        for (now, id) in [
+            (Health::Syncing, "run-health-syncing"),
+            (Health::OutOfSync, "run-health-out-of-sync"),
+            (Health::BootingPreGenesis, "run-health-pre-genesis"),
+            (Health::Unknown, "run-health-unknown"),
+        ] {
+            assert_eq!(health_message(was, now), id);
+            assert_eq!(health_message(None, now), id);
+        }
     }
 
     #[test]

@@ -158,3 +158,20 @@ fn archive_state(archive: &Path) -> ArchiveState {
         private,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_refusal_of_the_archive_names_its_own_reason() {
+        for (archive, known, id) in [
+            ("/a.jsa", false, "run-class-data-no-java"),
+            ("", true, "run-class-data-bad-path"),
+            ("/with space.jsa", true, "run-class-data-bad-path"),
+            ("/a.jsa", true, "run-class-data-not-private"),
+        ] {
+            assert_eq!(why_off(archive, known), (id, String::new()), "{archive}");
+        }
+    }
+}

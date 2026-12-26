@@ -147,6 +147,15 @@ fn describe_public(
     }
 }
 
+/// The severity of [`describe_public`]'s line.
+fn public_level(public: &std::io::Result<SocketAddr>, config: &radixd_config::Config) -> Level {
+    match public {
+        Ok(_) if config.public_limits() => Level::Info,
+        Ok(_) => Level::Warning,
+        Err(_) => Level::Error,
+    }
+}
+
 /// Starts the index and its API when `[index] enabled`; on failure says why and the node runs
 /// without them.
 pub(crate) fn start_reported(
@@ -186,11 +195,7 @@ pub(crate) fn start_reported(
             ];
             service_log::say(catalog, "run-index", &args);
             if let Some(public) = index.public_addr() {
-                let level = match public {
-                    Ok(_) if config.public_limits() => Level::Info,
-                    Ok(_) => Level::Warning,
-                    Err(_) => Level::Error,
-                };
+                let level = public_level(public, config);
                 service_log::tell(level, &describe_public(public, config, catalog));
             }
             Some(index)
@@ -337,3 +342,7 @@ fn the_public_address_is_told_in_each_language() {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "index_report_tests.rs"]
+mod wording_tests;
