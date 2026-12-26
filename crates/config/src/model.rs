@@ -181,6 +181,11 @@ pub struct PublicSection {
     /// Addresses or networks (`192.0.2.0/24`) of the operator's reverse proxies: what they say in
     /// `X-Forwarded-For` is who the client is. This machine's own are always believed.
     pub trusted_proxies: Option<Vec<String>>,
+    /// PEM file with the certificate of the operator's name, and after it those that vouch for
+    /// it: the address speaks HTTPS. Unset, with `private_key`, means HTTP in clear.
+    pub certificate: Option<String>,
+    /// PEM file with the certificate's private key.
+    pub private_key: Option<String>,
 }
 
 /// `[iroh.relay]`: the operator's own iroh relay.

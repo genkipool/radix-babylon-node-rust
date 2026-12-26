@@ -123,6 +123,16 @@ impl Config {
         named.filter_map(|n| crate::parse_network(n)).collect()
     }
 
+    /// The PEM files of the public API's certificate and of its private key, if it speaks HTTPS.
+    #[must_use]
+    pub fn public_certificate(&self) -> Option<(&str, &str)> {
+        let public = &self.public;
+        public
+            .certificate
+            .as_deref()
+            .zip(public.private_key.as_deref())
+    }
+
     /// How an empty index is filled, after the default.
     #[must_use]
     pub fn index_start(&self) -> IndexStart {
@@ -235,6 +245,8 @@ impl Config {
                 client_work_ms: Some(1),
                 client_saved_ms: Some(1),
                 trusted_proxies: Some(Vec::new()),
+                certificate: Some(String::new()),
+                private_key: Some(String::new()),
             },
             iroh: IrohSection {
                 serve: Some(ServeMode::Off),

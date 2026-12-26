@@ -1,6 +1,7 @@
 //! What `radixd run` says about its index, in the operator's language.
 
 use radixd_api_compat::public::{Budget, Proxies};
+use radixd_api_compat::tls::TlsError;
 
 use super::*;
 
@@ -34,7 +35,30 @@ pub(super) fn describe(event: Event, catalog: &Catalog) -> String {
         Event::ReopenError(reason) => {
             catalog.text("run-index-reopen-error", &[("reason", Arg::Text(&reason))])
         }
+        Event::NewCertificate => catalog.text("run-public-new-certificate", &[]),
+        Event::CertificateError { error, kept } => {
+            let id = if kept {
+                "run-public-certificate-kept"
+            } else {
+                "run-public-no-certificate"
+            };
+            let reason = describe_tls(&error, catalog);
+            catalog.text(id, &[("reason", Arg::Text(&reason))])
+        }
     }
+}
+
+/// Why a certificate cannot be used.
+fn describe_tls(error: &TlsError, catalog: &Catalog) -> String {
+    let (id, path, reason) = match error {
+        TlsError::Read { path, reason } => ("run-tls-read", Some(path), reason.as_str()),
+        TlsError::NoCertificate(path) => ("run-tls-no-certificate", Some(path), ""),
+        TlsError::NoKey(path) => ("run-tls-no-key", Some(path), ""),
+        TlsError::Unusable(reason) => ("run-tls-unusable", None, reason.as_str()),
+    };
+    let path = path.map_or_else(String::new, |p| p.display().to_string());
+    let args = [("path", Arg::Text(&path)), ("reason", Arg::Text(reason))];
+    catalog.text(id, &args)
 }
 
 /// `[public]` while `public_http` is on.
@@ -47,6 +71,7 @@ fn public_settings(config: &radixd_config::Config) -> Option<PublicSettings> {
             saved: time(config.public_client_saved_ms()),
         }),
         proxies: Proxies::new(config.trusted_proxies()),
+        certificate: (config.public_certificate()).map(|(c, k)| (c.to_owned(), k.to_owned())),
     })
 }
 
@@ -65,7 +90,15 @@ fn describe_public(
                 "run-public-no-limits"
             };
             let bind = address.to_string();
-            let args = [("bind", Arg::Text(&bind)), ("work", Arg::Text(&work))];
+            let scheme = match config.public_certificate() {
+                Some(_) => "https",
+                None => "http",
+            };
+            let args = [
+                ("scheme", Arg::Text(scheme)),
+                ("bind", Arg::Text(&bind)),
+                ("work", Arg::Text(&work)),
+            ];
             catalog.text(id, &args)
         }
         Err(e) => {

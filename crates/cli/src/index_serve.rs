@@ -10,9 +10,14 @@ use axum::extract::Request;
 use axum::response::Response;
 use radixd_api_compat::guard::{GuardedListener, LIMITS, Limits};
 use radixd_api_compat::public::{Budget, Proxies, Public};
-use radixd_api_compat::serve::{Peer, serve_guarded};
+use radixd_api_compat::serve::{Peer, serve_guarded, serve_https};
+use radixd_api_compat::tls::Certificate;
 
 use super::*;
+
+/// How often the certificate's files are looked at again: a renewed one, or one put right, is
+/// used without a restart.
+const CERTIFICATE_LOOK: Duration = Duration::from_millis(if cfg!(test) { 50 } else { 60_000 });
 
 /// The API's runtime: 2 async threads and at most `read_threads` (at least 1) for index reads.
 pub(super) fn api_runtime(read_threads: usize) -> std::io::Result<tokio::runtime::Runtime> {
@@ -30,12 +35,15 @@ pub(crate) struct PublicSettings {
     /// Each client's share of the read threads; without it, no client has any limit.
     pub(crate) budget: Option<Budget>,
     pub(crate) proxies: Proxies,
+    /// The PEM files of the certificate and of its key: HTTPS. Without them, HTTP in clear.
+    pub(crate) certificate: Option<(String, String)>,
 }
 
 /// The public address, taken, and what it needs to answer.
 pub(super) struct PublicListener {
     listener: TcpListener,
     settings: PublicSettings,
+    events: Arc<Mutex<Vec<Event>>>,
 }
 
 /// The addresses the API answers at.
@@ -68,6 +76,7 @@ fn listen_to_all(address: SocketAddr) -> io::Result<TcpListener> {
 /// taken: this machine's clients are answered either way.
 pub(super) fn open_public(
     settings: Option<&PublicSettings>,
+    events: &Arc<Mutex<Vec<Event>>>,
 ) -> (Option<PublicListener>, Option<io::Result<SocketAddr>>) {
     let Some(settings) = settings else {
         return (None, None);
@@ -78,11 +87,12 @@ pub(super) fn open_public(
         .and_then(|listener| Ok((listener.local_addr()?, listener)));
     match bound {
         Ok((address, listener)) => {
-            let settings = settings.clone();
-            (
-                Some(PublicListener { listener, settings }),
-                Some(Ok(address)),
-            )
+            let public = PublicListener {
+                listener,
+                settings: settings.clone(),
+                events: Arc::clone(events),
+            };
+            (Some(public), Some(Ok(address)))
         }
         Err(e) => (None, Some(Err(e))),
     }
@@ -150,7 +160,11 @@ pub(super) fn serve(
 
 /// Serves the API to other machines until `stopped`.
 async fn serve_public(public: PublicListener, ready: &Ready, stopped: impl Future<Output = ()>) {
-    let PublicListener { listener, settings } = public;
+    let PublicListener {
+        listener,
+        settings,
+        events,
+    } = public;
     let Ok(listener) = tokio::net::TcpListener::from_std(listener) else {
         return;
     };
@@ -174,7 +188,42 @@ async fn serve_public(public: PublicListener, ready: &Ready, stopped: impl Futur
             async move { public.answer(peer, request, routes).await }
         },
     );
-    serve_guarded(guarded, app, stopped).await;
+    let Some((chain, key)) = settings.certificate else {
+        return serve_guarded(guarded, app, stopped).await;
+    };
+    let certificate = Certificate::new(chain.into(), key.into());
+    match certificate.acceptor() {
+        Ok(tls) => tokio::select! {
+            () = serve_https(guarded, tls, app, stopped) => {}
+            () = keep_certificate(&certificate, &events) => {}
+        },
+        Err(error) => say(&events, Event::CertificateError { error, kept: false }),
+    }
+}
+
+/// Reads the certificate now and every [`CERTIFICATE_LOOK`], for ever; says when a new one takes
+/// over and, once for each reason, why one cannot be used.
+async fn keep_certificate(certificate: &Certificate, events: &Mutex<Vec<Event>>) {
+    let mut told = None;
+    let mut first = true;
+    loop {
+        match certificate.reload() {
+            Ok(new) => {
+                if new && !first {
+                    say(events, Event::NewCertificate);
+                }
+                told = None;
+            }
+            Err(error) if told.as_ref() != Some(&error) => {
+                told = Some(error.clone());
+                let kept = certificate.is_ready();
+                say(events, Event::CertificateError { error, kept });
+            }
+            Err(_) => {}
+        }
+        first = false;
+        tokio::time::sleep(CERTIFICATE_LOOK).await;
+    }
 }
 
 #[cfg(test)]

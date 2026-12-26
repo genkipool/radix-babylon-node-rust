@@ -29,11 +29,14 @@ tokio = { workspace = true, features = ["rt", "rt-multi-thread", "net", "macros"
 hyper = { version = "1.13.0", features = ["http1", "server"] }
 hyper-util = { version = "0.1.21", default-features = false, features = ["tokio"] }
 tower = { workspace = true, features = ["util"] }
+rustls.workspace = true
+tokio-rustls.workspace = true
 
 [dev-dependencies]
 radixd-ledger-types = { workspace = true, features = ["test-support"] }
 radixd-manifest = { workspace = true, features = ["test-support"] }
 radixd-testdata.workspace = true
+rcgen.workspace = true
 ureq.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["io-util", "test-util"] }

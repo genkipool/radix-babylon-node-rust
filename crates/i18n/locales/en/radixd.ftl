@@ -59,6 +59,7 @@ warning-validator-relay = Validator running a relay: relay traffic competes with
 warning-validator-snapshots = Validator taking snapshots: disk and network work that competes with consensus.
 warning-serve-without-index = Serving others without indices: only preview, the light protocol, subscriptions and sync are offered.
 warning-http-without-index = public_http on without indices: the Gateway-compatible routes would have nothing to read.
+warning-http-in-clear = public_http without a certificate: anyone on the way can read and change what the API answers. Set [public] certificate and private_key, or your reverse proxy's address in trusted_proxies.
 warning-destinations-unused = Upload destinations are set but the Archive option is off, so nothing is uploaded.
 warning-archive-without-destination = Archive option on with no destination: history stays on this machine only.
 run-no-dist-dir = { $path } does not say where the Java node is: set [java] dist_dir.
@@ -121,9 +122,16 @@ run-no-socket = Could not open the administration socket { $socket } (another ra
 run-metrics = Metrics at http://{ $bind }/metrics (radixd and the Java node).
 run-no-metrics = Could not listen for metrics on { $bind } (address in use, or no permission); the node runs without them.
 run-index = Index { $dir } at version { $version }, following the node at { $core }; Gateway-compatible API at http://{ $bind }.
-run-public = The API is open to other machines at http://{ $bind }; each client gets { $work } ms of read thread per second ([public] client_work_ms).
-run-public-no-limits = The API is open to other machines at http://{ $bind } without limits per client ([public] limits = false): any of them can take all the threads the API reads on.
+run-public = The API is open to other machines at { $scheme }://{ $bind }; each client gets { $work } ms of read thread per second ([public] client_work_ms).
+run-public-no-limits = The API is open to other machines at { $scheme }://{ $bind } without limits per client ([public] limits = false): any of them can take all the threads the API reads on.
 run-no-public = Could not open the API to other machines at { $bind }: { $reason }. This machine's programs are answered as usual; free the address or change [public] bind, and start again.
+run-public-new-certificate = The API for other machines uses the new certificate from now on.
+run-public-certificate-kept = The new certificate of the API for other machines cannot be used: { $reason }. The previous one stays in use; the files are read again every minute.
+run-public-no-certificate = The API does not answer other machines, because its certificate cannot be used: { $reason }. The files are read again every minute, so it starts answering once they are right; this machine's programs are answered as usual.
+run-tls-read = { $path } could not be read ({ $reason })
+run-tls-no-certificate = { $path } holds no complete PEM certificate
+run-tls-no-key = { $path } holds no PEM private key free of a password
+run-tls-unusable = the certificate and the private key do not work together ({ $reason })
 run-no-index-store = Could not open the index { $dir }: { $reason }. The node runs without its index and API.
 run-no-index-api = Could not listen for the API on { $bind } (address in use, or no permission: { $reason }); the node runs without its index and API.
 run-index-sync-error = The index stopped following the node: { $reason }. It starts again from where it stood every 5 s; the same error is told again at most once an hour.

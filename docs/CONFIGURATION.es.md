@@ -56,14 +56,22 @@ Solo se lee con `public_http` en `true`. Los programas de esta máquina siguen u
 | `public.client_work_ms` | Milisegundos de hilo de lectura que tiene cada cliente por segundo. | un octavo de `index.api_read_threads` (125 por cada hilo) |
 | `public.client_saved_ms` | Milisegundos de hilo de lectura que ahorra un cliente parado, para gastarlos de golpe. | diez veces `public.client_work_ms` |
 | `public.trusted_proxies` | Direcciones o redes (`["192.0.2.0/24"]`) de tus proxies inversos de otras máquinas. | ninguno |
+| `public.certificate` | Ruta absoluta de un fichero PEM: el certificado de tu nombre y, detrás, los que responden por él (el `fullchain.pem` de certbot). Va con `public.private_key`. | ninguno |
+| `public.private_key` | Ruta absoluta del fichero PEM con la clave privada del certificado, sin contraseña (el `privkey.pem` de certbot). | ninguno |
 
 - **El coste de una petición se mide**, no se estima: es el tiempo que ocupa hilos leyendo el índice
   o esperando al nodo. Quien ha gastado su parte recibe `429` y, en `Retry-After`, los segundos que
   debe esperar.
 - **Un cliente** es una dirección IPv4 o un /64 de IPv6. Todos los clientes de una misma red (/24, o
   /48 en IPv6) comparten cuatro veces lo que tiene uno.
-- **Habla HTTP sin cifrar.** Para HTTPS, pon delante un proxy inverso con el certificado, y en
-  `public.bind` una dirección a la que solo llegue el proxy.
+- **HTTPS** (TLS 1.2 o 1.3) necesita `public.certificate` y `public.private_key`; el usuario con el
+  que corre `radixd` tiene que poder leer los dos ficheros. Se vuelven a leer cada minuto, así que un
+  certificado renovado se usa sin reiniciar. Uno que no sirve nunca sustituye a uno que sí; si no
+  sirve ninguno, la dirección pública no responde a nadie, nunca sin cifrar, y `radixd run` dice por
+  qué.
+- **Sin certificado habla HTTP sin cifrar**, y `doctor` lo avisa. En su lugar se puede poner delante
+  un proxy inverso con el certificado: pon en `public.bind` una dirección a la que solo llegue el
+  proxy.
 - **Detrás de un proxy inverso**, el cliente es la dirección que el proxy añade a `X-Forwarded-For`.
   A un proxy de esta máquina se le cree sin ponerlo en la lista; uno de otra máquina tiene que estar
   en `public.trusted_proxies`, o todos sus clientes compartirán un solo presupuesto. A cualquier

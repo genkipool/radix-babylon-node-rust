@@ -46,6 +46,7 @@ pub(crate) mod substates;
 pub(crate) mod supply;
 #[cfg(test)]
 mod support_tests;
+pub mod tls;
 pub(crate) mod tx_details;
 pub(crate) mod tx_status;
 pub(crate) mod tx_stream;

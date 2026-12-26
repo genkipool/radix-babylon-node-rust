@@ -1,7 +1,7 @@
 use std::net::IpAddr;
 
 use crate::tests::{MINIMAL_FULL, err, ok};
-use crate::{ConfigError, DEFAULT_PUBLIC_BIND, Origin};
+use crate::{ConfigError, DEFAULT_PUBLIC_BIND, Origin, Warning};
 
 fn public(lines: &str) -> String {
     format!("{MINIMAL_FULL}[public]\n{lines}\n")
@@ -76,6 +76,8 @@ fn a_public_setting_that_cannot_be_used_is_refused_by_its_name() {
         ("trusted_proxies", "[\"::1\", \"::/129\"]"),
         ("trusted_proxies", "[\"192.0.2.0/\"]"),
         ("trusted_proxies", "[\"192.0.2.0/24/24\"]"),
+        ("certificate", "\"cert.pem\"\nprivate_key = \"/key.pem\""),
+        ("private_key", "\"key.pem\"\ncertificate = \"/cert.pem\""),
     ] {
         assert_eq!(
             err(&public(&format!("{key} = {value}"))),
@@ -86,4 +88,40 @@ fn a_public_setting_that_cannot_be_used_is_refused_by_its_name() {
             "{key} = {value}"
         );
     }
+}
+
+#[test]
+fn a_certificate_and_its_key_go_together() {
+    let both = public("certificate = \"/cert.pem\"\nprivate_key = \"/key.pem\"");
+    let files = Some(("/cert.pem", "/key.pem"));
+    assert_eq!(ok(&both).config.public_certificate(), files);
+    assert_eq!(ok(&public("")).config.public_certificate(), None);
+    for (given, missing) in [
+        ("certificate", "private_key"),
+        ("private_key", "certificate"),
+    ] {
+        let ConfigError::BadValue { key, .. } = err(&public(&format!("{given} = \"/file.pem\"")))
+        else {
+            panic!("{given}");
+        };
+        assert_eq!(key, Some(format!("public.{missing}")));
+    }
+}
+
+#[test]
+fn an_api_open_in_clear_warns_unless_something_else_encrypts_it() {
+    let warns = |http: bool, lines: &str| {
+        let file = format!("{MINIMAL_FULL}public_http = {http}\n[public]\n{lines}\n");
+        ok(&file).warnings.contains(&Warning::HttpInClear)
+    };
+    assert!(warns(true, ""));
+    assert!(warns(true, "bind = \"192.0.2.1:80\""));
+    for lines in [
+        "certificate = \"/cert.pem\"\nprivate_key = \"/key.pem\"",
+        "trusted_proxies = [\"192.0.2.1\"]",
+        "bind = \"127.0.0.1:5209\"",
+    ] {
+        assert!(!warns(true, lines), "{lines}");
+    }
+    assert!(!warns(false, ""));
 }

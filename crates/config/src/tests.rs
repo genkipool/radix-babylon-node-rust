@@ -69,7 +69,9 @@ fn a_validator_may_turn_everything_on_and_hears_about_each() {
         "{MINIMAL_VALIDATOR}public_http = true\n[index]\nenabled = true\n[iroh]\nserve = \"public\"\n\
          [iroh.relay]\nenabled = true\n[archive]\nenabled = true\ndestinations = [\"s3\"]\n"
     );
-    assert_eq!(ok(&text).warnings, Warning::ALL[..6].to_vec());
+    let mut every = Warning::ALL[..6].to_vec();
+    every.push(Warning::HttpInClear);
+    assert_eq!(ok(&text).warnings, every);
 }
 
 #[test]
@@ -280,6 +282,8 @@ fn known_keys_come_from_the_schema_and_cover_every_field() {
         "public.client_work_ms",
         "public.client_saved_ms",
         "public.trusted_proxies",
+        "public.certificate",
+        "public.private_key",
         "iroh.serve",
         "iroh.relay.enabled",
         "archive.enabled",
@@ -303,7 +307,7 @@ fn known_keys_come_from_the_schema_and_cover_every_field() {
     ] {
         assert!(keys.iter().any(|x| x == k), "{k} missing");
     }
-    assert_eq!(keys.len(), 35);
+    assert_eq!(keys.len(), 37);
     // Every key can be overridden from the environment.
     for k in &keys {
         let name = format!("{ENV_PREFIX}{}", k.to_ascii_uppercase().replace('.', "__"));

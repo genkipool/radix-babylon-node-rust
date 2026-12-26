@@ -50,6 +50,7 @@ path = "src/main.rs"
 [dev-dependencies]
 radixd-testdata.workspace = true
 base64.workspace = true
+rcgen.workspace = true
 # Snappy: the official node writes its database with it.
 rocksdb = { workspace = true, features = ["snappy", "zstd", "bindgen-runtime"] }
 serde_json.workspace = true

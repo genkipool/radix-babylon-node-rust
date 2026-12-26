@@ -14,6 +14,8 @@ struct Forms {
     same_as: &'static str,
     cores: &'static str,
     empty: [&'static str; 3],
+    /// A cell that is another key times a fraction.
+    parts: [(&'static str, &'static str, u32, u32); 2],
 }
 
 const EN: Forms = Forms {
@@ -23,6 +25,20 @@ const EN: Forms = Forms {
     same_as: "same as `",
     cores: "half of this machine's cores, at least 1",
     empty: ["none", "written by `init`", "unset:"],
+    parts: [
+        (
+            "an eighth of `index.api_read_threads` (125 for each thread)",
+            "index.api_read_threads",
+            1000,
+            8,
+        ),
+        (
+            "ten times `public.client_work_ms`",
+            "public.client_work_ms",
+            10,
+            1,
+        ),
+    ],
 };
 
 const ES: Forms = Forms {
@@ -32,6 +48,20 @@ const ES: Forms = Forms {
     same_as: "igual que `",
     cores: "la mitad de los núcleos de esta máquina, como mínimo 1",
     empty: ["ninguno", "lo escribe `init`", "sin poner:"],
+    parts: [
+        (
+            "un octavo de `index.api_read_threads` (125 por cada hilo)",
+            "index.api_read_threads",
+            1000,
+            8,
+        ),
+        (
+            "diez veces `public.client_work_ms`",
+            "public.client_work_ms",
+            10,
+            1,
+        ),
+    ],
 };
 
 const TYPES: [&str; 2] = ["full", "validator"];
@@ -105,11 +135,23 @@ fn wrong(
         let cores = std::thread::available_parallelism().map_or(2, std::num::NonZero::get);
         return each(&|_| (cores / 2).clamp(1, 512).to_string());
     }
+    if let Some((_, of, times, over)) = forms.parts.iter().find(|part| part.0 == cell) {
+        return each(&|t| {
+            let other = values[t].get(*of).and_then(|v| v.parse::<u32>().ok());
+            other.map_or_else(
+                || format!("<no number {of}>"),
+                |n| (n * times / over).to_string(),
+            )
+        });
+    }
     if forms.empty.iter().any(|e| cell.starts_with(e)) {
         return each(&|_| String::new());
     }
     match spans.as_slice() {
-        [one] if cell == format!("`{one}`") => each(&|_| (*one).to_owned()),
+        // Alone, or with what it means after a colon.
+        [one] if cell == format!("`{one}`") || cell.starts_with(&format!("`{one}`: ")) => {
+            each(&|_| (*one).to_owned())
+        }
         _ => Some(format!(
             "{key}: default cell `{cell}` has no form this test knows"
         )),
@@ -169,6 +211,12 @@ fn each_kind_of_drift_is_caught() -> Result<(), Box<dyn std::error::Error>> {
             "all of this machine's cores",
         ),
         ("| written by `init` |", "| `/opt/radixd` |"),
+        ("| `[::]:5209`: ", "| `[::]:5210`: "),
+        ("ten times `public.client_work_ms`", "ten times `index.dir`"),
+        (
+            "| ten times `public.client_work_ms` |",
+            "| an eighth of `index.api_read_threads` (125 for each thread) |",
+        ),
     ];
     for (from, to) in drifts {
         assert!(sound.contains(from), "the page no longer has {from:?}");

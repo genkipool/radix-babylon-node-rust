@@ -31,7 +31,7 @@ async fn server(head_time: Duration, stop: impl Future<Output = ()> + Send + 'st
         ..LIMITS
     };
     let guarded = GuardedListener::new(listener, limits);
-    tokio::spawn(serve_for(guarded, app, stop, head_time));
+    tokio::spawn(serve_for(guarded, None, app, stop, head_time));
     addr
 }
 
@@ -101,6 +101,7 @@ fn after_shutdown_no_new_client_is_answered_and_serve_returns() {
         let guarded = GuardedListener::new(listener, LIMITS);
         let served = tokio::spawn(serve_for(
             guarded,
+            None,
             app,
             async {
                 let _ = stopped.await;
@@ -122,5 +123,25 @@ fn after_shutdown_no_new_client_is_answered_and_serve_returns() {
             .unwrap();
         assert_eq!(kept.read(&mut buf).await.unwrap_or(0), 0);
         assert!(TcpStream::connect(&addr).await.is_err());
+    });
+}
+
+#[test]
+fn a_client_that_never_agrees_on_the_encryption_is_closed_when_its_time_is_up() {
+    run(async {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let certificate = crate::tls::Certificate::new("chain.pem".into(), "key.pem".into());
+        let guarded = GuardedListener::new(listener, LIMITS);
+        let tls = Some(certificate.acceptor().unwrap());
+        let time = Duration::from_millis(500);
+        let app = Router::new();
+        tokio::spawn(serve_for(guarded, tls, app, std::future::pending(), time));
+        let mut silent = TcpStream::connect(addr).await.unwrap();
+        let began = Instant::now();
+        let mut byte = [0; 1];
+        let read = tokio::time::timeout(Duration::from_secs(10), silent.read(&mut byte));
+        assert_eq!(read.await.expect("closed").unwrap_or(0), 0);
+        assert!(began.elapsed() >= time, "{:?}", began.elapsed());
     });
 }

@@ -10,6 +10,7 @@ fn open_at(bind: &str, budget: Option<Budget>) -> (tempfile::TempDir, IndexServi
         bind: bind.to_owned(),
         budget,
         proxies: Proxies::default(),
+        certificate: None,
     });
     let index = start(&s).unwrap();
     (dir, index)
@@ -71,4 +72,92 @@ fn a_public_address_that_is_taken_leaves_this_machine_s_working() {
         let line = status_for_host(&index, Some("localhost"));
         assert!(line.contains(" 200 "), "{line}");
     }
+}
+
+/// Waits for the next event of `index`.
+fn next_event(index: &IndexService) -> Event {
+    let until = Instant::now() + Duration::from_secs(20);
+    while Instant::now() < until {
+        let mut events = index.take_events();
+        // The node of these tests answers nothing, which is told too.
+        events.retain(|e| !matches!(e, Event::SyncError(_) | Event::NoNodeDb));
+        if let Some(event) = events.pop() {
+            assert!(events.is_empty(), "{events:?}");
+            return event;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    panic!("nothing happened");
+}
+
+/// The status `curl` gets over HTTPS trusting only the certificate at `chain`, or `None`.
+fn https_status(address: SocketAddr, chain: &Path) -> Option<String> {
+    let out = std::process::Command::new("curl")
+        .args(["-s", "-o", "/dev/null", "-w", "%{http_code}", "--cacert"])
+        .arg(chain)
+        .args([
+            "--resolve",
+            &format!("node.example:{}:127.0.0.1", address.port()),
+        ])
+        .args(["-H", "Content-Type: application/json", "-d", "{}"])
+        .arg(format!(
+            "https://node.example:{}/status/network-configuration",
+            address.port()
+        ))
+        .output()
+        .unwrap();
+    out.status
+        .success()
+        .then(|| String::from_utf8(out.stdout).unwrap())
+}
+
+#[test]
+fn a_certificate_put_right_or_renewed_is_used_without_a_restart() {
+    let files = tempfile::tempdir().unwrap();
+    let [chain, key] = ["chain.pem", "key.pem"].map(|name| files.path().join(name));
+    let put = || {
+        let new = rcgen::generate_simple_self_signed(["node.example".to_owned()]).unwrap();
+        std::fs::write(&key, new.signing_key.serialize_pem()).unwrap();
+        // In one step, as nobody reads it half written.
+        let whole = files.path().join("whole.pem");
+        std::fs::write(&whole, new.cert.pem()).unwrap();
+        std::fs::rename(&whole, &chain).unwrap();
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = settings(dir.path().to_str().unwrap(), "127.0.0.1:0", &broken_node());
+    let text = |path: &Path| path.to_str().unwrap().to_owned();
+    s.public = Some(PublicSettings {
+        bind: "127.0.0.1:0".to_owned(),
+        budget: None,
+        proxies: Proxies::default(),
+        certificate: Some((text(&chain), text(&key))),
+    });
+    let index = start(&s).unwrap();
+    let public = *index.public_addr().unwrap().as_ref().unwrap();
+    let missing = next_event(&index);
+    let Event::CertificateError {
+        error: TlsError::Read { path, .. },
+        kept: false,
+    } = &missing
+    else {
+        panic!("{missing:?}");
+    };
+    assert_eq!(path, &chain);
+
+    put();
+    assert_eq!(next_event(&index), Event::NewCertificate);
+    assert_eq!(https_status(public, &chain).as_deref(), Some("200"));
+    let old = files.path().join("old.pem");
+    std::fs::copy(&chain, &old).unwrap();
+
+    std::fs::write(&chain, "").unwrap();
+    let broken = next_event(&index);
+    let error = TlsError::NoCertificate(chain.clone());
+    assert_eq!(broken, Event::CertificateError { error, kept: true });
+    assert_eq!(https_status(public, &old).as_deref(), Some("200"));
+
+    put();
+    assert_eq!(next_event(&index), Event::NewCertificate);
+    assert_eq!(https_status(public, &chain).as_deref(), Some("200"));
+    assert_eq!(https_status(public, &old), None);
 }

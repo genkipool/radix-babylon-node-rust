@@ -28,6 +28,7 @@ use radixd_admin_core::HostRule;
 use radixd_api_compat::http::{
     ApiState, MAX_LAG, NodeTip, router, system_now_ms, waiting_for_index,
 };
+use radixd_api_compat::tls::TlsError;
 use radixd_config::{IndexStart, Network};
 use radixd_i18n::{Arg, Catalog};
 use radixd_index_store::{Rows, Store};
@@ -106,6 +107,10 @@ pub(crate) enum Event {
     NoNodeDb,
     /// The seed is in but the index does not open again; not followed until the next start.
     ReopenError(String),
+    /// The public address uses a new certificate from now on.
+    NewCertificate,
+    /// The certificate's files cannot be used; `kept` if an earlier one still answers.
+    CertificateError { error: TlsError, kept: bool },
 }
 
 /// The running index; dropping it stops it.
@@ -148,7 +153,8 @@ pub(crate) fn start(settings: &Settings) -> Result<IndexService, StartError> {
     // Taken here, so a busy address is reported now and not from a thread later.
     let listener = listen(addr).map_err(StartError::Listen)?;
     let api_addr = listener.local_addr().map_err(StartError::Listen)?;
-    let (public, public_addr) = open_public(settings.public.as_ref());
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let (public, public_addr) = open_public(settings.public.as_ref(), &events);
     let (definition, network) = definition(settings.network);
     let stop = Arc::new(AtomicBool::new(false));
     let tip = Arc::new(NodeTip::new());
@@ -168,7 +174,6 @@ pub(crate) fn start(settings: &Settings) -> Result<IndexService, StartError> {
         };
         std::thread::spawn(move || serve(listeners, &ready, &stop, hosts, read_threads))
     };
-    let events = Arc::new(Mutex::new(Vec::new()));
     let source = radixd_sync::Source {
         core_api: settings.core_api.clone(),
         network: network.to_owned(),

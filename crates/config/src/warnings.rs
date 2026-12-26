@@ -21,6 +21,8 @@ pub enum Warning {
     ServeWithoutIndex,
     /// `public_http` on without indices: the Gateway-compatible routes would have nothing to read.
     HttpWithoutIndex,
+    /// `public_http` in clear on an address others reach, with no reverse proxy named.
+    HttpInClear,
     /// Upload destinations are set but the Archive option is off, so nothing is uploaded.
     DestinationsUnused,
     /// The Archive option is on with no destination: history stays on this machine only.
@@ -29,7 +31,7 @@ pub enum Warning {
 
 impl Warning {
     /// Every warning, in order.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::ValidatorIndex,
         Self::ValidatorServesPublic,
         Self::ValidatorPublicHttp,
@@ -38,6 +40,7 @@ impl Warning {
         Self::ValidatorSnapshots,
         Self::ServeWithoutIndex,
         Self::HttpWithoutIndex,
+        Self::HttpInClear,
         Self::DestinationsUnused,
         Self::ArchiveWithoutDestination,
     ];
@@ -54,6 +57,7 @@ impl Warning {
             Self::ValidatorSnapshots => "validator-snapshots",
             Self::ServeWithoutIndex => "serve-without-index",
             Self::HttpWithoutIndex => "http-without-index",
+            Self::HttpInClear => "http-in-clear",
             Self::DestinationsUnused => "destinations-unused",
             Self::ArchiveWithoutDestination => "archive-without-destination",
         }
@@ -73,6 +77,14 @@ pub(crate) fn collect(config: &Config) -> Vec<Warning> {
         if config.public_http {
             out.push(Warning::HttpWithoutIndex);
         }
+    }
+    if config.public_http
+        && config.index_enabled()
+        && config.public_certificate().is_none()
+        && config.trusted_proxies().is_empty()
+        && !crate::is_loopback_bind(config.public_bind())
+    {
+        out.push(Warning::HttpInClear);
     }
     if !config.archive.enabled && !config.archive.destinations.is_empty() {
         out.push(Warning::DestinationsUnused);

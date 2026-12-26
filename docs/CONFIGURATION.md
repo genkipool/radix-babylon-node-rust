@@ -56,14 +56,20 @@ has none of these limits.
 | `public.client_work_ms` | Milliseconds of read thread each client gets per second. | an eighth of `index.api_read_threads` (125 for each thread) |
 | `public.client_saved_ms` | Milliseconds of read thread an idle client saves up, to spend at once. | ten times `public.client_work_ms` |
 | `public.trusted_proxies` | Addresses or networks (`["192.0.2.0/24"]`) of your reverse proxies on other machines. | none |
+| `public.certificate` | Absolute path of a PEM file: your name's certificate, then those that vouch for it (certbot's `fullchain.pem`). Goes with `public.private_key`. | none |
+| `public.private_key` | Absolute path of the PEM file with the certificate's private key, without a password (certbot's `privkey.pem`). | none |
 
 - **What a request costs is measured**, not estimated: the time it keeps threads reading the index or
   waiting for the node. A client that has spent its share gets `429` and, in `Retry-After`, the
   seconds to wait.
 - **A client** is an IPv4 address or an IPv6 /64. All the clients of one network (/24, or /48 in
   IPv6) share four times what one client gets.
-- **It speaks plain HTTP.** For HTTPS, put a reverse proxy with the certificate in front, and set
-  `public.bind` to an address only the proxy reaches.
+- **HTTPS** (TLS 1.2 or 1.3) needs `public.certificate` and `public.private_key`; both files must be
+  readable by the user `radixd` runs as. They are read again every minute, so a renewed certificate
+  is used without a restart. One that cannot be used never replaces one that can; with none usable,
+  the public address answers nobody, never in clear, and `radixd run` says why.
+- **Without a certificate it speaks plain HTTP**, and `doctor` warns about it. A reverse proxy with
+  the certificate can go in front instead: set `public.bind` to an address only the proxy reaches.
 - **Behind a reverse proxy**, the client is the address the proxy adds to `X-Forwarded-For`. A proxy
   on this machine is believed without being listed; one on another machine must be in
   `public.trusted_proxies`, or all its clients share one budget. From anyone else the header is

@@ -73,6 +73,8 @@ const KEYS: &[&str] = &[
     "public.bind",
     "public.client_work_ms",
     "public.trusted_proxies",
+    "public.certificate",
+    "public.private_key",
     "iroh.serve",
     "java.dist_dir",
     "java.stop_grace_seconds",

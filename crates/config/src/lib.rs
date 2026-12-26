@@ -213,6 +213,17 @@ fn check_public(config: &Config) -> Result<(), &'static str> {
     if proxies.any(|p| parse_network(p).is_none()) {
         return Err("public.trusted_proxies");
     }
+    let (certificate, key) = (&config.public.certificate, &config.public.private_key);
+    let missing = |file: &Option<String>, other: &Option<String>| match file {
+        Some(path) => !std::path::Path::new(path).is_absolute(),
+        None => other.is_some(),
+    };
+    if missing(certificate, key) {
+        return Err("public.certificate");
+    }
+    if missing(key, certificate) {
+        return Err("public.private_key");
+    }
     Ok(())
 }
 
