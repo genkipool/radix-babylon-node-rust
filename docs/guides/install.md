@@ -8,6 +8,7 @@ any node you cannot afford to resync.
 
 ## What you need
 
+- A machine that is big enough: [what machine a node needs](requirements.md).
 - `radixd`, and a link to it named `radix-cli`, in a folder of root's `PATH`:
   [how to build them](../../README.md#build-and-check).
 - A build of the Java node, in a folder called `DIR` here:

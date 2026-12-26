@@ -1,0 +1,95 @@
+# What machine a node needs
+
+[Español](requirements.es.md) · [Docs index](../README.md)
+
+CPU, memory, disk and network that the Java node and `radixd` use, for whoever chooses a server.
+Every figure was measured on a real node unless it says *estimated* or *not tested*.
+
+## Two programs on one machine
+
+Today a node is two programs, and the machine must hold both:
+
+- **The Java node** follows the network and keeps the ledger. `radixd` starts it and watches it.
+- **`radixd`**, in Rust, keeps the index and answers the Gateway-compatible API. A validator runs it
+  without the index.
+
+A node written wholly in Rust does not exist yet: see [the last section](#the-node-wholly-in-rust).
+
+## Which machine to choose
+
+| Use | CPU | Memory | Disk (SSD) | Tested? |
+|---|---:|---:|---:|---|
+| Stokenet, validator (no index, no API) | 1 | 8 GB | 40 GB | Yes: seven days on 1 CPU and 7.7 GiB. |
+| Stokenet, full node with the API | 2 | 8 GB | 40 GB | In part: an 8 GB virtual machine filled the index and answered a wallet. |
+| Mainnet, full node with the API, whole history | 4 | 8 GB | 500 GB | *Estimated.* It was measured on a machine with 8 CPUs and 31 GiB. |
+| Mainnet, full node with the API, pruned to 30 days | 4 | 8 GB | 80 GB | *Estimated.* It needs a ledger that is already pruned: a first sync keeps the history until it is pruned. |
+
+- The memory is above what the programs use, to leave room for the system and its file cache.
+- A spinning disk was not tested.
+- The project's goal is a whole node within the memory budget of the [roadmap](../../ROADMAP.md)'s
+  phase F13. It does not meet it yet while it fills the index.
+
+## Memory
+
+| Program and moment | Measured | On |
+|---|---:|---|
+| Java node, following mainnet | 3.0 GiB | full node, 24 hours |
+| Java node, Stokenet validator | about 4.1 GiB on average, 4.4 GiB at the peak | 7 days |
+| `radixd` with the index, following mainnet | 0.1–0.2 GiB | full node |
+| `radixd` with the public address under abuse | 0.31 GiB at the peak | full node |
+| `radixd` without the index | 6 MiB | laboratory |
+| Filling the index the first time, mainnet | 2.3 GiB more at the peak, for less than an hour and a half | full node, 8 CPUs |
+| Filling the index the first time, Stokenet | 1.3 GiB more at the peak, for about 3 minutes | virtual machine; the index has more tables since |
+
+So a mainnet node uses about 3.1 GiB while it follows the network, and would reach about 5.3 GiB the
+first time it fills the index (the sum of the two peaks). The index is filled once; it is filled
+again only if it is lost or falls behind what the node keeps.
+
+These are the figures of the settings that `radix-cli init` writes: a Java heap of 2 GiB, and half a GiB
+each for direct memory and for the database cache. With the official settings, the Java node took
+9.2 GiB on the same machine.
+
+They are rounded. The exact figures and how they were measured: [F1 §4](../phases/F1.md) for the Java node,
+[F3 §4](../phases/F3.md#4-measurements-before-and-after) for `radixd`.
+
+## Disk
+
+| What | Mainnet | Stokenet |
+|---|---:|---:|
+| Ledger of the official Java node, with its own indexes | 819 GB | 35 GB |
+| The same ledger, recompressed with the fork's settings | 325 GB | 20 GB |
+| The same, pruned to 30 days | 16.4 GB | 8 GB |
+| Index of `radixd` | 2 to 3 GB | 1 GB |
+
+- Measured in December 2026, on mainnet at about 575 million versions. The ledger grows by some
+  85 million versions a year: about 50 GB a year at the size of the second row (*estimated*).
+- The official node does not have the settings of the second and third rows: they are the
+  [fork's](../ARCHITECTURE.md#the-java-node-fork).
+- Pruning deletes history for good. It is off unless the operator turns it on.
+- Leave free space: with a full disk the node stops until there is room again.
+
+## CPU
+
+- Following mainnet, the Java node used 0.03 to 0.06 of a core.
+- The heaviest route of the API can use half of the machine's cores, which is the limit `radixd` puts
+  on its reads by default.
+- Filling the index uses up to 8 threads. With fewer CPUs it takes longer; how much on mainnet was
+  not tested.
+
+## Network
+
+- Following mainnet: about 40 KB/s in and 31 KB/s out, some 190 GB a month in all. The first sync and
+  what the API answers come on top.
+- Port 30000 (TCP) open to the network, for the other nodes. Nothing else needs to be open, unless you
+  [open the API](open-the-api.md).
+
+## System
+
+Linux with systemd. `sudo radix-cli doctor` checks the clock, the memory, the port and the limits of
+the machine, and says what to fix.
+
+## The node wholly in Rust
+
+Phases F8 to F13 of the [roadmap](../../ROADMAP.md) replace the Java node with Rust inside `radixd`.
+**It cannot be installed yet and nothing of it has been measured.** Its goal is the memory
+budget the roadmap gives, and CPU, disk and network no worse than the figures above.

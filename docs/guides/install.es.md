@@ -8,6 +8,7 @@ un nodo que no puedas permitirte volver a sincronizar.
 
 ## Qué necesitas
 
+- Una máquina suficiente: [qué máquina necesita un nodo](requirements.es.md).
 - `radixd`, y un enlace a él llamado `radix-cli`, en una carpeta del `PATH` de root:
   [cómo compilarlos](../../README.es.md#compilación-y-comprobaciones).
 - Una compilación del nodo Java, en una carpeta que aquí se llama `DIR`:

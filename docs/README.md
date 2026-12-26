@@ -7,6 +7,7 @@
 | Page | What it answers | For |
 |---|---|---|
 | [Architecture](ARCHITECTURE.md) | Which processes run, which ports listen, how a ledger transaction becomes an API answer, and what the Java node fork adds. | operators, reviewers, contributors |
+| [What machine a node needs](guides/requirements.md) | CPU, memory, disk and network that the Java node and `radixd` use, measured, and which server to choose. | operators |
 | [Install a node](guides/install.md) | How to put a node to work: from nothing, or from one `babylon-nodecli` runs. | operators |
 | [Open the API to other machines](guides/open-the-api.md) | How to let wallets, dApps and web pages elsewhere use the node, with HTTPS. | operators |
 | [Configuration reference](guides/configuration.md) | Every key of `radixd.toml`, what it does and its default; which keys have no effect yet. | operators |

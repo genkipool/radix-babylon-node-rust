@@ -7,6 +7,7 @@
 | Página | Qué responde | Para |
 |---|---|---|
 | [Arquitectura](ARCHITECTURE.es.md) | Qué procesos corren, qué puertos escuchan, cómo una transacción del ledger se convierte en una respuesta de la API y qué añade el fork del nodo Java. | operadores, revisores, colaboradores |
+| [Qué máquina necesita un nodo](guides/requirements.es.md) | CPU, memoria, disco y red que usan el nodo Java y `radixd`, medidos, y qué servidor elegir. | operadores |
 | [Instalar un nodo](guides/install.es.md) | Cómo poner a funcionar un nodo: desde cero, o a partir de uno que gestiona `babylon-nodecli`. | operadores |
 | [Abrir la API a otras máquinas](guides/open-the-api.es.md) | Cómo dejar que billeteras, dApps y páginas web de fuera usen el nodo, con HTTPS. | operadores |
 | [Referencia de configuración](guides/configuration.es.md) | Cada clave de `radixd.toml`, qué hace y su valor por defecto; qué claves aún no tienen efecto. | operadores |
