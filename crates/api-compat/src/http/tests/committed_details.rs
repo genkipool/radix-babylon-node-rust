@@ -48,6 +48,15 @@ fn api_at(version: u64, rows: &[TableRow], answers: &[Option<(u16, Value)>]) -> 
     )
 }
 
+/// What a node that has pruned everything before `first` answers when asked for some of it.
+pub(super) fn pruned(first: u64) -> (u16, Value) {
+    let message = format!(
+        "History before state version {first} is pruned on this node; read older history from an \
+         archive (Parquet export)"
+    );
+    (410, json!({"code": 410, "message": message}))
+}
+
 /// `value` without its null members, which this API leaves out.
 pub(super) fn given(value: &Value) -> Value {
     match value {
@@ -302,6 +311,34 @@ async fn a_round_far_back_is_found_and_a_lost_one_is_an_error() {
     assert_eq!(code, 500);
     let looks = std::iter::from_fn(|| api.asked.try_recv().ok()).count();
     assert_eq!(looks, 6, "to version 1 and no further");
+}
+
+/// Next to where a node that prunes starts, the round is looked for from there on.
+#[tokio::test]
+async fn a_round_is_looked_for_only_among_what_a_pruned_node_has() {
+    let recorded = recorded();
+    let case = &recorded.cases[0];
+    let [status, stream, rounds] = answers(case);
+    let none = Some((200, json!({"transactions": []})));
+    assert_eq!(version_of(case), 685);
+    for (first, then, code, looks) in [
+        (680, rounds, 200, vec![(677, 8), (680, 5)]),
+        (680, none.clone(), 500, vec![(677, 8), (680, 5)]),
+        // It has nothing before the transaction, or says what cannot be.
+        (685, none.clone(), 500, vec![(677, 8)]),
+        (677, none, 500, vec![(677, 8)]),
+    ] {
+        let said = [status.clone(), stream.clone(), Some(pruned(first)), then];
+        let mut api = api_at(LATE, &recorded.rows, &said);
+        let (given, _) = api.post(ROUTE, case["request"].to_string()).await;
+        assert_eq!(given, code, "{first}");
+        let asked = std::iter::from_fn(|| api.asked.try_recv().ok()).skip(2);
+        let asked = asked.map(|(_, body, _)| {
+            let number = |name: &str| body[name].as_u64().unwrap();
+            (number("from_state_version"), number("limit"))
+        });
+        assert_eq!(asked.collect::<Vec<_>>(), looks, "{first}");
+    }
 }
 
 #[tokio::test]

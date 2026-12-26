@@ -7,7 +7,7 @@ use std::time::Duration;
 use radixd_index_store::{MARKERS_FROM, Marker, SEEDED_AT, marker_key, u64_value};
 use tokio::sync::mpsc;
 
-use super::committed_details::{LATE, Recorded, given, recorded, version_of};
+use super::committed_details::{LATE, Recorded, given, pruned, recorded, version_of};
 use super::submit::{Api, Asked, EPOCH, TableRow};
 use super::*;
 use crate::http::CoreApi;
@@ -24,6 +24,8 @@ struct Ledger {
     rounds: BTreeMap<u64, Value>,
     /// The most transactions an answer holds, whatever it is asked for.
     at_most: usize,
+    /// The first version it has: what is before is pruned.
+    kept_from: u64,
 }
 
 #[derive(Debug)]
@@ -38,6 +40,10 @@ impl CoreApi for LedgerNode {
         let number = |name: &str| body[name].as_u64().unwrap();
         let (from, limit) = (number("from_state_version"), number("limit"));
         let _ = self.asked.send((path.to_owned(), body, within));
+        if from < self.ledger.kept_from {
+            let (status, answer) = pruned(self.ledger.kept_from);
+            return Some((status, answer.to_string().into_bytes()));
+        }
         let answer = match self.ledger.rounds.get(&(from + limit)) {
             Some(rounds) if !self.ledger.transactions.contains_key(&from) => rounds.clone(),
             _ => {
@@ -270,57 +276,75 @@ async fn filters_are_crossed_and_an_entity_not_there_yet_has_none() {
     }
 }
 
-/// An answer that older transactions may be missing from says where this index's begin; one that
-/// has all it was asked for does not.
+/// An answer that older transactions may be missing from says where this node's begin, be it
+/// the index that starts there or the node, which pruned what the index still marks; one that has
+/// all it was asked for does not.
 #[tokio::test]
 async fn an_answer_that_may_miss_older_transactions_says_so() {
     let recorded = recorded();
     let all: Vec<u64> = recorded.cases.iter().map(version_of).collect();
     let kept_from = all[3];
-    let mut rows = rows_of(&recorded);
-    rows.push((
+    let mut marked_from_there = rows_of(&recorded);
+    marked_from_there.push((
         Table::Checkpoint,
         MARKERS_FROM.to_vec(),
         u64_value(kept_from),
     ));
-    let api = api(&rows, ledger_of(&recorded));
+    let whole = ledger_of(&recorded);
+    let pruned = Ledger {
+        kept_from,
+        ..whole.clone()
+    };
+    let index_starts = api(&marked_from_there, whole);
+    let node_starts = api(&followed(&recorded), pruned);
     let from = |version: u64| json!({"state_version": version});
     for (request, count, misses) in [
-        (json!({"order": "Asc"}), 5, true),
-        (json!({"order": "Asc", "limit_per_page": 2}), 2, true),
-        (json!({"order": "Desc"}), 5, true),
+        (json!({"order": "Asc"}), 5, [true, true]),
+        (
+            json!({"order": "Asc", "limit_per_page": 2}),
+            2,
+            [true, true],
+        ),
+        (json!({"order": "Desc"}), 5, [true, true]),
         // The newest two are the newest two, whatever is older.
-        (json!({"order": "Desc", "limit_per_page": 2}), 2, false),
+        (
+            json!({"order": "Desc", "limit_per_page": 2}),
+            2,
+            [false, false],
+        ),
         (
             json!({"order": "Asc", "from_ledger_state": from(kept_from)}),
             5,
-            false,
+            [false, false],
         ),
         (
             json!({"order": "Desc", "from_ledger_state": from(kept_from)}),
             5,
-            false,
+            [false, false],
         ),
+        // An index that has the one before knows that nothing is missing.
         (
             json!({"order": "Desc", "from_ledger_state": from(kept_from - 1)}),
             5,
-            true,
+            [true, false],
         ),
         (
             json!({"order": "Asc", "cursor": cursor_of(all[4])}),
             4,
-            false,
+            [false, false],
         ),
     ] {
-        let (status, headers, answer) = api.post_for_headers(ROUTE, request.to_string()).await;
-        assert_eq!(status, 200, "{request}");
-        assert_eq!(versions_in(&answer).len(), count, "{request}");
-        let said = headers.get("radixd-history-from");
-        let want = misses.then(|| kept_from.to_string());
-        assert_eq!(
-            said.map(|v| v.to_str().unwrap()),
-            want.as_deref(),
-            "{request}"
-        );
+        for (api, misses) in [&index_starts, &node_starts].into_iter().zip(misses) {
+            let (status, headers, answer) = api.post_for_headers(ROUTE, request.to_string()).await;
+            assert_eq!(status, 200, "{request}");
+            assert_eq!(versions_in(&answer).len(), count, "{request}");
+            let said = headers.get("radixd-history-from");
+            let want = misses.then(|| kept_from.to_string());
+            assert_eq!(
+                said.map(|v| v.to_str().unwrap()),
+                want.as_deref(),
+                "{request}"
+            );
+        }
     }
 }

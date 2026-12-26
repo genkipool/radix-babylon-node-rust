@@ -37,33 +37,53 @@ static TRANSACTIONS: Semaphore = Semaphore::const_new(AT_ONCE);
 /// round has a few, and the first look nearly always finds it.
 const LOOK_BACK: [u64; 4] = [8, 64, 512, 1000];
 
+/// Why the node's stream gave no transactions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Untold {
+    /// It has pruned some of what was asked for: the first version it still has.
+    Pruned(u64),
+    Silent,
+}
+
+/// The answer to a client whose transactions the node did not give.
+pub(super) fn not_told(_: Untold) -> Response {
+    internal("the node did not give the transaction")
+}
+
+/// The first version a node that has pruned still has, as its `410 Gone` tells it: the only
+/// number of its message.
+fn first_kept(refusal: &[u8]) -> Option<u64> {
+    let refusal: Value = serde_json::from_slice(refusal).ok()?;
+    let message = refusal["message"].as_str()?;
+    message.split(' ').find_map(|word| word.parse().ok())
+}
+
 /// What the node's stream answers `request` with.
-pub(super) async fn stream(api: &ApiState, request: Value) -> Result<Value, Response> {
-    let silent = || internal("the node did not give the transaction");
-    let node = api.node.clone().ok_or_else(silent)?;
+pub(super) async fn stream(api: &ApiState, request: Value) -> Result<Value, Untold> {
+    let node = api.node.clone().ok_or(Untold::Silent)?;
     let request = request.to_string();
     let said = on_its_own_thread(&TRANSACTIONS, move || {
-        let answer = node.post("/core/stream/transactions", request.as_bytes(), WITHIN)?;
-        match answer {
-            (200, body) => serde_json::from_slice(&body).ok(),
+        match node.post("/core/stream/transactions", request.as_bytes(), WITHIN)? {
+            (200, body) => serde_json::from_slice(&body).ok().map(Ok),
+            (410, body) => first_kept(&body).map(|first| Err(Untold::Pruned(first))),
             _ => None,
         }
     })
     .await;
-    said.flatten().ok_or_else(silent)
+    said.flatten().unwrap_or(Err(Untold::Silent))
 }
 
 /// The round `version` was committed in, asked of the node: for a transaction before the
 /// rounds the index keeps (an index seeded from a node's state starts at the seed).
 pub(super) async fn round_from_node(api: &ApiState, version: u64) -> Result<RoundInfo, Response> {
     let mut before = version;
+    let mut kept_from = 1;
     for look in LOOK_BACK {
-        let from = before.saturating_sub(look).max(1);
+        let mut from = before.saturating_sub(look).max(kept_from);
         if from >= before {
             break;
         }
-        let answer = stream(
-            api,
+        let request = |from: u64| {
             json!({
                 "network": api.network.logical_name,
                 "from_state_version": from,
@@ -84,9 +104,17 @@ pub(super) async fn round_from_node(api: &ApiState, version: u64) -> Result<Roun
                     "typed": false,
                     "previous": false,
                 },
-            }),
-        )
-        .await?;
+            })
+        };
+        let mut answer = stream(api, request(from)).await;
+        // Next to where a node that prunes starts, only what it still has is looked through.
+        if let Err(Untold::Pruned(first)) = answer
+            && (from + 1..before).contains(&first)
+        {
+            (from, kept_from) = (first, first);
+            answer = stream(api, request(from)).await;
+        }
+        let answer = answer.map_err(not_told)?;
         if let Some(round) = last_round_in(&answer) {
             return Ok(round);
         }
@@ -124,7 +152,7 @@ pub(super) async fn committed_details(State(api): State<Arc<ApiState>>, body: By
         .ok_or_else(not_found)?;
 
     let request = opt_ins.node_request(&api.network.logical_name, version, 1);
-    let mut answer = stream(&api, request).await?;
+    let mut answer = stream(&api, request).await.map_err(not_told)?;
     let transaction = take(&mut answer, "/transactions/0");
     let round = read(&api, move |index| {
         round_at(&index.store, version).map_err(unread)

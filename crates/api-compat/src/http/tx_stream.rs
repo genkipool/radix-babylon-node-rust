@@ -23,7 +23,7 @@ use crate::http::parse::{
     decode_address, parse_at_version, parse_body, parse_selector, resolve_from,
 };
 use crate::http::reads::{Answer, Reading, ok_page};
-use crate::http::tx_details::{read, round_from_node, stream};
+use crate::http::tx_details::{Untold, not_told, read, round_from_node, stream};
 use crate::metadata::{Lookup, lookup};
 use crate::model::LedgerState;
 use crate::shapes;
@@ -48,11 +48,12 @@ struct Page {
     history_from: Option<u64>,
 }
 
-/// Finds the page `request` asks for.
+/// Finds the page `request` asks for, among the versions from `node_from` on.
 fn page(
     index: &Reading<'_>,
     request: &Value,
     (at, from): (Option<At>, Option<At>),
+    node_from: u64,
 ) -> Result<Page, Response> {
     let ledger_state = pinned(index, at, &[])?.state;
     let top = ledger_state.state_version;
@@ -74,7 +75,7 @@ fn page(
     } else {
         (from, cursor.map_or(top, |cursor| cursor.min(top)))
     };
-    let kept_from = markers_from(&index.store).map_err(unread)?.max(1);
+    let kept_from = markers_from(&index.store).map_err(unread)?.max(node_from);
     let asked_from = asked_from.unwrap_or(1);
     let limit = request["limit_per_page"]
         .as_u64()
@@ -127,7 +128,7 @@ async fn transactions_of(
     api: &ApiState,
     opt_ins: OptIns,
     stretch: RangeInclusive<u64>,
-) -> Result<Vec<(u64, Value)>, Response> {
+) -> Result<Vec<(u64, Value)>, Untold> {
     let mut out = Vec::new();
     let mut next = *stretch.start();
     while next <= *stretch.end() {
@@ -136,10 +137,10 @@ async fn transactions_of(
         let request = opt_ins.node_request(&api.network.logical_name, next, count);
         let mut answer = stream(api, request).await?;
         let Value::Array(transactions) = take(&mut answer, "/transactions") else {
-            return Err(internal("the node did not give the transactions"));
+            return Err(Untold::Silent);
         };
         if transactions.is_empty() {
-            return Err(internal("the node did not give the transactions"));
+            return Err(Untold::Silent);
         }
         for transaction in transactions {
             out.push((next, transaction));
@@ -154,7 +155,7 @@ async fn transactions_at(
     api: &Arc<ApiState>,
     opt_ins: OptIns,
     versions: &[u64],
-) -> Result<Vec<Value>, Response> {
+) -> Result<Vec<Value>, Untold> {
     // Dropped with the request: what has not been asked of the node yet never is.
     let mut asked = JoinSet::new();
     for stretch in stretches(versions) {
@@ -163,13 +164,13 @@ async fn transactions_at(
     }
     let mut given = std::collections::HashMap::new();
     while let Some(done) = asked.join_next().await {
-        given.extend(done.map_err(|_| internal("the read stopped"))??);
+        given.extend(done.map_err(|_| Untold::Silent)??);
     }
     versions
         .iter()
         .map(|version| given.remove(version))
         .collect::<Option<_>>()
-        .ok_or_else(|| internal("the node did not give the transactions"))
+        .ok_or(Untold::Silent)
 }
 
 #[derive(Serialize)]
@@ -186,9 +187,22 @@ pub(super) async fn transactions(State(api): State<Arc<ApiState>>, body: Bytes) 
     let opt_ins = OptIns::of(&request);
     let at = parse_at_version(&request)?;
     let from = parse_selector(&request, "from_ledger_state")?;
-    let page = read(&api, move |index| page(index, &request, (at, from))).await?;
-
-    let transactions = transactions_at(&api, opt_ins, &page.found.versions).await?;
+    let request = Arc::new(request);
+    let mut node_from = 1;
+    let (page, transactions) = loop {
+        let request = Arc::clone(&request);
+        let page = read(&api, move |index| {
+            page(index, &request, (at, from), node_from)
+        })
+        .await?;
+        match transactions_at(&api, opt_ins, &page.found.versions).await {
+            Ok(transactions) => break (page, transactions),
+            // The node has pruned versions the index still marks: the page is looked for again
+            // among those it has, which start later each time.
+            Err(Untold::Pruned(first)) if first > node_from => node_from = first,
+            Err(untold) => return Err(not_told(untold)),
+        }
+    };
     let mut told = Vec::new();
     for ((transaction, round), version) in transactions
         .into_iter()
