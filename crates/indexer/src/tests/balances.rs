@@ -60,6 +60,35 @@ fn every_balance_write_and_a_deletion_go_into_the_vault_s_history() {
     );
 }
 
+/// Simulated: in a real ledger the receipt that makes a vault also says who owns it.
+#[test]
+fn a_new_vault_of_no_known_owner_or_resource_stops_the_stretch() {
+    #![allow(clippy::unwrap_used, reason = "test")]
+    use radixd_ledger_types::SubstateChangeAction::Create;
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path(), false).unwrap();
+    let vault = node(EntityType::InternalFungibleVault, 3);
+    let mut ancestry = Ancestry::default();
+    let refusal = |ancestry: &mut Ancestry| {
+        let new = balance_field(Decimal::from(5));
+        let made = balance(vault, Create { new });
+        stretch_batch(&[(10, made)], ancestry, &store).unwrap_err()
+    };
+    assert_eq!(
+        refusal(&mut ancestry),
+        IndexError::Changes(10, ChangeError::UnknownOwner(vault))
+    );
+    let owner = radixd_ingest::Parent {
+        node: node(EntityType::GlobalAccount, 1),
+        partition: PartitionNumber(64),
+    };
+    ancestry.restore_parent(vault, owner);
+    assert_eq!(
+        refusal(&mut ancestry),
+        IndexError::Changes(10, ChangeError::UnknownResource(vault))
+    );
+}
+
 #[test]
 fn a_quiet_stretch_moves_the_cursor_and_writes_nothing_else() {
     #![allow(clippy::unwrap_used, reason = "test")]

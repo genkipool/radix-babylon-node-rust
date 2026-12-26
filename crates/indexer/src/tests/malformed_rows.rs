@@ -17,7 +17,7 @@ fn stopped_by(table: Table, key: Vec<u8>, receipt: LedgerTransactionReceipt) -> 
 #[test]
 fn a_count_or_entry_row_of_the_wrong_size_stops_the_stretch() {
     #![allow(clippy::unwrap_used, reason = "test")]
-    use radixd_ledger_types::SubstateChangeAction::Create;
+    use radixd_ledger_types::SubstateChangeAction::{Create, Update};
     let resource = node(EntityType::GlobalNonFungibleResourceManager, 2);
     let order_key = [resource.as_bytes(), &10u64.to_be_bytes()[..], &[0; 4]].concat();
     assert_eq!(
@@ -43,5 +43,13 @@ fn a_count_or_entry_row_of_the_wrong_size_stops_the_stretch() {
     assert_eq!(
         stopped_by(Table::NfEntry, entry_key, ids(vault, &[(7, true)])),
         IndexError::Store(20, "malformed NfEntry row".into())
+    );
+    // A balance change asks whether its vault belongs to an account locker.
+    let vault = node(EntityType::InternalFungibleVault, 5);
+    let (new, previous) = (balance_field(2.into()), balance_field(1.into()));
+    let changed = balance(vault, Update { new, previous });
+    assert_eq!(
+        stopped_by(Table::LockerOf, vault.as_bytes().to_vec(), changed),
+        IndexError::Store(20, "malformed LockerOf row".into())
     );
 }
