@@ -98,6 +98,11 @@ Límites: [F1 §5](docs/phases/F1.es.md#5-limitaciones).
     faltar transacciones más antiguas, la cabecera `radixd-history-from` da la primera versión desde la
     que puede encontrarlas. Una página cuyos filtros coinciden pocas veces, o cuyas transacciones son muy
     grandes, puede acabar antes, con un `next_cursor` que sigue desde ahí)
+  - `state/validators/list` (del índice)
+  - `statistics/validators/uptime` (del índice, que suma las propuestas de cada validador época a época;
+    al nodo solo se le pregunta la época de un `from_ledger_state` anterior a las rondas que conserva el
+    índice. Un índice sembrado desde un nodo que poda no tiene los totales desde el génesis: la petición
+    que los necesita se rechaza con un 400, nunca se responde con una parte)
   - lecturas en versiones anteriores del ledger (`at_ledger_state`).
 - Prototipo de la exportación del historial de F4, a mano (`radix-cli export run|verify`): páginas
   N10a a segmentos Parquet con manifiesto; aún no forma parte de `radixd run`

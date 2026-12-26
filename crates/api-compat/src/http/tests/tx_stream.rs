@@ -15,7 +15,7 @@ use crate::tx_stream::cursor_of;
 
 mod asked_of_the_node;
 mod bounded;
-mod old_rounds;
+pub(super) mod old_rounds;
 
 const ROUTE: &str = "/stream/transactions";
 

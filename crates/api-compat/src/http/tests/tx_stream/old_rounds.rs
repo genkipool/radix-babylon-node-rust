@@ -11,6 +11,9 @@ const AT_MOST: usize = 5;
 struct FirstOnes {
     recorded: Value,
     kept_from: u64,
+    /// It has nothing, though it says it has what follows `kept_from`.
+    has_nothing: bool,
+    asked: mpsc::UnboundedSender<Asked>,
 }
 
 impl FirstOnes {
@@ -43,14 +46,15 @@ impl FirstOnes {
 }
 
 impl CoreApi for FirstOnes {
-    fn post(&self, path: &str, body: &[u8], _: Duration) -> Option<(u16, Vec<u8>)> {
+    fn post(&self, path: &str, body: &[u8], within: Duration) -> Option<(u16, Vec<u8>)> {
         let body: Value = serde_json::from_slice(body).unwrap();
+        let _ = self.asked.send((path.to_owned(), body.clone(), within));
         let answer = if path == "/core/status/network-status" {
             json!({"post_genesis_state_identifier": {"state_version": 647}})
         } else {
             let number = |name: &str| body[name].as_u64().unwrap();
             let (from, limit) = (number("from_state_version"), number("limit"));
-            if from < self.kept_from {
+            if self.has_nothing || from < self.kept_from {
                 let (status, answer) = pruned(self.kept_from);
                 return Some((status, answer.to_string().into_bytes()));
             }
@@ -70,6 +74,17 @@ impl CoreApi for FirstOnes {
 
 /// The recorded data, and an API over an index whose rounds start at the last recorded one.
 fn first_ones(kept_from: u64) -> (Value, Api) {
+    first_ones_and(kept_from, false, &[], (LATE, EPOCH))
+}
+
+/// The same with more `rows` in the index, which ends at `ledger`, and maybe a node that
+/// `has_nothing`.
+pub(in crate::http::tests) fn first_ones_and(
+    kept_from: u64,
+    has_nothing: bool,
+    rows: &[TableRow],
+    ledger: (u64, u64),
+) -> (Value, Api) {
     let path = radixd_testdata::mainnet_dir().join("../gateway-mainnet/old-rounds.json.zst");
     let recorded: Value = serde_json::from_slice(&radixd_testdata::read(path).unwrap()).unwrap();
     let kinds = recorded["kinds"].as_array().unwrap();
@@ -85,7 +100,7 @@ fn first_ones(kept_from: u64) -> (Value, Api) {
         proposer_timestamp_ms: i64::try_from(number(3)).unwrap(),
     };
     let first = last as u64 + 1;
-    let rows = [
+    let mut all = vec![
         (
             Table::Round,
             first.to_be_bytes().to_vec(),
@@ -93,12 +108,16 @@ fn first_ones(kept_from: u64) -> (Value, Api) {
         ),
         (Table::Checkpoint, SEEDED_AT.to_vec(), u64_value(first)),
     ];
-    let node = FirstOnes {
-        recorded: recorded.clone(),
-        kept_from,
-    };
-    let network = NetworkDefinition::mainnet();
-    let api = Api::with_node(&rows, (LATE, EPOCH), network, |_| Arc::new(node));
+    all.extend_from_slice(rows);
+    let told = recorded.clone();
+    let api = Api::with_node(&all, ledger, NetworkDefinition::mainnet(), |asked| {
+        Arc::new(FirstOnes {
+            recorded: told,
+            kept_from,
+            has_nothing,
+            asked,
+        })
+    });
     (recorded, api)
 }
 
@@ -184,4 +203,26 @@ async fn an_old_selector_on_a_pruned_node_starts_no_earlier_than_the_node() {
         let request = first_from(&json!({"epoch": 32718, "round": 501})).to_string();
         assert_eq!(api.post(ROUTE, request).await.0, 400);
     }
+}
+
+/// The node is asked about a few places of its ledger, not about one after another.
+#[tokio::test]
+async fn an_old_selector_is_found_with_few_questions() {
+    let (_, mut api) = first_ones(1);
+    let request = first_from(&json!({"epoch": 32720})).to_string();
+    let (status, answer) = api.post(ROUTE, request).await;
+    assert_eq!((status, versions_in(&answer)), (200, vec![1473]));
+    let asked = std::iter::from_fn(|| api.asked.try_recv().ok()).count();
+    assert!(asked <= 40, "{asked}");
+}
+
+/// A node that refuses the very version it says it starts at ends the search, with an error.
+#[tokio::test]
+async fn a_node_that_contradicts_itself_does_not_keep_the_search_going() {
+    let kept_from = 1999;
+    let (_, api) = first_ones_and(kept_from, true, &[], (LATE, EPOCH));
+    let request = first_from(&json!({"epoch": 32720})).to_string();
+    let answered = tokio::time::timeout(Duration::from_secs(20), api.post(ROUTE, request)).await;
+    let (status, answer) = answered.expect("the search does not end");
+    assert_eq!(status, 500, "{answer}");
 }

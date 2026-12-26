@@ -19,7 +19,7 @@ request!(
     &[
         AT,
         field("from_ledger_state", Ty::Obj(&LEDGER_STATE)),
-        required("validator_addresses", STRINGS),
+        field("validator_addresses", STRINGS),
     ],
     |r, cx, f| {
         f.ledger_state(r, cx);

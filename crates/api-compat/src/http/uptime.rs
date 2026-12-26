@@ -18,7 +18,7 @@ use crate::http::errors::{internal, invalid, one, unread};
 use crate::http::node_rounds::NodeRounds;
 use crate::http::parse::{parse_at_version, parse_body, parse_selector};
 use crate::http::reads::{Answer, Reading, ok_page};
-use crate::http::tx_details::{not_told, read};
+use crate::http::tx_details::{Untold, not_told, read};
 use crate::metadata::{Lookup, lookup};
 use crate::model::LedgerState;
 use crate::shapes;
@@ -76,11 +76,11 @@ async fn epoch_of(
     .await?;
     match round {
         Some((_, round)) => Ok(round.epoch),
-        None => node_rounds
-            .epoch_of(version)
-            .await
-            .map_err(not_told)?
-            .ok_or_else(|| not_counted("`from_ledger_state`")),
+        None => match node_rounds.epoch_of(version).await {
+            Ok(Some(epoch)) => Ok(epoch),
+            Ok(None) | Err(Untold::Pruned(_)) => Err(not_counted("`from_ledger_state`")),
+            Err(why) => Err(not_told(why)),
+        },
     }
 }
 

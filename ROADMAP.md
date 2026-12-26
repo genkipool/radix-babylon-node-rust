@@ -96,6 +96,11 @@ Limits: [F1 §5](docs/phases/F1.md#5-limitations).
     transactions may be missing, the header `radixd-history-from` gives the first version it can find
     them from. A page whose filters seldom meet, or whose transactions are very large, may end early,
     with a `next_cursor` that goes on from there)
+  - `state/validators/list` (from the index)
+  - `statistics/validators/uptime` (from the index, which adds up each validator's proposals epoch by
+    epoch; the node is asked only for the epoch of a `from_ledger_state` older than the rounds the
+    index keeps. An index seeded from a node that prunes does not have the totals from genesis: a
+    request that needs them is refused with 400, never answered with a part)
   - reads at past ledger versions (`at_ledger_state`).
 - Prototype of the F4 history export, run by hand (`radix-cli export run|verify`): N10a pages to
   Parquet segments with a manifest; not part of `radixd run` yet
