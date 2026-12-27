@@ -9,7 +9,6 @@ use axum::body::Bytes;
 use axum::extract::State;
 use axum::response::Response;
 use serde_json::{Map, Value, json};
-use tokio::sync::Semaphore;
 
 use crate::http::ApiState;
 use crate::http::errors::{failed, other_error};
@@ -17,6 +16,7 @@ use crate::http::node::{asked, does_not_read, message_in, refused};
 use crate::http::parse::parse_body;
 use crate::http::reads::{Answer, ok_page};
 use crate::shapes;
+use crate::turns::Turns;
 
 /// The largest body: a transaction is 1 MiB at most, twice that in hex, with room for the rest.
 pub(super) const MAX_BODY: usize = 4 * 1024 * 1024;
@@ -26,7 +26,7 @@ pub(super) const MAX_BODY: usize = 4 * 1024 * 1024;
 pub(crate) const AT_ONCE: usize = 4;
 /// The longest answer waited for: the Gateway's client gives up sooner or at the same time.
 const WITHIN: Duration = Duration::from_secs(10);
-static PREVIEWS: Semaphore = Semaphore::const_new(AT_ONCE);
+static PREVIEWS: Turns = Turns::new(AT_ONCE);
 
 fn flag(of: Option<&Value>, name: &str) -> bool {
     of.and_then(|o| o.get(name)).and_then(Value::as_bool) == Some(true)

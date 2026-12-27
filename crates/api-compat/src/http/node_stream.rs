@@ -6,11 +6,11 @@ use std::time::Duration;
 use axum::response::Response;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use tokio::sync::Semaphore;
 
 use crate::http::ApiState;
 use crate::http::errors::{failed, internal};
 use crate::http::node::{asked, does_not_read, message_in, refused};
+use crate::turns::Turns;
 
 /// The longest answer waited for: the largest transactions take the node a second or two.
 const WITHIN: Duration = Duration::from_secs(10);
@@ -18,7 +18,7 @@ const WITHIN: Duration = Duration::from_secs(10);
 /// How many transactions the node is asked for at once for this API; more wait, holding no
 /// thread.
 pub(super) const AT_ONCE: usize = 8;
-static TRANSACTIONS: Semaphore = Semaphore::const_new(AT_ONCE);
+static TRANSACTIONS: Turns = Turns::new(AT_ONCE);
 
 /// Why the node's stream gave no transactions.
 #[derive(Debug, Clone, PartialEq, Eq)]

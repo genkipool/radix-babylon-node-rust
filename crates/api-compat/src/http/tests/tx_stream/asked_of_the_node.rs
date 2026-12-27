@@ -104,3 +104,18 @@ async fn a_node_that_does_not_give_a_transaction_is_an_error() {
         assert_eq!(answer["details"]["type"], "InternalServerError");
     }
 }
+
+/// The questions to the node are most of what a page costs, and are asked ahead in tasks apart.
+#[tokio::test]
+async fn whoever_asks_for_a_page_pays_for_each_question_to_the_node() {
+    use crate::cost::tests::Paid;
+    let recorded = recorded();
+    let mut api = api(&followed(&recorded), ledger_of(&recorded));
+    let paid = Arc::new(Paid::default());
+    let payer = Arc::clone(&paid);
+    let answer = crate::cost::paid_by(payer, page(&api, json!({"limit_per_page": 3}))).await;
+    assert_eq!(versions_in(&answer).len(), 3);
+    let questions = stretches_asked(&mut api).len();
+    // The read that finds the page, and one to tell what each question brought.
+    assert_eq!(paid.0.lock().unwrap().len(), 1 + questions * 2);
+}

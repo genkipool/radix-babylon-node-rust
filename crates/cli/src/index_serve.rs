@@ -173,7 +173,7 @@ pub(super) fn serve(
     };
     let public = async {
         if let Some(public) = listeners.public {
-            serve_public(public, ready, events, stopped).await;
+            serve_public((public, read_threads), ready, events, stopped).await;
         }
     };
     runtime.block_on(async { tokio::join!(own, public) });
@@ -185,9 +185,9 @@ fn public_limits(budget: Option<Budget>) -> Limits {
     Limits { per_ip, ..LIMITS }
 }
 
-/// Serves the API to other machines until `stopped`.
+/// Serves the API to other machines, with `read_threads` between them all, until `stopped`.
 async fn serve_public<F: Future<Output = ()>>(
-    public: PublicListener,
+    (public, read_threads): (PublicListener, usize),
     ready: &Arc<Door>,
     events: &Mutex<Vec<Event>>,
     stopped: impl Fn() -> F,
@@ -204,7 +204,7 @@ async fn serve_public<F: Future<Output = ()>>(
     };
     let guarded = GuardedListener::new(listener, public_limits(settings.budget))
         .behind(settings.proxies.clone());
-    let public = Arc::new(Public::new(settings.budget, settings.proxies));
+    let public = Arc::new(Public::new(settings.budget, read_threads, settings.proxies));
     let ready = Arc::clone(ready);
     let door = Arc::clone(&public);
     let app = axum::Router::new().fallback(

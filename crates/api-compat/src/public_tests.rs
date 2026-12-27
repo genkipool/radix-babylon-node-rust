@@ -41,7 +41,7 @@ fn app() -> Router {
 
 fn public(saved: Duration) -> Public {
     let per_second = Duration::from_millis(1);
-    let mut public = Public::new(Some(Budget { per_second, saved }), Proxies::default());
+    let mut public = Public::new(Some(Budget { per_second, saved }), 4, Proxies::default());
     public.answer_time = Duration::from_millis(200);
     public
 }
@@ -109,7 +109,7 @@ async fn clients_behind_this_machine_s_proxy_have_a_budget_each() {
 
 #[tokio::test]
 async fn without_a_budget_nobody_waits() {
-    let public = Public::new(None, Proxies::default());
+    let public = Public::new(None, 4, Proxies::default());
     for _ in 0..5 {
         let answer = public.answer(CLIENT, request(Method::POST, "/read", &[]), app());
         assert_eq!(said(answer.await).await.0, 200);
@@ -227,4 +227,54 @@ async fn a_client_has_three_requests_worked_on_at_once_even_if_it_hangs_up() {
     for answer in next {
         assert_eq!(answer.await.unwrap(), 429);
     }
+}
+
+/// Of those that wait for the one thread, whoever has had it least goes first, though it came last.
+#[tokio::test]
+async fn a_client_that_asked_for_little_is_read_for_before_a_crowd_that_came_earlier() {
+    let budget = Budget {
+        per_second: WORK,
+        saved: Duration::from_secs(60),
+    };
+    let public = Arc::new(Public::new(Some(budget), 1, Proxies::default()));
+    let order = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let ask = |last: u8| {
+        let (public, order) = (Arc::clone(&public), Arc::clone(&order));
+        let read = async move || {
+            let turn = crate::cost::read_turn().await.map_err(|_| busy())?;
+            order.lock().unwrap().push(last);
+            let work = crate::cost::measured(move || {
+                std::thread::sleep(WORK);
+                drop(turn);
+            });
+            tokio::task::spawn_blocking(work).await.unwrap();
+            Ok::<_, Response>("read")
+        };
+        let app = Router::new().route("/read", post(read));
+        let client = IpAddr::from([198, 51, last, 1]);
+        tokio::spawn(async move {
+            let asked = public.answer(client, request(Method::POST, "/read", &[]), app);
+            asked.await.status().as_u16()
+        })
+    };
+    let crowd = 1..=5;
+    for client in crowd.clone() {
+        assert_eq!(ask(client).await.unwrap(), 200);
+    }
+    order.lock().unwrap().clear();
+    let mut asked: Vec<_> = crowd.map(ask).collect();
+    tokio::time::sleep(WORK / 3).await;
+    asked.push(ask(9));
+    for answer in asked {
+        assert_eq!(answer.await.unwrap(), 200);
+    }
+    let order = order.lock().unwrap();
+    assert_eq!((order.len(), order[1]), (6, 9), "{order:?}");
+}
+
+#[tokio::test]
+async fn whoever_waited_too_long_is_told_when_to_come_back() {
+    let (status, headers, body) = said(busy()).await;
+    assert_eq!((status, headers), (503, vec!["retry-after: 1".to_owned()]));
+    assert!(body.contains("\"code\":503"), "{body}");
 }

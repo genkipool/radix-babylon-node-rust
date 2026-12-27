@@ -144,7 +144,7 @@ fn a_client_that_never_agrees_on_the_encryption_is_closed_when_its_time_is_up() 
         let addr = listener.local_addr().unwrap();
         let certificate = crate::tls::Certificate::new("chain.pem".into(), "key.pem".into());
         let guarded = GuardedListener::new(listener, LIMITS);
-        let public = crate::public::Public::new(None, crate::public::Proxies::default());
+        let public = crate::public::Public::new(None, 4, crate::public::Proxies::default());
         let tls = Some((certificate.acceptor().unwrap(), Arc::new(public)));
         let time = Duration::from_millis(500);
         let app = Router::new();

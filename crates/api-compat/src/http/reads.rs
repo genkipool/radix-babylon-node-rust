@@ -13,6 +13,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::at_ledger::At;
+use crate::cost::{Busy, measured, read_turn};
 use crate::fungibles::{VaultRow, unchanged_since, vault_rows, vault_rows_at};
 use crate::http::at_state::{AskedEntities, Pinned, not_readable, pinned};
 use crate::http::details;
@@ -151,15 +152,21 @@ pub(super) fn ok_page(page: impl Serialize) -> Answer {
     Ok((StatusCode::OK, axum::Json(page)).into_response())
 }
 
-/// Runs a request's reads off the async threads, all of them over one view of the index.
+/// Runs a request's reads off the async threads, all of them over one view of the index, once it
+/// is its client's turn.
 pub(super) async fn read<R: Send + 'static>(
     api: &Arc<ApiState>,
     work: impl FnOnce(&Reading<'_>) -> Result<R, Response> + Send + 'static,
 ) -> Result<R, Response> {
+    let turn = read_turn().await.map_err(|Busy| crate::public::busy())?;
     let api = Arc::clone(api);
-    tokio::task::spawn_blocking(crate::cost::measured(move || work(&Reading::new(&api))))
-        .await
-        .map_err(|e| failed("the read stopped", e))?
+    let work = measured(move || work(&Reading::new(&api)));
+    let read = tokio::task::spawn_blocking(move || {
+        let read = work();
+        drop(turn);
+        read
+    });
+    read.await.map_err(|e| failed("the read stopped", e))?
 }
 
 /// [`read`], for a route that answers with what it read.

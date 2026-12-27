@@ -17,7 +17,7 @@ use radix_transactions::model::{
 };
 use radix_transactions::validation::TransactionValidator;
 use serde_json::json;
-use tokio::sync::{Semaphore, oneshot};
+use tokio::sync::oneshot;
 use tokio::time::Instant;
 use tower::ServiceBuilder;
 use tower::layer::util::{Identity, Stack};
@@ -33,13 +33,14 @@ use crate::http::{ApiState, check_lag, previews};
 use crate::node_said::Said;
 use crate::shapes;
 use crate::submissions::{FIRST_WAIT, Submissions, Submitted};
+use crate::turns::Turns;
 
 /// The Gateway's `SubmitTransactionNodeRequestTimeoutMilliseconds`.
 const WITHIN: Duration = Duration::from_secs(4);
 
 /// How many submissions the node is given at once for this API; more wait, holding no thread.
 const AT_ONCE: usize = 4;
-static SUBMISSIONS: Semaphore = Semaphore::const_new(AT_ONCE);
+static SUBMISSIONS: Turns = Turns::new(AT_ONCE);
 
 type Layers = ServiceBuilder<Stack<Extension<Arc<Submissions>>, Stack<DefaultBodyLimit, Identity>>>;
 

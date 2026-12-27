@@ -12,14 +12,15 @@ use radixd_ledger_types::RoundInfo;
 use serde::Deserialize;
 use serde_json::Value;
 use serde_json::value::{RawValue, to_raw_value};
-use tokio::sync::{Semaphore, SemaphorePermit};
 use tokio::task::JoinSet;
 
+use crate::cost::{lately, still_paid};
 use crate::http::ApiState;
 use crate::http::errors::{internal, unread};
 use crate::http::node_rounds::NodeRounds;
 use crate::http::node_stream::{AT_ONCE, Untold, no_round, not_told, stream};
 use crate::http::reads::read;
+use crate::turns::{Turn, Turns, free_turn, turn};
 use crate::tx_details::{Context, OptIns};
 
 /// Bytes of an answer's transactions after which it has no more.
@@ -32,7 +33,7 @@ const MOST_READ: usize = 96 << 20;
 const TOGETHER: usize = 8;
 
 /// The answers of the node that may be held until they are told, over all requests.
-static HELD: Semaphore = Semaphore::const_new(AT_ONCE);
+static HELD: Turns = Turns::new(AT_ONCE);
 
 /// A version to tell, with its round where the index keeps it.
 pub(super) type Place = (u64, Option<RoundInfo>);
@@ -106,7 +107,7 @@ struct Ahead<'v> {
     places: &'v [Place],
     /// Of one task, stopped when this is dropped.
     answer: JoinSet<Result<Vec<Transaction>, Untold>>,
-    _held: SemaphorePermit<'static>,
+    _held: Turn<&'static Turns>,
 }
 
 /// The transactions of a page told so far.
@@ -198,16 +199,17 @@ pub(super) async fn told(
         while let Some(&places) = parts.front() {
             // With an answer to tell there is no waiting for a place: telling it leaves one.
             let held = if ahead.is_empty() {
-                HELD.acquire().await.ok()
+                Some(turn(&HELD, lately()).await)
             } else {
-                HELD.try_acquire().ok()
+                free_turn(&HELD)
             };
             let Some(held) = held else { break };
             let api = Arc::clone(api);
             let from = places.iter().map(|&(version, _)| version).min();
             let (from, count) = (from.unwrap_or_default(), places.len());
             let mut answer = JoinSet::new();
-            answer.spawn(async move { transactions_from(&api, opt_ins, from, count).await });
+            let asked = async move { transactions_from(&api, opt_ins, from, count).await };
+            answer.spawn(still_paid(asked));
             ahead.push_back(Ahead {
                 places,
                 answer,

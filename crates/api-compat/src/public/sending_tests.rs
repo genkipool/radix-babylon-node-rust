@@ -68,7 +68,7 @@ async fn an_answer_nobody_reads_keeps_its_client_s_turn() {
         per_second: hour,
         saved: hour,
     };
-    let address = server(Public::new(Some(budget), Proxies::default())).await;
+    let address = server(Public::new(Some(budget), 4, Proxies::default())).await;
     let mut unread = Vec::new();
     for _ in 0..3 {
         let mut client = ask(address, "/large").await;
@@ -91,7 +91,7 @@ async fn an_answer_nobody_reads_keeps_its_client_s_turn() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn answers_past_the_memory_for_all_are_refused_until_there_is_room() {
-    let mut public = Public::new(None, Proxies::default());
+    let mut public = Public::new(None, 4, Proxies::default());
     public.sending = Memory::of(LARGE);
     let address = server(public).await;
     let mut unread = ask(address, "/large").await;

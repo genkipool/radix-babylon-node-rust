@@ -23,6 +23,8 @@ pub use budget::Budget;
 use budget::{Account, Budgets};
 use sending::Memory;
 
+use crate::turns::Turns;
+
 /// The longest a request may take, from its head to its answer: a body sent a byte at a time
 /// trips no idle limit.
 const ANSWER_TIME: Duration = Duration::from_secs(60);
@@ -39,12 +41,15 @@ pub struct Public {
 }
 
 impl Public {
-    /// Gives each client `budget`, or no limit without one; who the client is, `proxies` say.
+    /// Gives each client `budget`, or no limit without one, and the `read_threads` first to whoever
+    /// has used them least lately; who the client is, `proxies` say.
     #[must_use]
-    pub fn new(budget: Option<Budget>, proxies: Proxies) -> Self {
+    pub fn new(budget: Option<Budget>, read_threads: usize, proxies: Proxies) -> Self {
+        let reads = Arc::new(Turns::new(read_threads.max(1)));
+        let budgets = |budget| Budgets::new(budget, Arc::clone(&reads));
         Self {
-            budgets: budget.map(Budgets::new),
-            connections: budget.map(|b| Budgets::new(b.of_connections())),
+            budgets: budget.map(budgets),
+            connections: budget.map(|b| budgets(b.of_connections())),
             proxies,
             sending: Memory::default(),
             answer_time: ANSWER_TIME,
@@ -112,6 +117,12 @@ fn spent(wait: Duration) -> Response {
     let message = "This client has used up its share of this node for now";
     let seconds = wait.as_secs() + u64::from(wait.subsec_nanos() > 0);
     come_back(StatusCode::TOO_MANY_REQUESTS, message, seconds.max(1))
+}
+
+/// The answer to a request that has waited too long for its turn.
+pub(crate) fn busy() -> Response {
+    let message = "This node has more requests than it can answer now";
+    come_back(StatusCode::SERVICE_UNAVAILABLE, message, 1)
 }
 
 /// A refusal that ends in `seconds`.

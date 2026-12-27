@@ -1,9 +1,11 @@
 #![allow(clippy::unwrap_used, reason = "test")]
 
 use std::net::IpAddr;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use super::{AT_LEAST, Account, Budget, Budgets, SWEEP_EVERY, charged_to};
+use super::{AT_LEAST, Account, Budget, Budgets, LATELY, SWEEP_EVERY, charged_to};
+use crate::turns::Turns;
 
 const MS: Duration = Duration::from_millis(1);
 /// A tenth of a thread, two seconds of it saved up.
@@ -11,6 +13,10 @@ const BUDGET: Budget = Budget {
     per_second: Duration::from_millis(100),
     saved: Duration::from_secs(2),
 };
+
+fn reads() -> Arc<Turns> {
+    Arc::new(Turns::new(1))
+}
 
 fn ip(text: &str) -> IpAddr {
     text.parse().unwrap()
@@ -31,7 +37,7 @@ fn connections_get_a_tenth_of_a_client_s_budget() {
 
 #[test]
 fn a_client_that_spent_its_budget_waits_until_time_gives_some_back() {
-    let budgets = Budgets::new(BUDGET);
+    let budgets = Budgets::new(BUDGET, reads());
     let now = Instant::now();
     let client = ip("192.0.2.7");
     let account = budgets.admit(client, now).unwrap();
@@ -61,7 +67,7 @@ fn a_client_that_spent_its_budget_waits_until_time_gives_some_back() {
 
 #[test]
 fn one_client_does_not_spend_another_s_budget_but_a_network_has_its_own() {
-    let budgets = Budgets::new(BUDGET);
+    let budgets = Budgets::new(BUDGET, reads());
     let now = Instant::now();
     let spend = |client: &str| {
         let account = budgets.admit(ip(client), now)?;
@@ -96,7 +102,7 @@ fn an_address_is_charged_with_its_subscriber_and_its_network() {
 
 #[test]
 fn a_full_table_forgets_idle_clients_and_then_shares_one_budget() {
-    let budgets = Budgets::keeping(BUDGET, 4);
+    let budgets = Budgets::keeping(BUDGET, reads(), 4);
     let now = Instant::now();
     let kept = budgets.admit(ip("2001:db8:0::1"), now).unwrap();
     drop(budgets.admit(ip("2001:db8:1::1"), now).unwrap());
@@ -121,4 +127,26 @@ fn a_full_table_forgets_idle_clients_and_then_shares_one_budget() {
     assert!(known("2001:db8:0::1") && known("2001:db8:3::1") && !known("2001:db8:1::1"));
     drop(table);
     drop(kept);
+}
+
+#[test]
+fn what_a_client_spent_lately_fades_and_is_at_least_its_share_of_its_network_s() {
+    let budgets = Budgets::new(BUDGET, reads());
+    let now = Instant::now();
+    let account = budgets.admit(ip("192.0.2.7"), now).unwrap();
+    let neighbour = budgets.admit(ip("192.0.2.8"), now).unwrap();
+    let far = budgets.admit(ip("198.51.100.1"), now).unwrap();
+    charge(&account, 800 * MS, now);
+    let lately = |of: &Account, at: Instant| {
+        let [own, network] = &of.buckets;
+        let parts = [own, network].map(|b| b.lately(BUDGET, at));
+        parts.map(|part| u64::try_from(part.as_millis()).unwrap())
+    };
+    // A network has four clients' budgets.
+    assert_eq!(lately(&account, now), [800, 200]);
+    assert_eq!(lately(&neighbour, now), [0, 200]);
+    assert_eq!(lately(&far, now), [0, 0]);
+    let later = now + LATELY;
+    assert_eq!(lately(&account, later), [294, 73]);
+    assert_eq!(lately(&account, later + LATELY * 10), [0, 0]);
 }

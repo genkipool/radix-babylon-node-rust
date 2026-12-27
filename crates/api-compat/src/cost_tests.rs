@@ -3,14 +3,28 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use super::{Payer, measured, paid_by, still_paid};
+use super::{Busy, LONGEST_WAIT, Payer, lately, measured, paid_by, read_turn, still_paid};
+use crate::turns::Turns;
 
-#[derive(Default)]
-struct Paid(Mutex<Vec<Duration>>);
+pub(crate) struct Paid(pub(crate) Mutex<Vec<Duration>>, Arc<Turns>);
+
+impl Default for Paid {
+    fn default() -> Self {
+        Self(Mutex::default(), Arc::new(Turns::new(1)))
+    }
+}
 
 impl Payer for Paid {
     fn pay(&self, spent: Duration) {
         self.0.lock().unwrap().push(spent);
+    }
+
+    fn lately(&self) -> Duration {
+        self.0.lock().unwrap().iter().sum()
+    }
+
+    fn reads(&self) -> Arc<Turns> {
+        Arc::clone(&self.1)
     }
 }
 
@@ -63,4 +77,28 @@ async fn work_that_panics_is_charged_and_the_wait_for_its_thread_is_not() {
 async fn without_a_payer_work_is_only_done() {
     assert_eq!(measured(work)(), 7);
     assert_eq!(still_paid(async { 3 }).await, 3);
+}
+
+#[tokio::test]
+async fn without_a_payer_nothing_was_paid_and_reads_wait_for_no_turn() {
+    assert_eq!(lately(), Duration::ZERO);
+    assert!(read_turn().await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn a_read_that_waits_too_long_for_its_turn_is_refused() {
+    let paid = Arc::new(Paid::default());
+    paid.pay(WORK);
+    paid_by(Arc::clone(&paid) as Arc<dyn Payer>, async {
+        assert_eq!(lately(), WORK);
+        let held = read_turn().await.unwrap();
+        assert!(held.is_some());
+        tokio::time::pause();
+        let from = tokio::time::Instant::now();
+        assert_eq!(read_turn().await.unwrap_err(), Busy);
+        assert!(from.elapsed() >= LONGEST_WAIT);
+        drop(held);
+        assert!(read_turn().await.unwrap().is_some());
+    })
+    .await;
 }

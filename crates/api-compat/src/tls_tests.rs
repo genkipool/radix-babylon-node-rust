@@ -73,7 +73,7 @@ async fn serve(certificate: &Certificate) -> std::net::SocketAddr {
     let address = listener.local_addr().unwrap();
     let app = Router::new().route("/", get(|| async { "ok" }));
     let guarded = GuardedListener::new(listener, LIMITS);
-    let public = Arc::new(Public::new(None, Proxies::default()));
+    let public = Arc::new(Public::new(None, 4, Proxies::default()));
     let door = (certificate.acceptor().unwrap(), public);
     tokio::spawn(serve_https(guarded, door, app, std::future::pending()));
     address

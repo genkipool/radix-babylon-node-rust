@@ -304,7 +304,11 @@ pub fn router(state: Arc<ApiState>) -> Router {
             post(tx_details::committed_details),
         )
         .route("/stream/transactions", post(tx_stream::transactions))
-        .route("/state/validators/list", post(validators::validators_list))
+        .route(
+            "/state/validators/list",
+            post(validators::validators_list)
+                .layer(Extension(Arc::<validators::Newest>::default())),
+        )
         .route(
             "/statistics/validators/uptime",
             post(uptime::validators_uptime),

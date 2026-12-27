@@ -7,9 +7,19 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::turns::{Turn, Turns, turn};
+
+/// The longest a read waits for a thread; past it the machine has more to do than it can, and
+/// the request is refused instead of kept.
+const LONGEST_WAIT: Duration = Duration::from_secs(5);
+
 /// Who a request's work is charged to.
 pub(crate) trait Payer: Send + Sync {
     fn pay(&self, spent: Duration);
+    /// What it has paid lately: who has paid less goes first.
+    fn lately(&self) -> Duration;
+    /// The threads its reads take turns at.
+    fn reads(&self) -> Arc<Turns>;
 }
 
 tokio::task_local! {
@@ -34,6 +44,26 @@ where
             None => answer.await,
         }
     }
+}
+
+/// What whoever pays for the request answered here has paid lately; nothing without a payer, so
+/// this machine's own clients go before everyone.
+pub(crate) fn lately() -> Duration {
+    PAYER.try_with(|payer| payer.lately()).unwrap_or_default()
+}
+
+/// The request has waited [`LONGEST_WAIT`] for a thread.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Busy;
+
+/// The turn at a thread for a read of the request answered here, to be kept while it reads.
+/// Without a payer there is no line to wait in.
+pub(crate) async fn read_turn() -> Result<Option<Turn<Arc<Turns>>>, Busy> {
+    let Ok((turns, lately)) = PAYER.try_with(|payer| (payer.reads(), payer.lately())) else {
+        return Ok(None);
+    };
+    let turn = tokio::time::timeout(LONGEST_WAIT, turn(turns, lately));
+    turn.await.map(Some).map_err(|_| Busy)
 }
 
 /// Charges the time since `from` when dropped, so a panic is charged too.
@@ -79,4 +109,4 @@ pub(crate) async fn polled<F: Future>(payer: Arc<dyn Payer>, work: F) -> F::Outp
 
 #[cfg(test)]
 #[path = "cost_tests.rs"]
-mod tests;
+pub(crate) mod tests;

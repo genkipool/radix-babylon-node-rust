@@ -1,6 +1,6 @@
 use super::*;
 
-static TURNS: Semaphore = Semaphore::const_new(1);
+static TURNS: Turns = Turns::new(1);
 
 #[test]
 fn a_refusal_is_told_with_its_status_and_what_the_node_says() {

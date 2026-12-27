@@ -18,6 +18,7 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use super::address::{Name, network, subscriber};
 use crate::cost::Payer;
+use crate::turns::Turns;
 
 /// The most buckets kept.
 const MOST: usize = 1 << 16;
@@ -36,6 +37,9 @@ const CLIENTS_PER_NETWORK: u32 = 4;
 
 /// Agreeing on the encryption of its connections gets this part of a client's budget, besides it.
 const CONNECTIONS_PART: u32 = 10;
+
+/// How long what a client spent counts as lately: after this, about a third of it still does.
+const LATELY: Duration = Duration::from_secs(10);
 
 /// The pause between two sweeps of a full table, each of which reads it whole.
 const SWEEP_EVERY: Duration = Duration::from_secs(1);
@@ -75,6 +79,8 @@ fn nanos(time: Duration) -> i64 {
 struct Level {
     /// Nanoseconds of thread time left; below zero, owed.
     left: i64,
+    /// Nanoseconds spent lately (see [`LATELY`]).
+    lately: f64,
     at: Instant,
 }
 
@@ -88,7 +94,11 @@ struct Bucket {
 impl Bucket {
     fn full(budget: Budget, now: Instant) -> Self {
         let left = nanos(budget.saved);
-        let level = Mutex::new(Level { left, at: now });
+        let level = Mutex::new(Level {
+            left,
+            lately: 0.0,
+            at: now,
+        });
         let turns = Arc::new(Semaphore::new(AT_ONCE));
         Self {
             budget,
@@ -107,6 +117,7 @@ impl Bucket {
             .left
             .saturating_add(given)
             .min(nanos(self.budget.saved));
+        level.lately *= (-passed.div_duration_f64(LATELY)).exp();
         level.at = level.at.max(now);
         level
     }
@@ -131,6 +142,13 @@ impl Bucket {
             .left
             .saturating_sub(nanos(spent))
             .max(-nanos(self.budget.saved));
+        level.lately += spent.as_nanos() as f64;
+    }
+
+    /// What it has spent lately, as if its budget were `budget`.
+    fn lately(&self, budget: Budget, now: Instant) -> Duration {
+        let part = budget.per_second.div_duration_f64(self.budget.per_second);
+        Duration::from_nanos((self.filled(now).lately * part) as u64)
     }
 
     /// Whether forgetting it changes nothing: full, and no request will still charge it.
@@ -156,6 +174,7 @@ struct Table {
 #[derive(Debug)]
 pub(super) struct Budgets {
     budget: Budget,
+    reads: Arc<Turns>,
     most: usize,
     table: Mutex<Table>,
     /// Whoever came when the table was full.
@@ -168,6 +187,7 @@ pub(super) struct Budgets {
 pub(super) struct Account {
     buckets: [Arc<Bucket>; 2],
     turn: Option<OwnedSemaphorePermit>,
+    reads: Arc<Turns>,
 }
 
 impl Account {
@@ -192,16 +212,30 @@ impl Payer for Account {
             bucket.take(spent, now);
         }
     }
+
+    /// The client's, or its share of its network's when that is more.
+    fn lately(&self) -> Duration {
+        let now = Instant::now();
+        let [own, network] = &self.buckets;
+        let lately = [own, network].map(|bucket| bucket.lately(own.budget, now));
+        lately.into_iter().max().unwrap_or_default()
+    }
+
+    fn reads(&self) -> Arc<Turns> {
+        Arc::clone(&self.reads)
+    }
 }
 
 impl Budgets {
-    pub(super) fn new(budget: Budget) -> Self {
-        Self::keeping(budget, MOST)
+    /// A `budget` for each client, whose reads take turns at `reads`.
+    pub(super) fn new(budget: Budget, reads: Arc<Turns>) -> Self {
+        Self::keeping(budget, reads, MOST)
     }
 
-    fn keeping(budget: Budget, most: usize) -> Self {
+    fn keeping(budget: Budget, reads: Arc<Turns>, most: usize) -> Self {
         Self {
             budget,
+            reads,
             most,
             table: Mutex::new(Table {
                 buckets: HashMap::new(),
@@ -221,6 +255,7 @@ impl Budgets {
                 self.bucket(network, self.budget.of_a_network(), now),
             ],
             turn: None,
+            reads: Arc::clone(&self.reads),
         };
         if let Some(wait) = account.wait(now) {
             return Err(wait);

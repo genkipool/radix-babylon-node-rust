@@ -10,7 +10,6 @@ use axum::response::Response;
 use radix_common::crypto::Hash;
 use radix_transactions::prelude::{NotarizedTransactionHash, TransactionHashBech32Encoder};
 use serde_json::{Value, json};
-use tokio::sync::Semaphore;
 
 use crate::http::at_state::current_state;
 use crate::http::errors::failed;
@@ -20,6 +19,7 @@ use crate::http::reads::{Answer, ok_page, read};
 use crate::http::{ApiState, check_lag};
 use crate::shapes;
 use crate::submissions::Submissions;
+use crate::turns::Turns;
 use crate::tx_status::{Committed, status_answer};
 
 /// The longest answer waited for: the node looks up two keys.
@@ -27,7 +27,7 @@ const WITHIN: Duration = Duration::from_secs(5);
 
 /// How many intents the node is asked about at once for this API; more wait, holding no thread.
 const AT_ONCE: usize = 16;
-static LOOKUPS: Semaphore = Semaphore::const_new(AT_ONCE);
+static LOOKUPS: Turns = Turns::new(AT_ONCE);
 
 /// What the Core API's `/core/transaction/status` says of a commit: `Ok(None)` when there is
 /// none, `Err` with the reason when the answer is of no use.

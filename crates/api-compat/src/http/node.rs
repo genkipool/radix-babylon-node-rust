@@ -3,9 +3,11 @@
 use std::time::Duration;
 
 use serde_json::Value;
-use tokio::sync::{Semaphore, oneshot};
+use tokio::sync::oneshot;
 
+use crate::cost::{lately, measured};
 use crate::http::ApiState;
+use crate::turns::{Turns, turn};
 
 /// What the node answered: its status and body, or why there is no answer, in the system's words.
 pub type NodeAnswer = Result<(u16, Vec<u8>), String>;
@@ -51,7 +53,7 @@ pub(super) fn does_not_read(why: impl std::fmt::Display) -> String {
 /// Why nothing was asked, or `form` did not end.
 pub(super) async fn asked<R: Send + 'static>(
     api: &ApiState,
-    turns: &'static Semaphore,
+    turns: &'static Turns,
     (path, request): (&'static str, Value),
     within: Duration,
     form: impl FnOnce(NodeAnswer) -> R + Send + 'static,
@@ -66,17 +68,17 @@ pub(super) async fn asked<R: Send + 'static>(
 
 /// Runs `work`, which waits for the node, on a thread of its own: the runtime's blocking threads
 /// are few (`[index] api_read_threads`), and a node that does not answer would keep them from
-/// the index's reads. It has one of the `turns` until it ends, also when the client is gone
-/// before.
+/// the index's reads. It has one of the `turns`, which go first to whoever has paid least lately,
+/// until it ends, also when the client is gone before.
 ///
 /// # Errors
 /// Why `work` did not end.
 pub(super) async fn on_its_own_thread<R: Send + 'static>(
-    turns: &'static Semaphore,
+    turns: &'static Turns,
     work: impl FnOnce() -> R + Send + 'static,
 ) -> Result<R, String> {
-    let work = crate::cost::measured(work);
-    let turn = turns.acquire().await.map_err(|e| e.to_string())?;
+    let work = measured(work);
+    let turn = turn(turns, lately()).await;
     let (done, end) = oneshot::channel();
     std::thread::Builder::new()
         .name("api-node".into())
