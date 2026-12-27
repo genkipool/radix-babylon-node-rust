@@ -33,6 +33,11 @@ type Door = (TlsAcceptor, Arc<Public>);
 /// The whole time a client has to send a request head, as Kestrel (the Gateway's server) gives.
 pub const HEAD_TIME: Duration = Duration::from_secs(30);
 
+/// How long an open connection may still bring a request once the server closes. The client that
+/// sent one does not know yet: cut at once, it would get no answer. The answer tells it that the
+/// connection ends there.
+const LAST_REQUEST: Duration = Duration::from_millis(250);
+
 /// The address a request's connection came from, among the request's extensions.
 #[derive(Debug, Clone, Copy)]
 pub struct Peer(pub IpAddr);
@@ -125,8 +130,9 @@ async fn connection(
     mut closing: watch::Receiver<bool>,
     head_time: Duration,
 ) {
+    let ending = closing.clone();
     let service = hyper::service::service_fn(move |request: Request<Incoming>| {
-        let app = app.clone();
+        let (app, ending) = (app.clone(), ending.clone());
         async move {
             let (request, unread) = unread::watched(request);
             let mut answer: Response<Body> = app.oneshot(request).await?;
@@ -135,6 +141,10 @@ async fn connection(
             answer
                 .headers_mut()
                 .insert(header::X_CONTENT_TYPE_OPTIONS, nosniff);
+            if *ending.borrow() {
+                let close = HeaderValue::from_static("close");
+                answer.headers_mut().insert(header::CONNECTION, close);
+            }
             Ok::<_, Infallible>(answer)
         }
     });
@@ -145,9 +155,15 @@ async fn connection(
     let mut conn = pin!(http1.serve_connection(TokioIo::new(io), service));
     tokio::select! {
         _ = conn.as_mut() => return,
-        _ = closing.wait_for(|closing| *closing) => conn.as_mut().graceful_shutdown(),
+        _ = closing.wait_for(|closing| *closing) => {}
     }
-    let _ = conn.await;
+    if tokio::time::timeout(LAST_REQUEST, conn.as_mut())
+        .await
+        .is_err()
+    {
+        conn.as_mut().graceful_shutdown();
+        let _ = conn.await;
+    }
 }
 
 #[cfg(test)]

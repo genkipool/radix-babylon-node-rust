@@ -278,3 +278,31 @@ fn a_body_of_unknown_length_is_read_as_far_as_the_longest_one_a_route_takes() {
         assert!(took < Duration::from_secs(4), "{took:?}");
     });
 }
+
+/// A client that keeps its connection does not know that the server is closing: what it asks
+/// then is answered, and told that the connection ends. One that asks nothing is just closed.
+#[test]
+fn a_request_sent_as_the_server_closes_is_answered() {
+    const ASK: &str = "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n";
+    run(async {
+        let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+        let addr = server(HEAD_TIME, async move { drop(stopped.await) }).await;
+        let mut asks = TcpStream::connect(&addr).await.unwrap();
+        let mut idle = TcpStream::connect(&addr).await.unwrap();
+        for client in [&mut asks, &mut idle] {
+            let first = exchange(client, ASK, b"", 2).await;
+            assert!(!first.contains("connection: close"), "{first}");
+        }
+        stop.send(()).unwrap();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let mut last = String::new();
+        asks.write_all(ASK.as_bytes()).await.unwrap();
+        asks.read_to_string(&mut last).await.unwrap();
+        assert!(last.starts_with("HTTP/1.1 200"), "{last}");
+        assert!(last.contains("connection: close\r\n"), "{last}");
+        let mut nothing = [0; 1];
+        let closed = idle.read(&mut nothing);
+        let closed = tokio::time::timeout(Duration::from_secs(5), closed).await;
+        assert_eq!(closed.unwrap().unwrap(), 0);
+    });
+}

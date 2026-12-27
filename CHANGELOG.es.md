@@ -36,3 +36,5 @@ versión, así que las entradas van por fases.
 - Al arrancar muy por detrás de la red, o con el nodo aislado de ella, `radixd` podía dar por actual un
   ledger viejo y contestar con él. Ahora, si su última ronda tiene más de cinco minutos, contesta
   «no sincronizado» a quien pregunta por el presente.
+- Al pararse, `radixd` aún contesta durante un cuarto de segundo lo que llega por las conexiones abiertas,
+  y avisa de que se acaban. Antes, una petición enviada en ese momento podía quedarse sin respuesta.
