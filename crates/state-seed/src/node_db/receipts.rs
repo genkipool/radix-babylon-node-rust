@@ -247,10 +247,12 @@ impl RawBack<'_> {
 const READAHEAD: usize = 4_194_304;
 
 /// Versions each thread reads per window in [`Receipts::back_parallel`].
-const PARALLEL_SLICE: u64 = 131_072;
+const PARALLEL_SLICE: u64 = 32_768;
 
 /// Results each thread holds at most in [`Receipts::back_parallel`]: under 1 KiB each in a seed.
-const MOST_HELD: usize = 32_768;
+/// Four times as many (and as long a range) cost 97 MiB more on mainnet and saved no time; four
+/// times fewer took 14 % longer.
+const MOST_HELD: usize = 8_192;
 
 /// What one thread of [`Receipts::back_parallel`] read.
 struct Slice<T> {

@@ -21,6 +21,10 @@ const STRETCH: u64 = 16_384;
 /// Owners and vault resources each thread keeps in memory, of each kind.
 const LINKS: usize = 100_000;
 
+/// Threads of the marker pass at most: each takes some 60 MiB, and on mainnet two need half a
+/// minute for the default window.
+const MOST_THREADS: usize = 2;
+
 /// What the marker pass did.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct MarkerSeed {
@@ -33,8 +37,8 @@ pub struct MarkerSeed {
 }
 
 /// Writes the markers of every transaction from `window` versions behind `tip` (`None`: from
-/// genesis), or from the oldest the node still keeps, up to `tip`, in `threads` threads; and
-/// then [`MARKERS_FROM`]. Rows and mark a seed cut short left are removed first.
+/// genesis), or from the oldest the node still keeps, up to `tip`, in `threads` threads, at most
+/// [`MOST_THREADS`]; and then [`MARKERS_FROM`]. Rows and mark a seed cut short left are removed first.
 ///
 /// # Errors
 /// The node's or the store's; [`SeedError::Receipt`] for a receipt that does not decode,
@@ -57,7 +61,7 @@ pub fn seed_markers(
         failed: AtomicBool::new(false),
     };
     let done: Vec<Result<(u64, u64), SeedFailure>> = std::thread::scope(|scope| {
-        let workers: Vec<_> = (0..threads.max(1))
+        let workers: Vec<_> = (0..marker_threads(threads))
             .map(|_| scope.spawn(|| pass.work()))
             .collect();
         workers
@@ -81,6 +85,11 @@ pub fn seed_markers(
         u64_value(out.from),
     )])?;
     Ok(out)
+}
+
+/// How many of the `threads` offered the pass uses.
+fn marker_threads(threads: usize) -> usize {
+    threads.clamp(1, MOST_THREADS)
 }
 
 /// What the threads of a pass share.
@@ -143,5 +152,13 @@ impl Pass<'_> {
         }
         out.flush()?;
         Ok((transactions, rows))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_pass_uses_one_thread_or_two_whatever_it_is_offered() {
+        assert_eq!([0, 1, 2, 8].map(super::marker_threads), [1, 1, 2, 2]);
     }
 }

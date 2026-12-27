@@ -19,9 +19,8 @@ use crate::node_db::NodeDb;
 use crate::wanted::Wanted;
 
 /// Bytes of pending entries a step holds in memory, all its maps together, when none are named:
-/// what a mainnet seed needed of them stays under its 4 GiB budget with room to spare, and past
-/// it the entries go to disk.
-pub const DEFAULT_PENDING_BUDGET: usize = 128 << 20;
+/// past it the entries go to disk, which on mainnet costs no time that can be told.
+pub const DEFAULT_PENDING_BUDGET: usize = 32 << 20;
 
 /// What one entry is taken to cost in memory beyond its key's and value's own bytes: the hash
 /// table's slot and control byte, and the key's allocation (measured by the caller's growth, not

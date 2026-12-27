@@ -32,9 +32,9 @@ stretch behind the cursor is skipped.
   the readers of `api-compat` take only that view, never the store.
 - There is no query language: each new route needs its key layout, so a table is added in the
   phase whose routes use it, with its seed and its comparison against the Gateway.
-- Its costs are capped in code: 256 MiB for the write buffers of all tables together, 512 MiB
-  of write-ahead log on disk (`index-store/src/store.rs`), and `[index] api_read_threads` for
-  the reads.
+- Its costs are capped in code: the write buffers of all tables together, and the write-ahead log
+  on disk (`MEMTABLE_BUDGET` and `WAL_BUDGET` in `index-store/src/store.rs`), and
+  `[index] api_read_threads` for the reads.
 
 ## How it is checked
 

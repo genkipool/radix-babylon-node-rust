@@ -32,9 +32,9 @@ así que repetir un tramo deja las tablas idénticas, y un tramo por detrás del
   RocksDB (`Store::view`); los lectores de `api-compat` solo aceptan esa vista, nunca el almacén.
 - No hay lenguaje de consultas: cada ruta nueva necesita su orden de claves, así que una tabla
   se añade en la fase cuyas rutas la usan, con su siembra y su comparación con el Gateway.
-- Sus costes tienen tope en el código: 256 MiB para los búferes de escritura de todas las
-  tablas juntas, 512 MiB de registro de escritura anticipada (WAL) en disco
-  (`index-store/src/store.rs`), y `[index] api_read_threads` para las lecturas.
+- Sus costes tienen tope en el código: los búferes de escritura de todas las
+  tablas juntas y el registro de escritura anticipada (WAL) en disco (`MEMTABLE_BUDGET` y
+  `WAL_BUDGET` en `index-store/src/store.rs`), y `[index] api_read_threads` para las lecturas.
 
 ## Cómo se comprueba
 

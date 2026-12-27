@@ -59,8 +59,8 @@ type ScanCase<'a> = (&'a NodeDb, u64, u64, Option<u64>, Option<u64>);
 
 #[test]
 fn reading_receipts_back_in_threads_sees_what_one_thread_sees() {
-    // More than one window for every thread count below (131 072 versions per thread).
-    const COUNT: u64 = 3 * 131_072 + 1_000;
+    // More than one window for every thread count below (32 768 versions per thread).
+    const COUNT: u64 = 12 * 32_768 + 1_000;
     let dir = tempfile::tempdir().unwrap();
     let full = node_with_receipts(dir.path(), COUNT, None);
     let gap = tempfile::tempdir().unwrap();
