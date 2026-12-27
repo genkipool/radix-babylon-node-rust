@@ -153,7 +153,7 @@ async fn without_the_nodes_word_it_is_an_error_and_not_unknown() {
 async fn a_submitted_transaction_is_known_until_it_is_committed() {
     let stokenet = NetworkDefinition::stokenet();
     let (start, end) = (EPOCH, EPOCH + 5);
-    let transaction = notarized(start, end);
+    let transaction = notarized(&stokenet, start, end);
     assert_eq!(
         transaction.signed_intent.intent.header.end_epoch_exclusive,
         Epoch::of(end)

@@ -38,18 +38,43 @@ impl FirstOnes {
         if let Some(recorded) = transactions.get(version.to_string()) {
             return Some(recorded["node"].clone());
         }
-        let mut transaction = transactions["1040"]["node"].clone();
+        let kind = self.kind(version)?["ledger_transaction"].take();
+        let of_a_user = kind["type"] == "User";
+        let mut transaction = if of_a_user {
+            self.recorded["user"].clone()
+        } else {
+            let mut other = transactions["1040"]["node"].clone();
+            other["ledger_transaction"] = kind;
+            other
+        };
         transaction["resultant_state_identifiers"]["state_version"] = json!(version);
-        transaction["ledger_transaction"] = self.kind(version)?["ledger_transaction"].take();
         Some(transaction)
     }
+}
+
+/// What it says of any one transaction: it takes it, runs it, or has it as the recorded one.
+fn about_one(path: &str) -> Option<Value> {
+    Some(match path {
+        "/core/transaction/submit" => json!({"duplicate": false}),
+        "/core/transaction/status" => json!({
+            "intent_status": "CommittedSuccess",
+            "known_payloads": [{"payload_hash_bech32m": "notarizedtransaction_rdx1", "state_version": 1040}],
+        }),
+        "/core/transaction/preview" | "/core/transaction/preview-v2" => json!({
+            "at_ledger_state": {"state_version": 9},
+            "receipt": {"status": "Succeeded"},
+        }),
+        _ => return None,
+    })
 }
 
 impl CoreApi for FirstOnes {
     fn post(&self, path: &str, body: &[u8], within: Duration) -> NodeAnswer {
         let body: Value = serde_json::from_slice(body).unwrap();
         let _ = self.asked.send((path.to_owned(), body.clone(), within));
-        let answer = if path == "/core/status/network-status" {
+        let answer = if let Some(answer) = about_one(path) {
+            answer
+        } else if path == "/core/status/network-status" {
             if self.kept_from > 1 {
                 return pruned_genesis();
             }
@@ -62,10 +87,10 @@ impl CoreApi for FirstOnes {
                 return Ok((status, answer.to_string().into_bytes()));
             }
             let one = |version| match (from, limit) {
+                _ if body["sbor_format_options"]["raw"] == true => self.whole(version),
                 (2, 1) if body["substate_format_options"]["typed"] == true => {
                     Some(self.recorded["genesis"].clone())
                 }
-                _ if body["sbor_format_options"]["raw"] == true => self.whole(version),
                 _ => self.kind(version),
             };
             let given = (from..from + limit).map_while(one).take(AT_MOST);
@@ -93,7 +118,11 @@ pub(in crate::http::tests) fn first_ones_and(
 
 fn recorded() -> Value {
     let path = radixd_testdata::mainnet_dir().join("../gateway-mainnet/old-rounds.json.zst");
-    serde_json::from_slice(&radixd_testdata::read(path).unwrap()).unwrap()
+    let mut all: Value = serde_json::from_slice(&radixd_testdata::read(path).unwrap()).unwrap();
+    // A whole transaction of a user, for those of which only the kind was recorded.
+    let user = &committed_details::recorded().cases[0]["stream"]["transactions"][0];
+    all["user"] = user.clone();
+    all
 }
 
 /// The same with a node that answers from `recorded`.

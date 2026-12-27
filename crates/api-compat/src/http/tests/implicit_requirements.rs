@@ -16,7 +16,7 @@ fn recorded() -> Value {
 }
 
 /// The recorded rows: each badge's resource, its id and what the index holds of it.
-fn rows() -> Vec<TableRow> {
+pub(super) fn rows() -> Vec<TableRow> {
     let recorded = recorded();
     let rows = recorded["rows"].as_array().unwrap();
     let bytes = |part: &Value| hex::decode(part.as_str().unwrap()).unwrap();

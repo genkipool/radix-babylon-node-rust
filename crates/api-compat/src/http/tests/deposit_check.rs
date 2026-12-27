@@ -63,7 +63,7 @@ const PREFERENCES: (Table, Table) = (Table::ResourcePreference, Table::ResourceP
 const DEPOSITORS: (Table, Table) = (Table::AuthorizedDepositor, Table::AuthorizedDepositorEntry);
 
 /// The account's own substate, with the default rule of that number.
-fn state(account: &NodeId, rule: u8) -> TableRow {
+pub(super) fn state(account: &NodeId, rule: u8) -> TableRow {
     // `FieldSubstate::V1 { payload: V1(AccountSubstate { default_deposit_rule }), lock: Unlocked }`.
     let substate = [
         0x5c, 0x22, 0, 1, 0x21, 2, 0x22, 0, 1, 0x21, 1, 0x22, rule, 0, 0x22, 0, 0,

@@ -72,7 +72,11 @@ pub(super) struct Api {
 
 impl Api {
     /// On `network` in `epoch`, with a node that gives `answers`.
-    fn new(network: NetworkDefinition, epoch: u64, answers: &[Option<(u16, Value)>]) -> Self {
+    pub(super) fn new(
+        network: NetworkDefinition,
+        epoch: u64,
+        answers: &[Option<(u16, Value)>],
+    ) -> Self {
         Self::at((47, epoch), network, answers)
     }
 
@@ -183,14 +187,22 @@ pub(super) const EPOCH: u64 = 1000;
 
 /// A transaction Stokenet would take in the epochs from `start` to before `end`.
 fn transaction(start: u64, end: u64) -> String {
-    hex::encode(notarized(start, end).to_raw().unwrap())
+    hex::encode(
+        notarized(&NetworkDefinition::stokenet(), start, end)
+            .to_raw()
+            .unwrap(),
+    )
 }
 
-pub(super) fn notarized(start: u64, end: u64) -> NotarizedTransactionV1 {
+pub(super) fn notarized(
+    network: &NetworkDefinition,
+    start: u64,
+    end: u64,
+) -> NotarizedTransactionV1 {
     let key = Ed25519PrivateKey::from_u64(7).unwrap();
     TransactionBuilder::new()
         .header(TransactionHeaderV1 {
-            network_id: NetworkDefinition::stokenet().id,
+            network_id: network.id,
             start_epoch_inclusive: Epoch::of(start),
             end_epoch_exclusive: Epoch::of(end),
             nonce: 1,

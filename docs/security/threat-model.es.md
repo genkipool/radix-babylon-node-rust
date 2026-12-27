@@ -210,7 +210,12 @@ archivos de snapshot, la punta de la Core API y el JSON de *releases*. F2 añade
 (`ledger-source`), los recibos y los *substates* y eventos que contienen (`ingest`) y los cuerpos de
 petición de la API compatible con el Gateway (`api-compat`, 1 000 000 de casos comprobados en 33 s).
 F3 añade el manifiesto y los segmentos de `export` (`history-export`); sus páginas pasan por
-`ledger-source`.
+`ledger-source`. F3 cubre además todas las rutas de esa API, de la petición a la respuesta
+(`api-compat/src/http/tests/fuzz.rs`): a una petición buena de cada una se le cambian valores y
+bytes, sobre un índice con la génesis de mainnet, y ninguna respuesta puede ser un 500 ni tardar
+más de 5 s. También se cambian los bytes de las transacciones que se envían, a partir de
+transacciones reales de las dos versiones (`api-compat/src/http/tests/fuzz/transactions.rs`). Se
+comprobaron 300 000 casos de cada una en menos de 4 minutos.
 
 `cargo-fuzz` guiado por cobertura (libFuzzer) necesita una toolchain nightly y no es hermético, así
 que se ejecuta aparte. Complementa las pruebas de mutación en los

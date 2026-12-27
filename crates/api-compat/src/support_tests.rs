@@ -3,6 +3,7 @@
 
 use radix_common::network::NetworkDefinition;
 use radixd_index_store::Table;
+use radixd_testdata::fuzz::Rng;
 
 /// A row of the index: its table, key and value.
 pub(crate) type TableRow = (Table, Vec<u8>, Vec<u8>);
@@ -59,4 +60,45 @@ pub(crate) fn each_recorded(
         }
     }
     true
+}
+
+/// What a mutation inserts: JSON structure, escapes, comments, the reader's constructors and
+/// literals, a huge exponent and a byte that is not UTF-8.
+const PIECES: [&[u8]; 16] = [
+    b"{",
+    b"}",
+    b"[",
+    b"]",
+    b"\"",
+    b",",
+    b":",
+    b"\\u",
+    b"/*",
+    b"//",
+    b"new Date(",
+    b"'",
+    b"1e999999",
+    b"\xff",
+    b"[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[",
+    b"NaN",
+];
+
+/// `body` with up to four bytes or [`PIECES`] put in, taken out or changed.
+pub(crate) fn mutate(rng: &mut Rng, body: &str) -> String {
+    let mut b = body.as_bytes().to_vec();
+    for _ in 0..=rng.below(4) {
+        let at = rng.below(b.len() + 1);
+        match rng.below(3) {
+            0 => {
+                let piece = PIECES[rng.below(PIECES.len())];
+                b.splice(at..at, piece.iter().copied());
+            }
+            1 if at < b.len() => {
+                b.remove(at);
+            }
+            _ if at < b.len() => b[at] = rng.byte(),
+            _ => b.push(rng.byte()),
+        }
+    }
+    String::from_utf8_lossy(&b).into_owned()
 }

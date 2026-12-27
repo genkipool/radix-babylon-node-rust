@@ -197,6 +197,12 @@ line, the snapshot manifest and archive listing, the Core API tip and the releas
 N10a pages (`ledger-source`), the receipts and the substates and events inside them (`ingest`), and
 the request bodies of the Gateway-compatible API (`api-compat`, 1,000,000 cases checked in 33 s). F3
 adds the `export` manifest and segments (`history-export`); its pages go through `ledger-source`.
+F3 also covers every route of that API from the request to the answer
+(`api-compat/src/http/tests/fuzz.rs`): a good request of each has its values swapped and its bytes
+changed, over an index with mainnet's genesis, and no answer may be a 500 or take over 5 s. The
+bytes of the transactions people submit are changed too, from real ones of both versions
+(`api-compat/src/http/tests/fuzz/transactions.rs`). 300,000 cases of each were checked in under
+4 minutes.
 
 Coverage-guided `cargo-fuzz` (libFuzzer) needs a nightly toolchain and is not hermetic, so it runs
 apart. It complements the mutation tests for the parsers of larger, binary

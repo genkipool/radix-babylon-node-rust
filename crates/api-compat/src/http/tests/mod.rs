@@ -27,6 +27,7 @@ mod deposit_check;
 mod details;
 mod failures;
 mod fixture;
+mod fuzz;
 mod ids;
 mod implicit_requirements;
 mod kv;
@@ -50,78 +51,13 @@ mod validators;
 mod while_following;
 pub(super) use radixd_ledger_types::test_support::test_node_be as node;
 
-/// The global entities' `global_entity` rows: created at `at`.
-fn created_at(rows: &mut Batch, entities: &[NodeId], at: u64) {
-    for entity in entities {
-        rows.put(
-            Table::GlobalEntity,
-            entity.as_bytes().to_vec(),
-            at.to_be_bytes().to_vec(),
-        );
-    }
-}
-
 /// An index at version 50 in epoch 9, round 4 (seeded at 47, its round's start), with
 /// one account holding 1.5 of one resource (vault created at 12, written at 40) and a
 /// transaction at 45 that changed the balances of a second account.
 pub(super) fn index(dir: &std::path::Path) -> (Store, String) {
     let store = Store::open(dir, false).unwrap();
     let account = node(EntityType::GlobalAccount, 1);
-    let resource = node(EntityType::GlobalFungibleResourceManager, 2);
-    let vault = node(EntityType::InternalFungibleVault, 3);
-    let mut rows = Batch::new(1, 46);
-    // As in a real index, the global entities have their creation (before the first round).
-    let nft = node(EntityType::GlobalNonFungibleResourceManager, 5);
-    created_at(&mut rows, &[account, resource, nft], 1);
-    rows.put(
-        Table::EntityVault,
-        [account.as_bytes(), resource.as_bytes(), vault.as_bytes()].concat(),
-        entity_vault_value(12, 0),
-    );
-    let attos = radix_common::math::Decimal::try_from("1.5")
-        .unwrap()
-        .attos()
-        .to_le_bytes();
-    rows.put(
-        Table::VaultBalance,
-        vault.as_bytes().to_vec(),
-        vault_balance_value(attos, 40),
-    );
-    // A non-fungible vault holding #1 (seen at 20) and #6 (seen at 30).
-    let nf_vault = node(EntityType::InternalNonFungibleVault, 6);
-    rows.put(
-        Table::EntityVault,
-        [account.as_bytes(), nft.as_bytes(), nf_vault.as_bytes()].concat(),
-        entity_vault_value(20, 0),
-    );
-    rows.put(
-        Table::VaultBalance,
-        nf_vault.as_bytes().to_vec(),
-        vault_balance_value(
-            radix_common::math::Decimal::from(2).attos().to_le_bytes(),
-            30,
-        ),
-    );
-    for (first, n) in [(20u64, 1u64), (30, 6)] {
-        rows.put(
-            Table::NfOrder,
-            nf_order_key(nf_vault.as_bytes(), first, 0),
-            nf_order_value(
-                true,
-                &radix_common::data::scrypto::scrypto_encode(
-                    &radix_common::prelude::NonFungibleLocalId::integer(n),
-                )
-                .unwrap(),
-            ),
-        );
-    }
-    let other = node(EntityType::GlobalAccount, 9);
-    rows.put(
-        Table::EntityTx,
-        [other.as_bytes(), &45u64.to_be_bytes()[..]].concat(),
-        Vec::new(),
-    );
-    store.commit(&rows).unwrap();
+    store.commit(&fixture::holdings()).unwrap();
     let roots = LedgerHashes {
         state_root: Hash([1; 32]),
         transaction_root: Hash([2; 32]),
