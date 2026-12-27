@@ -7,7 +7,7 @@ const MIB: usize = 1 << 20;
 /// A ledger of `count` users' transactions, one after another, each with `padding` more bytes
 /// than the recorded one it copies; an answer holds `at_most`. With the index that marks them,
 /// and the first of them.
-fn heavy(count: u64, padding: usize, at_most: usize) -> (Vec<TableRow>, Ledger, u64) {
+pub(super) fn heavy(count: u64, padding: usize, at_most: usize) -> (Vec<TableRow>, Ledger, u64) {
     let recorded = recorded();
     let first = version_of(&recorded.cases[0]);
     let mut ledger = ledger_of(&recorded);

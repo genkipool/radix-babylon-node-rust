@@ -10,9 +10,10 @@ use axum::extract::State;
 use axum::response::Response;
 use serde_json::{Map, Value, json};
 
+use crate::cost::Work;
 use crate::http::ApiState;
 use crate::http::errors::{failed, other_error};
-use crate::http::node::{asked, does_not_read, message_in, refused};
+use crate::http::node::{NotAsked, asked, does_not_read, message_in, refused};
 use crate::http::parse::parse_body;
 use crate::http::reads::{Answer, ok_page};
 use crate::shapes;
@@ -26,7 +27,7 @@ pub(super) const MAX_BODY: usize = 4 * 1024 * 1024;
 pub(crate) const AT_ONCE: usize = 4;
 /// The longest answer waited for: the Gateway's client gives up sooner or at the same time.
 const WITHIN: Duration = Duration::from_secs(10);
-static PREVIEWS: Turns = Turns::new(AT_ONCE);
+static PREVIEWS: Turns = Turns::new(AT_ONCE, Work::Previews);
 
 fn flag(of: Option<&Value>, name: &str) -> bool {
     of.and_then(|o| o.get(name)).and_then(Value::as_bool) == Some(true)
@@ -154,7 +155,8 @@ async fn ask(
 ) -> Answer {
     let not_given = |why: String| failed("the node did not give the preview", why);
     let answer = asked(&api, &PREVIEWS, (path, request), WITHIN, |answer| answer).await;
-    let (status, body) = answer.flatten().map_err(not_given)?;
+    let answer = answer.and_then(|said| said.map_err(NotAsked::Failed));
+    let (status, body) = answer.map_err(|why| why.answer("the node did not give the preview"))?;
     if status == 200 {
         return match serde_json::from_slice(&body) {
             Ok(said) => ok_page(form(said)),

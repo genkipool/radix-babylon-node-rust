@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use super::address::{Name, network, subscriber};
-use crate::cost::Payer;
+use crate::cost::{Payer, Work};
 use crate::turns::Turns;
 
 /// The most buckets kept.
@@ -79,8 +79,8 @@ fn nanos(time: Duration) -> i64 {
 struct Level {
     /// Nanoseconds of thread time left; below zero, owed.
     left: i64,
-    /// Nanoseconds spent lately (see [`LATELY`]).
-    lately: f64,
+    /// Nanoseconds spent lately (see [`LATELY`]) on each [`Work`].
+    lately: [f64; Work::KINDS],
     at: Instant,
 }
 
@@ -96,7 +96,7 @@ impl Bucket {
         let left = nanos(budget.saved);
         let level = Mutex::new(Level {
             left,
-            lately: 0.0,
+            lately: [0.0; Work::KINDS],
             at: now,
         });
         let turns = Arc::new(Semaphore::new(AT_ONCE));
@@ -117,7 +117,8 @@ impl Bucket {
             .left
             .saturating_add(given)
             .min(nanos(self.budget.saved));
-        level.lately *= (-passed.div_duration_f64(LATELY)).exp();
+        let still = (-passed.div_duration_f64(LATELY)).exp();
+        level.lately = level.lately.map(|spent| spent * still);
         level.at = level.at.max(now);
         level
     }
@@ -136,19 +137,25 @@ impl Bucket {
         ))
     }
 
-    fn take(&self, spent: Duration, now: Instant) {
+    /// Charges `spent`, and counts it as spent lately on `work`.
+    fn spend(&self, work: Work, spent: Duration, now: Instant) {
+        let mut level = self.take(spent, now);
+        level.lately[work as usize] += spent.as_nanos() as f64;
+    }
+
+    fn take(&self, spent: Duration, now: Instant) -> MutexGuard<'_, Level> {
         let mut level = self.filled(now);
         level.left = level
             .left
             .saturating_sub(nanos(spent))
             .max(-nanos(self.budget.saved));
-        level.lately += spent.as_nanos() as f64;
+        level
     }
 
-    /// What it has spent lately, as if its budget were `budget`.
-    fn lately(&self, budget: Budget, now: Instant) -> Duration {
+    /// What it has spent lately on `work`, as if its budget were `budget`.
+    fn lately(&self, work: Work, budget: Budget, now: Instant) -> Duration {
         let part = budget.per_second.div_duration_f64(self.budget.per_second);
-        Duration::from_nanos((self.filled(now).lately * part) as u64)
+        Duration::from_nanos((self.filled(now).lately[work as usize] * part) as u64)
     }
 
     /// Whether forgetting it changes nothing: full, and no request will still charge it.
@@ -206,18 +213,18 @@ impl Account {
 }
 
 impl Payer for Account {
-    fn pay(&self, spent: Duration) {
+    fn pay(&self, work: Work, spent: Duration) {
         let now = Instant::now();
         for bucket in &self.buckets {
-            bucket.take(spent, now);
+            bucket.spend(work, spent, now);
         }
     }
 
     /// The client's, or its share of its network's when that is more.
-    fn lately(&self) -> Duration {
+    fn lately(&self, work: Work) -> Duration {
         let now = Instant::now();
         let [own, network] = &self.buckets;
-        let lately = [own, network].map(|bucket| bucket.lately(own.budget, now));
+        let lately = [own, network].map(|bucket| bucket.lately(work, own.budget, now));
         lately.into_iter().max().unwrap_or_default()
     }
 
@@ -261,7 +268,7 @@ impl Budgets {
             return Err(wait);
         }
         for bucket in &account.buckets {
-            bucket.take(AT_LEAST, now);
+            drop(bucket.take(AT_LEAST, now));
         }
         Ok(account)
     }

@@ -327,3 +327,23 @@ async fn a_genesis_without_a_clock_is_an_error() {
     let (status, answer) = api.post(ROUTE, request).await;
     assert_eq!(status, 500, "{answer}");
 }
+
+/// A transaction's round takes the node a question or two besides it: once it is kept with it,
+/// the same page asks for nothing.
+#[tokio::test]
+async fn a_round_the_node_told_is_kept_with_its_transaction() {
+    let (recorded, mut api) = first_ones(1);
+    let of_a_user = |v: &u64| recorded["kinds"][usize::try_from(*v).unwrap() - 1][0] == "User";
+    let request = json!({
+        "cursor": cursor_of((1000..).find(of_a_user).unwrap()),
+        "order": "Asc",
+        "kind_filter": "All",
+        "limit_per_page": 1,
+    });
+    let first = page(&api, request.clone()).await;
+    assert_eq!(versions_in(&first).len(), 1);
+    assert!(std::iter::from_fn(|| api.asked.try_recv().ok()).count() > 1);
+    let again = page(&api, request).await;
+    assert_eq!(again["items"], first["items"]);
+    assert!(api.asked.try_recv().is_err());
+}

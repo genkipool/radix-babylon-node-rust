@@ -28,6 +28,7 @@ mod at_state;
 mod deposit_check;
 mod details;
 mod extensions;
+mod kept_transactions;
 mod kv;
 mod lockers;
 mod metadata;
@@ -303,7 +304,12 @@ pub fn router(state: Arc<ApiState>) -> Router {
             "/transaction/committed-details",
             post(tx_details::committed_details),
         )
-        .route("/stream/transactions", post(tx_stream::transactions))
+        .route(
+            "/stream/transactions",
+            post(tx_stream::transactions).layer(Extension(Arc::<
+                kept_transactions::KeptTransactions,
+            >::default())),
+        )
         .route(
             "/state/validators/list",
             post(validators::validators_list)

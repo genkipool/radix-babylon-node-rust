@@ -1,0 +1,75 @@
+#![allow(clippy::unwrap_used, reason = "test")]
+
+use std::sync::{Arc, OnceLock};
+
+use serde_json::value::to_raw_value;
+use serde_json::{Value, json};
+
+use super::{KeptTransactions, MOST_KEPT, Transaction};
+use crate::tx_details::{NodeForm, OptIns};
+
+fn of(bytes: usize) -> Arc<Transaction> {
+    Arc::new(Transaction {
+        text: to_raw_value(&"x".repeat(bytes)).unwrap(),
+        kind: Value::Null,
+        round: OnceLock::new(),
+    })
+}
+
+fn form(opt_ins: Value) -> NodeForm {
+    OptIns::of(&json!({"opt_ins": opt_ins})).node_form()
+}
+
+fn kept(of: &KeptTransactions, form: NodeForm, versions: std::ops::Range<u64>) -> Vec<bool> {
+    let found = of.at(form, versions);
+    found.iter().map(Option::is_some).collect()
+}
+
+#[test]
+fn past_the_most_kept_the_oldest_versions_go_and_the_newest_stay() {
+    let plain = form(json!({}));
+    let all = KeptTransactions::default();
+    let quarter = MOST_KEPT / 4 - 2048;
+    all.keep(
+        plain,
+        10,
+        &[of(quarter), of(quarter), of(quarter), of(quarter)],
+    );
+    assert_eq!(
+        kept(&all, plain, 9..15),
+        [false, true, true, true, true, false]
+    );
+    all.keep(plain, 14, &[of(quarter)]);
+    assert_eq!(kept(&all, plain, 10..15), [false, true, true, true, true]);
+    // An older one, with no room for it, puts none out.
+    all.keep(plain, 5, &[of(quarter)]);
+    assert_eq!(kept(&all, plain, 5..6), [false]);
+    assert_eq!(kept(&all, plain, 11..15), [true; 4]);
+    // The same one again takes no more room.
+    for _ in 0..3 {
+        all.keep(plain, 14, &[of(quarter)]);
+    }
+    assert_eq!(kept(&all, plain, 11..15), [true; 4]);
+    // One larger than all there is room for is not kept.
+    let small = KeptTransactions::default();
+    small.keep(plain, 1, &[of(MOST_KEPT)]);
+    assert_eq!(kept(&small, plain, 1..2), [false]);
+    assert_eq!(small.kept().size, 0);
+}
+
+#[test]
+fn a_transaction_is_kept_for_what_the_node_was_asked_to_say_of_it() {
+    let (plain, changes) = (form(json!({})), form(json!({"balance_changes": true})));
+    let all = KeptTransactions::default();
+    all.keep(plain, 7, &[of(1)]);
+    assert_eq!(kept(&all, plain, 7..8), [true]);
+    assert_eq!(kept(&all, changes, 7..8), [false]);
+    // What the node is not asked for makes no difference.
+    assert_eq!(
+        kept(&all, form(json!({"receipt_events": true})), 7..8),
+        [true]
+    );
+    for other in ["manifest_instructions", "receipt_state_changes"] {
+        assert_ne!(form(json!({other: true})), plain);
+    }
+}

@@ -7,9 +7,10 @@ use axum::response::Response;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
+use crate::cost::Work;
 use crate::http::ApiState;
-use crate::http::errors::{failed, internal};
-use crate::http::node::{asked, does_not_read, message_in, refused};
+use crate::http::errors::internal;
+use crate::http::node::{NotAsked, asked, does_not_read, message_in, refused};
 use crate::turns::Turns;
 
 /// The longest answer waited for: the largest transactions take the node a second or two.
@@ -18,7 +19,7 @@ const WITHIN: Duration = Duration::from_secs(10);
 /// How many transactions the node is asked for at once for this API; more wait, holding no
 /// thread.
 pub(super) const AT_ONCE: usize = 8;
-static TRANSACTIONS: Turns = Turns::new(AT_ONCE);
+static TRANSACTIONS: Turns = Turns::new(AT_ONCE, Work::Transactions);
 
 /// Why the node's stream gave no transactions.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,6 +28,17 @@ pub(super) enum Untold {
     Pruned(u64),
     /// It gave nothing of use: why, for the operator.
     Unusable(String),
+    /// Too many ask it now.
+    Busy,
+}
+
+impl From<NotAsked> for Untold {
+    fn from(why: NotAsked) -> Self {
+        match why {
+            NotAsked::Busy => Self::Busy,
+            NotAsked::Failed(why) => Self::Unusable(why),
+        }
+    }
 }
 
 impl Untold {
@@ -35,20 +47,21 @@ impl Untold {
         Self::Unusable(does_not_read(why))
     }
 
-    /// Why, for the operator.
-    fn in_words(self) -> String {
+    fn not_asked(self) -> NotAsked {
         match self {
-            Self::Unusable(why) => why,
-            Self::Pruned(first) => {
-                format!("it has pruned that version; the first it still has is {first}")
-            }
+            Self::Busy => NotAsked::Busy,
+            Self::Unusable(why) => NotAsked::Failed(why),
+            Self::Pruned(first) => NotAsked::Failed(format!(
+                "it has pruned that version; the first it still has is {first}"
+            )),
         }
     }
 }
 
 /// The answer to a client whose transactions the node did not give.
 pub(super) fn not_told(why: Untold) -> Response {
-    failed("the node did not give the transaction", why.in_words())
+    let why = why.not_asked();
+    why.answer("the node did not give the transaction")
 }
 
 /// The first version a node that has pruned still has, as its `410 Gone` tells it: the only
@@ -85,7 +98,7 @@ pub(super) async fn ask<R: DeserializeOwned + Send + 'static>(
         }
     })
     .await;
-    said.map_err(Untold::Unusable)?
+    said?
 }
 
 /// The error of a transaction whose round neither the index nor the node tells.
@@ -96,7 +109,10 @@ pub(super) fn no_round() -> Response {
 #[cfg(test)]
 #[test]
 fn a_node_that_pruned_a_transaction_is_told_in_words() {
-    let why = Untold::Pruned(47).in_words();
+    let NotAsked::Failed(why) = Untold::Pruned(47).not_asked() else {
+        unreachable!()
+    };
     assert!(why.ends_with("the first it still has is 47"), "{why}");
-    assert_eq!(Untold::Unusable("refused".into()).in_words(), "refused");
+    let refused = NotAsked::Failed("refused".into());
+    assert_eq!(Untold::Unusable("refused".into()).not_asked(), refused);
 }

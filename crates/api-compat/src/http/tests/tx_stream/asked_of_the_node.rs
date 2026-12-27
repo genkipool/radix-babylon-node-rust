@@ -119,3 +119,27 @@ async fn whoever_asks_for_a_page_pays_for_each_question_to_the_node() {
     // The read that finds the page, and one to tell what each question brought.
     assert_eq!(paid.0.lock().unwrap().len(), 1 + questions * 2);
 }
+
+/// Pages of the ledger's end are the same to everyone: the node is asked once for each of their
+/// transactions, and only for the new ones when the ledger moves.
+#[tokio::test]
+async fn what_the_node_gave_is_not_asked_for_again() {
+    let (rows, ledger, first) = super::bounded::heavy(20, 0, 100);
+    let mut api = api(&rows, ledger);
+    let newest = json!({"limit_per_page": 12});
+    let before = page(&api, newest.clone()).await;
+    assert_eq!(versions_in(&before).len(), 12);
+    assert_eq!(stretches_asked(&mut api), [(first + 8, 4), (first + 12, 8)]);
+    assert_eq!(page(&api, newest).await["items"], before["items"]);
+    assert_eq!(stretches_asked(&mut api), []);
+    let whole = page(&api, json!({})).await;
+    assert_eq!(versions_in(&whole).len(), 20);
+    assert_eq!(stretches_asked(&mut api), [(first, 8)]);
+    assert_eq!(
+        whole["items"].as_array().unwrap()[..12],
+        before["items"].as_array().unwrap()[..]
+    );
+    // Asked to say more of them, the node is asked again.
+    page(&api, json!({"opt_ins": {"balance_changes": true}})).await;
+    assert_eq!(stretches_asked(&mut api).len(), 3);
+}

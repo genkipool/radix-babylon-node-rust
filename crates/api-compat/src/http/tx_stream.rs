@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use axum::Extension;
 use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::HeaderValue;
@@ -16,6 +17,7 @@ use crate::at_ledger::At;
 use crate::http::ApiState;
 use crate::http::at_state::pinned;
 use crate::http::errors::unread;
+use crate::http::kept_transactions::KeptTransactions;
 use crate::http::node_rounds::NodeRounds;
 use crate::http::node_stream::{Untold, not_told};
 use crate::http::parse::{decode_address, parse_at_version, parse_body, parse_selector};
@@ -115,7 +117,11 @@ struct Body {
 }
 
 /// `/stream/transactions`.
-pub(super) async fn transactions(State(api): State<Arc<ApiState>>, body: Bytes) -> Answer {
+pub(super) async fn transactions(
+    State(api): State<Arc<ApiState>>,
+    Extension(kept): Extension<Arc<KeptTransactions>>,
+    body: Bytes,
+) -> Answer {
     let request = parse_body::<shapes::StreamTransactionsRequest>(&body, &api.network)?;
     let opt_ins = OptIns::of(&request);
     let at = parse_at_version(&request)?;
@@ -130,7 +136,7 @@ pub(super) async fn transactions(State(api): State<Arc<ApiState>>, body: Bytes) 
             page(index, &request, (at, from), node_from)
         })
         .await?;
-        match told(&api, &mut node_rounds, opt_ins, &page.places).await {
+        match told((&api, &kept), &mut node_rounds, opt_ins, &page.places).await {
             Ok(told) => break (page, told),
             // The node has pruned versions the index still marks: the page is looked for again
             // among those it has, which start later each time.

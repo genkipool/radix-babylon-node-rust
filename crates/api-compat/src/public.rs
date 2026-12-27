@@ -23,6 +23,7 @@ pub use budget::Budget;
 use budget::{Account, Budgets};
 use sending::Memory;
 
+use crate::cost::Work;
 use crate::turns::Turns;
 
 /// The longest a request may take, from its head to its answer: a body sent a byte at a time
@@ -45,7 +46,7 @@ impl Public {
     /// has used them least lately; who the client is, `proxies` say.
     #[must_use]
     pub fn new(budget: Option<Budget>, read_threads: usize, proxies: Proxies) -> Self {
-        let reads = Arc::new(Turns::new(read_threads.max(1)));
+        let reads = Arc::new(Turns::new(read_threads.max(1), Work::Reads));
         let budgets = |budget| Budgets::new(budget, Arc::clone(&reads));
         Self {
             budgets: budget.map(budgets),

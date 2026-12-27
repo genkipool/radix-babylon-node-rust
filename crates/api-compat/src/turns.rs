@@ -1,6 +1,8 @@
 //! Turns at something of which there is little (threads that read the index, questions to the
 //! node), given to whoever has used least lately and not to whoever came first: a client that asks
-//! now and then goes before a crowd that asks without end, however long its line is.
+//! now and then goes before a crowd that asks without end, however long its line is. What each has
+//! used is looked at as a turn is given, not as it came: of several requests sent together, those
+//! after the first pay for it.
 
 use std::collections::BTreeMap;
 use std::ops::Deref;
@@ -9,14 +11,26 @@ use std::time::Duration;
 
 use tokio::sync::oneshot;
 
-/// A place in the line: what its client has used lately, then the order of arrival.
+use crate::cost::Work;
+
+/// A place in the line: what goes before counts as less, then the order of arrival.
 type Place = (Duration, u64);
 
-#[derive(Debug)]
+/// What puts someone in its place: what its client has used lately, and what this will take.
+pub(crate) type Weight = Box<dyn Fn() -> Duration + Send>;
+
+/// Someone in the line.
+struct Waiter {
+    weight: Weight,
+    first: oneshot::Sender<()>,
+}
+
 struct Line {
     free: usize,
     arrivals: u64,
-    waiting: BTreeMap<Place, oneshot::Sender<()>>,
+    waiting: BTreeMap<Place, Waiter>,
+    /// The place of each arrival that waits.
+    places: BTreeMap<u64, Place>,
 }
 
 impl Line {
@@ -28,44 +42,92 @@ impl Line {
         self.free = left;
         true
     }
+
+    fn put(&mut self, arrival: u64, waiter: Waiter) {
+        let place = ((waiter.weight)(), arrival);
+        self.places.insert(arrival, place);
+        self.waiting.insert(place, waiter);
+    }
+
+    /// Whether `arrival` was still waiting.
+    fn leave(&mut self, arrival: u64) -> bool {
+        let place = self.places.remove(&arrival);
+        place.is_some_and(|place| self.waiting.remove(&place).is_some())
+    }
+
+    /// The first in the line, taken out of it. Whoever has used more since it was put in its
+    /// place goes back to where it belongs now; each does so once at most.
+    fn first(&mut self) -> Option<Waiter> {
+        for _ in 0..self.waiting.len() {
+            let ((before, arrival), waiter) = self.waiting.pop_first()?;
+            let now = (waiter.weight)();
+            let next = self.waiting.first_key_value().map(|(place, _)| *place);
+            if now <= before || next.is_none_or(|next| (now, arrival) < next) {
+                self.places.remove(&arrival);
+                return Some(waiter);
+            }
+            self.put(arrival, waiter);
+        }
+        let ((_, arrival), waiter) = self.waiting.pop_first()?;
+        self.places.remove(&arrival);
+        Some(waiter)
+    }
 }
 
-/// So many turns at once, and the line of who waits for one.
-#[derive(Debug)]
-pub(crate) struct Turns(Mutex<Line>);
+/// So many turns at once at one kind of work, and the line of who waits for one.
+pub(crate) struct Turns {
+    work: Work,
+    line: Mutex<Line>,
+}
+
+impl std::fmt::Debug for Turns {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Turns").field(&self.work).finish()
+    }
+}
 
 impl Turns {
-    pub(crate) const fn new(at_once: usize) -> Self {
-        Self(Mutex::new(Line {
-            free: at_once,
-            arrivals: 0,
-            waiting: BTreeMap::new(),
-        }))
+    pub(crate) const fn new(at_once: usize, work: Work) -> Self {
+        Self {
+            work,
+            line: Mutex::new(Line {
+                free: at_once,
+                arrivals: 0,
+                waiting: BTreeMap::new(),
+                places: BTreeMap::new(),
+            }),
+        }
+    }
+
+    /// What is done in these turns.
+    pub(crate) const fn work(&self) -> Work {
+        self.work
     }
 
     fn line(&self) -> MutexGuard<'_, Line> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.line.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Takes a free turn (`None`), or a place in the line and what tells when its turn comes.
-    fn enter(&self, lately: Duration) -> Option<(Place, oneshot::Receiver<()>)> {
+    /// Takes a free turn (`None`), or a place in the line: which arrival it is, and what tells
+    /// when its turn comes.
+    fn enter(&self, weight: Weight) -> Option<(u64, oneshot::Receiver<()>)> {
         let mut line = self.line();
         if line.take() {
             return None;
         }
         let (first, came) = oneshot::channel();
         line.arrivals += 1;
-        let place = (lately, line.arrivals);
-        line.waiting.insert(place, first);
-        Some((place, came))
+        let arrival = line.arrivals;
+        line.put(arrival, Waiter { weight, first });
+        Some((arrival, came))
     }
 
     /// Gives a turn that ended to the first in the line.
     fn pass_on(&self) {
         let mut line = self.line();
-        match line.waiting.pop_first() {
+        match line.first() {
             // Whoever waits is there while its place is (see `Waiting`).
-            Some((_, first)) => drop(first.send(())),
+            Some(waiter) => drop(waiter.first.send(())),
             None => line.free += 1,
         }
     }
@@ -84,26 +146,30 @@ impl<T: Deref<Target = Turns>> Drop for Turn<T> {
 /// Someone in the line. Given up, it leaves the line, or passes on the turn it was just given.
 struct Waiting<'t> {
     turns: &'t Turns,
-    place: Place,
+    arrival: u64,
     came: bool,
 }
 
 impl Drop for Waiting<'_> {
     fn drop(&mut self) {
-        if !self.came && self.turns.line().waiting.remove(&self.place).is_none() {
+        if self.came {
+            return;
+        }
+        let waited = self.turns.line().leave(self.arrival);
+        if !waited {
             self.turns.pass_on();
         }
     }
 }
 
-/// A turn at `turns` for a client that has used `lately`, once there is one for it.
-pub(crate) async fn turn<T: Deref<Target = Turns>>(turns: T, lately: Duration) -> Turn<T> {
-    let Some((place, came)) = turns.enter(lately) else {
+/// A turn at `turns`, once there is one for who weighs `weight`: who weighs least goes first.
+pub(crate) async fn turn<T: Deref<Target = Turns>>(turns: T, weight: Weight) -> Turn<T> {
+    let Some((arrival, came)) = turns.enter(weight) else {
         return Turn(turns);
     };
     let mut waiting = Waiting {
         turns: &turns,
-        place,
+        arrival,
         came: false,
     };
     waiting.came = came.await.is_ok();

@@ -17,7 +17,7 @@ const LONG: Duration = Duration::from_millis(400);
 
 /// A work as a preview: on a thread of its own, which goes on when the client is gone.
 async fn long() -> &'static str {
-    let work = crate::cost::measured(|| {
+    let work = crate::cost::measured(crate::cost::Work::Reads, || {
         WORKING.fetch_add(1, Ordering::SeqCst);
         std::thread::sleep(LONG);
         WORKING.fetch_sub(1, Ordering::SeqCst);
@@ -29,7 +29,7 @@ async fn long() -> &'static str {
 /// A route whose read takes [`WORK`], a long one, and one that never answers.
 fn app() -> Router {
     let read = || async {
-        let work = crate::cost::measured(|| std::thread::sleep(WORK));
+        let work = crate::cost::measured(crate::cost::Work::Reads, || std::thread::sleep(WORK));
         tokio::task::spawn_blocking(work).await.unwrap();
         "read"
     };
@@ -243,7 +243,7 @@ async fn a_client_that_asked_for_little_is_read_for_before_a_crowd_that_came_ear
         let read = async move || {
             let turn = crate::cost::read_turn().await.map_err(|_| busy())?;
             order.lock().unwrap().push(last);
-            let work = crate::cost::measured(move || {
+            let work = crate::cost::measured(crate::cost::Work::Reads, move || {
                 std::thread::sleep(WORK);
                 drop(turn);
             });

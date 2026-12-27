@@ -4,7 +4,8 @@
 //! once it has [`MOST_TOLD`] of the one or has read [`MOST_READ`] of the other.
 
 use std::collections::VecDeque;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 
 use axum::response::Response;
 use radixd_index_store::Rows as _;
@@ -14,13 +15,14 @@ use serde_json::Value;
 use serde_json::value::{RawValue, to_raw_value};
 use tokio::task::JoinSet;
 
-use crate::cost::{lately, still_paid};
+use crate::cost::{Busy, Work, still_paid, turn_at};
 use crate::http::ApiState;
 use crate::http::errors::{internal, unread};
+use crate::http::kept_transactions::{KeptTransactions, Transaction};
 use crate::http::node_rounds::NodeRounds;
 use crate::http::node_stream::{AT_ONCE, Untold, no_round, not_told, stream};
 use crate::http::reads::read;
-use crate::turns::{Turn, Turns, free_turn, turn};
+use crate::turns::{Turn, Turns, free_turn};
 use crate::tx_details::{Context, OptIns};
 
 /// Bytes of an answer's transactions after which it has no more.
@@ -33,7 +35,7 @@ const MOST_READ: usize = 96 << 20;
 const TOGETHER: usize = 8;
 
 /// The answers of the node that may be held until they are told, over all requests.
-static HELD: Turns = Turns::new(AT_ONCE);
+static HELD: Turns = Turns::new(AT_ONCE, Work::Transactions);
 
 /// A version to tell, with its round where the index keeps it.
 pub(super) type Place = (u64, Option<RoundInfo>);
@@ -49,27 +51,19 @@ impl From<Untold> for Stop {
     fn from(why: Untold) -> Self {
         match why {
             Untold::Pruned(first) => Self::Pruned(first),
-            Untold::Unusable(_) => Self::Refused(not_told(why)),
+            Untold::Unusable(_) | Untold::Busy => Self::Refused(not_told(why)),
         }
     }
 }
 
-/// One of the node's transactions, as it wrote it.
-#[derive(Debug)]
-struct Transaction {
-    text: Box<RawValue>,
-    /// Its kind, and the round if it starts one: all that [`NodeRounds::of`] looks at.
-    kind: Value,
-}
-
 /// The node's transactions of the `count` versions from `from` on. There may be fewer: the node
-/// bounds the size of an answer.
+/// bounds the size of an answer. They are kept.
 async fn transactions_from(
-    api: &ApiState,
+    (api, kept): (&ApiState, &KeptTransactions),
     opt_ins: OptIns,
     from: u64,
     count: usize,
-) -> Result<Vec<Transaction>, Untold> {
+) -> Result<Vec<Arc<Transaction>>, Untold> {
     #[derive(Deserialize)]
     struct Answer {
         transactions: Vec<Box<RawValue>>,
@@ -86,8 +80,7 @@ async fn transactions_from(
     }
     let request = opt_ins.node_request(&api.network.logical_name, from, count);
     let answer: Answer = stream(api, request).await?;
-    answer
-        .transactions
+    let transactions = (answer.transactions)
         .into_iter()
         .map(|text| {
             let parts: Parts = serde_json::from_str(text.get()).map_err(Untold::unread)?;
@@ -96,18 +89,24 @@ async fn transactions_from(
                 "type": of.name,
                 "round_update_transaction": of.round_update_transaction,
             }});
-            Ok(Transaction { text, kind })
+            let round = OnceLock::new();
+            Ok(Arc::new(Transaction { text, kind, round }))
         })
-        .collect()
+        .collect::<Result<Vec<_>, Untold>>()?;
+    kept.keep(opt_ins.node_form(), from, &transactions);
+    Ok(transactions)
 }
 
-/// An answer of the node asked for ahead of its turn, and its place among the [`HELD`]; given up
-/// with the request.
-struct Ahead<'v> {
-    places: &'v [Place],
-    /// Of one task, stopped when this is dropped.
-    answer: JoinSet<Result<Vec<Transaction>, Untold>>,
-    _held: Turn<&'static Turns>,
+/// The transactions of some of a page's places, or what will give them.
+enum Found {
+    /// Kept from before, in the order of their places.
+    Kept(Vec<Arc<Transaction>>),
+    /// Asked of the node ahead of their turn, with a place among the [`HELD`]: one task, stopped
+    /// when this is dropped, as when the request is given up.
+    Asked(
+        JoinSet<Result<Vec<Arc<Transaction>>, Untold>>,
+        Turn<&'static Turns>,
+    ),
 }
 
 /// The transactions of a page told so far.
@@ -132,7 +131,7 @@ impl Told {
         api: &Arc<ApiState>,
         rounds: &mut NodeRounds<'_>,
         opt_ins: OptIns,
-        (places, transactions): (&[Place], Vec<Transaction>),
+        (places, transactions): (&[Place], Vec<Arc<Transaction>>),
     ) -> Result<(), Stop> {
         let mut taken = Vec::new();
         for (&(version, round), transaction) in places.iter().zip(transactions) {
@@ -140,27 +139,27 @@ impl Told {
                 break;
             }
             self.read = self.read.saturating_add(transaction.text.get().len());
-            let round = match round {
+            let round = match round.or_else(|| transaction.round.get().copied()) {
                 Some(round) => round,
                 None => match rounds.of(version, &transaction.kind).await? {
-                    Some(round) => round,
+                    Some(round) => *transaction.round.get_or_init(|| round),
                     // It has the transaction but not the start of its round.
                     None if rounds.pruned() => return Err(Stop::Pruned(version + 1)),
                     None => return Err(Stop::Refused(no_round())),
                 },
             };
-            taken.push((transaction.text, round));
+            taken.push((transaction, round));
         }
         let mut told = self.told;
         let items = read(api, move |index| {
             let top = index.store.cursor().map_err(unread)?.unwrap_or_default();
             let context = Context::new(&index.store, index.network, top);
             let mut items = Vec::new();
-            for (text, round) in taken {
+            for (transaction, round) in taken {
                 if told >= MOST_TOLD {
                     break;
                 }
-                let item = serde_json::from_str(text.get())
+                let item = serde_json::from_str(transaction.text.get())
                     .ok()
                     .and_then(|of| context.committed_info(of, round, opt_ins).ok())
                     .and_then(|info| to_raw_value(&info).ok())
@@ -177,51 +176,98 @@ impl Told {
     }
 }
 
-/// `places` by what the node is asked for together: neighbours, in either order.
-fn parts_of(places: &[Place]) -> VecDeque<&[Place]> {
-    places
-        .chunk_by(|(a, _), (b, _)| a.abs_diff(*b) == 1)
-        .flat_map(|neighbours| neighbours.chunks(TOGETHER))
-        .collect()
+/// Some of a page's places, and their transactions if all are kept.
+type Part<'v> = (&'v [Place], Option<Vec<Arc<Transaction>>>);
+
+/// `places` by what is told together: all that are kept one after another, and of the others what
+/// the node is asked for together, neighbours in either order.
+fn parts_of<'v>(
+    kept: &KeptTransactions,
+    opt_ins: OptIns,
+    mut places: &'v [Place],
+) -> VecDeque<Part<'v>> {
+    let versions = places.iter().map(|&(version, _)| version);
+    let found = kept.at(opt_ins.node_form(), versions);
+    let mut parts = VecDeque::new();
+    for run in found.chunk_by(|a, b| a.is_some() == b.is_some()) {
+        let (these, rest) = places.split_at(run.len());
+        places = rest;
+        if let Some(run) = run.iter().cloned().collect() {
+            parts.push_back((these, Some(run)));
+            continue;
+        }
+        let neighbours = these.chunk_by(|(a, _), (b, _)| a.abs_diff(*b) == 1);
+        let together = neighbours.flat_map(|stretch| stretch.chunks(TOGETHER));
+        parts.extend(together.map(|part| (part, None)));
+    }
+    parts
+}
+
+/// The transactions of `places` if all are kept by now, in their order.
+fn kept_by_now(
+    kept: &KeptTransactions,
+    opt_ins: OptIns,
+    places: &[Place],
+) -> Option<Vec<Arc<Transaction>>> {
+    let versions = places.iter().map(|&(version, _)| version);
+    let found = kept.at(opt_ins.node_form(), versions);
+    found.into_iter().collect()
 }
 
 /// Tells the transactions of `places`, in their order, or the first of them (see [`Told::cut`]).
 pub(super) async fn told(
-    api: &Arc<ApiState>,
+    (api, kept): (&Arc<ApiState>, &Arc<KeptTransactions>),
     rounds: &mut NodeRounds<'_>,
     opt_ins: OptIns,
     places: &[Place],
 ) -> Result<Told, Stop> {
-    let mut parts = parts_of(places);
-    let mut ahead: VecDeque<Ahead<'_>> = VecDeque::new();
+    let mut parts = parts_of(kept, opt_ins, places);
+    let mut ahead: VecDeque<(&[Place], Found)> = VecDeque::new();
     let mut told = Told::default();
     while !told.full() {
-        while let Some(&places) = parts.front() {
+        while let Some((places, found)) = parts.pop_front() {
+            if let Some(found) = found {
+                ahead.push_back((places, Found::Kept(found)));
+                continue;
+            }
             // With an answer to tell there is no waiting for a place: telling it leaves one.
             let held = if ahead.is_empty() {
-                Some(turn(&HELD, lately()).await)
+                Some(
+                    turn_at(&HELD, Duration::ZERO)
+                        .await
+                        .map_err(|Busy| Untold::Busy)?,
+                )
             } else {
                 free_turn(&HELD)
             };
-            let Some(held) = held else { break };
-            let api = Arc::clone(api);
+            let Some(held) = held else {
+                parts.push_front((places, None));
+                break;
+            };
+            // Whoever had the turn before may have asked for the same.
+            if let Some(found) = kept_by_now(kept, opt_ins, places) {
+                ahead.push_back((places, Found::Kept(found)));
+                continue;
+            }
+            let (api, kept) = (Arc::clone(api), Arc::clone(kept));
             let from = places.iter().map(|&(version, _)| version).min();
             let (from, count) = (from.unwrap_or_default(), places.len());
             let mut answer = JoinSet::new();
-            let asked = async move { transactions_from(&api, opt_ins, from, count).await };
+            let asked = async move { transactions_from((&api, &kept), opt_ins, from, count).await };
             answer.spawn(still_paid(asked));
-            ahead.push_back(Ahead {
-                places,
-                answer,
-                _held: held,
-            });
-            parts.pop_front();
+            ahead.push_back((places, Found::Asked(answer, held)));
         }
-        let Some(mut next) = ahead.pop_front() else {
+        let Some((places, found)) = ahead.pop_front() else {
             break;
         };
-        let places = next.places;
-        let mut answer = match next.answer.join_next().await {
+        let (mut answer, _held) = match found {
+            Found::Kept(found) => {
+                told.add(api, rounds, opt_ins, (places, found)).await?;
+                continue;
+            }
+            Found::Asked(answer, held) => (answer, held),
+        };
+        let mut answer = match answer.join_next().await {
             Some(Ok(answer)) => answer?,
             _ => return Err(Untold::Unusable("the question to it was cut short".into()).into()),
         };
@@ -235,7 +281,7 @@ pub(super) async fn told(
         // Too large to be given together: one at a time, in the page's order.
         drop(answer);
         for place in places {
-            let alone = transactions_from(api, opt_ins, place.0, 1).await?;
+            let alone = transactions_from((api, kept), opt_ins, place.0, 1).await?;
             if alone.is_empty() {
                 let why = format!("it gave no transaction for version {}", place.0);
                 return Err(Untold::Unusable(why).into());

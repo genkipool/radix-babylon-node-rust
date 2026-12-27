@@ -22,11 +22,12 @@ use tokio::time::Instant;
 use tower::ServiceBuilder;
 use tower::layer::util::{Identity, Stack};
 
+use crate::cost::Work;
 use crate::cost::still_paid;
 use crate::faults::record_submission;
 use crate::http::at_state::current_state;
 use crate::http::errors::{failed, internal, invalid_transaction};
-use crate::http::node::{NO_NODE, on_its_own_thread, refused};
+use crate::http::node::{NO_NODE, NotAsked, on_its_own_thread, refused};
 use crate::http::parse::parse_body;
 use crate::http::reads::{Answer, Reading, ok_page, read};
 use crate::http::{ApiState, check_lag, previews};
@@ -40,7 +41,7 @@ const WITHIN: Duration = Duration::from_secs(4);
 
 /// How many submissions the node is given at once for this API; more wait, holding no thread.
 const AT_ONCE: usize = 4;
-static SUBMISSIONS: Turns = Turns::new(AT_ONCE);
+static SUBMISSIONS: Turns = Turns::new(AT_ONCE, Work::Submissions);
 
 type Layers = ServiceBuilder<Stack<Extension<Arc<Submissions>>, Stack<DefaultBodyLimit, Identity>>>;
 
@@ -176,10 +177,11 @@ async fn keep_submitting(
         let now = Instant::now();
         let Some(api) = api.upgrade() else { return };
         let submissions = Arc::clone(&submissions);
-        let next = on_its_own_thread(&SUBMISSIONS, move || {
+        let attempt = on_its_own_thread((&SUBMISSIONS, Duration::ZERO), move || {
             attempt(&api, &submissions, &hash, now)
-        })
-        .await;
+        });
+        // Each attempt has its own time to wait for a turn.
+        let next = still_paid(attempt).await;
         if let Some(first) = first.take() {
             // Nobody listens when the client is gone.
             let _ = first.send(());
@@ -193,9 +195,12 @@ async fn keep_submitting(
 
 /// When to go on after the attempt at `asked`. One that could not even be made is told to the
 /// operator, and made after the first wait.
-fn next_attempt(made: Result<Option<Instant>, String>, asked: Instant) -> Option<Instant> {
+fn next_attempt(made: Result<Option<Instant>, NotAsked>, asked: Instant) -> Option<Instant> {
     made.unwrap_or_else(|why| {
-        record_submission(&why);
+        record_submission(match &why {
+            NotAsked::Busy => "too many submissions wait for it",
+            NotAsked::Failed(why) => why,
+        });
         Some(asked + FIRST_WAIT)
     })
 }
@@ -242,8 +247,9 @@ pub(super) async fn submit(
 #[test]
 fn an_attempt_that_could_not_be_made_is_made_later() {
     let (asked, wait) = (Instant::now(), Duration::from_secs(10));
-    let none = Err("no thread to ask it from".to_owned());
-    assert_eq!(next_attempt(none, asked), Some(asked + wait));
+    for why in [NotAsked::Busy, NotAsked::Failed("no thread".into())] {
+        assert_eq!(next_attempt(Err(why), asked), Some(asked + wait));
+    }
     assert_eq!(next_attempt(Ok(None), asked), None);
     assert_eq!(next_attempt(Ok(Some(asked)), asked), Some(asked));
 }

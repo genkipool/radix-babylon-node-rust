@@ -40,6 +40,14 @@ pub(crate) struct OptIns {
     balance_changes: bool,
 }
 
+/// What the node is asked to say of a transaction: the part of [`OptIns`] its answer depends on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct NodeForm {
+    manifest: bool,
+    balance_changes: bool,
+    state_changes: bool,
+}
+
 impl OptIns {
     /// The request's `opt_ins`: every one is off unless asked for. Without any, the receipt's
     /// output is on.
@@ -61,19 +69,28 @@ impl OptIns {
         }
     }
 
+    pub(crate) const fn node_form(self) -> NodeForm {
+        NodeForm {
+            manifest: self.manifest_instructions,
+            balance_changes: self.balance_changes,
+            state_changes: self.state_changes,
+        }
+    }
+
     /// What the node is asked for the `count` transactions from `version` on: no more than is
     /// shown.
     pub(crate) fn node_request(self, network: &str, version: u64, count: usize) -> Value {
+        let form = self.node_form();
         json!({
             "network": network,
             "from_state_version": version,
             "limit": count,
             "sbor_format_options": {"raw": true, "programmatic_json": false},
             "transaction_format_options": {
-                "manifest": self.manifest_instructions,
+                "manifest": form.manifest,
                 "blobs": false,
                 "message": true,
-                "balance_changes": self.balance_changes,
+                "balance_changes": form.balance_changes,
                 "raw_system_transaction": false,
                 "raw_notarized_transaction": true,
                 "raw_ledger_transaction": false,
@@ -81,8 +98,8 @@ impl OptIns {
             "substate_format_options": {
                 "raw": false,
                 "hash": false,
-                "typed": self.state_changes,
-                "previous": self.state_changes,
+                "typed": form.state_changes,
+                "previous": form.state_changes,
             },
         })
     }

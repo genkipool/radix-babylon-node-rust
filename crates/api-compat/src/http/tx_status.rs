@@ -11,9 +11,9 @@ use radix_common::crypto::Hash;
 use radix_transactions::prelude::{NotarizedTransactionHash, TransactionHashBech32Encoder};
 use serde_json::{Value, json};
 
+use crate::cost::Work;
 use crate::http::at_state::current_state;
-use crate::http::errors::failed;
-use crate::http::node::{asked, does_not_read, refused};
+use crate::http::node::{NotAsked, asked, does_not_read, refused};
 use crate::http::parse::{decode_intent, parse_body};
 use crate::http::reads::{Answer, ok_page, read};
 use crate::http::{ApiState, check_lag};
@@ -27,7 +27,7 @@ const WITHIN: Duration = Duration::from_secs(5);
 
 /// How many intents the node is asked about at once for this API; more wait, holding no thread.
 const AT_ONCE: usize = 16;
-static LOOKUPS: Turns = Turns::new(AT_ONCE);
+static LOOKUPS: Turns = Turns::new(AT_ONCE, Work::Lookups);
 
 /// What the Core API's `/core/transaction/status` says of a commit: `Ok(None)` when there is
 /// none, `Err` with the reason when the answer is of no use.
@@ -56,7 +56,6 @@ fn committed_in(status: u16, body: &[u8]) -> Result<Option<Committed>, String> {
 
 /// Where the node has `intent` committed, and as what.
 pub(super) async fn committed(api: &ApiState, intent: Hash) -> Result<Option<Committed>, Response> {
-    let untold = |why: String| failed("the node did not tell the transaction's status", why);
     let request = json!({
         "network": api.network.logical_name,
         "intent_hash": hex::encode(intent),
@@ -66,7 +65,8 @@ pub(super) async fn committed(api: &ApiState, intent: Hash) -> Result<Option<Com
         answer.and_then(|(status, body)| committed_in(status, &body))
     })
     .await;
-    said.flatten().map_err(untold)
+    said.and_then(|said| said.map_err(NotAsked::Failed))
+        .map_err(|why| why.answer("the node did not tell the transaction's status"))
 }
 
 /// `/transaction/status`.
