@@ -380,7 +380,8 @@ fills with stack traces.
   time out), and an index at the very top is then refused. This is a design choice with a
   configurable threshold, not a bug (we once saw the public Gateway answer 200 with a tip
   30 s old; its configured threshold is not public). `radixd` keeps the clock rule but answers when the index holds everything the
-  node has and the node is level with the network (measured: 17 false refusals → 0 in 83 min).
+  node has, the node is level with the network and its last round is at most five minutes old
+  (measured: 17 false refusals → 0 in 83 min).
 - **Open file descriptors.** A mainnet node used 42,058 of its 65,536 allowed descriptors,
   36,448 of them for `transaction_receipts` SST files. This is a sizing risk of the default
   RocksDB file size as the ledger grows, not a bug.

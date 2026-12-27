@@ -87,7 +87,8 @@ enum Fetched {
     Top(NodeTop),
 }
 
-/// The node's sync target from its System API, `None` if it does not answer as expected.
+/// The node's sync target from its System API, `None` if it does not answer as expected or does
+/// not know it yet: a node that has just started says 0.
 fn sync_target(agent: &ureq::Agent, system_api: &str) -> Option<u64> {
     let url = format!(
         "{}/system/network-sync-status",
@@ -104,6 +105,7 @@ fn sync_target(agent: &ureq::Agent, system_api: &str) -> Option<u64> {
     json.get("sync_status")?
         .get("target_state_version")?
         .as_u64()
+        .filter(|target| *target > 0)
 }
 
 /// Downloads checked pages from `from` until `until` (inclusive) or, without `poll`, the

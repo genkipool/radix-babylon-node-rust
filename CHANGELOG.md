@@ -33,3 +33,6 @@ the entries go by phase.
   that is running. Before, they always went to the first: a `restart` started it and stopped the other.
 - Filling the index takes about half the memory at the peak on mainnet, in the same time
   ([how much](docs/guides/requirements.md#memory)).
+- After starting again far behind the network, or with the node cut off from it, `radixd` could take an
+  old ledger for the current one and answer from it. Now, once its last round is over five minutes old,
+  it answers "not synced" to whoever asks about the present.

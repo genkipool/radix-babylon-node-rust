@@ -105,7 +105,28 @@ fn a_quiet_network_is_not_an_index_behind() {
         );
     }
     // Never seen: the clock decides.
-    assert!(!super::super::NodeTip::new().level_with(50, now));
+    assert!(!super::super::NodeTip::new().level_with(50, ROUND_MS, now));
+}
+
+/// A node that has just started, or has no peers, gives its own top as its target however far
+/// behind it is: past the longest quiet the clock decides, whatever the node says.
+#[test]
+fn an_old_ledger_is_not_a_quiet_network_whatever_the_node_says() {
+    const LAST: i64 = ROUND_MS + super::super::MAX_QUIET_MS;
+    let cases: [(fn() -> i64, u16); 2] = [(|| LAST, 200), (|| LAST + 1, 500)];
+    for (clock, want) in cases {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, address) = index(dir.path());
+        let tip = Arc::new(super::super::NodeTip::new());
+        tip.record(50, Some(50), clock());
+        let max_lag = Some(super::super::MAX_LAG);
+        with_server_at(store, max_lag, clock, Some(tip), move |base| {
+            let (status, body) = post(base, &json!({"address": address}));
+            assert_eq!(status, want, "{body}");
+            let (status, _) = post_to(base, "/transaction/construction", &json!({}));
+            assert_eq!(status, want);
+        });
+    }
 }
 
 #[test]

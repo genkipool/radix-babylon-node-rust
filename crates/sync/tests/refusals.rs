@@ -183,6 +183,32 @@ fn a_sync_already_at_its_end_asks_nothing_and_tells_where_it_stands() {
     assert_eq!(node.asked(), 1);
 }
 
+/// The target reported of a node whose System API answers `status`.
+fn target_reported(status: &'static str) -> Option<u64> {
+    let core = Node::always("200 OK", EMPTY);
+    let system = Node::always("200 OK", status);
+    let (_dir, _store, mut pipeline) = empty_index();
+    let source = Source {
+        system_api: Some(system.url.clone()),
+        ..source(&core.url)
+    };
+    let seen = Mutex::new(None);
+    let keep_going = || seen.lock().unwrap().is_none();
+    let on_top = |top: NodeTop| *seen.lock().unwrap() = Some(top.target);
+    let poll = Duration::from_millis(5);
+    follow_tip(&mut pipeline, &source, poll, &keep_going, &on_top, |_| {}).unwrap();
+    seen.into_inner().unwrap().unwrap()
+}
+
+#[test]
+fn a_node_that_has_just_started_does_not_know_its_target() {
+    let answers = [
+        r#"{"sync_status":{"target_state_version":0}}"#,
+        r#"{"sync_status":{"target_state_version":1}}"#,
+    ];
+    assert_eq!(answers.map(target_reported), [None, Some(1)]);
+}
+
 #[test]
 fn the_network_s_top_is_asked_at_most_once_a_second() {
     let core = Node::always("200 OK", EMPTY);

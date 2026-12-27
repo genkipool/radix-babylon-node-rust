@@ -242,15 +242,17 @@ fn lines(
         next_line += Duration::from_secs(60);
         let version = store.cursor().ok().flatten().unwrap_or(0);
         let now = system_now_ms();
-        let behind_s = radixd_api_compat::ledger::tip_round_ms(&store.view())
+        let round = radixd_api_compat::ledger::tip_round_ms(&store.view())
             .ok()
-            .flatten()
-            .map_or(-1, |ms| (now - ms) / 1000);
+            .flatten();
+        let behind_s = round.map_or(-1, |ms| (now - ms) / 1000);
         // Read after the index, so a version committed meanwhile shows as lag, never as lead.
         let node_lag = node_version(&agent, core_api, network).map_or(-1, |top| {
             i64::try_from(top.saturating_sub(version)).unwrap_or(i64::MAX)
         });
-        let level = node_tip.is_some_and(|t| t.level_with(version, now));
+        let level = node_tip
+            .zip(round)
+            .is_some_and(|(tip, round)| tip.level_with(version, round, now));
         println!(
             "{}\t{version}\t{behind_s}\t{node_lag}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
             utc_now(),

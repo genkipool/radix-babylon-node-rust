@@ -362,10 +362,8 @@ fn an_index_that_is_behind_tells_how_it_advances_now_and_then() {
         let now = start + Duration::from_secs(seconds);
         life::catches_up(version, now, &mut telling, &events);
     }
-    let told = Event::CatchingUp {
-        version: 61_000,
-        rate: 100,
-    };
+    let (version, rate) = (61_000, 100);
+    let told = Event::CatchingUp { version, rate };
     assert_eq!(events.into_inner().unwrap(), [told]);
 }
 

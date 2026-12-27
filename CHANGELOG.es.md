@@ -33,3 +33,6 @@ versión, así que las entradas van por fases.
   funcionando. Antes iban siempre al primero: un `restart` lo arrancaba y paraba el otro.
 - Llenar el índice gasta en mainnet cerca de la mitad de memoria en el pico, en el mismo tiempo
   ([cuánta](docs/guides/requirements.es.md#memoria)).
+- Al arrancar muy por detrás de la red, o con el nodo aislado de ella, `radixd` podía dar por actual un
+  ledger viejo y contestar con él. Ahora, si su última ronda tiene más de cinco minutos, contesta
+  «no sincronizado» a quien pregunta por el presente.

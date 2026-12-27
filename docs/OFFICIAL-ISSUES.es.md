@@ -389,7 +389,8 @@ prueba.
   configurable, no un fallo (vimos una vez al Gateway público responder 200 con la punta de
   hace 30 s; su umbral configurado no es público).
   `radixd` mantiene la regla del reloj, pero responde cuando el índice tiene todo lo que tiene
-  el nodo y el nodo va a la par de la red (medido: 17 rechazos falsos → 0 en 83 min).
+  el nodo, el nodo va a la par de la red y su última ronda tiene como mucho cinco minutos
+  (medido: 17 rechazos falsos → 0 en 83 min).
 - **Descriptores de fichero abiertos.** Un nodo de mainnet usaba 42 058 de los 65 536
   descriptores permitidos, 36 448 de ellos para ficheros SST de `transaction_receipts`. Es un
   riesgo de dimensionado del tamaño de fichero por defecto de RocksDB a medida que crece el
