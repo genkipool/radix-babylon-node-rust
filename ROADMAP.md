@@ -15,9 +15,9 @@ in two blocks:
 
 - **Block A: no Gateway.** `radixd`, this project's program, starts the Babylon Java node and
   watches over it. It adds an index to search the ledger, an API like the Gateway's, the history as
-  files and connections to the node without open ports. The index and the API need this project's small
-  [fork](docs/ARCHITECTURE.md#the-java-node-fork) of the node; with the official one, `radixd` only
-  installs, watches and updates it.
+  files and connections to the node without open ports. The index and the API need this project's
+  small [fork](docs/ARCHITECTURE.md#the-java-node-fork) of the node; with the official one there is
+  no index and no API: `radixd` installs, watches and updates it, and makes its snapshots.
 - **Block B: no Java.** The Java node is replaced piece by piece with Rust, inside the same binary.
   The commands, the configuration and the operator's data stay the same.
 
@@ -130,7 +130,7 @@ passes on the encrypted data.
 - **Apps that wait for new transactions** instead of asking again and again: the node answers when
   there is one. It will be kept only if measuring shows that it is better.
 
-**Finished when** a wallet and an app read from a node behind a router with nothing open, and go on
+**Finished when** a test wallet and an app read from a node behind a router with nothing open, and go on
 with another node when that one is turned off; and a wallet signs for a dApp through an operator's
 relay alone, and goes on through another relay when that one is turned off.
 
@@ -177,7 +177,7 @@ Phases F8 to F14:
 | **Disk:** a node of 70 GB; if that proves impossible, never over 140 GB | Met by a mainnet node that keeps only the last 30 days of history; not met with the whole history ([figures](docs/guides/requirements.md#disk)). |
 | **Same answers** as the Gateway | 5,050 of 5,073 requests recorded on mainnet; the other 23 are [explained one by one](docs/phases/F3.md#5-differences-from-the-gateway). |
 | **Abuse** by some clients does not leave out the rest | Met in seven hours of attacks on mainnet ([figures](docs/phases/F3.md#4-measurements-before-and-after)). |
-| **No Gateway** in any wallet or app | Not yet: wallets and apps still use the Gateway. It comes with F6 and F7. |
+| **No Gateway** in any wallet or app | Not yet: wallets and apps still use the Gateway. They stop needing it with F6 and F7. |
 | **No Java** in the node | Not yet: the node is still the Java one. It is replaced from F9 to F13. |
 
 ## Take part

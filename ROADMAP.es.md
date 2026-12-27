@@ -14,10 +14,10 @@ base de datos PostgreSQL, en una dirección de la que dependen todos. Este proye
 nodo lo que necesitan, en dos bloques:
 
 - **Bloque A: sin Gateway.** `radixd`, el programa de este proyecto, arranca el nodo Java de Babylon
-  y lo vigila. Añade un índice para buscar en el ledger, una API como la del Gateway, la
-  historia en ficheros y conexiones con el nodo sin abrir puertos. El índice y la API necesitan el
-  pequeño [fork](docs/ARCHITECTURE.es.md#el-fork-del-nodo-java) del nodo que hace este proyecto; con
-  el oficial, `radixd` solo lo instala, lo vigila y lo actualiza.
+  y lo vigila. Añade un índice para buscar en el ledger, una API como la del Gateway, la historia en
+  ficheros y conexiones con el nodo sin abrir puertos. El índice y la API necesitan el pequeño
+  [fork](docs/ARCHITECTURE.es.md#el-fork-del-nodo-java) del nodo que hace este proyecto; con el
+  oficial no hay índice ni API: `radixd` lo instala, lo vigila, lo actualiza y hace sus *snapshots*.
 - **Bloque B: sin Java.** El nodo Java se sustituye pieza a pieza por Rust, dentro del mismo binario.
   Las órdenes, la configuración y los datos del operador siguen igual.
 
@@ -131,7 +131,7 @@ que pasa los datos cifrados.
 - **Apps que esperan transacciones nuevas** en vez de preguntar una y otra vez: el nodo contesta
   cuando hay alguna. Solo se quedará si al medirlo resulta mejor.
 
-**Terminada cuando** una billetera y una app leen de un nodo detrás de un router sin nada abierto, y
+**Terminada cuando** una billetera de prueba y una app leen de un nodo detrás de un router sin nada abierto, y
 siguen con otro nodo cuando ese nodo se apaga; y una billetera firma en una dApp solo con el relé de
 un operador, y sigue con otro relé cuando ese relé se apaga.
 
@@ -164,7 +164,7 @@ Fases F8 a F14:
 
 | Fase | Qué se hace |
 |---|---|
-| **F8**<br>Un banco de pruebas para comparar | Se construye un simulador de red que repite siempre los mismos fallos, se graban mensajes de nodos Java reales y se prepara el nodo para que el código en Rust calcule lo mismo que Java a su lado, solo para comparar: el nodo sigue usando el resultado de Java.<br>**Antes:** no se puede demostrar que el código en Rust hace lo mismo que Java.<br>**Después:** cada diferencia se ve antes de llegar a una red real.<br>**Terminada cuando** los mismos escenarios se ejecutan contra el nodo Java y contra el código en Rust. |
+| **F8**<br>Un banco de pruebas para comparar | Se construye un simulador de red que repite siempre los mismos fallos, se graban mensajes de nodos Java reales y se prepara el nodo para que el código en Rust haga los mismos cálculos a la vez que Java, solo para comparar: el nodo sigue usando el resultado de Java.<br>**Antes:** no se puede demostrar que el código en Rust hace lo mismo que Java.<br>**Después:** cada diferencia se ve antes de llegar a una red real.<br>**Terminada cuando** los mismos escenarios se ejecutan contra el nodo Java y contra el código en Rust. |
 | **F9**<br>Las primeras piezas en Rust | Se escriben en Rust cuatro partes del nodo que no hablan con otros nodos: dónde se guardan los bloques propuestos, las reglas que impiden votar dos veces, la elección de qué transacciones pendientes se reenvían y la configuración. El nodo Java las usa, y cada una se compara con la versión en Java de esa misma parte. Si las reglas de voto en Rust fallan una comprobación, el nodo deja de votar, para no votar nunca dos veces.<br>**Antes:** esas partes solo existen en Java.<br>**Después:** el nodo Java funciona con las de Rust, que dan el mismo resultado.<br>**Terminada cuando** cada una da lo mismo que su versión en Java. |
 | **F10**<br>Sincronizar el ledger con Rust | Se escribe en Rust la parte que pide a otros nodos las transacciones que faltan y las comprueba, hasta que el nodo está al día. Se prueba con Stokenet entera y se compara la velocidad con la de Java.<br>**Antes:** Java pide las transacciones que faltan.<br>**Después:** lo hace Rust, desde cero o desde un snapshot.<br>**Terminada cuando** un nodo sincroniza Stokenet desde cero y desde un snapshot, con su velocidad comparada con la de Java. |
 | **F11**<br>Hablar con otros nodos desde Rust | Se escribe en Rust cómo encuentra un nodo a los demás, cómo abre con ellos una conexión cifrada y cómo escribe y lee sus mensajes, iguales byte a byte a los de Java. Se prueba con nodos Java reales y con mensajes mal formados.<br>**Antes:** solo Java sabe hablar con los demás nodos.<br>**Después:** Rust también, y los nodos Java no notan la diferencia.<br>**Terminada cuando** el código en Rust escribe los mismos mensajes que se grabaron en F8, habla con nodos Java reales y aguanta mensajes mal formados. |
@@ -180,7 +180,7 @@ Fases F8 a F14:
 | **Disco:** un nodo de 70 GB; si se demuestra imposible, nunca más de 140 GB | La cumple un nodo de mainnet que guarda solo los últimos 30 días de historia; con toda la historia, no ([cifras](docs/guides/requirements.es.md#disco)). |
 | **Las mismas respuestas** que el Gateway | 5050 de 5073 peticiones grabadas en mainnet; las otras 23 están [explicadas una a una](docs/phases/F3.es.md#5-diferencias-con-el-gateway). |
 | **El abuso** de unos clientes no deja fuera al resto | Cumplida en siete horas de ataques en mainnet ([cifras](docs/phases/F3.es.md#4-mediciones-antes-y-después)). |
-| **Sin Gateway** en ninguna billetera ni app | Todavía no: billeteras y apps siguen usando el Gateway. Llega con F6 y F7. |
+| **Sin Gateway** en ninguna billetera ni app | Todavía no: billeteras y apps siguen usando el Gateway. Dejan de necesitarlo con F6 y F7. |
 | **Sin Java** en el nodo | Todavía no: el nodo sigue siendo el de Java. Se sustituye de F9 a F13. |
 
 ## Participar
