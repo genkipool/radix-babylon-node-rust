@@ -11,13 +11,12 @@ use axum::response::Response;
 use radixd_indexer::{markers_from, round_at};
 use serde::Serialize;
 use serde_json::Value;
-use serde_json::value::RawValue;
 
 use crate::at_ledger::At;
 use crate::http::ApiState;
 use crate::http::at_state::pinned;
 use crate::http::errors::unread;
-use crate::http::kept_transactions::KeptTransactions;
+use crate::http::kept_transactions::{Item, KeptTransactions};
 use crate::http::node_rounds::NodeRounds;
 use crate::http::node_stream::{Untold, not_told};
 use crate::http::parse::{decode_address, parse_at_version, parse_body, parse_selector};
@@ -113,7 +112,7 @@ struct Body {
     ledger_state: LedgerState,
     #[serde(skip_serializing_if = "Option::is_none")]
     next_cursor: Option<String>,
-    items: Vec<Box<RawValue>>,
+    items: Vec<Item>,
 }
 
 /// `/stream/transactions`.

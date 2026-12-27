@@ -6,9 +6,9 @@ use std::time::Duration;
 use super::{Client, Turns, free_turn, turn};
 use crate::cost::Work;
 
-/// A client's clock.
+/// A client's clock, and whether the client never had a turn.
 #[derive(Clone, Default)]
-struct Clock(Arc<Mutex<Duration>>);
+struct Clock(Arc<Mutex<Duration>>, bool);
 
 impl Clock {
     fn pays(&self, ms: u64) {
@@ -23,6 +23,10 @@ impl Client for Clock {
 
     fn begins(&self, start: Duration) {
         *self.0.lock().unwrap() = start;
+    }
+
+    fn is_new(&self) -> bool {
+        self.1
     }
 }
 
@@ -112,6 +116,7 @@ async fn order_of(turns: &Arc<Turns>, line: &[(&'static str, &Clock, u64)]) -> V
     }
     settle().await;
     assert!(turns.line().places.is_empty() && turns.line().waiting.is_empty());
+    assert_eq!(turns.line().new, 0);
     came
 }
 
@@ -174,4 +179,48 @@ async fn an_endless_flow_of_newcomers_keeps_nobody_waiting() {
         held = next.await.unwrap();
     }
     panic!("it still waits");
+}
+
+/// Of a crowd that never had a turn, all at once, only the first goes before who is known and
+/// comes after them; and those who gave up put nobody further back.
+#[tokio::test]
+async fn a_crowd_of_newcomers_does_not_go_before_who_is_known() {
+    let turns = Arc::new(Turns::new(1, Work::Reads));
+    let new = || Clock(Arc::default(), true);
+    let held = turn(Arc::clone(&turns), ms(0)).await;
+    let gone = [new(), new()].map(|gone| tokio::spawn(turn(Arc::clone(&turns), Box::new(gone))));
+    settle().await;
+    assert_eq!(turns.line().new, 2);
+    for gone in gone {
+        gone.abort();
+    }
+    settle().await;
+    assert_eq!(turns.line().new, 0);
+    drop(held);
+    let (first, second, third, known) = (new(), new(), new(), Clock::default());
+    let line = [
+        ("first", &first, 20),
+        ("second", &second, 20),
+        ("third", &third, 20),
+        ("known", &known, 0),
+        ("known", &known, 0),
+    ];
+    let came = order_of(&turns, &line).await;
+    assert_eq!(came, ["first", "known", "known", "second", "third"]);
+}
+
+/// Who starts before everyone, as this machine's own clients do, does not put the line back.
+#[tokio::test]
+async fn the_line_s_clock_never_goes_back() {
+    struct Own;
+    impl Client for Own {
+        fn start(&self, _: Duration) -> Duration {
+            Duration::ZERO
+        }
+        fn begins(&self, _: Duration) {}
+    }
+    let turns = Arc::new(Turns::new(1, Work::Reads));
+    drop(turn(Arc::clone(&turns), ms(100)).await);
+    drop(turn(Arc::clone(&turns), Box::new(Own)).await);
+    assert_eq!(turns.line().now, Duration::from_millis(100));
 }

@@ -18,7 +18,7 @@ use tokio::task::JoinSet;
 use crate::cost::{Busy, Work, still_paid, turn_at};
 use crate::http::ApiState;
 use crate::http::errors::{internal, unread};
-use crate::http::kept_transactions::{KeptTransactions, Transaction};
+use crate::http::kept_transactions::{Item, KeptTransactions, Transaction};
 use crate::http::node_rounds::NodeRounds;
 use crate::http::node_stream::{AT_ONCE, Untold, no_round, not_told, stream};
 use crate::http::reads::read;
@@ -30,6 +30,10 @@ const MOST_TOLD: usize = 32 << 20;
 
 /// Bytes read of the node's after which a page has no more: a hundred changes of epoch are 80 MB.
 const MOST_READ: usize = 96 << 20;
+
+/// Bytes of the node's told in one turn at a thread, a millisecond or two of work, and no more than
+/// one transaction past it: whoever comes meanwhile waits for one turn of each of the others.
+const TOLD_A_TURN: usize = 128 << 10;
 
 /// How many transactions, one after another, the node is asked for together.
 const TOGETHER: usize = 8;
@@ -109,10 +113,13 @@ enum Found {
     ),
 }
 
+/// The API, and the transactions it keeps.
+type Keeping<'a> = (&'a Arc<ApiState>, &'a Arc<KeptTransactions>);
+
 /// The transactions of a page told so far.
 #[derive(Default)]
 pub(super) struct Told {
-    pub(super) items: Vec<Box<RawValue>>,
+    pub(super) items: Vec<Item>,
     /// The version the page ends before, when it has all it may.
     pub(super) cut: Option<u64>,
     read: usize,
@@ -128,17 +135,22 @@ impl Told {
     /// Tells `transactions`, those of `places`, up to where the page ends.
     async fn add(
         &mut self,
-        api: &Arc<ApiState>,
+        (api, kept): Keeping<'_>,
         rounds: &mut NodeRounds<'_>,
         opt_ins: OptIns,
         (places, transactions): (&[Place], Vec<Arc<Transaction>>),
     ) -> Result<(), Stop> {
         let mut taken = Vec::new();
+        let mut bytes: usize = 0;
         for (&(version, round), transaction) in places.iter().zip(transactions) {
             if self.full() {
                 break;
             }
-            self.read = self.read.saturating_add(transaction.text.get().len());
+            let size = transaction.text.get().len();
+            self.read = self.read.saturating_add(size);
+            if kept.told(opt_ins, version).is_none() {
+                bytes = bytes.saturating_add(size);
+            }
             let round = match round.or_else(|| transaction.round.get().copied()) {
                 Some(round) => round,
                 None => match rounds.of(version, &transaction.kind).await? {
@@ -148,23 +160,50 @@ impl Told {
                     None => return Err(Stop::Refused(no_round())),
                 },
             };
-            taken.push((transaction, round));
+            taken.push((version, transaction, round));
+            if bytes >= TOLD_A_TURN {
+                self.tell((api, kept), opt_ins, std::mem::take(&mut taken))
+                    .await?;
+                bytes = 0;
+            }
         }
+        if taken.is_empty() {
+            return Ok(());
+        }
+        self.tell((api, kept), opt_ins, taken).await
+    }
+
+    /// Tells `taken` in one turn, up to where the page ends.
+    async fn tell(
+        &mut self,
+        (api, kept): Keeping<'_>,
+        opt_ins: OptIns,
+        taken: Vec<(u64, Arc<Transaction>, RoundInfo)>,
+    ) -> Result<(), Stop> {
         let mut told = self.told;
+        let kept = Arc::clone(kept);
         let items = read(api, move |index| {
             let top = index.store.cursor().map_err(unread)?.unwrap_or_default();
             let context = Context::new(&index.store, index.network, top);
             let mut items = Vec::new();
-            for (transaction, round) in taken {
+            for (version, transaction, round) in taken {
                 if told >= MOST_TOLD {
                     break;
                 }
-                let item = serde_json::from_str(transaction.text.get())
-                    .ok()
-                    .and_then(|of| context.committed_info(of, round, opt_ins).ok())
-                    .and_then(|info| to_raw_value(&info).ok())
-                    .ok_or_else(|| internal("a transaction does not read"))?;
-                told = told.saturating_add(item.get().len());
+                // Also when someone else has told it since this turn was asked for.
+                let item = if let Some(item) = kept.told(opt_ins, version) {
+                    item
+                } else {
+                    let item = serde_json::from_str(transaction.text.get())
+                        .ok()
+                        .and_then(|of| context.committed_info(of, round, opt_ins).ok())
+                        .and_then(|info| to_raw_value(&info).ok())
+                        .map(Item::new)
+                        .ok_or_else(|| internal("a transaction does not read"))?;
+                    kept.keep_told(opt_ins, version, &item);
+                    item
+                };
+                told = told.saturating_add(item.text().len());
                 items.push(item);
             }
             Ok((items, told))
@@ -216,7 +255,7 @@ fn kept_by_now(
 
 /// Tells the transactions of `places`, in their order, or the first of them (see [`Told::cut`]).
 pub(super) async fn told(
-    (api, kept): (&Arc<ApiState>, &Arc<KeptTransactions>),
+    (api, kept): Keeping<'_>,
     rounds: &mut NodeRounds<'_>,
     opt_ins: OptIns,
     places: &[Place],
@@ -262,7 +301,8 @@ pub(super) async fn told(
         };
         let (mut answer, _held) = match found {
             Found::Kept(found) => {
-                told.add(api, rounds, opt_ins, (places, found)).await?;
+                told.add((api, kept), rounds, opt_ins, (places, found))
+                    .await?;
                 continue;
             }
             Found::Asked(answer, held) => (answer, held),
@@ -275,7 +315,8 @@ pub(super) async fn told(
             if !places.is_sorted_by_key(|&(version, _)| version) {
                 answer.reverse();
             }
-            told.add(api, rounds, opt_ins, (places, answer)).await?;
+            told.add((api, kept), rounds, opt_ins, (places, answer))
+                .await?;
             continue;
         }
         // Too large to be given together: one at a time, in the page's order.
@@ -287,7 +328,8 @@ pub(super) async fn told(
                 return Err(Untold::Unusable(why).into());
             }
             let place = std::slice::from_ref(place);
-            told.add(api, rounds, opt_ins, (place, alone)).await?;
+            told.add((api, kept), rounds, opt_ins, (place, alone))
+                .await?;
             if told.full() {
                 break;
             }

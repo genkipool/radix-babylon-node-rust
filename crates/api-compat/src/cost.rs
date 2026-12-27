@@ -125,6 +125,11 @@ impl Client for Asked {
         }
     }
 
+    fn is_new(&self) -> bool {
+        let clock = self.payer.as_ref().map(|payer| payer.clock(self.work));
+        clock.is_some_and(|clock| clock.is_zero())
+    }
+
     fn expected(&self) -> Duration {
         self.payer
             .as_ref()

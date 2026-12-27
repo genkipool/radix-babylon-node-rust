@@ -1,5 +1,6 @@
 //! What a page may hold: a few transactions of the ledger are megabytes each.
 
+use super::asked_of_the_node::stretches_asked;
 use super::*;
 
 const MIB: usize = 1 << 20;
@@ -142,4 +143,35 @@ async fn many_long_pages_at_once_all_end() {
         assert_eq!(versions.len(), 100);
         assert!(versions.is_sorted() && versions[0] - first < 2);
     }
+}
+
+/// What the node gave is told in turns of 128 KiB, or of one transaction, so that nobody waits for
+/// a whole page of someone else's; and what was told once is not told again.
+#[tokio::test]
+async fn a_page_of_kept_transactions_takes_a_turn_for_each_little_it_tells() {
+    let turns = |padding: usize| async move {
+        let (rows, ledger, _) = heavy(8, padding, 100);
+        let mut api = api(&rows, ledger);
+        page(&api, json!({})).await;
+        assert!(!stretches_asked(&mut api).is_empty());
+        let mut turns = Vec::new();
+        let mut answers = Vec::new();
+        // The node is asked for the same, and the answer says more.
+        for _ in 0..2 {
+            let paid = Arc::new(crate::cost::tests::Paid::default());
+            let events = page(&api, json!({"opt_ins": {"receipt_events": true}}));
+            let answer = crate::cost::paid_by(Arc::clone(&paid) as _, events).await;
+            assert_eq!(versions_in(&answer).len(), 8);
+            answers.push(answer["items"].clone());
+            turns.push(paid.0.lock().unwrap().len());
+        }
+        assert_eq!(stretches_asked(&mut api), []);
+        assert_eq!(answers[0], answers[1]);
+        turns
+    };
+    let little = turns(0).await;
+    assert_eq!(little[0], little[1]);
+    // Two of 100 KiB and more at a turn, or one of 200.
+    assert_eq!(turns(100 << 10).await, [little[0] + 3, little[0]]);
+    assert_eq!(turns(200 << 10).await, [little[0] + 7, little[0]]);
 }

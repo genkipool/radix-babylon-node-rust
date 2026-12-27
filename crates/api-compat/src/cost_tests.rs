@@ -224,3 +224,59 @@ async fn whoever_asks_for_one_thing_after_another_does_not_wait_at_each() {
     let order = order_of(&asked).await;
     assert_eq!(order, ["newcomer", "was here", "another", "ahead"]);
 }
+
+/// Clients that have paid nothing are newcomers, and one turn of each does not go before who has.
+#[tokio::test]
+async fn a_crowd_that_has_paid_nothing_waits_for_who_has() {
+    let zero = Duration::ZERO;
+    let asked = [
+        ("new", zero, zero),
+        ("new", zero, zero),
+        ("new", zero, zero),
+        ("known", AHEAD, zero),
+    ];
+    assert_eq!(order_of(&asked).await, ["new", "known", "new", "new"]);
+}
+
+/// Whoever is given a turn is from then on where the line is: it saved nothing up by not asking.
+#[tokio::test]
+async fn a_turn_puts_its_client_s_clock_where_the_line_is() {
+    let one = Arc::new(Turns::new(1, Work::Previews));
+    let (here, new) = (Arc::new(Paid::default()), Arc::new(Paid::default()));
+    here.pay(Work::Previews, AHEAD * 10);
+    for of in [&here, &new] {
+        let asks = turn_at(Arc::clone(&one), Duration::ZERO);
+        let turn = paid_by(Arc::clone(of) as Arc<dyn Payer>, asks).await;
+        assert!(turn.is_ok());
+    }
+    assert_eq!(here.clock(Work::Previews), AHEAD * 10);
+    assert_eq!(new.clock(Work::Previews), AHEAD * 9);
+}
+
+/// This machine's own clients, whom nobody charges, go before everyone who waits.
+#[tokio::test]
+async fn whoever_has_no_payer_goes_first() {
+    let one = Arc::new(Turns::new(1, Work::Previews));
+    let payer = Arc::new(Paid::default());
+    payer.pay(Work::Previews, AHEAD * 10);
+    let asks = turn_at(Arc::clone(&one), Duration::ZERO);
+    let held = paid_by(Arc::clone(&payer) as Arc<dyn Payer>, asks).await;
+    let (said, mut order) = tokio::sync::mpsc::unbounded_channel();
+    let (line, tells) = (Arc::clone(&one), said.clone());
+    tokio::spawn(paid_by(
+        Arc::new(Paid::default()) as Arc<dyn Payer>,
+        async move {
+            let _turn = turn_at(line, Duration::ZERO).await.unwrap();
+            tells.send("new").unwrap();
+        },
+    ));
+    tokio::task::yield_now().await;
+    tokio::spawn(async move {
+        let _turn = turn_at(one, Duration::ZERO).await.unwrap();
+        said.send("own").unwrap();
+    });
+    tokio::task::yield_now().await;
+    drop(held);
+    assert_eq!(order.recv().await.unwrap(), "own");
+    assert_eq!(order.recv().await.unwrap(), "new");
+}

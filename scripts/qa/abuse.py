@@ -54,12 +54,26 @@ def false_cursors(samples):
     return out
 
 
-def old_cursors(target):
-    """Pages of old transactions anywhere among the last 8 M versions: nothing of them is kept."""
-    request = urllib.request.Request(f"http://{target[0]}:{target[1]}/status/gateway-status", b"{}",
+def asked(target, path, body):
+    """An answer's bytes."""
+    request = urllib.request.Request(f"http://{target[0]}:{target[1]}{path}", json.dumps(body).encode(),
                                      {"content-type": "application/json"})
     with urllib.request.urlopen(request, timeout=10) as answer:
-        top = json.load(answer)["ledger_state"]["state_version"]
+        return answer.read()
+
+
+def newest_page(target):
+    """KiB of the page of the newest transactions: what they weigh changes from minute to minute, and
+    what many of the scenes cost with it, so two runs only compare where it is alike."""
+    try:
+        return f"{len(asked(target, *TX)) >> 10} KiB"
+    except OSError as e:
+        return type(e).__name__
+
+
+def old_cursors(target):
+    """Pages of old transactions anywhere among the last 8 M versions: nothing of them is kept."""
+    top = json.loads(asked(target, "/status/gateway-status", {}))["ledger_state"]["state_version"]
     versions = (random.randrange(max(1, top - 7_900_000), top) for _ in range(4096))
     return [(TX[0], {"cursor": base64.b64encode(b'{"v":%d}' % v).decode()}) for v in versions]
 
@@ -233,6 +247,7 @@ class Node:
 
 
 def scene(args, samples, name, bad, seconds=None):
+    page = newest_page(args.target)
     began = time.time()
     until = began + (seconds or args.seconds)
     normal = [(f"198.51.{i}.7", normal_requests(samples, i), .4) for i in range(args.normal)]
@@ -258,7 +273,8 @@ def scene(args, samples, name, bad, seconds=None):
     late = collections.Counter(int(at - began) for _, got, ms, at in good if got != 200 or ms > args.limit)
     print(f"== {name}: normal {codes} p50 {p50:.0f} p99 {p99:.0f} max {worst:.0f} ms"
           + (f"; radixd {cores:.2f} cores, peak {peak} MiB" if process else "")
-          + (f"; node still for {stopped:.0f} s at most" if node else ""))
+          + (f"; node still for {stopped:.0f} s at most" if node else "")
+          + f"; newest page {page} before, {newest_page(args.target)} after")
     if args.routes:
         for path in sorted({a[0] for a in good}):
             print(f"     {path}: p50 %.0f p99 %.0f max %.0f" % summary([a for a in good if a[0] == path])[1:])

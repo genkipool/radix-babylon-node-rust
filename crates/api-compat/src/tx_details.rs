@@ -23,7 +23,7 @@ mod user_parts;
 use user_parts::put_user_parts;
 
 /// `TransactionDetailsOptIns`: what the answer has besides what it always has.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[allow(clippy::struct_excessive_bools, reason = "the request's own flags")]
 pub(crate) struct OptIns {
     raw_hex: bool,

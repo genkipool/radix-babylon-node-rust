@@ -5,7 +5,7 @@ use std::sync::{Arc, OnceLock};
 use serde_json::value::to_raw_value;
 use serde_json::{Value, json};
 
-use super::{KeptTransactions, MOST_KEPT, Transaction};
+use super::{Item, KeptTransactions, MOST_GIVEN, MOST_TOLD, Transaction};
 use crate::tx_details::{NodeForm, OptIns};
 
 fn of(bytes: usize) -> Arc<Transaction> {
@@ -29,7 +29,7 @@ fn kept(of: &KeptTransactions, form: NodeForm, versions: std::ops::Range<u64>) -
 fn past_the_most_kept_the_oldest_versions_go_and_the_newest_stay() {
     let plain = form(json!({}));
     let all = KeptTransactions::default();
-    let quarter = MOST_KEPT / 4 - 2048;
+    let quarter = MOST_GIVEN / 4 - 2048;
     all.keep(
         plain,
         10,
@@ -52,9 +52,9 @@ fn past_the_most_kept_the_oldest_versions_go_and_the_newest_stay() {
     assert_eq!(kept(&all, plain, 11..15), [true; 4]);
     // One larger than all there is room for is not kept.
     let small = KeptTransactions::default();
-    small.keep(plain, 1, &[of(MOST_KEPT)]);
+    small.keep(plain, 1, &[of(MOST_GIVEN)]);
     assert_eq!(kept(&small, plain, 1..2), [false]);
-    assert_eq!(small.kept().size, 0);
+    assert_eq!(super::locked(&small.given).size, 0);
 }
 
 #[test]
@@ -72,4 +72,17 @@ fn a_transaction_is_kept_for_what_the_node_was_asked_to_say_of_it() {
     for other in ["manifest_instructions", "receipt_state_changes"] {
         assert_ne!(form(json!({other: true})), plain);
     }
+}
+
+#[test]
+fn what_was_told_is_kept_for_what_was_asked_and_the_newest_stay() {
+    let asked = |opt_ins: Value| OptIns::of(&json!({"opt_ins": opt_ins}));
+    let (plain, events) = (asked(json!({})), asked(json!({"receipt_events": true})));
+    let all = KeptTransactions::default();
+    let item = |bytes: usize| Item::new(to_raw_value(&"x".repeat(bytes)).unwrap());
+    all.keep_told(plain, 7, &item(3));
+    assert_eq!(all.told(plain, 7).unwrap().text(), "\"xxx\"");
+    assert!(all.told(events, 7).is_none() && all.told(plain, 8).is_none());
+    all.keep_told(plain, 8, &item(MOST_TOLD - 2048));
+    assert!(all.told(plain, 7).is_none() && all.told(plain, 8).is_some());
 }

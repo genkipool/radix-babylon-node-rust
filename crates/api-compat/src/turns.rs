@@ -5,6 +5,9 @@
 //! that is later, and the earliest start goes first. So who comes now, or had not asked for a
 //! while, waits for one turn of each of the others at most, and saves up nothing by not asking;
 //! and nobody waits for ever, since the clocks of those who go before go on.
+//!
+//! Many who never had a turn may come at once, and one turn of each is a long wait: they start one
+//! after another, [`APART`], and whoever is known goes in between.
 
 use std::collections::BTreeMap;
 use std::ops::Deref;
@@ -15,6 +18,10 @@ use tokio::sync::oneshot;
 
 use crate::cost::Work;
 
+/// How far apart those who never had a turn start, when several of them wait: little enough for a
+/// crowd of them to be served within a second, and more than a single one notices.
+const APART: Duration = Duration::from_micros(100);
+
 /// A place in the line: the earliest goes before, then the order of arrival.
 type Place = (Duration, u64);
 
@@ -24,6 +31,10 @@ pub(crate) trait Client: Send {
     fn start(&self, now: Duration) -> Duration;
     /// It is given a turn that starts at `start`.
     fn begins(&self, start: Duration);
+    /// Whether it never had a turn.
+    fn is_new(&self) -> bool {
+        false
+    }
     /// What the turn is expected to take: of two that start together, the shorter goes first.
     fn expected(&self) -> Duration {
         Duration::ZERO
@@ -33,8 +44,10 @@ pub(crate) trait Client: Send {
 /// Someone in the line.
 struct Waiter {
     client: Box<dyn Client>,
-    /// The line's clock when it came. A later one would put it back each time it is looked at.
+    /// The line's clock when it came, or later for who is `new` and came behind others who are. The
+    /// clock of now would put it back each time it is looked at.
     came: Duration,
+    new: bool,
     first: oneshot::Sender<()>,
 }
 
@@ -50,6 +63,8 @@ struct Line {
     /// The start of the latest turn given.
     now: Duration,
     arrivals: u64,
+    /// How many of those who wait are new.
+    new: u32,
     waiting: BTreeMap<Place, Waiter>,
     /// The place of each arrival that waits.
     places: BTreeMap<u64, Place>,
@@ -81,7 +96,18 @@ impl Line {
     /// Whether `arrival` was still waiting.
     fn leave(&mut self, arrival: u64) -> bool {
         let place = self.places.remove(&arrival);
-        place.is_some_and(|place| self.waiting.remove(&place).is_some())
+        let waiter = place.and_then(|place| self.waiting.remove(&place));
+        waiter.is_some_and(|waiter| {
+            self.new -= u32::from(waiter.new);
+            true
+        })
+    }
+
+    /// `waiter`, whose turn it is, once out of the line.
+    fn out(&mut self, arrival: u64, waiter: Waiter) -> Waiter {
+        self.places.remove(&arrival);
+        self.new -= u32::from(waiter.new);
+        waiter
     }
 
     /// The first in the line, taken out of it. Whoever has used more since it was put in its
@@ -92,14 +118,12 @@ impl Line {
             let now = waiter.due();
             let next = self.waiting.first_key_value().map(|(place, _)| *place);
             if now <= before || next.is_none_or(|next| (now, arrival) < next) {
-                self.places.remove(&arrival);
-                return Some(waiter);
+                return Some(self.out(arrival, waiter));
             }
             self.put(arrival, waiter);
         }
         let ((_, arrival), waiter) = self.waiting.pop_first()?;
-        self.places.remove(&arrival);
-        Some(waiter)
+        Some(self.out(arrival, waiter))
     }
 }
 
@@ -123,6 +147,7 @@ impl Turns {
                 free: at_once,
                 now: Duration::ZERO,
                 arrivals: 0,
+                new: 0,
                 waiting: BTreeMap::new(),
                 places: BTreeMap::new(),
             }),
@@ -150,9 +175,17 @@ impl Turns {
         let (first, told) = oneshot::channel();
         line.arrivals += 1;
         let arrival = line.arrivals;
+        let new = client.is_new();
+        let behind = if new {
+            APART * line.new
+        } else {
+            Duration::ZERO
+        };
+        line.new += u32::from(new);
         let waiter = Waiter {
             client,
-            came,
+            came: came.saturating_add(behind),
+            new,
             first,
         };
         line.put(arrival, waiter);
