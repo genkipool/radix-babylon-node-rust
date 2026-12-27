@@ -13,8 +13,8 @@ Hoy una billetera, una dApp o un explorador necesita el Babylon Gateway: un serv
 base de datos PostgreSQL, en una dirección de la que dependen todos. Este proyecto pone dentro del
 nodo lo que necesitan, en dos bloques:
 
-- **Bloque A: sin Gateway.** `radixd`, el programa de este proyecto, ejecuta el nodo Java de Babylon
-  como proceso hijo. Añade un índice para buscar en el ledger, una API como la del Gateway, la
+- **Bloque A: sin Gateway.** `radixd`, el programa de este proyecto, arranca el nodo Java de Babylon
+  y lo vigila. Añade un índice para buscar en el ledger, una API como la del Gateway, la
   historia en ficheros y conexiones con el nodo sin abrir puertos. El índice y la API necesitan el
   pequeño [fork](docs/ARCHITECTURE.es.md#el-fork-del-nodo-java) del nodo que hace este proyecto; con
   el oficial, `radixd` solo lo instala, lo vigila y lo actualiza.
@@ -90,16 +90,17 @@ en ficheros que cualquiera puede comprobar y consultar, donde elija cada operado
 
 - **Exportación** del ledger en segmentos con las firmas de los validadores. Dos nodos escriben el
   mismo segmento, byte a byte, así cualquiera puede comparar las copias de dos operadores.
-- **Tablas en Parquet**, un formato que leen las herramientas de datos habituales, de transacciones,
-  eventos, saldos, metadatos y validadores, con índices para buscar por cuenta o por recurso.
+- **Tablas de transacciones, eventos, saldos, metadatos y validadores**, en Parquet, un formato que
+  leen las herramientas de datos habituales, con índices para buscar por cuenta o por recurso.
 - **Las firmas de los validadores, comprobadas** antes de que una transacción entre en el índice. Hoy
   solo se comprueban los hashes del ledger, que demuestran que los datos cuadran entre sí, pero no que
   los validadores los aprobaran.
 - **Subida automática** a una carpeta, un servidor web, S3, archive.org o Hugging Face.
 - **Preguntas sobre historia antigua, contestadas con esos ficheros** cuando el nodo ya no la guarda:
   por ejemplo, el tiempo activo de un validador desde el principio.
-- **Un menú en la terminal**, al ejecutar `radix-cli` a solas, una página de manual y más órdenes
-  disponibles para los agentes de IA.
+- **Un menú en la terminal**, para manejar el nodo sin saberse las órdenes: se abre al ejecutar
+  `radix-cli`, la orden con la que se administra `radixd`, sin nada detrás. También una página de
+  manual y más órdenes disponibles para los agentes de IA.
 - **La API, abierta a otras máquinas o cerrada en un paso**, sin reiniciar el nodo.
 - **Documentación de la API** para quien haga una app.
 
@@ -123,16 +124,16 @@ que pasa los datos cifrados.
   puede usarlos para conectar con las dApps.
 - **Acciones peligrosas**, como cambiar claves o abrir la API, **aprobadas en la Radix Wallet del
   operador**, también cuando las pide un agente de IA desde otro equipo.
-- **Dos servidores para un validador:** el segundo toma el relevo automáticamente, y nunca firman los
-  dos a la vez.
-- **Límites para la Core API**, la API interna del nodo Java que lee `radixd`, cuando se abre a la red
-  local.
+- **Dos servidores para un validador:** si falla el primero, el segundo toma el relevo automáticamente,
+  y nunca firman los dos a la vez.
+- **Límites para la Core API**, la API interna del nodo Java que lee `radixd`, para poder abrirla a la
+  red local sin que un cliente sature el nodo. Hoy no tiene ninguno.
 - **Apps que esperan transacciones nuevas** en vez de preguntar una y otra vez: el nodo contesta
   cuando hay alguna. Solo se quedará si al medirlo resulta mejor.
 
 **Terminada cuando** una billetera y una app leen de un nodo detrás de un router sin nada abierto, y
-siguen con otro nodo al apagar ese; y una billetera firma en una dApp solo con el relé de un operador,
-y sigue con otro relé al apagar ese.
+siguen con otro nodo cuando ese nodo se apaga; y una billetera firma en una dApp solo con el relé de
+un operador, y sigue con otro relé cuando ese relé se apaga.
 
 ### F6: billeteras y apps sin una dirección central
 
@@ -155,25 +156,27 @@ cambia.
 Un fallo en el consenso puede parar un nodo o separarlo de la red. Por eso cada pieza se compara
 primero con el nodo Java, y un nodo completo va siempre antes que un validador. Un nodo completo solo
 sigue el ledger y no vota, así que puede funcionar pronto en mainnet; un validador vota primero en una
-red privada, y solo después en Stokenet. No está previsto votar en mainnet.
+red privada, y solo después en Stokenet. No está previsto votar en mainnet: allí el
+nodo en Rust se piensa como nodo completo que da servicio a billeteras y apps, y el validador se
+prueba en Stokenet. Para los validadores de mainnet está la descarga con Java, que sigue disponible.
 
 Fases F8 a F14:
 
 | Fase | Qué se hace |
 |---|---|
-| **F8**<br>Un banco de pruebas para comparar | Se construye un simulador de red que repite siempre los mismos fallos, se graban mensajes de nodos Java reales y se prepara el nodo para que el código en Rust calcule lo mismo que Java a su lado, solo para comparar: el nodo sigue usando el resultado de Java.<br>**Antes:** no se puede demostrar que el código en Rust hace lo mismo que Java.<br>**Después:** cada diferencia se ve antes de llegar a una red real.<br>**Terminada cuando** los mismos escenarios se ejecutan contra los dos. |
+| **F8**<br>Un banco de pruebas para comparar | Se construye un simulador de red que repite siempre los mismos fallos, se graban mensajes de nodos Java reales y se prepara el nodo para que el código en Rust calcule lo mismo que Java a su lado, solo para comparar: el nodo sigue usando el resultado de Java.<br>**Antes:** no se puede demostrar que el código en Rust hace lo mismo que Java.<br>**Después:** cada diferencia se ve antes de llegar a una red real.<br>**Terminada cuando** los mismos escenarios se ejecutan contra el nodo Java y contra el código en Rust. |
 | **F9**<br>Las primeras piezas en Rust | Se escriben en Rust cuatro partes del nodo que no hablan con otros nodos: dónde se guardan los bloques propuestos, las reglas que impiden votar dos veces, la elección de qué transacciones pendientes se reenvían y la configuración. El nodo Java las usa, y cada una se compara con la versión en Java de esa misma parte. Si las reglas de voto en Rust fallan una comprobación, el nodo deja de votar, para no votar nunca dos veces.<br>**Antes:** esas partes solo existen en Java.<br>**Después:** el nodo Java funciona con las de Rust, que dan el mismo resultado.<br>**Terminada cuando** cada una da lo mismo que su versión en Java. |
 | **F10**<br>Sincronizar el ledger con Rust | Se escribe en Rust la parte que pide a otros nodos las transacciones que faltan y las comprueba, hasta que el nodo está al día. Se prueba con Stokenet entera y se compara la velocidad con la de Java.<br>**Antes:** Java pide las transacciones que faltan.<br>**Después:** lo hace Rust, desde cero o desde un snapshot.<br>**Terminada cuando** un nodo sincroniza Stokenet desde cero y desde un snapshot, con su velocidad comparada con la de Java. |
-| **F11**<br>Hablar con otros nodos desde Rust | Se escribe en Rust cómo encuentra un nodo a los demás, cómo abre con ellos una conexión cifrada y cómo escribe y lee sus mensajes, iguales byte a byte a los de Java. Se prueba con nodos Java reales y con mensajes mal formados.<br>**Antes:** solo Java sabe hablar con los demás nodos.<br>**Después:** Rust también, y los nodos Java no notan la diferencia.<br>**Terminada cuando** coincide con los mensajes grabados en F8, habla con nodos Java reales y aguanta mensajes mal formados. |
+| **F11**<br>Hablar con otros nodos desde Rust | Se escribe en Rust cómo encuentra un nodo a los demás, cómo abre con ellos una conexión cifrada y cómo escribe y lee sus mensajes, iguales byte a byte a los de Java. Se prueba con nodos Java reales y con mensajes mal formados.<br>**Antes:** solo Java sabe hablar con los demás nodos.<br>**Después:** Rust también, y los nodos Java no notan la diferencia.<br>**Terminada cuando** el código en Rust escribe los mismos mensajes que se grabaron en F8, habla con nodos Java reales y aguanta mensajes mal formados. |
 | **F12**<br>El consenso en Rust | Se escribe en Rust el consenso: cómo los validadores acuerdan, por votos, qué transacciones se confirman y en qué orden. Primero solo calcula los votos y se comparan con los de Java durante semanas; después sigue mainnet sin votar; después vota en una red privada y en Stokenet.<br>**Antes:** solo Java calcula y firma los votos.<br>**Después:** Rust sigue mainnet sin votar, y vota en una red privada y en Stokenet.<br>**Terminada cuando** el estado del ledger es el mismo que con Java después de cada transacción. |
-| **F13**<br>Un nodo sin Java | Cuando ningún trabajo pasa ya por Java, se quita Java y queda un solo programa. Se ajusta la memoria y se prueba siete días seguidos en Stokenet y en mainnet. La descarga con Java sigue disponible.<br>**Antes:** hay dos programas en marcha, Java y Rust.<br>**Después:** hay uno, y un nodo completo con su índice cabe en 4 GB de memoria.<br>**Terminada cuando** ningún trabajo ha pasado a Java durante 30 días, y un nodo completo con su índice pasa esos siete días en 4 GB. |
-| **F14**<br>Otra forma de conectar los nodos | Los nodos Rust podrán usar también entre ellos iroh, la conexión cifrada de F5. Si el otro nodo no la conoce, siguen con la conexión TCP de hoy.<br>**Antes:** los nodos solo hablan TCP. Si la prueba de F5 sale bien, iroh lleva esas conexiones TCP de un nodo a otro sin abrir puertos, pero los nodos siguen hablando TCP.<br>**Después:** los nodos Rust hablan iroh directamente, sin abrir puertos, y TCP se mantiene siempre como alternativa.<br>**Terminada cuando** dos nodos Rust sin puertos abiertos siguen el ledger por iroh con el mismo estado que por TCP, y continúan por TCP al cortar iroh. |
+| **F13**<br>Un nodo sin Java | Cuando pasan 30 días seguidos sin que ningún trabajo llegue a Java, en Stokenet y en mainnet, se quita Java y queda un solo programa. Se ajusta la memoria y se prueba siete días seguidos en Stokenet y en mainnet. La descarga con Java sigue disponible.<br>**Antes:** hay dos programas en marcha, Java y Rust.<br>**Después:** hay uno, y un nodo completo con su índice cabe en 4 GB de memoria.<br>**Terminada cuando** un nodo completo con su índice, ya sin Java, pasa esos siete días en 4 GB. |
+| **F14**<br>Otra forma de conectar los nodos | Los nodos Rust podrán usar también entre ellos iroh, la conexión cifrada de F5. Si el otro nodo no la conoce, siguen con la conexión TCP de hoy.<br>**Antes:** los nodos solo hablan TCP. Si la prueba de F5 sale bien, iroh lleva esas conexiones TCP de un nodo a otro sin abrir puertos, pero los nodos siguen hablando TCP.<br>**Después:** los nodos Rust hablan iroh directamente, sin abrir puertos, y TCP se mantiene siempre como alternativa.<br>**Terminada cuando** dos nodos Rust sin puertos abiertos siguen el ledger por iroh con el mismo estado que por TCP, y al cortar iroh continúan por TCP, conectándose a otros nodos que sí tienen el puerto abierto. |
 
 ## Metas y cómo van
 
 | Meta | Hoy |
 |---|---|
-| **Memoria:** un nodo entero en 4 GB; si con Java se demuestra imposible, nunca más de 8 GB | Los 4 GB no se cumplen: el nodo Java por sí solo los pasa mientras los clientes leen muchas transacciones. Los picos medidos suman menos de 8 GB; la prueba de siete días seguidos es parte de F7 ([cifras](docs/guides/requirements.es.md#memoria)). |
+| **Memoria:** un nodo entero en 4 GB; si con Java se demuestra imposible, nunca más de 8 GB | Los 4 GB no se cumplen: el nodo Java por sí solo los pasa mientras los clientes leen muchas transacciones. Los picos medidos del nodo Java y de `radixd` suman menos de 8 GB; la prueba de siete días seguidos es parte de F7 ([cifras](docs/guides/requirements.es.md#memoria)). |
 | **Disco:** un nodo de 70 GB; si se demuestra imposible, nunca más de 140 GB | La cumple un nodo de mainnet que guarda solo los últimos 30 días de historia; con toda la historia, no ([cifras](docs/guides/requirements.es.md#disco)). |
 | **Las mismas respuestas** que el Gateway | 5050 de 5073 peticiones grabadas en mainnet; las otras 23 están [explicadas una a una](docs/phases/F3.es.md#5-diferencias-con-el-gateway). |
 | **El abuso** de unos clientes no deja fuera al resto | Cumplida en siete horas de ataques en mainnet ([cifras](docs/phases/F3.es.md#4-mediciones-antes-y-después)). |
