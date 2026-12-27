@@ -28,30 +28,30 @@ A node written wholly in Rust does not exist yet: see [the last section](#the-no
 - A spinning disk was not tested.
 - The project's goal is a whole node within the memory budget of the [roadmap](../../ROADMAP.md)'s
   phase F13. It does not meet it yet: the Stokenet validator measured below goes over it, and so does
-  a full node while it fills the index.
+  a full node while clients read many transactions.
 
 ## Memory
 
 | Program and moment | Measured | On |
 |---|---:|---|
 | Java node, following mainnet | 3.0 GiB | full node, 24 hours |
-| Java node, mainnet, after clients read pages of transactions from the whole history | 3.1 GiB | full node, minutes after a restart |
+| Java node, mainnet, while clients read many transactions | 4.0 GiB on average, 4.3 GiB at the peak | full node, [most of a day](../phases/F3.md#4-measurements-before-and-after) |
 | Java node, Stokenet validator | about 4.1 GiB on average, 4.4 GiB at the peak | 7 days |
 | `radixd` with the index, following mainnet | 0.1–0.2 GiB | full node |
-| `radixd` with the public address under abuse | 0.31 GiB at the peak | full node |
+| `radixd` with the public address under abuse | 1.09 GiB at the peak | full node |
 | `radixd` without the index | 6 MiB | laboratory |
 | Filling the index the first time, mainnet | 1.2 GiB more at the peak, for an hour and a quarter | full node, 8 CPUs |
 | Filling the index the first time, Stokenet | 1.3 GiB more at the peak, for about 3 minutes | virtual machine; the index has more tables since |
 
-So a mainnet node uses about 3.1 GiB while it follows the network, and would reach about 4.3 GiB if
-it filled the index while clients read old transactions (the sum of the two peaks). It could go higher:
-the Java heap had not reached its limit when this was measured. The index is filled once; it is filled
+So a mainnet node uses about 3.2 GiB while it follows the network, and would reach about 5.4 GiB if
+it filled the index while clients read many transactions, or if its public address were abused (the sum
+of the two peaks). The index is filled once; it is filled
 again only if it is lost, if it falls behind what the node keeps, or after an update of `radixd` that
 changes its tables.
 
 These are the figures of the settings that `radix-cli init` writes: a Java heap of 2 GiB, and half a GiB
-each for direct memory and for the database cache. Only the row about pages of the whole history was
-measured with twice that cache. With the official settings, the Java node took
+each for direct memory and for the database cache. Only the row about clients that read
+many transactions was measured with twice that cache. With the official settings, the Java node took
 9.2 GiB on the same machine.
 
 They are rounded. How most of them were measured:

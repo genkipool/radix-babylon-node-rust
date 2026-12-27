@@ -29,30 +29,31 @@ Todavía no existe un nodo escrito entero en Rust: véase [la última sección](
 - No se ha probado un disco mecánico.
 - El objetivo del proyecto es que un nodo entero quepa en la memoria que fija la fase F13 de la
   [hoja de ruta](../../ROADMAP.es.md). Todavía no lo cumple: lo supera el validador de Stokenet
-  medido más abajo, y también un nodo completo mientras llena el índice.
+  medido más abajo, y también un nodo completo mientras los clientes leen
+  muchas transacciones.
 
 ## Memoria
 
 | Programa y momento | Medido | En |
 |---|---:|---|
 | Nodo Java, siguiendo mainnet | 3,0 GiB | nodo completo, 24 horas |
-| Nodo Java, mainnet, tras leer los clientes páginas de transacciones de toda la historia | 3,1 GiB | nodo completo, minutos después de reiniciarlo |
+| Nodo Java, mainnet, mientras los clientes leen muchas transacciones | 4,0 GiB de media, 4,3 GiB de pico | nodo completo, [casi un día](../phases/F3.es.md#4-mediciones-antes-y-después) |
 | Nodo Java, validador de Stokenet | unos 4,1 GiB de media, 4,4 GiB de pico | 7 días |
 | `radixd` con el índice, siguiendo mainnet | 0,1–0,2 GiB | nodo completo |
-| `radixd` con abusos en la dirección pública | 0,31 GiB de pico | nodo completo |
+| `radixd` con abusos en la dirección pública | 1,09 GiB de pico | nodo completo |
 | `radixd` sin el índice | 6 MiB | laboratorio |
 | Llenar el índice la primera vez, mainnet | 1,2 GiB más de pico, durante hora y cuarto | nodo completo, 8 CPU |
 | Llenar el índice la primera vez, Stokenet | 1,3 GiB más de pico, durante unos 3 minutos | máquina virtual; el índice tiene más tablas desde entonces |
 
-Así, un nodo de mainnet usa unos 3,1 GiB mientras sigue la red, y llegaría a unos 4,3 GiB si
-llenara el índice mientras los clientes leen transacciones antiguas (la suma de los dos picos). Podría
-subir más: la memoria de Java no había llegado a su límite al medirlo. El índice se llena una vez; solo
+Así, un nodo de mainnet usa unos 3,2 GiB mientras sigue la red, y llegaría a unos 5,4 GiB si llenara
+el índice mientras los clientes leen muchas transacciones, o si abusaran de su dirección pública (la
+suma de los dos picos). El índice se llena una vez; solo
 se vuelve a llenar si se pierde, si se queda por detrás de lo que guarda el nodo o tras una
 actualización de `radixd` que cambie sus tablas.
 
 Son las cifras de los ajustes que escribe `radix-cli init`: 2 GiB de memoria de Java (*heap*) y medio
-GiB para la memoria directa y otro medio para la caché de la base de datos. Solo la fila de las páginas
-de toda la historia se midió con el doble de esa caché. Con los ajustes oficiales, el nodo Java ocupó
+GiB para la memoria directa y otro medio para la caché de la base de datos. Solo la fila de los clientes
+que leen muchas transacciones se midió con el doble de esa caché. Con los ajustes oficiales, el nodo Java ocupó
 9,2 GiB en la misma máquina.
 
 Están redondeadas. Cómo se midieron casi todas:
