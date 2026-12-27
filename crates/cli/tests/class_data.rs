@@ -2,6 +2,7 @@
 //! again when a jar changes, and never used from a directory others can write.
 #![allow(
     clippy::unwrap_used,
+    clippy::panic,
     reason = "test helpers outside #[test] functions: a failure there is the test failing"
 )]
 
@@ -55,12 +56,18 @@ fn setup(dir: &Path) {
 
 /// One run: start, give the node a moment, stop; what radixd said and what the node got.
 fn run_once(dir: &Path) -> (String, String) {
-    let mut child = common::run(&dir.join("radixd.toml"), Stdio::piped());
     let starts = dir.join("starts");
+    // Before radixd runs: the node may start sooner than this thread goes on.
     let before = std::fs::read_to_string(&starts).unwrap_or_default().len();
+    let mut child = common::run(&dir.join("radixd.toml"), Stdio::piped());
     let deadline = Instant::now() + Duration::from_secs(10);
     while std::fs::read_to_string(&starts).unwrap_or_default().len() == before {
-        assert!(Instant::now() < deadline, "the node did not start");
+        if Instant::now() >= deadline {
+            child.kill().unwrap();
+            let said = child.wait_with_output().unwrap().stderr;
+            let said = String::from_utf8_lossy(&said);
+            panic!("the node did not start: {said}");
+        }
         std::thread::sleep(Duration::from_millis(50));
     }
     let pid = rustix::process::Pid::from_child(&child);
