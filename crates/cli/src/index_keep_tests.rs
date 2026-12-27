@@ -24,7 +24,8 @@ fn runs_in_time(index: &mut Index, catalog: &Catalog) -> bool {
 fn an_index_whose_address_is_taken_starts_once_it_is_free() {
     let dir = tempfile::tempdir().unwrap();
     let catalog = Catalog::new(radixd_i18n::Lang::En).unwrap();
-    let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    // An address of its own: once free, no other test that runs meanwhile takes the port.
+    let taken = std::net::TcpListener::bind("127.83.29.7:0").unwrap();
     let bind = taken.local_addr().unwrap().to_string();
     let mut index = Index::start(&config(dir.path(), &bind), None, &catalog);
     std::thread::sleep(PAUSES.0 * 2);

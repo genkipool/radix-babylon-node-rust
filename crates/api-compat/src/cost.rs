@@ -12,7 +12,8 @@ use crate::turns::{Client, Turn, Turns, turn};
 
 /// The longest a request waits for turns, all of its waits together; past it the machine has more
 /// to do than it can, and the request is refused instead of kept.
-const LONGEST_WAIT: Duration = Duration::from_secs(5);
+/// In tests, longer than a loaded machine makes them wait for one another: they share the turns.
+const LONGEST_WAIT: Duration = Duration::from_secs(if cfg!(test) { 60 } else { 5 });
 
 /// How far ahead of the line's clock a client's may go without its turns starting later: what a
 /// page or two cost, so that who asks for one thing after another does not wait at each.

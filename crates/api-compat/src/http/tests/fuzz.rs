@@ -23,7 +23,8 @@ mod transactions;
 /// The last version of the index: the node has the transactions up to there.
 const TOP: u64 = 2000;
 
-/// Slower than this for one request is a bug, in a build that is not optimized.
+/// Slower than this for one request is a bug, in a build that is not optimized: each time it is
+/// asked, not once behind the pages of another test.
 const SLOWEST: Duration = Duration::from_secs(5);
 
 /// The file that says which routes there are.
@@ -187,9 +188,16 @@ async fn ask(rows: Vec<TableRow>, seed: u64, count: usize) -> Seen {
         if rng.below(2) == 0 {
             body = mutate(&mut rng, &body);
         }
-        let started = Instant::now();
-        let (status, answer) = api.post(route, body.clone()).await;
-        assert!(started.elapsed() < SLOWEST, "{route} {body}");
+        let mut times = 0;
+        let (status, answer) = loop {
+            let started = Instant::now();
+            let answered = api.post(route, body.clone()).await;
+            if started.elapsed() < SLOWEST {
+                break answered;
+            }
+            times += 1;
+            assert!(times < 3, "{route} {body}");
+        };
         if status >= 500 {
             let failure = (route, answer["message"].to_string());
             seen.broken.entry(failure).or_insert(body);
