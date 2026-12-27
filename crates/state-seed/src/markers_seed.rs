@@ -38,7 +38,7 @@ pub struct MarkerSeed {
 
 /// Writes the markers of every transaction from `window` versions behind `tip` (`None`: from
 /// genesis), or from the oldest the node still keeps, up to `tip`, in `threads` threads, at most
-/// [`MOST_THREADS`]; and then [`MARKERS_FROM`]. Rows and mark a seed cut short left are removed first.
+/// two; and then [`MARKERS_FROM`]. Rows and mark a seed cut short left are removed first.
 ///
 /// # Errors
 /// The node's or the store's; [`SeedError::Receipt`] for a receipt that does not decode,
