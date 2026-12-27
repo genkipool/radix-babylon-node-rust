@@ -96,10 +96,9 @@ impl GuardedListener {
     /// The next connection there is a place for, or will be once another ends.
     async fn next(&self) -> Entering {
         loop {
-            let accepted = self.inner.accept().await;
-            let Some((stream, from)) = or_a_pause(accepted).await else {
-                continue;
-            };
+            let taken = or_a_pause(self.inner.accept().await).await;
+            let Some(taken) = taken else { continue };
+            let (stream, from) = taken;
             let client = counted(from.ip(), &self.limits, &self.proxies);
             let place = client.map(|client| self.places.take(client, self.limits.per_ip));
             // `Some(None)`: a client that has all it may.
