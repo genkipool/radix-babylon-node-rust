@@ -102,4 +102,4 @@ para que los ficheros escritos hoy sigan valiendo, pero a√∫n no hacen nada (F4‚Ä
 
 ## Licencia
 
-Licencia Radix 1.0 (`LICENSE`); atribuciones en `NOTICE`.
+Licencia Radix 1.0 (`LICENSE`); atribuciones en `NOTICE.es`.

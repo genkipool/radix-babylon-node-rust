@@ -1,5 +1,7 @@
 radix-babylon-node-rust
 
+Español: NOTICE.es
+
 This project is licensed under the Radix License, Version 1.0 (see LICENSE).
 
 It derives from, and will incorporate code of, the following projects, whose notices and
@@ -9,6 +11,10 @@ attribution are kept:
   https://github.com/radixdlt/babylon-node
 - radixdlt-scrypto (Radix Publishing Limited), Radix License 1.0
   https://github.com/radixdlt/radixdlt-scrypto
+- babylon-rocksdb-tuning (linuxx5046), a patch to babylon-node v1.4.0.0; most of its code is in
+  the babylon-node fork that radixd runs: zstd compression, larger blocks, a shared block cache
+  and a bounded write-ahead log. Its repository states no licence of its own
+  https://github.com/linuxx5046/babylon-rocksdb-tuning
 - hyperscale-rs (The Hyperscale Contributors), MIT or Apache-2.0, used as design reference
   https://github.com/hyperscalers/hyperscale-rs
 
