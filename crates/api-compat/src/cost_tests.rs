@@ -113,14 +113,14 @@ async fn without_a_payer_reads_wait_for_no_turn_and_others_as_long_as_anyone() {
     assert!(turn_at(&one, Duration::ZERO).await.is_ok());
 }
 
-#[tokio::test]
+// Paused from the start: what the first turn waited, on a busy machine, is not left to the second.
+#[tokio::test(start_paused = true)]
 async fn a_read_that_waits_too_long_for_its_turn_is_refused() {
     let paid = Arc::new(Paid::default());
     paid.pay(Work::Reads, WORK);
     paid_by(Arc::clone(&paid) as Arc<dyn Payer>, async {
         let held = read_turn().await.unwrap();
         assert!(held.is_some());
-        tokio::time::pause();
         let from = tokio::time::Instant::now();
         assert_eq!(read_turn().await.unwrap_err(), Busy);
         assert!(from.elapsed() >= LONGEST_WAIT);
