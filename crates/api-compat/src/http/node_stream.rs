@@ -7,7 +7,7 @@ use axum::response::Response;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use crate::cost::Work;
+use crate::cost::{Busy, Work};
 use crate::http::ApiState;
 use crate::http::errors::internal;
 use crate::http::node::{NotAsked, asked, does_not_read, message_in, refused};
@@ -30,6 +30,12 @@ pub(super) enum Untold {
     Unusable(String),
     /// Too many ask it now.
     Busy,
+}
+
+impl From<Busy> for Untold {
+    fn from(why: Busy) -> Self {
+        NotAsked::from(why).into()
+    }
 }
 
 impl From<NotAsked> for Untold {
@@ -108,11 +114,12 @@ pub(super) fn no_round() -> Response {
 
 #[cfg(test)]
 #[test]
-fn a_node_that_pruned_a_transaction_is_told_in_words() {
-    let NotAsked::Failed(why) = Untold::Pruned(47).not_asked() else {
-        unreachable!()
-    };
-    assert!(why.ends_with("the first it still has is 47"), "{why}");
-    let refused = NotAsked::Failed("refused".into());
-    assert_eq!(Untold::Unusable("refused".into()).not_asked(), refused);
+fn why_the_node_told_nothing_is_said_as_it_is() {
+    let pruned = "it has pruned that version; the first it still has is 47";
+    let said = Untold::Pruned(47).not_asked();
+    assert_eq!(said, NotAsked::Failed(pruned.into()));
+    for why in [NotAsked::Busy, NotAsked::Failed("refused".into())] {
+        assert_eq!(Untold::from(why.clone()).not_asked(), why);
+    }
+    assert_eq!(Untold::from(Busy).not_asked(), NotAsked::Busy);
 }

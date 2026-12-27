@@ -92,10 +92,9 @@ impl<F: Copy + Ord, T: Text + Clone> Newest<F, T> {
         let before = self.by_version.insert((version, form), one.clone());
         let freed = before.map_or(0, |before| before.size());
         self.size = (self.size + one.size()).saturating_sub(freed);
-        while self.size > self.most {
-            let Some((_, oldest)) = self.by_version.pop_first() else {
-                break;
-            };
+        while self.size > self.most
+            && let Some((_, oldest)) = self.by_version.pop_first()
+        {
             self.size = self.size.saturating_sub(oldest.size());
         }
     }

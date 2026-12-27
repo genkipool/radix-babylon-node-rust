@@ -40,7 +40,6 @@ crates/state-seed/src/node_db/receipts.rs	full: false,	only a thread that panick
 crates/state-seed/src/node_db/receipts.rs	failure: Some(thread_panicked()),	only a thread that panicked leaves its answer missing
 crates/state-seed/src/supply_seed.rs	Err(e) => (Vec::new(), Some(Err(e))),	RocksDB failing to read a table or row of an index it opened: a disk failure
 crates/state-seed/src/totals_seed.rs	.map_err(|e| SeedError::Supply(version, e))?;	totals overflowing U256: each mint or burn is at most a Decimal (< 2^192 attos) and a ledger holds fewer than 2^64 events, so their sum fits; kept as a guard, unreachable with any ledger
-crates/api-compat/src/guard.rs	crate::faults::record_connection(&error);	accept() failing, as when the process is out of descriptors: an operating-system failure
 crates/api-compat/src/http/node.rs	.map_err(|e| format!("no thread to ask it from: {e}"))?;	the operating system refusing a new thread: a machine out of threads or memory
 crates/api-compat/src/http/told_page.rs	_ => return Err(Untold::Unusable("the question to it was cut short".into()).into()),	the reading task ends in no other way than its answer; only a panic would come here
 crates/cli/src/index_seed.rs	Some(Err(e)) => return Filled::Failed(Reason::Said(e.to_string())),	waitpid on our own child failing: an operating-system failure

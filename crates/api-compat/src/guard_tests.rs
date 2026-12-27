@@ -9,7 +9,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpSocket, TcpStream};
 use tokio::time::{Instant, timeout};
 
-use super::{GuardedListener, LIMITS, Limits, counted};
+use super::{GuardedListener, LIMITS, Limits, counted, or_a_pause};
 use crate::public::Proxies;
 
 const REQUEST: &[u8] = b"POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 2\r\n\r\n{}";
@@ -343,4 +343,39 @@ fn connections_count_by_subscriber_and_this_machine_s_and_the_proxies_do_not() {
     };
     let own = "127.0.0.1".parse().unwrap();
     assert_eq!(counted(own, &everyone, &proxies), Some(own));
+}
+
+/// Whoever waits for `accept` may give up half way: the connection it had taken is the next one's.
+#[test]
+fn a_connection_taken_by_an_accept_that_was_given_up_is_not_lost() {
+    run(async {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let limits = Limits {
+            max_connections: 1,
+            ..LIMITS
+        };
+        let mut guarded = GuardedListener::new(listener, limits);
+        let _first = TcpStream::connect(addr).await.unwrap();
+        let (held, _) = guarded.accept().await;
+        let second = TcpStream::connect(addr).await.unwrap();
+        let a_moment = Duration::from_millis(100);
+        assert!(timeout(a_moment, guarded.accept()).await.is_err());
+        drop(held);
+        let (_, from) = timeout(Duration::from_secs(5), guarded.accept())
+            .await
+            .unwrap();
+        assert_eq!(from, second.local_addr().unwrap());
+    });
+}
+
+#[test]
+fn an_accept_that_fails_waits_a_little_before_the_next() {
+    run(async {
+        let from = Instant::now();
+        assert_eq!(or_a_pause(Ok(7)).await, Some(7));
+        let refused = std::io::Error::other("no descriptors left");
+        assert_eq!(or_a_pause::<u8>(Err(refused)).await, None);
+        assert!(from.elapsed() >= Duration::from_millis(50));
+    });
 }

@@ -32,9 +32,7 @@ pub(crate) trait Client: Send {
     /// It is given a turn that starts at `start`.
     fn begins(&self, start: Duration);
     /// Whether it never had a turn.
-    fn is_new(&self) -> bool {
-        false
-    }
+    fn is_new(&self) -> bool;
     /// What the turn is expected to take: of two that start together, the shorter goes first.
     fn expected(&self) -> Duration {
         Duration::ZERO

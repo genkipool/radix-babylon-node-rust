@@ -15,7 +15,7 @@ use serde_json::Value;
 use serde_json::value::{RawValue, to_raw_value};
 use tokio::task::JoinSet;
 
-use crate::cost::{Busy, Work, still_paid, turn_at};
+use crate::cost::{Work, still_paid, turn_at};
 use crate::http::ApiState;
 use crate::http::errors::{internal, unread};
 use crate::http::kept_transactions::{Item, KeptTransactions, Transaction};
@@ -271,11 +271,8 @@ pub(super) async fn told(
             }
             // With an answer to tell there is no waiting for a place: telling it leaves one.
             let held = if ahead.is_empty() {
-                Some(
-                    turn_at(&HELD, Duration::ZERO)
-                        .await
-                        .map_err(|Busy| Untold::Busy)?,
-                )
+                let turn = turn_at(&HELD, Duration::ZERO).await;
+                Some(turn.map_err(Untold::from)?)
             } else {
                 free_turn(&HELD)
             };

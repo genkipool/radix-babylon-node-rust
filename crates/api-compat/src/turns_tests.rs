@@ -134,6 +134,31 @@ async fn what_someone_uses_while_it_waits_counts_when_a_turn_is_given() {
     assert!(free_turn(&*turns).is_some());
 }
 
+/// Everyone in the line has used more since it came, and each goes back to a place behind the
+/// next: the turn is of whoever has used least by then.
+#[tokio::test]
+async fn a_turn_is_given_also_when_all_who_wait_have_used_more_meanwhile() {
+    let turns = Arc::new(Turns::new(1, Work::Reads));
+    assert_eq!(format!("{turns:?}"), "Turns(Reads)");
+    let held = turn(Arc::clone(&turns), ms(0)).await;
+    let (said, mut order) = tokio::sync::mpsc::unbounded_channel();
+    let (little, much) = (ms(0), ms(1));
+    for (name, clock) in [("little", &little), ("much", &much)] {
+        let (turns, said, clock) = (Arc::clone(&turns), said.clone(), clock.clone());
+        tokio::spawn(async move {
+            let _turn = turn(turns, clock).await;
+            said.send(name).unwrap();
+        });
+        settle().await;
+    }
+    little.pays(10);
+    much.pays(20);
+    drop((held, said));
+    assert_eq!(order.recv().await, Some("little"));
+    assert_eq!(order.recv().await, Some("much"));
+    assert_eq!(order.recv().await, None);
+}
+
 /// The line's clock is where the turns given are: a newcomer does not go before who was here
 /// for all that was used before it came, nor saves anything up who has not asked for a while.
 #[tokio::test]
@@ -218,6 +243,9 @@ async fn the_line_s_clock_never_goes_back() {
             Duration::ZERO
         }
         fn begins(&self, _: Duration) {}
+        fn is_new(&self) -> bool {
+            false
+        }
     }
     let turns = Arc::new(Turns::new(1, Work::Reads));
     drop(turn(Arc::clone(&turns), ms(100)).await);

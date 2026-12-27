@@ -93,8 +93,11 @@ async fn a_node_that_does_not_give_a_transaction_is_an_error() {
     let unread = |ledger: &mut Ledger| {
         ledger.transactions.get_mut(&first).unwrap()["receipt"]["status"] = json!("Other");
     };
+    let of_no_kind = |ledger: &mut Ledger| {
+        ledger.transactions.get_mut(&first).unwrap()["ledger_transaction"] = json!({});
+    };
     let no_round = |ledger: &mut Ledger| ledger.rounds.clear();
-    let spoils: [&dyn Fn(&mut Ledger); 3] = [&lost, &unread, &no_round];
+    let spoils: [&dyn Fn(&mut Ledger); 4] = [&lost, &unread, &of_no_kind, &no_round];
     for (n, spoil) in spoils.into_iter().enumerate() {
         let mut ledger = ledger_of(&recorded);
         spoil(&mut ledger);

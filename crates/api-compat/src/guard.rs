@@ -5,7 +5,7 @@
 //! a loopback address, and the reverse proxies the operator names, which bring everyone's.
 //!
 //! With every connection taken, a new one gets the place of one of the network with most (see
-//! [`places`]), so that no crowd of addresses keeps out whoever has few; it is closed itself if
+//! `places`), so that no crowd of addresses keeps out whoever has few; it is closed itself if
 //! no network has more than its own.
 //!
 //! axum's own server sets no timeout: 2000 half-sent requests stayed open indefinitely. A head
@@ -96,14 +96,9 @@ impl GuardedListener {
     /// The next connection there is a place for, or will be once another ends.
     async fn next(&self) -> Entering {
         loop {
-            let (stream, from) = match self.inner.accept().await {
-                Ok(accepted) => accepted,
-                // Out of descriptors and the like: wait a little rather than spin.
-                Err(error) => {
-                    crate::faults::record_connection(&error);
-                    tokio::time::sleep(Duration::from_millis(50)).await;
-                    continue;
-                }
+            let accepted = self.inner.accept().await;
+            let Some((stream, from)) = or_a_pause(accepted).await else {
+                continue;
             };
             let client = counted(from.ip(), &self.limits, &self.proxies);
             let place = client.map(|client| self.places.take(client, self.limits.per_ip));
@@ -127,6 +122,16 @@ impl GuardedListener {
             };
         }
     }
+}
+
+/// What was accepted; `None` when it failed, out of descriptors and the like: the operator is told
+/// and there is a little wait, not to spin.
+async fn or_a_pause<T>(accepted: io::Result<T>) -> Option<T> {
+    if let Err(error) = &accepted {
+        crate::faults::record_connection(error);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    accepted.ok()
 }
 
 /// The client that a connection from `address` counts for in `per_ip`; `None` for one that may

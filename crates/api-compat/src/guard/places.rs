@@ -89,10 +89,8 @@ impl Places {
         for (&id, holder) in held {
             clients.entry(holder.client).or_insert((0, id)).0 += 1;
         }
-        let Some(&(_, oldest)) = clients.values().max_by_key(|(count, _)| *count) else {
-            return false;
-        };
-        let leaving = table.remove(network, oldest);
+        let greediest = clients.values().max_by_key(|(count, _)| *count);
+        let leaving = greediest.and_then(|&(_, oldest)| table.remove(network, oldest));
         leaving
             .inspect(|holder| holder.leave.notify_one())
             .is_some()

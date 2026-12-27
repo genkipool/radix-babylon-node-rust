@@ -84,6 +84,26 @@ async fn a_page_ends_in_the_middle_of_an_answer_of_the_node() {
     paged_in(8, 8, 14, false, 7).await;
 }
 
+/// Several small ones are told in one turn, and the page has all it may after the first of them.
+#[tokio::test]
+async fn a_page_ends_in_the_middle_of_a_turn() {
+    let (rows, mut ledger, first) = heavy(6, 0, 8);
+    // Three take nearly all there is for a page, and the small ones the rest.
+    let large = (32 * MIB - (32 << 10)) / 3;
+    for version in first..first + 6 {
+        let size = if version < first + 3 { large } else { 60 << 10 };
+        let copy = ledger.transactions.get_mut(&version).unwrap();
+        copy["receipt"]["output"] = json!(["0".repeat(size)]);
+    }
+    let api = api(&rows, ledger);
+    let mut request = json!({"order": "Asc"});
+    let answer = page(&api, request.clone()).await;
+    let want: Vec<u64> = (first..first + 6).collect();
+    assert_eq!(versions_in(&answer), want[..4]);
+    request["cursor"] = answer["next_cursor"].clone();
+    assert_eq!(versions_in(&page(&api, request).await), want[4..]);
+}
+
 /// Going down, the versions a page that ended early leaves out are not missing from the node.
 #[tokio::test]
 async fn a_page_that_ends_early_going_down_misses_none() {
