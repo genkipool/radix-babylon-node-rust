@@ -112,8 +112,8 @@ flowchart LR
 | Escucha y su dirección por defecto | Quién la usa y si se puede abrir a la red |
 |---|---|
 | **P2P (Java)**<br>`0.0.0.0:30000` | **La usa:** otros nodos Radix<br>**Se puede abrir:** es la única escucha pensada para la red. |
-| **Core API (Java)**<br>`127.0.0.1:3333` | **La usa:** `radixd` (páginas del stream, simulaciones, envíos, transacciones)<br>**Se puede abrir:** sí: `radix-cli api set` con `--yes`, después de decir qué expone la API. `radix-cli api` muestra dónde escucha cada API. |
-| **System API (Java)**<br>`127.0.0.1:3334` | **La usa:** `radixd` (la salud del nodo, y si va a la par de la red)<br>**Se puede abrir:** sí, igual que la anterior. |
+| **Core API (Java)**<br>`127.0.0.1:3333` | **La usa:** `radixd` (páginas del stream, simulaciones, envíos, transacciones) y `radix-cli` (al hacer un snapshot)<br>**Se puede abrir:** sí: `radix-cli api set` con `--yes`, después de decir qué expone la API. `radix-cli api` muestra dónde escucha cada API. |
+| **System API (Java)**<br>`127.0.0.1:3334` | **La usa:** `radixd` (la salud del nodo, y si va a la par de la red) y `radix-cli` (comprobaciones, identidad del nodo, actualizaciones, snapshots y lo que pide un agente de IA)<br>**Se puede abrir:** sí, igual que la anterior. |
 | **Prometheus (Java)**<br>`127.0.0.1:3335` | **La usa:** `radixd` la añade a sus métricas<br>**Se puede abrir:** sí, igual que la anterior. |
 | **Engine State API (Java)**<br>`127.0.0.1:3336` | **La usa:** nada de radixd; herramientas que leen el estado actual del ledger<br>**Se puede abrir:** sí, igual que la anterior. |
 | **API compatible con el Gateway**<br>`127.0.0.1:5208` (`[index] api_bind`) | **La usa:** billeteras, dApps y herramientas de esta máquina<br>**Se puede abrir:** esta dirección, no: la comprobación de la configuración rechaza cualquiera que no sea loopback. Para otras máquinas está la siguiente. |
