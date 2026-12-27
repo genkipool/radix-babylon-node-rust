@@ -12,12 +12,14 @@ use radix_substate_store_impls::state_tree::tree_store::{
     ReadableTreeStore, StoredTreeNodeKey, TreeNode, VersionedTreeNode, encode_key,
 };
 use radix_substate_store_interface::interface::DbSortKey;
-use rocksdb::{BlockBasedOptions, Cache, DB, IteratorMode, Options, ReadOptions};
+use rocksdb::{BlockBasedOptions, Cache, DB, IteratorMode, LruCacheOptions, Options, ReadOptions};
 use sbor::Versioned;
 
 use crate::SeedFailure;
 use crate::rules::SeedError;
 
+#[cfg(test)]
+mod cache_tests;
 mod receipts;
 mod tree;
 
@@ -76,6 +78,10 @@ fn open_family<'a>(db: &'a DB, name: &str) -> Result<&'a rocksdb::ColumnFamily, 
         .ok_or_else(|| SeedFailure::NodeLayout(format!("column family {name} is not open")))
 }
 
+/// The cache for the node files' index and filter blocks, in bytes. The seed reads in version
+/// order, so a few blocks at a time are enough.
+const INDEX_CACHE: usize = 64 << 20;
+
 impl NodeDb {
     /// Opens the node's database at `primary` as a secondary whose own small files go to
     /// `secondary` (a directory of ours, never the node's).
@@ -83,12 +89,12 @@ impl NodeDb {
     /// # Errors
     /// RocksDB's (a missing family, a path that is not a node database).
     pub fn open_secondary(primary: &Path, secondary: &Path) -> Result<Self, rocksdb::Error> {
-        Self::open_secondary_with(primary, secondary, None)
+        Self::open_secondary_with(primary, secondary, Some(INDEX_CACHE))
     }
 
-    /// As [`Self::open_secondary`]; with `index_cache` (bytes) the open files' index and filter
-    /// blocks go into a block cache of that size instead of staying loaded for every file
-    /// (on mainnet those of `transaction_receipts` alone take ~740 MiB).
+    /// As [`Self::open_secondary`], with a cache of `index_cache` bytes; with `None` the index and
+    /// filter blocks of every open file stay loaded instead (on mainnet those of
+    /// `transaction_receipts` alone take ~740 MiB).
     ///
     /// # Errors
     /// RocksDB's (a missing family, a path that is not a node database).
@@ -100,7 +106,12 @@ impl NodeDb {
         let mut options = Options::default();
         if let Some(bytes) = index_cache {
             let mut table = BlockBasedOptions::default();
-            table.set_block_cache(&Cache::new_lru_cache(bytes));
+            // One shard: by default 64 MiB are cut into 64 of 1 MiB, and an index block that does
+            // not fit in its shard is read again for every row.
+            let mut lru = LruCacheOptions::default();
+            lru.set_capacity(bytes);
+            lru.set_num_shard_bits(0);
+            table.set_block_cache(&Cache::new_lru_cache_opts(&lru));
             table.set_cache_index_and_filter_blocks(true);
             table.set_pin_l0_filter_and_index_blocks_in_cache(true);
             options.set_block_based_table_factory(&table);

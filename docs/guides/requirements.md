@@ -39,10 +39,10 @@ A node written wholly in Rust does not exist yet: see [the last section](#the-no
 | `radixd` with the index, following mainnet | 0.1–0.2 GiB | full node |
 | `radixd` with the public address under abuse | 0.31 GiB at the peak | full node |
 | `radixd` without the index | 6 MiB | laboratory |
-| Filling the index the first time, mainnet | 2.3 GiB more at the peak, for less than an hour and a half | full node, 8 CPUs |
+| Filling the index the first time, mainnet | 1.6 GiB more at the peak, for less than an hour and a half | full node, 8 CPUs |
 | Filling the index the first time, Stokenet | 1.3 GiB more at the peak, for about 3 minutes | virtual machine; the index has more tables since |
 
-So a mainnet node uses about 3.1 GiB while it follows the network, and would reach about 5.3 GiB the
+So a mainnet node uses about 3.1 GiB while it follows the network, and would reach about 4.6 GiB the
 first time it fills the index (the sum of the two peaks). The index is filled once; it is filled
 again only if it is lost, if it falls behind what the node keeps, or after an update of `radixd` that
 changes its tables.

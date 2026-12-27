@@ -40,10 +40,10 @@ Todavía no existe un nodo escrito entero en Rust: véase [la última sección](
 | `radixd` con el índice, siguiendo mainnet | 0,1–0,2 GiB | nodo completo |
 | `radixd` con abusos en la dirección pública | 0,31 GiB de pico | nodo completo |
 | `radixd` sin el índice | 6 MiB | laboratorio |
-| Llenar el índice la primera vez, mainnet | 2,3 GiB más de pico, durante menos de hora y media | nodo completo, 8 CPU |
+| Llenar el índice la primera vez, mainnet | 1,6 GiB más de pico, durante menos de hora y media | nodo completo, 8 CPU |
 | Llenar el índice la primera vez, Stokenet | 1,3 GiB más de pico, durante unos 3 minutos | máquina virtual; el índice tiene más tablas desde entonces |
 
-Así, un nodo de mainnet usa unos 3,1 GiB mientras sigue la red, y llegaría a unos 5,3 GiB la primera
+Así, un nodo de mainnet usa unos 3,1 GiB mientras sigue la red, y llegaría a unos 4,6 GiB la primera
 vez que llena el índice (la suma de los dos picos). El índice se llena una vez; solo se vuelve a
 llenar si se pierde, si se queda por detrás de lo que guarda el nodo o tras una actualización de
 `radixd` que cambie sus tablas.
