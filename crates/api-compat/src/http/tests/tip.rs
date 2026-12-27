@@ -105,7 +105,7 @@ fn a_quiet_network_is_not_an_index_behind() {
         );
     }
     // Never seen: the clock decides.
-    assert!(!super::super::NodeTip::new().level_with(50, ROUND_MS, now));
+    assert!(!super::super::NodeTip::default().level_with(50, ROUND_MS, now));
 }
 
 /// A node that has just started, or has no peers, gives its own top as its target however far
