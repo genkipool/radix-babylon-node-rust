@@ -28,7 +28,7 @@ pub enum About {
     Submission,
     /// Taking a client's connection: nobody was answered.
     Connection,
-    /// Holding every client's connection: one was closed for want of room.
+    /// Holding every client's connection: one was closed, turned away or made to wait.
     Full,
 }
 
@@ -140,7 +140,7 @@ pub(crate) fn record_connection(why: &std::io::Error) {
     FAULTS.record((About::Connection, what), Some(&why.to_string()), "");
 }
 
-/// Counts a connection closed because all there may be are open.
+/// Counts a connection that came when all there may be were open.
 pub(crate) fn record_full() {
     FAULTS.record((About::Full, "full"), None, "");
 }

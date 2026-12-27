@@ -199,7 +199,7 @@ run-connection-fault = { $count ->
 run-connections-full = { $count ->
     [one] Llegó una conexión a la API
    *[other] Llegaron { $count } conexiones a la API
-} cuando ya estaban abiertas todas las que admite. Cede quien más tiene: se cierra una de las suyas por cada cliente que tenga menos. Si esto sigue, puede que alguien esté abusando de la API. Se repite aquí como mucho una vez por minuto.
+} cuando ya estaban abiertas todas las que admite. Cede quien más tiene: se cierra una de las suyas por cada cliente que tenga menos. Las de esta máquina y las de tus proxies no se cierran nunca: mientras la llenen ellas, las demás esperan o se rechazan. Si esto sigue, mira cuántas abre tu proxy, si tienes uno; si no, puede que alguien esté abusando de la API. Se repite aquí como mucho una vez por minuto.
 run-fault-ago = { $count ->
     [one] Ocurrió hace { $seconds } s.
    *[other] La primera vez fue hace { $seconds } s.
