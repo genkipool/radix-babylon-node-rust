@@ -200,7 +200,7 @@ impl Told {
                         .and_then(|info| to_raw_value(&info).ok())
                         .map(Item::new)
                         .ok_or_else(|| internal("a transaction does not read"))?;
-                    kept.keep_told(opt_ins, version, &item);
+                    kept.keep_told(opt_ins, version, &transaction, &item);
                     item
                 };
                 told = told.saturating_add(item.text().len());
