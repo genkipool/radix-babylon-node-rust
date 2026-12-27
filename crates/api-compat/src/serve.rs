@@ -20,7 +20,7 @@ use axum::serve::Listener as _;
 use hyper::body::Incoming;
 use hyper_util::rt::{TokioIo, TokioTimer};
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::sync::watch;
+use tokio::sync::{Notify, watch};
 use tokio_rustls::TlsAcceptor;
 use tower::ServiceExt as _;
 
@@ -73,20 +73,32 @@ async fn serve_for(
             () = &mut shutdown => break,
             (io, from) = listener.accept() => {
                 let app = app.clone().layer(axum::Extension(Peer(from.ip())));
-                let closed = closed.clone();
-                match door.clone() {
-                    None => connections.spawn(connection(io, app, closed, head_time)),
-                    Some(door) => {
-                        let from = from.ip();
-                        connections.spawn(encrypted(door, (io, from), app, closed, head_time))
+                let (closed, door, from) = (closed.clone(), door.clone(), from.ip());
+                let leave = io.leave();
+                let served = async move {
+                    match door {
+                        None => connection(io, app, closed, head_time).await,
+                        Some(door) => encrypted(door, (io, from), app, closed, head_time).await,
                     }
                 };
+                connections.spawn(until_left(served, leave));
             }
             Some(_) = connections.join_next(), if !connections.is_empty() => {}
         }
     }
     let _ = closing.send(true);
     while connections.join_next().await.is_some() {}
+}
+
+/// `served`, cut short if its connection is asked to leave.
+async fn until_left(served: impl Future<Output = ()>, leave: Option<Arc<Notify>>) {
+    let Some(leave) = leave else {
+        return served.await;
+    };
+    tokio::select! {
+        () = served => {}
+        () = leave.notified() => {}
+    }
 }
 
 /// [`connection`] once `io` is encrypted; closed if that is not done in `head_time`, or if its

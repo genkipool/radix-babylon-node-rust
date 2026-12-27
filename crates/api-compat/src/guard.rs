@@ -1,27 +1,34 @@
 //! A listener that keeps abusive clients from holding the server: a connection with no bytes
 //! in or out for `idle` is closed (half-sent headers or bodies, and idle keep-alive
-//! connections alike); at most `max_connections` are served at once (more wait in the
-//! backlog); and one address gets at most `per_ip` of them (more are closed at once), so a
-//! single client cannot take every slot, except this machine's own clients, which all share a
-//! loopback address, and the reverse proxies the operator names, which bring everyone's. axum's own server sets no timeout: 2000 half-sent requests stayed open
-//! indefinitely. A head sent too slowly to trip `idle` is [`crate::serve`]'s to close.
+//! connections alike); at most `max_connections` are served at once; and one address gets at most
+//! `per_ip` of them (more are closed at once), except this machine's own clients, which all share
+//! a loopback address, and the reverse proxies the operator names, which bring everyone's.
+//!
+//! With every connection taken, a new one gets the place of one of the network with most (see
+//! [`places`]), so that no crowd of addresses keeps out whoever has few; it is closed itself if
+//! no network has more than its own.
+//!
+//! axum's own server sets no timeout: 2000 half-sent requests stayed open indefinitely. A head
+//! sent too slowly to trip `idle` is [`crate::serve`]'s to close.
 
-use std::collections::HashMap;
+mod places;
+
 use std::future::Future;
 use std::io;
 use std::net::{IpAddr, SocketAddr};
 use std::pin::Pin;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
 use axum::serve::Listener;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore};
 use tokio::time::{Instant, Sleep};
 
 use crate::public::{Proxies, subscriber};
+use places::{Place, Places};
 
 /// The guard's limits.
 #[derive(Debug, Clone, Copy)]
@@ -46,14 +53,22 @@ pub const LIMITS: Limits = Limits {
     loopback_unlimited: true,
 };
 
-type PerIp = Arc<Mutex<HashMap<IpAddr, usize>>>;
+/// A connection let in that waits for the one that leaves to end.
+#[derive(Debug)]
+struct Entering {
+    stream: TcpStream,
+    from: SocketAddr,
+    place: Option<Place>,
+}
 
 /// A TCP listener with [`Limits`].
 #[derive(Debug)]
 pub struct GuardedListener {
     inner: TcpListener,
     permits: Arc<Semaphore>,
-    per_ip: PerIp,
+    places: Places,
+    /// Kept here because `accept` may be dropped half way.
+    entering: Option<Entering>,
     limits: Limits,
     proxies: Proxies,
 }
@@ -65,7 +80,8 @@ impl GuardedListener {
         Self {
             inner,
             permits: Arc::new(Semaphore::new(limits.max_connections)),
-            per_ip: Arc::default(),
+            places: Places::default(),
+            entering: None,
             limits,
             proxies: Proxies::default(),
         }
@@ -76,6 +92,41 @@ impl GuardedListener {
     pub fn behind(self, proxies: Proxies) -> Self {
         Self { proxies, ..self }
     }
+
+    /// The next connection there is a place for, or will be once another ends.
+    async fn next(&self) -> Entering {
+        loop {
+            let (stream, from) = match self.inner.accept().await {
+                Ok(accepted) => accepted,
+                // Out of descriptors and the like: wait a little rather than spin.
+                Err(error) => {
+                    crate::faults::record_connection(&error);
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                    continue;
+                }
+            };
+            let client = counted(from.ip(), &self.limits, &self.proxies);
+            let place = client.map(|client| self.places.take(client, self.limits.per_ip));
+            // `Some(None)`: a client that has all it may.
+            let place = match place {
+                None => None,
+                Some(Some(place)) => Some(place),
+                Some(None) => continue,
+            };
+            if self.permits.available_permits() == 0 {
+                crate::faults::record_full();
+                // This machine's own and the proxies wait for whoever ends first.
+                if !self.places.make_room(place.as_ref()) && place.is_some() {
+                    continue;
+                }
+            }
+            return Entering {
+                stream,
+                from,
+                place,
+            };
+        }
+    }
 }
 
 /// The client that a connection from `address` counts for in `per_ip`; `None` for one that may
@@ -85,74 +136,30 @@ fn counted(address: IpAddr, limits: &Limits, proxies: &Proxies) -> Option<IpAddr
     (!own && !proxies.names(address)).then(|| subscriber(address))
 }
 
-/// One address's place in the per-address count, given back when the connection ends.
-#[derive(Debug)]
-struct IpSlot {
-    per_ip: PerIp,
-    ip: IpAddr,
-}
-
-impl IpSlot {
-    fn take(per_ip: &PerIp, ip: IpAddr, max: usize) -> Option<Self> {
-        let mut counts = per_ip.lock().unwrap_or_else(PoisonError::into_inner);
-        let count = counts.entry(ip).or_insert(0);
-        if *count >= max {
-            return None;
-        }
-        *count += 1;
-        Some(Self {
-            per_ip: Arc::clone(per_ip),
-            ip,
-        })
-    }
-}
-
-impl Drop for IpSlot {
-    fn drop(&mut self) {
-        let mut counts = self.per_ip.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(count) = counts.get_mut(&self.ip) {
-            *count = count.saturating_sub(1);
-            if *count == 0 {
-                counts.remove(&self.ip);
-            }
-        }
-    }
-}
-
 impl Listener for GuardedListener {
     type Io = GuardedIo;
     type Addr = SocketAddr;
 
     async fn accept(&mut self) -> (Self::Io, Self::Addr) {
         loop {
+            if self.entering.is_none() {
+                self.entering = Some(self.next().await);
+            }
             // The semaphore is never closed; were it, waiting again is all there is to do.
             let Ok(permit) = Arc::clone(&self.permits).acquire_owned().await else {
                 continue;
             };
-            let (stream, addr) = match self.inner.accept().await {
-                Ok(accepted) => accepted,
-                // Out of descriptors and the like: wait a little rather than spin.
-                Err(error) => {
-                    crate::faults::record_connection(&error);
-                    tokio::time::sleep(Duration::from_millis(50)).await;
-                    continue;
-                }
-            };
-            let slot = match counted(addr.ip(), &self.limits, &self.proxies) {
-                None => None,
-                Some(client) => match IpSlot::take(&self.per_ip, client, self.limits.per_ip) {
-                    Some(slot) => Some(slot),
-                    None => continue,
-                },
+            let Some(entering) = self.entering.take() else {
+                continue;
             };
             let io = GuardedIo {
-                stream,
+                stream: entering.stream,
                 idle: self.limits.idle,
                 deadline: Box::pin(tokio::time::sleep(self.limits.idle)),
                 _permit: permit,
-                _slot: slot,
+                place: entering.place,
             };
-            return (io, addr);
+            return (io, entering.from);
         }
     }
 
@@ -168,10 +175,15 @@ pub struct GuardedIo {
     idle: Duration,
     deadline: Pin<Box<Sleep>>,
     _permit: OwnedSemaphorePermit,
-    _slot: Option<IpSlot>,
+    place: Option<Place>,
 }
 
 impl GuardedIo {
+    /// Notified when the connection has to end to make room; `None` for one that never has to.
+    pub(crate) fn leave(&self) -> Option<Arc<Notify>> {
+        self.place.as_ref().map(Place::leave)
+    }
+
     fn moved(&mut self) {
         let next = Instant::now() + self.idle;
         self.deadline.as_mut().reset(next);

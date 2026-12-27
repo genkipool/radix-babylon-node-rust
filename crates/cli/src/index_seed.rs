@@ -1,6 +1,6 @@
 //! Seeding an empty index from the node's own database, before following starts.
 //!
-//! The seed runs in a child process (`radixd index-seed`, the same binary): its peak (2.2 GiB
+//! The seed runs in a child process (`radixd index-seed`, the same binary): its peak (1.2 GiB
 //! on mainnet) and the heap glibc keeps after it (1.24 GiB measured with the seed in the
 //! following process, `registro-mediciones.md`, "Memoria retenida tras sembrar") go back to
 //! the system when the child exits, so the process that follows and serves stays at its

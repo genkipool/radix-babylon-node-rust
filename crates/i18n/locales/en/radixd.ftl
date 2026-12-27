@@ -177,7 +177,7 @@ run-index-no-answer = the node did not give a page ({ $detail })
 run-index-bad-page = the node's page failed a check and nothing of it was used ({ $detail })
 run-index-own-error = the index could not take the node's page ({ $detail })
 run-index-not-built = [index] enabled is set, but this radixd was built without the index (feature "index"); the node runs without its index and API.
-run-index-seeding = The index is empty: it is being filled from the node's database ({ $node }), which is only read. On mainnet this takes from 1 to 2 h and up to 2.5 GiB of memory. Until it is done the API answers "not synced".
+run-index-seeding = The index is empty: it is being filled from the node's database ({ $node }), which is only read. On mainnet, with 8 CPUs, this takes about 75 min and 1.2 GiB of memory. Until it is done the API answers "not synced".
 run-index-waiting = The index waits: the node's database ({ $node }) has nothing to fill it from yet. It is filled as soon as there is; until then the API answers "not synced".
 run-index-not-fed = The index is not filled: the node at { $node } does not serve its ledger to radixd, as the official releases do not. The node works; the API answers "not synced". For the API, set java.dist_dir to a build of radixd's node fork; without it, set enabled = false under [index]. The node is asked again by itself.
 run-index-catching-up = The index is catching up with the node: version { $version }, { $rate } versions/s.
@@ -196,6 +196,10 @@ run-connection-fault = { $count ->
     [one] The API could not take a connection
    *[other] The API could not take { $count } connections
 }{ $cause }. It keeps trying. The same failure is told again at most once a minute.
+run-connections-full = { $count ->
+    [one] A connection came to the API
+   *[other] { $count } connections came to the API
+} when all it can hold were open. Whoever holds most gives way: one of theirs is closed for each client that holds fewer. If this goes on, somebody may be abusing the API. It is told again at most once a minute.
 run-fault-ago = { $count ->
     [one] This was { $seconds } s ago.
    *[other] The first of them was { $seconds } s ago.
@@ -278,8 +282,8 @@ doctor-disk-ok = { $gb } GB free where the ledger lives ({ $path }).
 doctor-disk-low = Only { $gb } GB free where the ledger lives ({ $path }). Free space, or prune.
 doctor-disk-unknown = Could not tell how much space is free at { $path }.
 doctor-index-present = Index at { $dir }: radixd run follows it from where it stands. If the node has already pruned what the index is missing, radixd run fills it again from the node's present state, or says how if it was not filled that way; this check cannot tell.
-doctor-index-will-seed = The index { $dir } is empty: radixd run will seed it from the node's database ({ $node }), read-only, if the node is radixd's fork: an official one cannot feed it (on mainnet ~2 h and ~2.2 GiB; meanwhile the API answers "not synced").
-doctor-index-empty-genesis = The index { $dir } is empty and [index] start = "genesis": radixd run will fill it from genesis through the Core API, days on mainnet (~2000 versions/s), and only if the node keeps its whole history. Remove start to seed it from the node's database (~2 h).
+doctor-index-will-seed = The index { $dir } is empty: radixd run will seed it from the node's database ({ $node }), read-only, if the node is radixd's fork: an official one cannot feed it (on mainnet, with 8 CPUs, about 75 min and 1.2 GiB; meanwhile the API answers "not synced").
+doctor-index-empty-genesis = The index { $dir } is empty and [index] start = "genesis": radixd run will fill it from genesis through the Core API, days on mainnet (~2000 versions/s), and only if the node keeps its whole history. Remove start to seed it from the node's database (about 75 min with 8 CPUs).
 doctor-index-no-node-db = The index { $dir } is empty and the node's .config sets no db.location: radixd run will have nothing to seed it from and the index will not follow the node. Set db.location, or [index] start = "genesis".
 doctor-index-node-db-missing = The index { $dir } is empty and there is no node database at { $node } (has the node never started, or is db.location wrong?): the index waits until it exists.
 doctor-index-not-built = [index] enabled is set, but this radixd was built without the index (feature "index"): there will be no index and no API.

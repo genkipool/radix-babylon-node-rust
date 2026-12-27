@@ -119,7 +119,7 @@ pub enum ServeMode {
 #[serde(rename_all = "lowercase")]
 pub enum IndexStart {
     /// From the node's own database at its current version, then the tip (measured on mainnet:
-    /// 1 h 41 min, 2.2 GiB peak).
+    /// 75 min and 1.2 GiB at the peak with 8 CPUs).
     Seed,
     /// Every transaction from genesis through the Core API (measured: about 2000 versions/s,
     /// days on mainnet); needs a node that kept its whole history.

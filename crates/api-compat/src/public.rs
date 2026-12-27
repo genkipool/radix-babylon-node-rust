@@ -18,7 +18,7 @@ use axum::response::{IntoResponse as _, Response};
 use tower::ServiceExt as _;
 
 pub use address::Proxies;
-pub(crate) use address::subscriber;
+pub(crate) use address::{Name, network, subscriber};
 pub use budget::Budget;
 use budget::{Account, Budgets};
 use sending::Memory;

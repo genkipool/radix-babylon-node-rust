@@ -59,7 +59,9 @@ fn a_cause_is_one_line_of_bounded_length() {
 #[test]
 fn a_connection_the_system_does_not_hand_over_is_told_with_its_reason() {
     record_connection(&std::io::Error::other("too many open files"));
+    record_full();
     let due = due(Instant::now());
+    assert!(due.iter().any(|fault| fault.about == About::Full));
     let told = due.iter().find(|fault| fault.about == About::Connection);
     let told = told.expect("not told");
     assert_eq!(told.cause, "\"too many open files\"");

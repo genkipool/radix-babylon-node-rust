@@ -6,7 +6,7 @@ use axum::Router;
 use axum::routing::post;
 use axum::serve::Listener;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::{TcpListener, TcpSocket, TcpStream};
 use tokio::time::{Instant, timeout};
 
 use super::{GuardedListener, LIMITS, Limits, counted};
@@ -207,14 +207,64 @@ fn the_operator_s_proxy_has_no_per_address_limit() {
     });
 }
 
+/// A connection from `from`, one of this machine's addresses.
+async fn connect_from(from: &str, to: &str) -> TcpStream {
+    let socket = TcpSocket::new_v4().unwrap();
+    socket.bind(format!("{from}:0").parse().unwrap()).unwrap();
+    socket.connect(to.parse().unwrap()).await.unwrap()
+}
+
+/// What a request on a new connection from `from` gets; and the connection.
+async fn ask_from(from: &str, to: &str) -> (Option<Vec<u8>>, TcpStream) {
+    let mut client = connect_from(from, to).await;
+    client.write_all(REQUEST).await.ok();
+    let got = read_for(&mut client, Duration::from_secs(2)).await;
+    (got, client)
+}
+
 #[test]
-fn past_the_connection_limit_a_client_waits_for_a_free_slot() {
+fn a_crowd_of_one_network_does_not_keep_others_out() {
+    run(async {
+        let addr = server(Limits {
+            max_connections: 4,
+            per_ip: 2,
+            idle: Duration::from_secs(10),
+            loopback_unlimited: false,
+        })
+        .await;
+        let mut crowd = Vec::new();
+        for from in ["127.0.1.1", "127.0.1.1", "127.0.1.2", "127.0.1.2"] {
+            let (got, client) = ask_from(from, &addr).await;
+            assert!(answered(&got.unwrap()));
+            crowd.push(client);
+        }
+        // Another address of that network takes nobody's place.
+        assert_eq!(ask_from("127.0.1.3", &addr).await.0, Some(Vec::new()));
+        // Another network does, and keeps its own.
+        let (got, mut other) = ask_from("127.0.2.1", &addr).await;
+        assert!(answered(&got.unwrap()));
+        assert_eq!(ask_from("127.0.1.3", &addr).await.0, Some(Vec::new()));
+        other.write_all(REQUEST).await.unwrap();
+        let again = read_for(&mut other, Duration::from_secs(2)).await;
+        assert!(answered(&again.unwrap()));
+        // One of the crowd left, no more.
+        let mut closed = 0;
+        for mut client in crowd {
+            let left = read_for(&mut client, Duration::from_millis(100)).await;
+            closed += usize::from(left == Some(Vec::new()));
+        }
+        assert_eq!(closed, 1);
+    });
+}
+
+#[test]
+fn past_the_connection_limit_this_machine_s_client_waits_for_a_free_slot() {
     run(async {
         let addr = server(Limits {
             max_connections: 1,
             per_ip: 10,
             idle: Duration::from_secs(10),
-            loopback_unlimited: false,
+            loopback_unlimited: true,
         })
         .await;
         let holder = TcpStream::connect(&addr).await.unwrap();

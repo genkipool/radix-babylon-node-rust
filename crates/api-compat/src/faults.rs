@@ -28,6 +28,8 @@ pub enum About {
     Submission,
     /// Taking a client's connection: nobody was answered.
     Connection,
+    /// Holding every client's connection: one was closed for want of room.
+    Full,
 }
 
 /// One kind of failure: how many times since it was last told, and the first of them.
@@ -136,6 +138,11 @@ pub(crate) fn record_submission(why: &str) {
 pub(crate) fn record_connection(why: &std::io::Error) {
     let what = "the connection was not taken";
     FAULTS.record((About::Connection, what), Some(&why.to_string()), "");
+}
+
+/// Counts a connection closed because all there may be are open.
+pub(crate) fn record_full() {
+    FAULTS.record((About::Full, "full"), None, "");
 }
 
 /// The failures of this process's API to tell the operator at `now`; each is given once.

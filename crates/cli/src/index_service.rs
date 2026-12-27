@@ -3,7 +3,7 @@
 //!
 //! An empty index is filled first, as `[index] start` says: by default seeded from the node's own
 //! database at its current version (read-only, as a RocksDB secondary; measured on mainnet:
-//! 1 h 41 min, 2.2 GiB peak) in a child process, so that memory leaves with it (see
+//! 75 min, 1.2 GiB peak) in a child process, so that memory leaves with it (see
 //! `index_seed.rs`), or from genesis through the Core API (days on mainnet). Until the seed is
 //! in, the API answers `NotSyncedUpError`. A seed that fails or is cut short leaves no cursor: its
 //! rows are deleted and it is tried again, by itself (see `index_life.rs`); it is never followed

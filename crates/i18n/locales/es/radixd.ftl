@@ -177,7 +177,7 @@ run-index-no-answer = el nodo no ha dado una página ({ $detail })
 run-index-bad-page = la página del nodo no ha pasado una comprobación y no se ha usado nada de ella ({ $detail })
 run-index-own-error = el índice no ha podido guardar la página del nodo ({ $detail })
 run-index-not-built = [index] enabled está puesto, pero este radixd se compiló sin el índice (feature «index»); el nodo sigue sin su índice ni su API.
-run-index-seeding = El índice está vacío: se llena desde la base de datos del nodo ({ $node }), que solo se lee. En mainnet tarda entre 1 y 2 h y usa hasta 2,5 GiB de memoria. Hasta que acabe, la API contesta «no sincronizado».
+run-index-seeding = El índice está vacío: se llena desde la base de datos del nodo ({ $node }), que solo se lee. En mainnet, con 8 CPU, tarda unos 75 min y usa 1,2 GiB de memoria. Hasta que acabe, la API contesta «no sincronizado».
 run-index-waiting = El índice espera: la base de datos del nodo ({ $node }) aún no tiene con qué llenarlo. Se llenará en cuanto lo tenga; hasta entonces la API contesta «no sincronizado».
 run-index-not-fed = El índice no se llena: el nodo en { $node } no le da su ledger a radixd, como las versiones oficiales. El nodo funciona; la API contesta «no sincronizado». Para tener la API, pon en java.dist_dir una compilación del fork del nodo de radixd; si no la quieres, pon enabled = false en [index]. Se vuelve a preguntar al nodo solo.
 run-index-catching-up = El índice se está poniendo al día con el nodo: versión { $version }, { $rate } versiones/s.
@@ -196,6 +196,10 @@ run-connection-fault = { $count ->
     [one] La API no pudo aceptar una conexión
    *[other] La API no pudo aceptar { $count } conexiones
 }{ $cause }. Lo sigue intentando. El mismo fallo se repite aquí como mucho una vez por minuto.
+run-connections-full = { $count ->
+    [one] Llegó una conexión a la API
+   *[other] Llegaron { $count } conexiones a la API
+} cuando ya estaban abiertas todas las que admite. Cede quien más tiene: se cierra una de las suyas por cada cliente que tenga menos. Si esto sigue, puede que alguien esté abusando de la API. Se repite aquí como mucho una vez por minuto.
 run-fault-ago = { $count ->
     [one] Ocurrió hace { $seconds } s.
    *[other] La primera vez fue hace { $seconds } s.
@@ -278,8 +282,8 @@ doctor-disk-ok = { $gb } GB libres donde está el ledger ({ $path }).
 doctor-disk-low = Solo quedan { $gb } GB libres donde está el ledger ({ $path }). Libera espacio o poda.
 doctor-disk-unknown = No se pudo saber cuánto espacio libre hay en { $path }.
 doctor-index-present = Índice en { $dir }: radixd run lo sigue desde donde está. Si el nodo ya ha podado lo que le falta al índice, radixd run lo llena de nuevo desde el estado actual del nodo, o explica cómo hacerlo si no se llenó así; esta comprobación no puede saberlo.
-doctor-index-will-seed = El índice { $dir } está vacío: radixd run lo sembrará desde la base del nodo ({ $node }), solo leyendo, si el nodo es el fork de radixd: uno oficial no puede alimentarlo (en mainnet ~2 h y ~2,2 GiB; la API contesta «no sincronizado» mientras).
-doctor-index-empty-genesis = El índice { $dir } está vacío y [index] start = "genesis": radixd run lo llenará desde la génesis por la Core API, días en mainnet (~2000 versiones/s), y solo si el nodo guarda todo su historial. Quita start para sembrarlo desde la base del nodo (~2 h).
+doctor-index-will-seed = El índice { $dir } está vacío: radixd run lo sembrará desde la base del nodo ({ $node }), solo leyendo, si el nodo es el fork de radixd: uno oficial no puede alimentarlo (en mainnet, con 8 CPU, unos 75 min y 1,2 GiB; la API contesta «no sincronizado» mientras).
+doctor-index-empty-genesis = El índice { $dir } está vacío y [index] start = "genesis": radixd run lo llenará desde la génesis por la Core API, días en mainnet (~2000 versiones/s), y solo si el nodo guarda todo su historial. Quita start para sembrarlo desde la base del nodo (unos 75 min con 8 CPU).
 doctor-index-no-node-db = El índice { $dir } está vacío y el .config del nodo no dice db.location: radixd run no tendrá de dónde sembrarlo y el índice no seguirá al nodo. Pon db.location, o [index] start = "genesis".
 doctor-index-node-db-missing = El índice { $dir } está vacío y no hay base del nodo en { $node } (¿el nodo no ha arrancado nunca, o db.location está mal?): el índice espera hasta que exista.
 doctor-index-not-built = [index] enabled está puesto, pero este radixd se compiló sin el índice (feature «index»): no habrá índice ni API.

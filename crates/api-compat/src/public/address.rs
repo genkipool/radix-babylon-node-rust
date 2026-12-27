@@ -33,6 +33,16 @@ pub(crate) fn subscriber(address: IpAddr) -> IpAddr {
     }
 }
 
+/// A client or a network: the first bits of the address, and how many they are.
+pub(crate) type Name = (IpAddr, u8);
+
+/// The network `address` is in: its /24, or its /48 in IPv6.
+pub(crate) fn network(address: IpAddr) -> Name {
+    let own = subscriber(address);
+    let kept = if own.is_ipv4() { 24 } else { 48 };
+    (first_bits(own, kept), kept)
+}
+
 /// The operator's reverse proxies: addresses, and how many of their first bits count.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Proxies(Vec<(IpAddr, u8)>);

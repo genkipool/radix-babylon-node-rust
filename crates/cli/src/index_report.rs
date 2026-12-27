@@ -49,6 +49,7 @@ fn describe_fault(fault: &Fault, catalog: &Catalog) -> String {
         About::Answer => "run-api-fault",
         About::Submission => "run-submission-fault",
         About::Connection => "run-connection-fault",
+        About::Full => "run-connections-full",
     };
     let mut text = catalog.text(id, &args);
     if fault.ago >= LATE {

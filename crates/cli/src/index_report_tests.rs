@@ -63,6 +63,21 @@ fn what_is_no_answer_of_the_api_is_told_without_a_status_or_a_trace() {
     }
 }
 
+#[test]
+fn every_connection_being_taken_is_told_with_how_many_came() {
+    let mut fault = Fault {
+        about: About::Full,
+        what: "full",
+        cause: String::new(),
+        trace_id: String::new(),
+        count: 1,
+        ago: Duration::ZERO,
+    };
+    says(&[], |c| describe_fault(&fault, c));
+    fault.count = 12;
+    says(&["12"], |c| describe_fault(&fault, c));
+}
+
 /// One held back by the limit of a line a minute is told with its age: it may be over by then.
 #[test]
 fn a_failure_told_late_says_how_long_ago_it_was() {

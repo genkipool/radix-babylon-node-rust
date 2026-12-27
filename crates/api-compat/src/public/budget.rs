@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
-use super::address::{first_bits, subscriber};
+use super::address::{Name, network, subscriber};
 use crate::cost::Payer;
 
 /// The most buckets kept.
@@ -139,14 +139,11 @@ impl Bucket {
     }
 }
 
-/// A client or a network: the first bits of the address, and how many they are.
-type Name = (IpAddr, u8);
-
-/// What an address is charged to: the subscriber it is of, and its network (/24, or /48 in IPv6).
+/// What an address is charged to: the subscriber it is of, and its network.
 fn charged_to(address: IpAddr) -> [Name; 2] {
     let own = subscriber(address);
-    let (whole, network) = if own.is_ipv4() { (32, 24) } else { (64, 48) };
-    [(own, whole), (first_bits(own, network), network)]
+    let whole = if own.is_ipv4() { 32 } else { 64 };
+    [(own, whole), network(own)]
 }
 
 #[derive(Debug)]
