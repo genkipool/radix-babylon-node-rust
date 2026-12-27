@@ -245,12 +245,32 @@ pub(super) fn parse_date_time(s: &str) -> Option<i64> {
     match offset {
         "" | "Z" | "z" => Some(ms),
         _ => {
-            let sign = if offset.starts_with('-') { 1 } else { -1 };
-            let (oh, om) = offset[1..].split_once(':')?;
-            let (oh, om): (i64, i64) = (oh.parse().ok()?, om.parse().ok()?);
-            Some(ms + sign * (oh * 60 + om) * 60_000)
+            let there = match offset.strip_prefix('-') {
+                Some(behind) => ms + offset_minutes(behind)? * 60_000,
+                None => ms - offset_minutes(offset.strip_prefix('+')?)? * 60_000,
+            };
+            // .NET has no year 10,000.
+            (there < days_from_civil(10_000, 1, 1) * 86_400_000).then_some(there)
         }
     }
+}
+
+/// The minutes of a time zone's offset without its sign: `h`, `hh`, `hmm`, `hhmm`, or hours and
+/// minutes of one or two digits around a colon; at most 14 hours.
+fn offset_minutes(text: &str) -> Option<i64> {
+    let number = |digits: &str, most: usize| {
+        let read = (1..=most).contains(&digits.len()) && digits.bytes().all(|b| b.is_ascii_digit());
+        read.then(|| digits.parse::<i64>().ok())?
+    };
+    let (hours, minutes) = match text.split_once(':') {
+        Some((hours, minutes)) => (number(hours, 2)?, number(minutes, 2)?),
+        None => match number(text, 4)? {
+            both if text.len() > 2 => (both / 100, both % 100),
+            hours => (hours, 0),
+        },
+    };
+    let all = hours * 60 + minutes;
+    (minutes < 60 && all <= 14 * 60).then_some(all)
 }
 
 /// Days since 1970-01-01 of a proleptic Gregorian date.

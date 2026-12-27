@@ -135,6 +135,8 @@ fn others(requests: &BTreeMap<&str, Value>) -> Vec<Value> {
         json!({"epoch": u64::MAX, "round": u64::MAX}),
         json!({"timestamp": "2023-09-28T07:49:28.896Z"}),
         json!({"timestamp": "9999-12-31T23:59:59.999Z"}),
+        json!({"timestamp": "2023-09-28T07:49:28+9223372036854775807:00"}),
+        json!({"timestamp": "0001-01-01T00:00:00+14:00"}),
         json!("F".repeat(300)),
     ];
     for request in requests.values() {
