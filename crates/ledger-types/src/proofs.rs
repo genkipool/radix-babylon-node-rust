@@ -227,7 +227,7 @@ pub const fn quorum(total: u128) -> u128 {
     if total == 0 {
         0
     } else {
-        total - (total - 1) / 3
+        total.saturating_sub(total.saturating_sub(1) / 3)
     }
 }
 

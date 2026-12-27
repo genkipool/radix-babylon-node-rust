@@ -6,6 +6,8 @@
 //! they were asked for, follow each other without a gap, stay under the ledger's top, and say
 //! where the next page starts exactly when one is left. The bytes are canonical SBOR, which the
 //! ingester decodes and checks against the ledger roots the page states.
+// Its numbers come from outside: every sum says what it does when it does not fit.
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 #![warn(missing_docs)]
 
 use base64::Engine as _;

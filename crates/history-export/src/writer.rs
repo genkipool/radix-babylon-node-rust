@@ -103,7 +103,7 @@ impl SegmentWriter {
         self.writer
             .write(&batch)
             .map_err(|e| WriteError::Parquet(e.to_string()))?;
-        self.rows += rows.len() as u64;
+        self.rows = self.rows.saturating_add(rows.len() as u64);
         Ok(())
     }
 
@@ -141,7 +141,7 @@ pub(crate) fn hash_file(path: &Path) -> std::io::Result<(u64, String)> {
             break;
         }
         hasher.update(&buf[..n]);
-        total += n as u64;
+        total = total.saturating_add(n as u64);
     }
     Ok((total, hex::encode(hasher.finalize())))
 }

@@ -360,3 +360,35 @@ fn pruning_is_allowed_only_below_the_gapless_copy_from_version_one() {
     m.segments = vec![segment(0, 1, 10), segment(1, 11, 5)];
     assert_eq!(m.prunable_below(), Some(11), "a malformed segment stops it");
 }
+
+/// A manifest made by someone else decides below which version the node may prune.
+#[test]
+fn a_manifest_with_versions_no_ledger_has_is_refused() {
+    const LAST: u64 = i64::MAX as u64;
+    let parsed = |index, first, last| {
+        let mut m = Manifest::new("stokenet");
+        m.segments = vec![SegmentEntry {
+            rows: 0,
+            ..segment(0, 1, 1)
+        }];
+        m.segments[0].index = index;
+        m.segments[0].first_version = first;
+        m.segments[0].last_version = last;
+        Manifest::parse(&m.to_json())
+    };
+    let whole = parsed(segment_of(LAST), 1, LAST).unwrap();
+    assert_eq!(whole.prunable_below(), Some(LAST + 1));
+    let _ = segment_range(whole.next_index());
+    for (index, first, last) in [
+        (0, 0, 10),
+        (0, 11, 10),
+        (0, 1, LAST + 1),
+        (0, 1, u64::MAX),
+        (0, u64::MAX, u64::MAX),
+        (segment_of(LAST) + 1, 1, 10),
+        (u64::MAX, 1, 10),
+    ] {
+        let refused = parsed(index, first, last);
+        assert!(refused.is_err(), "{index}: {first} to {last}");
+    }
+}

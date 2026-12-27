@@ -4,6 +4,9 @@ use crate::shapes::{self, Shape};
 use crate::validation::Context;
 use serde_json::{Value, json};
 
+#[path = "tests/dates.rs"]
+mod dates;
+
 const MAINNET: Context<'static> = Context {
     hrp_suffix: "rdx",
     now_ms: 1_796_000_000_000,
@@ -183,71 +186,6 @@ fn model_state_keys_are_listed_breadth_first_by_length_then_name() {
         errors(&["keys[10]", "keys[2]", "keys", "keys[2].key_hex"]),
         ["keys", "keys[2]", "keys[10]", "keys[2].key_hex"]
     );
-}
-
-#[test]
-fn a_date_reads_to_the_millisecond_with_its_offset() {
-    // 2025-12-08T22:56:07Z.
-    let base = 1_765_234_567_000;
-    assert_eq!(date_ms("2025-12-08T22:56:07Z"), Some(base));
-    assert_eq!(date_ms("2025-12-08T22:56:07.8Z"), Some(base + 800));
-    assert_eq!(date_ms("2025-12-08T22:56:07.89Z"), Some(base + 890));
-    assert_eq!(date_ms("2025-12-08T22:56:07.890Z"), Some(base + 890));
-    // .NET keeps ticks (7 digits); a round timestamp is whole milliseconds: cut, not rounded.
-    assert_eq!(date_ms("2025-12-08T22:56:07.8909999Z"), Some(base + 890));
-    assert_eq!(date_ms("2025-12-08T23:56:07.890+01:00"), Some(base + 890));
-    assert_eq!(date_ms("2025-12-08 22:56:07"), Some(base));
-    assert_eq!(
-        date_ms("2025-12-08"),
-        Some(base - (22 * 3600 + 56 * 60 + 7) * 1000)
-    );
-    assert_eq!(date_ms("2025-12-08T22:56:07.8x"), None);
-    assert_eq!(date_ms("2025-02-29"), None);
-}
-
-/// The offsets the mainnet Gateway takes and refuses (asked on 2026-12-27).
-#[test]
-fn an_offset_has_at_most_14_hours_and_under_60_minutes() {
-    let at = |offset: &str| date_ms(&format!("2024-10-01T00:00:00{offset}"));
-    let utc = at("Z").unwrap();
-    for (offset, minutes) in [
-        ("+14:00", 840),
-        ("-14:00", -840),
-        ("+1400", 840),
-        ("+05:59", 359),
-        ("+5:00", 300),
-        ("+05", 300),
-        ("+0530", 330),
-        ("+530", 330),
-        ("+05:3", 303),
-    ] {
-        assert_eq!(at(offset), Some(utc - minutes * 60_000), "{offset}");
-    }
-    for offset in [
-        "+14:01",
-        "+15:00",
-        "+24:00",
-        "+100:00",
-        "+05:60",
-        "+0560",
-        "+05:030",
-        "+005:00",
-        "+05:",
-        "+00000",
-        "+",
-        "+-5:00",
-        "+ 5:00",
-        "+05:30:00",
-        "Z0",
-        "+9223372036854775807:00",
-        "-9223372036854775807:00",
-        "+00:9223372036854775807",
-    ] {
-        assert_eq!(at(offset), None, "{offset}");
-    }
-    assert_eq!(date_ms("9999-12-31T23:59:59-01:00"), None);
-    assert!(date_ms("9999-12-31T23:59:59Z").is_some());
-    assert!(date_ms("0001-01-01T00:00:00+01:00").is_some());
 }
 
 /// Where the Gateway answers 500 (docs/OFFICIAL-ISSUES.md: a key 32 segments deep is left out

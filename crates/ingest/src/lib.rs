@@ -1,5 +1,7 @@
 //! From a ledger receipt (as the chain holds it) to what the indexes need. Pure functions: the
 //! caller brings receipts already verified against the signed roots.
+// Its numbers come from outside: every sum says what it does when it does not fit.
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 #![warn(missing_docs)]
 
 use radix_common::prelude::*;
@@ -167,7 +169,7 @@ fn finalization(
     let Some(last_payment) = events.iter().rposition(is_pay_fee) else {
         return Ok(None);
     };
-    let mut after = events[last_payment + 1..].iter();
+    let mut after = events.iter().skip(last_payment.saturating_add(1));
     let deposit = match after.next() {
         Some(e)
             if e.type_id.1 == DEPOSIT_EVENT
@@ -208,6 +210,7 @@ pub fn network_fee_shares(
     let Some((deposit, burn)) = finalization(receipt)? else {
         return Ok((Decimal::ZERO, Decimal::ZERO));
     };
+    #[expect(clippy::arithmetic_side_effects, reason = "divided by two")]
     let parity = if burn.attos() % I192::from(2) == I192::ZERO {
         Decimal::ZERO
     } else {

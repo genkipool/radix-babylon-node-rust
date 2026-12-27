@@ -103,7 +103,7 @@ pub(crate) fn map_writes(
                     },
                 };
                 let delta = if of.counted {
-                    i8::from(value.is_some()) - i8::from(before)
+                    i8::from(value.is_some()).saturating_sub(i8::from(before))
                 } else {
                     0
                 };

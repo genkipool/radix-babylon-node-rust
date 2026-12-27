@@ -21,6 +21,17 @@ pub struct SegmentEntry {
     pub sha256: String,
 }
 
+impl SegmentEntry {
+    /// Whether a ledger can have it: versions start at 1 and fit in 63 bits, as the node's do.
+    const fn possible(&self) -> bool {
+        const LAST: u64 = i64::MAX as u64;
+        self.index <= crate::segment_of(LAST)
+            && 1 <= self.first_version
+            && self.first_version <= self.last_version
+            && self.last_version <= LAST
+    }
+}
+
 /// The export directory's index.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Manifest {
@@ -49,7 +60,9 @@ impl Manifest {
     /// The first segment not written yet.
     #[must_use]
     pub fn next_index(&self) -> u64 {
-        self.segments.last().map_or(0, |s| s.index + 1)
+        self.segments
+            .last()
+            .map_or(0, |s| s.index.saturating_add(1))
     }
 
     /// Adds a segment written after the last one.
@@ -77,17 +90,22 @@ impl Manifest {
             if s.first_version != next || s.last_version < s.first_version {
                 break;
             }
-            next = s.last_version + 1;
+            next = s.last_version.saturating_add(1);
         }
         (next > 1).then_some(next)
     }
 
-    /// Parses `manifest.json`.
+    /// Parses `manifest.json`. The copy may come from someone else, so a segment no ledger can
+    /// have is refused here, before anything is counted from its numbers.
     ///
     /// # Errors
-    /// When the text is not a manifest.
+    /// When the text is not a manifest, or a segment's index or versions are impossible.
     pub fn parse(text: &str) -> Result<Self, String> {
-        serde_json::from_str(text).map_err(|e| e.to_string())
+        let manifest: Self = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        match manifest.segments.iter().find(|s| !s.possible()) {
+            Some(s) => Err(format!("impossible segment: {s:?}")),
+            None => Ok(manifest),
+        }
     }
 
     /// `manifest.json`'s text.

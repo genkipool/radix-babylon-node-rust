@@ -322,10 +322,18 @@ impl Ancestry {
     /// Links held in memory: (learned and not yet committed, cached).
     #[must_use]
     pub fn held(&self) -> (usize, usize) {
-        let pending = self.parents.pending.len() + self.resources.pending.len();
+        let pending = self
+            .parents
+            .pending
+            .len()
+            .saturating_add(self.resources.pending.len());
         (
             pending,
-            self.parents.cache.borrow().len() + self.resources.cache.borrow().len(),
+            self.parents
+                .cache
+                .borrow()
+                .len()
+                .saturating_add(self.resources.cache.borrow().len()),
         )
     }
 

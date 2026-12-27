@@ -9,6 +9,8 @@
 //!
 //! Errors and warnings are codes with their data; the words a person reads come from the
 //! catalogs (`radixd-i18n`). `Display` exists for logs only, which are English.
+// Its numbers come from outside: every sum says what it does when it does not fit.
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 #![warn(missing_docs)]
 #![deny(clippy::pedantic)]
 
@@ -260,14 +262,14 @@ fn is_loopback_bind(bind: &str) -> bool {
 pub(crate) fn syntax_error(text: &str, span: Option<std::ops::Range<usize>>) -> ConfigError {
     let at = span.map_or(0, |s| s.start).min(text.len());
     let before = text.get(..at).unwrap_or_default();
-    let line = before.matches('\n').count() + 1;
+    let line = before.matches('\n').count().saturating_add(1);
     let column = before
         .rsplit('\n')
         .next()
         .unwrap_or_default()
         .chars()
         .count()
-        + 1;
+        .saturating_add(1);
     ConfigError::Syntax { line, column }
 }
 
@@ -276,7 +278,7 @@ fn bad_value(merged: &str, at: Option<usize>, origins: &Origins) -> ConfigError 
     let key = at.and_then(|at| {
         let before = merged.get(..at)?;
         let line = merged
-            .get(before.rfind('\n').map_or(0, |i| i + 1)..)?
+            .get(before.rfind('\n').map_or(0, |i| i.saturating_add(1))..)?
             .lines()
             .next()?;
         let (name, _) = line.split_once('=')?;

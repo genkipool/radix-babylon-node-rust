@@ -194,17 +194,18 @@ pub(super) fn parse_enum(names: &[(&str, i64)], value: &str) -> Result<i64, ()> 
     Ok(result)
 }
 
-/// `DateTime.TryParse`-like reading of the forms clients send: `yyyy-MM-dd`, optionally with a
-/// time (`T` or a space), seconds' fractions and a `Z` or `±hh:mm` offset. The instant, in
-/// milliseconds since 1970 (a time without an offset taken as UTC).
+/// An ISO 8601 date: `yyyy-MM-dd`, optionally with a time (`T` or a space, `hh:mm`, seconds and
+/// their fraction) and with a `Z` or an offset. The instant, in milliseconds since 1970 (UTC when
+/// it has no offset). Every field has all its digits and nothing is left over: a date is never
+/// guessed. .NET takes more (`2024/10/01`, `1:00`), which nobody should send.
 pub(super) fn parse_date_time(s: &str) -> Option<i64> {
     let s = s.trim();
     let date = s.get(..10)?;
     let mut parts = date.split('-');
-    let year: i64 = parts.next()?.parse().ok()?;
-    let month: i64 = parts.next()?.parse().ok()?;
-    let day: i64 = parts.next()?.parse().ok()?;
-    if date.as_bytes().get(4) != Some(&b'-') || !(1..=12).contains(&month) {
+    let year = digits(parts.next()?, 4..=4)?;
+    let month = digits(parts.next()?, 2..=2)?;
+    let day = digits(parts.next()?, 2..=2)?;
+    if !(1..=12).contains(&month) {
         return None;
     }
     let days_in_month = match month {
@@ -218,30 +219,13 @@ pub(super) fn parse_date_time(s: &str) -> Option<i64> {
     }
     let mut ms = days_from_civil(year, month, day) * 86_400_000;
     let rest = &s[10..];
-    if rest.is_empty() {
-        return Some(ms);
-    }
-    let rest = rest.strip_prefix(['T', ' '])?;
     let (time, offset) = match rest.find(['Z', 'z', '+', '-']) {
-        Some(at) => (&rest[..at], &rest[at..]),
+        Some(at) => (rest[..at].trim_end(), &rest[at..]),
         None => (rest, ""),
     };
-    let (hms, fraction) = time.split_once('.').unwrap_or((time, ""));
-    let mut hms = hms.split(':');
-    let h: i64 = hms.next()?.parse().ok()?;
-    let m: i64 = hms.next()?.parse().ok()?;
-    let sec: i64 = hms.next().map_or(Some(0), |x| x.parse().ok())?;
-    if h > 23 || m > 59 || sec > 59 || !fraction.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
+    if !time.is_empty() {
+        ms += time_of_day(time.strip_prefix(['T', 't', ' '])?)?;
     }
-    // The fraction to the millisecond, the rest cut off: a round timestamp (whole
-    // milliseconds) is at or before the instant exactly when it is at or before this.
-    ms += ((h * 60 + m) * 60 + sec) * 1000;
-    ms += fraction
-        .bytes()
-        .chain(std::iter::repeat(b'0'))
-        .take(3)
-        .fold(0, |acc, digit| acc * 10 + i64::from(digit - b'0'));
     match offset {
         "" | "Z" | "z" => Some(ms),
         _ => {
@@ -255,16 +239,39 @@ pub(super) fn parse_date_time(s: &str) -> Option<i64> {
     }
 }
 
+/// The milliseconds since midnight of `hh:mm`, `hh:mm:ss` or `hh:mm:ss.fff…`.
+fn time_of_day(text: &str) -> Option<i64> {
+    let (clock, fraction) = text.split_once('.').unwrap_or((text, ""));
+    let mut fields = clock.split(':');
+    let hours = digits(fields.next()?, 2..=2)?;
+    let minutes = digits(fields.next()?, 2..=2)?;
+    let seconds = fields.next().map_or(Some(0), |text| digits(text, 2..=2))?;
+    let whole = fields.next().is_none() && fraction.bytes().all(|b| b.is_ascii_digit());
+    if !whole || hours > 23 || minutes > 59 || seconds > 59 {
+        return None;
+    }
+    // The fraction to the millisecond, the rest cut off: a round timestamp (whole
+    // milliseconds) is at or before the instant exactly when it is at or before this.
+    let thousandths = fraction
+        .bytes()
+        .chain(std::iter::repeat(b'0'))
+        .take(3)
+        .fold(0, |acc, digit| acc * 10 + i64::from(digit - b'0'));
+    Some(((hours * 60 + minutes) * 60 + seconds) * 1000 + thousandths)
+}
+
+/// A number of this many decimal digits and nothing else, not even a sign.
+fn digits(text: &str, count: std::ops::RangeInclusive<usize>) -> Option<i64> {
+    let only = count.contains(&text.len()) && text.bytes().all(|b| b.is_ascii_digit());
+    only.then(|| text.parse().ok())?
+}
+
 /// The minutes of a time zone's offset without its sign: `h`, `hh`, `hmm`, `hhmm`, or hours and
-/// minutes of one or two digits around a colon; at most 14 hours.
+/// minutes of one or two digits around a colon; at most 14 hours, the furthest zone there is.
 fn offset_minutes(text: &str) -> Option<i64> {
-    let number = |digits: &str, most: usize| {
-        let read = (1..=most).contains(&digits.len()) && digits.bytes().all(|b| b.is_ascii_digit());
-        read.then(|| digits.parse::<i64>().ok())?
-    };
     let (hours, minutes) = match text.split_once(':') {
-        Some((hours, minutes)) => (number(hours, 2)?, number(minutes, 2)?),
-        None => match number(text, 4)? {
+        Some((hours, minutes)) => (digits(hours, 1..=2)?, digits(minutes, 1..=2)?),
+        None => match digits(text, 1..=4)? {
             both if text.len() > 2 => (both / 100, both % 100),
             hours => (hours, 0),
         },

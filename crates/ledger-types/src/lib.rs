@@ -6,6 +6,8 @@
 //! Only what the chain itself holds is here (outcome, state changes, application events). What
 //! the node computes locally (fee summary, balance changes) is not on the ledger and is derived
 //! by the ingester.
+// Its numbers come from outside: every sum says what it does when it does not fit.
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 #![warn(missing_docs)]
 
 use radix_common::crypto::{Hash, hash};

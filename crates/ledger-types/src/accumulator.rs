@@ -39,14 +39,14 @@ impl EpochAccumulator {
         let mut level = 0;
         while (self.leaves >> level) & 1 == 1 {
             node = merge(&self.frontier[level], &node);
-            level += 1;
+            level = level.saturating_add(1);
         }
         if level == self.frontier.len() {
             self.frontier.push(node);
         } else {
             self.frontier[level] = node;
         }
-        self.leaves += 1;
+        self.leaves = self.leaves.saturating_add(1);
         self.root()
     }
 
@@ -56,7 +56,7 @@ impl EpochAccumulator {
     pub fn root(&self) -> Hash {
         // `new` gives every tree its first leaf; were there none, the frontier is empty: zero.
         let n = self.leaves;
-        let height = u64::BITS - n.saturating_sub(1).leading_zeros();
+        let height = u64::BITS.saturating_sub(n.saturating_sub(1).leading_zeros());
         let mut right: Option<Hash> = None;
         for (level, left) in self.frontier.iter().enumerate().take(height as usize) {
             right = if (n >> level) & 1 == 1 {

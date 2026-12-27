@@ -107,6 +107,10 @@ impl Supply {
 /// Attos as a decimal number of tokens the way the Gateway prints them (its `TokenAmount`):
 /// the integer part, then a point and the fraction without trailing zeros when there is one.
 #[must_use]
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "divided by a constant that is not zero"
+)]
 pub fn token_string(attos: U256) -> String {
     let per = ATTOS_PER_TOKEN;
     let whole = attos / per;

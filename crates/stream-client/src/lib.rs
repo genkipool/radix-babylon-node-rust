@@ -1,6 +1,8 @@
 //! The one HTTP client for the node's N10a stream: the page's URL and the POST that fetches it,
 //! tried again with backoff. The index's follower and the Parquet export both use it, so the
 //! two never drift apart. What the body says is checked by `radixd-ledger-source`, not here.
+// Its numbers come from outside: every sum says what it does when it does not fit.
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 #![warn(missing_docs)]
 
 use std::time::{Duration, Instant};
@@ -23,7 +25,7 @@ pub fn stream_url(core_api: &str) -> String {
 /// The wait after `wait`: twice as long, never over [`MAX_WAIT`].
 #[must_use]
 pub fn next_wait(wait: Duration) -> Duration {
-    (wait * 2).min(MAX_WAIT)
+    wait.saturating_mul(2).min(MAX_WAIT)
 }
 
 /// Why a page request got no page.
@@ -104,9 +106,9 @@ impl Post<'_> {
             if attempt == attempts {
                 break;
             }
-            let until = Instant::now() + wait;
+            let since = Instant::now();
             while (self.keep_going)() {
-                let left = until.saturating_duration_since(Instant::now());
+                let left = wait.saturating_sub(since.elapsed());
                 if left.is_zero() {
                     break;
                 }

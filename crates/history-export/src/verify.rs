@@ -107,11 +107,11 @@ fn scan(path: &Path, first_version: u64, keep: usize) -> Result<Scan, String> {
         head: Vec::with_capacity(keep),
     };
     for_each_row(path, |row| {
-        let expected = first_version + out.count;
+        let expected = first_version.saturating_add(out.count);
         if out.first_misplaced.is_none() && row.state_version != expected {
             out.first_misplaced = Some((expected, row.state_version));
         }
-        out.count += 1;
+        out.count = out.count.saturating_add(1);
         if out.head.len() < keep {
             out.head.push(row);
         }
@@ -153,12 +153,15 @@ pub fn verify(
             });
             continue;
         };
-        let count = entry.last_version - entry.first_version + 1;
+        let count = entry
+            .last_version
+            .saturating_add(1)
+            .saturating_sub(entry.first_version);
         if let Some((expected, found)) = scan.first_misplaced.or_else(|| {
             (scan.count != count).then(|| {
                 (
-                    entry.first_version + count,
-                    entry.first_version + scan.count,
+                    entry.first_version.saturating_add(count),
+                    entry.first_version.saturating_add(scan.count),
                 )
             })
         }) {

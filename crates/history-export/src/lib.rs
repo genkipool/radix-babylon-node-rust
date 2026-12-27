@@ -10,6 +10,8 @@
 //! - Each file is written to a temporary name and renamed, and recorded in `manifest.json` with
 //!   its SHA-256; an interrupted run resumes at the first segment the manifest lacks.
 //! - Memory is bounded by one Parquet row group, not by the segment.
+// Its numbers come from outside: every sum says what it does when it does not fit.
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 #![warn(missing_docs)]
 
 mod manifest;
@@ -36,7 +38,10 @@ pub const fn segment_of(version: u64) -> u64 {
 /// First and last version of segment `index`.
 #[must_use]
 pub const fn segment_range(index: u64) -> (u64, u64) {
-    (index * SEGMENT_VERSIONS + 1, (index + 1) * SEGMENT_VERSIONS)
+    (
+        index.saturating_mul(SEGMENT_VERSIONS).saturating_add(1),
+        index.saturating_add(1).saturating_mul(SEGMENT_VERSIONS),
+    )
 }
 
 /// The file name of segment `index`, sortable by name.
@@ -79,8 +84,12 @@ pub fn export_segment(
     let mut writer = None;
     let mut next = first;
     while next <= last {
-        let room =
-            u32::try_from((last - next + 1).min(u64::from(page_limit))).unwrap_or(page_limit);
+        let room = u32::try_from(
+            last.saturating_sub(next)
+                .saturating_add(1)
+                .min(u64::from(page_limit)),
+        )
+        .unwrap_or(page_limit);
         let page = source.page(next, room).map_err(ExportError::Page)?;
         if page.max_ledger_state_version < last {
             return Ok(SegmentOutcome::NotYetComplete);
@@ -97,7 +106,7 @@ pub fn export_segment(
             ),
         };
         w.append(&rows).map_err(ExportError::Write)?;
-        next = last_row + 1;
+        next = last_row.saturating_add(1);
     }
     let w = writer.ok_or(ExportError::Page(PageError::Empty { from: first }))?;
     let (rows, bytes, sha256) = w.finish().map_err(ExportError::Write)?;
