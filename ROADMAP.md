@@ -10,8 +10,8 @@ released yet, and what is planned can change when it is measured.
 ## Where it goes
 
 Today a wallet, a dApp or an explorer needs the Babylon Gateway: a separate service with a PostgreSQL
-database, at an address that everybody depends on. This project puts what they need inside the
-node, in two blocks:
+database, at an address that everybody depends on. This project puts what they need inside the node,
+in two blocks:
 
 - **Block A: no Gateway.** `radixd`, this project's program, runs the Babylon Java node as a child
   process. It adds an index to search the ledger, an API like the Gateway's, the history as files and
@@ -28,13 +28,13 @@ In the end there will be two downloads to choose from: with Java, and wholly in 
 - Install, update, watch and check a node with one program ([F1](docs/phases/F1.md)).
 - An index of the ledger: balances, NFTs, metadata and totals, ready to be searched and checked
   against the hashes of the ledger itself ([F2](docs/phases/F2.md)).
-- The 36 routes of the Gateway, reads and submission: an app changes only its URL
-  ([F3](docs/phases/F3.md)).
-- Opening that API to other machines, with a share of the work for each client
-  ([guide](docs/guides/open-the-api.md)).
+- The 36 routes of the Gateway, to read the ledger and to send transactions: an app only changes the
+  address it asks, from the Gateway's to the node's ([F3](docs/phases/F3.md)).
+- Opening that API to other machines, with limits so that one client does not leave the others without
+  service ([guide](docs/guides/open-the-api.md)).
 - An MCP server, for an AI agent to look after the node.
 
-It is experimental and has not been audited: not for validators yet.
+`radixd` is experimental and has not been audited: do not run it on a validator yet.
 
 ## The phases at a glance
 
@@ -42,7 +42,7 @@ It is experimental and has not been audited: not for validators yet.
 
 | Phase | Block | What it is |
 |---|---|---|
-| ✅&nbsp;F0 | A | **Measurements to start from.** What the Java node uses and what the Gateway answers, recorded to compare with later. |
+| ✅&nbsp;F0 | A | **Measurements to start from.** How much memory and disk the Java node uses, and what the Gateway answers, recorded to compare with later. |
 | ✅&nbsp;[F1](docs/phases/F1.md) | A | **One program that runs the node.** `radixd` installs, configures, watches and updates the Java node. |
 | ✅&nbsp;[F2](docs/phases/F2.md) | A | **An index to search the ledger.** A database inside `radixd` with the balances, the NFTs, the metadata and the totals of each token. |
 | 🔄&nbsp;[F3](docs/phases/F3.md) | A | **An API like the Gateway's.** Wallets, dApps and explorers read balances and send transactions through `radixd`. |
@@ -72,15 +72,15 @@ below the table.
 | **[F1](docs/phases/F1.md)**<br>One program that runs the node | `radixd` is created: one program and one configuration file. It downloads and checks the Java node, configures it, starts it, watches its health and restarts it if it fails. It also updates it, makes and checks copies of the ledger (snapshots), and takes over an existing node without losing its keys or its data.<br>**Before:** the Java node is installed, watched and updated with separate tools.<br>**After:** one program does it, and goes back to the previous version if an update fails. |
 | **[F2](docs/phases/F2.md)**<br>An index to search the ledger | `radixd` reads each committed transaction from the node, checks it and writes what changes in a database of its own, the index: balances, NFTs, metadata and how much there is of each token. A node that already runs, with this project's fork, fills the index from its current state, without going over the whole history.<br>**Before:** knowing all that an account holds takes the Gateway and its PostgreSQL.<br>**After:** `radixd` knows it, on the same machine as the node. |
 | **[F3](docs/phases/F3.md)**<br>An API like the Gateway's | `radixd` answers the 36 routes of the Gateway in the same format: reading accounts and tokens, simulating a transaction, sending it and following it until it is committed. It is compared with the answers recorded in F0. The operator can open this API to other machines, with limits so that one client does not leave the others without service.<br>**Before:** the index is there, but apps do not know how to ask it.<br>**After:** an app uses it by changing only the URL. |
-| **[F4](#f4-the-whole-history-as-files)**<br>The whole history as files | The whole history of the ledger is copied to files that carry the signatures of the validators, and to tables that can be searched. The files are uploaded automatically to wherever the operator chooses, and `radixd` answers from them what the node has already deleted. A menu on the terminal, opening or closing the API in one step and the documentation of the API also arrive.<br>**Before:** a node cannot give the history it deleted to save disk.<br>**After:** it gives it from the files, and saves the disk. |
-| **[F5](#f5-nodes-reached-without-open-ports)**<br>Nodes reached without open ports | Wallets and apps connect to the node over iroh, an encrypted connection that gets through home routers. A way to find nodes and to move to another when one fails is built, and nodes share the history among them. The operator approves dangerous actions from their wallet, and a validator can have a second server that takes over.<br>**Before:** using a node from outside takes open ports, a domain and a certificate.<br>**After:** none of that is needed, and another node is found when one fails. |
+| **[F4](#f4-the-whole-history-as-files)**<br>The whole history as files | The whole history of the ledger is copied to files that carry the signatures of the validators, and to tables that can be searched. The files are uploaded automatically to wherever the operator chooses, and `radixd` answers from them what the node has already deleted. A menu on the terminal, opening or closing the API in one step and the documentation of the API also arrive.<br>**Before:** a node cannot give the history it deleted to save disk.<br>**After:** it answers with the history in the files, and still saves disk. |
+| **[F5](#f5-nodes-reached-without-open-ports)**<br>Nodes reached without open ports | Wallets and apps connect to the node over iroh, an encrypted connection that gets through home routers. Wallets and apps find nodes by themselves and move to another when one fails, and nodes share the history among them. The operator approves dangerous actions from their wallet, and a validator can have a second server that takes over if the first one fails.<br>**Before:** using a node from outside takes open ports, a domain and a certificate.<br>**After:** none of that is needed, and another node is found when one fails. |
 | **[F6](#f6-wallets-and-apps-without-a-central-address)**<br>Wallets and apps without a central address | The programs people use are changed to work with several nodes: the Android and iOS wallets, the browser connector, the tools to build dApps and the `radix-community` website. The changes are offered to those who maintain each program.<br>**Before:** all depend on the address of the Gateway: if it fails, they stop working.<br>**After:** each has a list of nodes and moves from one to another by itself. |
-| **F7**<br>Nobody needs the Gateway | The node learns to answer the essentials by itself, so the index becomes optional. Validators stop spending on data that only an API needs, and the disk has a limit: history is deleted only once it is exported.<br>**Before:** wallets and apps can still turn to the Gateway for whatever a node does not give them.<br>**After:** no wallet or app needs it.<br>**Finished when** everything of F6 runs for 30 days without one call to the Gateway, and a mainnet node passes seven days within the memory and disk of [the goals](#goals-and-where-they-stand). |
+| **F7**<br>Nobody needs the Gateway | The node learns to answer by itself the most common reads, such as the current state of an account, so the index becomes optional. Validators stop keeping data that only an API needs. To stay within the disk goal, the node deletes old history, but never before it has been exported.<br>**Before:** wallets and apps can still turn to the Gateway for whatever a node does not give them.<br>**After:** no wallet or app needs it.<br>**Finished when** the wallets and apps of F6 work for 30 days without one call to the Gateway, and a mainnet node passes seven days within the memory and disk of [the goals](#goals-and-where-they-stand). |
 
 ### F3: what is missing
 
-A real wallet and a real dApp against `radixd` on mainnet. On Stokenet it is done. The rest is in
-[its page](docs/phases/F3.md#6-still-to-do-in-f3).
+Trying `radixd` on mainnet with a real wallet and a real dApp, as was done on Stokenet ([its
+page](docs/phases/F3.md#6-still-to-do-in-f3)).
 
 ### F4: the whole history as files
 
@@ -88,14 +88,15 @@ A node may delete old history to save disk. With this phase, that history is fir
 anybody can check and query, wherever each operator chooses.
 
 - **Export** of the ledger in segments with the validators' signatures. Two nodes write the same
-  segment, byte for byte.
-- **Parquet tables** of transactions, events, balances, metadata and validators, with indexes to
-  search by account or resource.
-- **The validators' signatures checked** before anything enters the index: today it is checked against
-  the ledger's hashes alone.
+  segment, byte for byte, so anybody can compare the copies of two operators.
+- **Tables in Parquet**, a format that common data tools read, of transactions, events, balances,
+  metadata and validators, with indexes to search by account or resource.
+- **The validators' signatures checked** before a transaction enters the index. Today only the
+  ledger's hashes are checked: they show that the data fit together, not that the validators approved
+  them.
 - **Automatic upload** to a folder, a web server, S3, archive.org or Hugging Face.
-- **Old answers from those files** when the node has already deleted them, such as the uptime of a
-  validator.
+- **Questions about old history, answered from those files** when the node no longer keeps it: for
+  example, the uptime of a validator since the beginning.
 - **A menu on the terminal**, on running `radix-cli` alone, a manual page, and more of the commands
   open to AI agents.
 - **The API opened to other machines, or closed, in one step**, without restarting the node.
@@ -107,25 +108,29 @@ recent history.
 
 ### F5: nodes reached without open ports
 
-The connections use [iroh](https://www.iroh.computer): encrypted, straight between two machines
-even behind a home router, and through a relay when there is no other way.
+The connections use [iroh](https://www.iroh.computer): encrypted, straight between two machines even
+behind a home router, and, when there is no other way, through a relay: a server in between that
+passes on the encrypted data.
 
 - **Read a node from anywhere** without a certificate, a domain or an open port.
 - **Find nodes automatically**, and move to another one when one fails.
 - **History shared between nodes**, instead of downloaded from one server.
-- **Nodes that join each other without an open port**, and a new node that starts from copies given by
-  others, if it works well when tried.
-- **Relays run by the operators themselves**, also for the wallet to connect to dApps.
-- **Dangerous actions approved in the operator's Radix Wallet**, also when an AI agent asks for them
-  from another computer.
+- **A new node that starts from copies given by others**, instead of from one server.
+- **Nodes that join each other without an open port.** This is still to be proven: if it does not work
+  well, nodes go on joining over TCP, as today.
+- **Relays run by the operators themselves**, so as not to depend on other people's servers. The
+  wallet can also use them to connect to dApps.
+- **Dangerous actions**, such as changing keys or opening the API, **approved in the operator's Radix
+  Wallet**, also when an AI agent asks for them from another computer.
 - **Two servers for one validator:** the second takes over by itself, and the two never sign at once.
 - **Limits for the Core API**, the Java node's internal API that `radixd` reads, when it is opened to
   the local network.
 - **Apps that wait for new transactions** instead of asking again and again: the node answers when
-  there is one, if it proves better when measured.
+  there is one. It will be kept only if measuring shows that it is better.
 
-**Finished when** a wallet and an app read from a node behind a router with nothing open, a wallet
-signs for a dApp through an operator's relay alone, and both go on when that node is turned off.
+**Finished when** a wallet and an app read from a node behind a router with nothing open, and go on
+with another node when that one is turned off; and a wallet signs for a dApp through an operator's
+relay alone, and goes on through another relay when that one is turned off.
 
 ### F6: wallets and apps without a central address
 
@@ -133,8 +138,8 @@ The work here is in the programs that people use: the wallets for Android and iO
 connector, the dApp toolkit, the sign-in check (ROLA), the Rust SDK and the `radix-community` website.
 The aim is that each takes a list of nodes, finds others and changes to another by itself.
 
-Most of these programs are not this project's: the changes will be offered to those who keep them. If
-they are not taken, there will be separate versions, marked as not the official ones.
+Most of these programs are not this project's: the changes will be offered to those who maintain them.
+If they are not accepted, there will be separate versions, marked as unofficial.
 
 **Finished when** balances, NFTs, staking, history, sending and signing in work on Stokenet and
 mainnet with the Gateway blocked, and go on when the node in use is turned off.
@@ -152,20 +157,20 @@ Phases F8 to F14:
 
 | Phase | What is done |
 |---|---|
-| **F8**<br>A test bench to compare with | A network simulator that always repeats the same failures is built, messages from real Java nodes are recorded, and the node is prepared so that the code in Rust works out the same as Java beside it, only to compare: the node goes on using Java's result.<br>**Before:** there is no proof that the code in Rust does the same as Java.<br>**After:** each difference is seen before it reaches a real network.<br>**Finished when** the same scenarios run against both. |
-| **F9**<br>The first pieces in Rust | Four parts of the node that do not talk to other nodes are written in Rust: where proposed blocks are kept, the rules that prevent voting twice, the resending of pending transactions and the configuration. The Java node uses them, and each is compared with its own.<br>**Before:** those parts only exist in Java.<br>**After:** the Java node works with the ones in Rust, which give the same result.<br>**Finished when** each gives the same results as its Java version. If the rules for voting ever fail a check, the node stops voting. |
+| **F8**<br>A test bench to compare with | A network simulator that always repeats the same failures is built, messages from real Java nodes are recorded, and the node is prepared so that the code in Rust does the same calculations alongside Java, only to compare: the node goes on using Java's result.<br>**Before:** there is no proof that the code in Rust does the same as Java.<br>**After:** each difference is seen before it reaches a real network.<br>**Finished when** the same scenarios run against both. |
+| **F9**<br>The first pieces in Rust | Four parts of the node that do not talk to other nodes are written in Rust: where proposed blocks are kept, the rules that prevent voting twice, the choice of which pending transactions to send again, and the configuration. The Java node uses them, and each is compared with the Java version of the same part. If the voting rules in Rust fail a check, the node stops voting, so as never to vote twice.<br>**Before:** those parts only exist in Java.<br>**After:** the Java node works with the ones in Rust, which give the same result.<br>**Finished when** each gives the same results as its Java version. |
 | **F10**<br>Syncing the ledger with Rust | The part that asks other nodes for the missing transactions and checks them, until the node is up to date, is written in Rust. It is tried with the whole of Stokenet, and its speed is compared with Java's.<br>**Before:** Java asks for the missing transactions.<br>**After:** Rust does it, from zero or from a snapshot.<br>**Finished when** a node syncs Stokenet from nothing and from a snapshot, with its speed compared with Java's. |
 | **F11**<br>Talking to other nodes from Rust | How a node finds the others, how it opens an encrypted connection with them and how it writes and reads their messages is written in Rust, the same byte for byte as Java's. It is tried with real Java nodes and with malformed messages.<br>**Before:** only Java can talk to the other nodes.<br>**After:** so can Rust, and the Java nodes do not notice.<br>**Finished when** it matches the messages recorded in F8, talks to real Java nodes and stands up to malformed messages. |
-| **F12**<br>Consensus in Rust | Consensus is written in Rust: how validators agree, by votes, on which transactions are committed and in what order. First it only works out the votes, which are compared with Java's for weeks; then it follows mainnet without voting; then it votes on a private network and on Stokenet.<br>**Before:** only Java works out and signs the votes.<br>**After:** Rust follows mainnet without voting, and votes on a private network and on Stokenet.<br>**Finished when** the state of the ledger is the same as Java's at every version. |
+| **F12**<br>Consensus in Rust | Consensus is written in Rust: how validators agree, by votes, on which transactions are committed and in what order. First it only works out the votes, which are compared with Java's for weeks; then it follows mainnet without voting; then it votes on a private network and on Stokenet.<br>**Before:** only Java works out and signs the votes.<br>**After:** Rust follows mainnet without voting, and votes on a private network and on Stokenet.<br>**Finished when** the state of the ledger is the same as Java's after every transaction. |
 | **F13**<br>A node without Java | Once no work goes through Java any more, Java is taken out and a single program is left. The memory is tuned, and it is tried for seven days in a row on Stokenet and on mainnet. The download with Java stays available.<br>**Before:** two programs run, Java and Rust.<br>**After:** one runs, and a full node with its index fits in 4 GB of memory.<br>**Finished when** no work has gone to Java for 30 days, and a full node with its index passes those seven days within 4 GB. |
-| **F14**<br>Another way to connect nodes | Rust nodes will also be able to use iroh, the encrypted connection of F5, between themselves. If the other node does not know it, they keep to today's TCP connection.<br>**Before:** TCP is the only way between nodes: if it fails, there is no other.<br>**After:** there are two, one of them without open ports, and TCP always stays.<br>**Finished when** two Rust nodes with no open port follow the ledger over iroh with the same state as over TCP, and go on over TCP when iroh is cut. |
+| **F14**<br>Another way to connect nodes | Rust nodes will also be able to use iroh, the encrypted connection of F5, between themselves. If the other node does not know it, they keep to today's TCP connection.<br>**Before:** nodes only speak TCP; iroh can at most carry it inside, as F5 tries.<br>**After:** Rust nodes speak iroh directly, without open ports, and TCP always stays as the other way.<br>**Finished when** two Rust nodes with no open port follow the ledger over iroh with the same state as over TCP, and go on over TCP when iroh is cut. |
 
 ## Goals and where they stand
 
 | Goal | Today |
 |---|---|
-| **Memory:** a whole node within 4 GB; if that proves impossible with Java, never over twice that | The first limit is not met: the Java node alone goes over 4 GB while clients read many transactions. The peaks measured add up to less than the second; the test of seven days in a row is part of F7 ([figures](docs/guides/requirements.md#memory)). |
-| **Disk:** a node of 70 GB; if that proves impossible, never over 140 GB | Met by a mainnet node pruned to 30 days; not met with the whole history ([figures](docs/guides/requirements.md#disk)). |
+| **Memory:** a whole node within 4 GB; if that proves impossible with Java, never over 8 GB | The 4 GB are not met: the Java node alone goes over them while clients read many transactions. The peaks measured add up to less than 8 GB; the test of seven days in a row is part of F7 ([figures](docs/guides/requirements.md#memory)). |
+| **Disk:** a node of 70 GB; if that proves impossible, never over 140 GB | Met by a mainnet node that keeps only the last 30 days of history; not met with the whole history ([figures](docs/guides/requirements.md#disk)). |
 | **Same answers** as the Gateway | 5,050 of 5,073 requests recorded on mainnet; the other 23 are [explained one by one](docs/phases/F3.md#5-differences-from-the-gateway). |
 | **Abuse** by some clients does not leave out the rest | Met in seven hours of attacks on mainnet ([figures](docs/phases/F3.md#4-measurements-before-and-after)). |
 | **No Gateway** in any wallet or app | Not yet: wallets and apps still use the Gateway. It comes with F6 and F7. |
