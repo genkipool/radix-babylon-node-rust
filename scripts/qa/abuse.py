@@ -4,8 +4,10 @@
 Every client is an address of its own in X-Forwarded-For, which radixd believes from this machine
 (or from a proxy it was told of). Prints, for each scene, what the normal clients got, and whether
 that keeps to the limits: 99 % of right answers, and a p99 of at most twice the one without abuse
-or 200 ms over it. With --node (the Core API), also that the node never stops for over 30 s. Ends
-with 1 if some scene does not.
+or 200 ms over it. With --node (the Core API), also that the node never stops for over 30 s while
+the network goes on: when it is the network that stops, no versions wait for the node afterwards.
+The 500 with which radixd says then that it is behind (as the Gateway does) are counted apart.
+Ends with 1 if some scene does not.
 
     abuse.py --url 127.0.0.1:5209 --samples samples.json [--seconds 60] [--mixed-seconds 60]
              [--networks 256] [--pid PID] [--node HOST:PORT] [--only name,name]
@@ -215,10 +217,12 @@ class Process:
 
 
 class Node:
-    """Watches that the node goes on: the longest it stays at the same version."""
+    """Watches that the node goes on: the longest it stays at the same version, and of whom it was."""
+
+    AFTER = 10  # seconds in which a node that was stuck takes what it missed
 
     def __init__(self, target):
-        self.target, self.stopped, self.done = target, 0, threading.Event()
+        self.target, self.seen, self.done = target, [], threading.Event()
         self.thread = threading.Thread(target=self.watch, daemon=True)
         self.thread.start()
 
@@ -230,20 +234,37 @@ class Node:
             return json.load(answer)["current_state_identifier"]["state_version"]
 
     def watch(self):
-        last, since = None, time.time()
         while not self.done.wait(1):
             try:
-                version = self.version()
+                self.seen.append((time.time(), self.version()))
             except (OSError, ValueError, KeyError):
-                version = last
-            if version != last:
-                last, since = version, time.time()
-            self.stopped = max(self.stopped, time.time() - since)
+                pass
 
     def end(self):
+        """The longest stop of the node alone, and the stops of the network: (from, to)."""
         self.done.set()
         self.thread.join()
-        return self.stopped
+        return stops(self.seen, self.AFTER)
+
+
+def stops(seen, after):
+    if len(seen) < 2:
+        return 0, []
+    pace = (seen[-1][1] - seen[0][1]) / (seen[-1][0] - seen[0][0])
+    alone, network, since = 0, [], seen[0]
+    for i, (at, version) in enumerate(seen[1:], 1):
+        ended = version != since[1]
+        if ended or i == len(seen) - 1:
+            still = at - since[0]
+            later = [v for t, v in seen[i:] if t <= at + after]
+            # What came in the seconds after it: those of these seconds, or also what it missed.
+            missed = later[-1] - since[1] > pace * (after + still / 2) + 2
+            if still > 15 and ended and not missed:
+                network.append((since[0], at))
+            else:
+                alone = max(alone, still)
+            since = (at, version)
+    return alone, network
 
 
 def scene(args, samples, name, bad, seconds=None):
@@ -268,12 +289,16 @@ def scene(args, samples, name, bad, seconds=None):
     attack = [bad_queue.get() for _ in parts]
     for w in workers:
         w.join()
-    stopped = node.end() if node else 0
+    stopped, network = node.end() if node else (0, [])
+    behind = lambda got, at: got == 500 and any(a + 15 < at < b + Node.AFTER for a, b in network)
+    excused = sum(behind(got, at) for _, got, _, at in good)
+    good = [answer for answer in good if not behind(answer[1], answer[3])]
     codes, p50, p99, worst = summary(good)
     late = collections.Counter(int(at - began) for _, got, ms, at in good if got != 200 or ms > args.limit)
     print(f"== {name}: normal {codes} p50 {p50:.0f} p99 {p99:.0f} max {worst:.0f} ms"
           + (f"; radixd {cores:.2f} cores, peak {peak} MiB" if process else "")
           + (f"; node still for {stopped:.0f} s at most" if node else "")
+          + (f"; the network, for {', '.join(f'{b - a:.0f}' for a, b in network)} s ({excused} answers of 500)" if network else "")
           + f"; newest page {page} before, {newest_page(args.target)} after")
     if args.routes:
         for path in sorted({a[0] for a in good}):

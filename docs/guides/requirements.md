@@ -50,8 +50,8 @@ again only if it is lost, if it falls behind what the node keeps, or after an up
 changes its tables.
 
 These are the figures of the settings that `radix-cli init` writes: a Java heap of 2 GiB, and half a GiB
-each for direct memory and for the database cache. Only the row about clients that read
-many transactions was measured with twice that cache. With the official settings, the Java node took
+each for direct memory and for the database cache. The first two rows, both of
+mainnet, were measured with twice that cache, so they may be somewhat high. With the official settings, the Java node took
 9.2 GiB on the same machine.
 
 They are rounded. How most of them were measured:

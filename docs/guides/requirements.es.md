@@ -52,8 +52,8 @@ se vuelve a llenar si se pierde, si se queda por detrás de lo que guarda el nod
 actualización de `radixd` que cambie sus tablas.
 
 Son las cifras de los ajustes que escribe `radix-cli init`: 2 GiB de memoria de Java (*heap*) y medio
-GiB para la memoria directa y otro medio para la caché de la base de datos. Solo la fila de los clientes
-que leen muchas transacciones se midió con el doble de esa caché. Con los ajustes oficiales, el nodo Java ocupó
+GiB para la memoria directa y otro medio para la caché de la base de datos. Las dos primeras filas, las
+de mainnet, se midieron con el doble de esa caché, así que pueden quedar algo altas. Con los ajustes oficiales, el nodo Java ocupó
 9,2 GiB en la misma máquina.
 
 Están redondeadas. Cómo se midieron casi todas:
