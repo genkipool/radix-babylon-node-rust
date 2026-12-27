@@ -31,5 +31,5 @@ versión, así que las entradas van por fases.
   nunca seguiría el ledger: lo dice y lo deja vacío. Un índice ya lleno también lo dice.
 - Con dos nodos en la máquina, `systemd stop` y `systemd restart` sin `--type` actúan sobre el que está
   funcionando. Antes iban siempre al primero: un `restart` lo arrancaba y paraba el otro.
-- Llenar el índice gasta en mainnet cerca de un tercio menos de memoria en el pico, en el mismo tiempo
+- Llenar el índice gasta en mainnet cerca de la mitad de memoria en el pico, en el mismo tiempo
   ([cuánta](docs/guides/requirements.es.md#memoria)).
