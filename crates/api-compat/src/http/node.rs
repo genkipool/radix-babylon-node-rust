@@ -102,8 +102,8 @@ pub(super) async fn asked<R: Send + 'static>(
 
 /// Runs `work`, which waits for the node, on a thread of its own: the runtime's blocking threads
 /// are few (`[index] api_read_threads`), and a node that does not answer would keep them from
-/// the index's reads. It has one of the `turns`, which go first to whoever has paid least lately
-/// and is `expected` to take least, until it ends, also when the client is gone before.
+/// the index's reads. It has one of the `turns`, shared out among the clients, until it ends,
+/// also when the client is gone before; it is `expected` to take that long.
 ///
 /// # Errors
 /// The wait for a turn was too long, or why `work` did not end.

@@ -1,8 +1,10 @@
 //! Turns at something of which there is little (threads that read the index, questions to the
-//! node), given to whoever has used least lately and not to whoever came first: a client that asks
-//! now and then goes before a crowd that asks without end, however long its line is. What each has
-//! used is looked at as a turn is given, not as it came: of several requests sent together, those
-//! after the first pay for it.
+//! node), shared out evenly among those who ask, however long the line of each is (start-time fair
+//! queueing). Each has a clock that goes on by what its turns cost, and the line has its own: the
+//! start of the latest turn given. A turn starts where its client's clock is, or at the line's if
+//! that is later, and the earliest start goes first. So who comes now, or had not asked for a
+//! while, waits for one turn of each of the others at most, and saves up nothing by not asking;
+//! and nobody waits for ever, since the clocks of those who go before go on.
 
 use std::collections::BTreeMap;
 use std::ops::Deref;
@@ -13,20 +15,40 @@ use tokio::sync::oneshot;
 
 use crate::cost::Work;
 
-/// A place in the line: what goes before counts as less, then the order of arrival.
+/// A place in the line: the earliest goes before, then the order of arrival.
 type Place = (Duration, u64);
 
-/// What puts someone in its place: what its client has used lately, and what this will take.
-pub(crate) type Weight = Box<dyn Fn() -> Duration + Send>;
+/// Whoever asks for a turn.
+pub(crate) trait Client: Send {
+    /// Where its turn would start, if it came when the line's clock was at `now`.
+    fn start(&self, now: Duration) -> Duration;
+    /// It is given a turn that starts at `start`.
+    fn begins(&self, start: Duration);
+    /// What the turn is expected to take: of two that start together, the shorter goes first.
+    fn expected(&self) -> Duration {
+        Duration::ZERO
+    }
+}
 
 /// Someone in the line.
 struct Waiter {
-    weight: Weight,
+    client: Box<dyn Client>,
+    /// The line's clock when it came. A later one would put it back each time it is looked at.
+    came: Duration,
     first: oneshot::Sender<()>,
+}
+
+impl Waiter {
+    fn due(&self) -> Duration {
+        let start = self.client.start(self.came);
+        start.saturating_add(self.client.expected())
+    }
 }
 
 struct Line {
     free: usize,
+    /// The start of the latest turn given.
+    now: Duration,
     arrivals: u64,
     waiting: BTreeMap<Place, Waiter>,
     /// The place of each arrival that waits.
@@ -43,8 +65,15 @@ impl Line {
         true
     }
 
+    /// Gives `client`, who came when the clock was at `came`, a turn.
+    fn give(&mut self, client: &dyn Client, came: Duration) {
+        let start = client.start(came);
+        self.now = self.now.max(start);
+        client.begins(start);
+    }
+
     fn put(&mut self, arrival: u64, waiter: Waiter) {
-        let place = ((waiter.weight)(), arrival);
+        let place = (waiter.due(), arrival);
         self.places.insert(arrival, place);
         self.waiting.insert(place, waiter);
     }
@@ -60,7 +89,7 @@ impl Line {
     fn first(&mut self) -> Option<Waiter> {
         for _ in 0..self.waiting.len() {
             let ((before, arrival), waiter) = self.waiting.pop_first()?;
-            let now = (waiter.weight)();
+            let now = waiter.due();
             let next = self.waiting.first_key_value().map(|(place, _)| *place);
             if now <= before || next.is_none_or(|next| (now, arrival) < next) {
                 self.places.remove(&arrival);
@@ -92,6 +121,7 @@ impl Turns {
             work,
             line: Mutex::new(Line {
                 free: at_once,
+                now: Duration::ZERO,
                 arrivals: 0,
                 waiting: BTreeMap::new(),
                 places: BTreeMap::new(),
@@ -110,24 +140,34 @@ impl Turns {
 
     /// Takes a free turn (`None`), or a place in the line: which arrival it is, and what tells
     /// when its turn comes.
-    fn enter(&self, weight: Weight) -> Option<(u64, oneshot::Receiver<()>)> {
+    fn enter(&self, client: Box<dyn Client>) -> Option<(u64, oneshot::Receiver<()>)> {
         let mut line = self.line();
+        let came = line.now;
         if line.take() {
+            line.give(&*client, came);
             return None;
         }
-        let (first, came) = oneshot::channel();
+        let (first, told) = oneshot::channel();
         line.arrivals += 1;
         let arrival = line.arrivals;
-        line.put(arrival, Waiter { weight, first });
-        Some((arrival, came))
+        let waiter = Waiter {
+            client,
+            came,
+            first,
+        };
+        line.put(arrival, waiter);
+        Some((arrival, told))
     }
 
     /// Gives a turn that ended to the first in the line.
     fn pass_on(&self) {
         let mut line = self.line();
         match line.first() {
-            // Whoever waits is there while its place is (see `Waiting`).
-            Some(waiter) => drop(waiter.first.send(())),
+            Some(waiter) => {
+                line.give(&*waiter.client, waiter.came);
+                // Whoever waits is there while its place is (see `Waiting`).
+                let _ = waiter.first.send(());
+            }
             None => line.free += 1,
         }
     }
@@ -162,9 +202,9 @@ impl Drop for Waiting<'_> {
     }
 }
 
-/// A turn at `turns`, once there is one for who weighs `weight`: who weighs least goes first.
-pub(crate) async fn turn<T: Deref<Target = Turns>>(turns: T, weight: Weight) -> Turn<T> {
-    let Some((arrival, came)) = turns.enter(weight) else {
+/// A turn at `turns` for `client`, once it is its.
+pub(crate) async fn turn<T: Deref<Target = Turns>>(turns: T, client: Box<dyn Client>) -> Turn<T> {
+    let Some((arrival, came)) = turns.enter(client) else {
         return Turn(turns);
     };
     let mut waiting = Waiting {

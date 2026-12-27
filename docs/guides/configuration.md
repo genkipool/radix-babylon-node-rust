@@ -63,9 +63,9 @@ has none of these limits.
   waiting for the node. A client that has spent its share gets `429` and, in `Retry-After`, the
   seconds to wait. At most three of its requests are worked on at once, even if it hangs up; the
   others wait for its own turn, never before anyone else's. A turn lasts until the answer is sent.
-- **When every thread is busy**, or the node is, the clients that have used little lately (up to 100
-  ms of that kind of work, more or less in the last ten seconds) go first; past that, those that have
-  used less. A request that has waited five seconds in all is refused with `503` and `Retry-After`.
+- **When every thread is busy**, or the node is, their time is shared out evenly among the clients
+  that ask: whoever has just come, or asks now and then, waits for one turn of each of the others at
+  most. A request that has waited five seconds in all is refused with `503` and `Retry-After`.
 - With or without limits, the answers still being sent take a quarter of a GiB at most; past that
   the next one, unless it is small, is refused with `503`.
 - **If `public.bind` is taken** when `radixd` starts, it is tried again by itself, from a minute to an

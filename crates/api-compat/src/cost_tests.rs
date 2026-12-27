@@ -3,27 +3,35 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use super::{
-    Busy, LONGEST_WAIT, OCCASIONAL, Payer, measured, paid_by, read_turn, still_paid, turn_at,
-};
+use super::{AHEAD, Busy, LONGEST_WAIT, Payer, measured, paid_by, read_turn, still_paid, turn_at};
 use crate::cost::Work;
 use crate::turns::Turns;
 
-pub(crate) struct Paid(pub(crate) Mutex<Vec<Duration>>, Arc<Turns>);
+pub(crate) struct Paid(pub(crate) Mutex<Vec<Duration>>, Arc<Turns>, Mutex<Duration>);
 
 impl Default for Paid {
     fn default() -> Self {
-        Self(Mutex::default(), Arc::new(Turns::new(1, Work::Reads)))
+        Self(
+            Mutex::default(),
+            Arc::new(Turns::new(1, Work::Reads)),
+            Mutex::default(),
+        )
     }
 }
 
 impl Payer for Paid {
     fn pay(&self, _: Work, spent: Duration) {
         self.0.lock().unwrap().push(spent);
+        *self.2.lock().unwrap() += spent;
     }
 
-    fn lately(&self, _: Work) -> Duration {
-        self.0.lock().unwrap().iter().sum()
+    fn clock(&self, _: Work) -> Duration {
+        *self.2.lock().unwrap()
+    }
+
+    fn begins(&self, _: Work, start: Duration) {
+        let mut clock = self.2.lock().unwrap();
+        *clock = start.max(*clock);
     }
 
     fn reads(&self) -> Arc<Turns> {
@@ -164,27 +172,20 @@ async fn all_a_request_waits_for_its_turns_is_counted_together() {
 }
 
 /// In what order `requests` get the one turn there is: what each is called, what its client had
-/// paid before, what the request itself has cost, and what the turn is expected to take.
-async fn order_of(requests: &[(&'static str, Duration, Duration, Duration)]) -> Vec<&'static str> {
+/// paid before, and what the turn is expected to take.
+async fn order_of(requests: &[(&'static str, Duration, Duration)]) -> Vec<&'static str> {
     let one = Arc::new(Turns::new(1, Work::Previews));
     let held = turn_at(Arc::clone(&one), Duration::ZERO).await.unwrap();
     let (said, mut order) = tokio::sync::mpsc::unbounded_channel();
-    for &(name, before, own, expected) in requests {
+    for &(name, before, expected) in requests {
         let (one, said) = (Arc::clone(&one), said.clone());
         let payer = Arc::new(Paid::default());
         payer.pay(Work::Previews, before);
         tokio::spawn(paid_by(payer as Arc<dyn Payer>, async move {
-            super::costs().unwrap().pay(Work::Previews, own);
-            // Also a part of it that is a task of its own counts what the request has cost.
-            let part = still_paid(async move {
-                let _turn = turn_at(one, expected).await.unwrap();
-                said.send(name).unwrap();
-            });
-            tokio::spawn(part).await.unwrap();
+            let _turn = turn_at(one, expected).await.unwrap();
+            said.send(name).unwrap();
         }));
-        for _ in 0..3 {
-            tokio::task::yield_now().await;
-        }
+        tokio::task::yield_now().await;
     }
     drop((held, said));
     let mut names = Vec::new();
@@ -200,7 +201,7 @@ async fn order_of(requests: &[(&'static str, Duration, Duration, Duration)]) -> 
 async fn a_short_preview_does_not_wait_for_the_long_ones_of_newcomers() {
     let preview = |name, bytes| {
         let expected = Work::Previews.expected(bytes);
-        (name, Duration::ZERO, Duration::ZERO, expected)
+        (name, Duration::ZERO, expected)
     };
     let asked = [
         preview("longest", 15_000),
@@ -210,17 +211,16 @@ async fn a_short_preview_does_not_wait_for_the_long_ones_of_newcomers() {
     assert_eq!(order_of(&asked).await, ["short", "long", "longest"]);
 }
 
-/// Whoever has used a little goes before newcomers' long requests that have begun, and behind
-/// nobody for it; whoever has used much goes last.
+/// A client a little ahead of the line's clock is behind nobody for it; one further ahead is.
 #[tokio::test]
-async fn a_crowd_of_newcomers_does_not_go_before_who_was_here() {
+async fn whoever_asks_for_one_thing_after_another_does_not_wait_at_each() {
     let zero = Duration::ZERO;
     let asked = [
-        ("much", OCCASIONAL * 2, zero, zero),
-        ("begun", zero, WORK, zero),
-        ("was here", OCCASIONAL, zero, zero),
-        ("newcomer", zero, zero, zero),
+        ("ahead", AHEAD * 2, zero),
+        ("newcomer", zero, zero),
+        ("was here", AHEAD, zero),
+        ("another", zero, zero),
     ];
     let order = order_of(&asked).await;
-    assert_eq!(order, ["was here", "newcomer", "begun", "much"]);
+    assert_eq!(order, ["newcomer", "was here", "another", "ahead"]);
 }

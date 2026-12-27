@@ -67,5 +67,5 @@ async fn nobody_pays_for_what_all_are_told() {
     };
     let answer = paid_by(Arc::clone(&paid) as _, newest.at(7, read)).await;
     assert!(answer.is_some());
-    assert_eq!(paid.lately(Work::Reads), Duration::ZERO);
+    assert_eq!(paid.clock(Work::Reads), Duration::ZERO);
 }

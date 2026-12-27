@@ -229,9 +229,9 @@ async fn a_client_has_three_requests_worked_on_at_once_even_if_it_hangs_up() {
     }
 }
 
-/// Of those that wait for the one thread, whoever has had it least goes first, though it came last.
+/// Of those that wait for the one thread, whoever came last waits for one turn of each at most.
 #[tokio::test]
-async fn a_client_that_asked_for_little_is_read_for_before_a_crowd_that_came_earlier() {
+async fn a_client_waits_for_one_turn_at_most_of_each_in_a_crowd_that_came_earlier() {
     let budget = Budget {
         per_second: WORK,
         saved: Duration::from_secs(60),
@@ -245,9 +245,13 @@ async fn a_client_that_asked_for_little_is_read_for_before_a_crowd_that_came_ear
             order.lock().unwrap().push(last);
             let work = crate::cost::measured(crate::cost::Work::Reads, move || {
                 std::thread::sleep(WORK);
+            });
+            // Charged before the turn is passed on, as a real read is.
+            let read = tokio::task::spawn_blocking(move || {
+                work();
                 drop(turn);
             });
-            tokio::task::spawn_blocking(work).await.unwrap();
+            read.await.unwrap();
             Ok::<_, Response>("read")
         };
         let app = Router::new().route("/read", post(read));
@@ -258,19 +262,24 @@ async fn a_client_that_asked_for_little_is_read_for_before_a_crowd_that_came_ear
         })
     };
     let crowd = 1..=5;
-    // More than what is occasional, each.
     for client in crowd.clone().cycle().take(5 * 4) {
         assert_eq!(ask(client).await.unwrap(), 200);
     }
     order.lock().unwrap().clear();
-    let mut asked: Vec<_> = crowd.map(ask).collect();
+    let mut asked: Vec<_> = crowd.cycle().take(5 * 3).map(ask).collect();
     tokio::time::sleep(WORK / 3).await;
     asked.push(ask(9));
     for answer in asked {
         assert_eq!(answer.await.unwrap(), 200);
     }
     let order = order.lock().unwrap();
-    assert_eq!((order.len(), order[1]), (6, 9), "{order:?}");
+    assert_eq!(order.len(), 16);
+    let before = order.iter().take_while(|&&last| last != 9);
+    let mut seen = std::collections::BTreeSet::new();
+    assert!(
+        before.into_iter().all(|last| seen.insert(last)),
+        "{order:?}"
+    );
 }
 
 #[tokio::test]

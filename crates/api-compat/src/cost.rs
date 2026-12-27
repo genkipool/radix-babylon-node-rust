@@ -5,23 +5,21 @@
 
 use std::future::Future;
 use std::ops::Deref;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use crate::turns::{Turn, Turns, turn};
+use crate::turns::{Client, Turn, Turns, turn};
 
 /// The longest a request waits for turns, all of its waits together; past it the machine has more
 /// to do than it can, and the request is refused instead of kept.
 const LONGEST_WAIT: Duration = Duration::from_secs(5);
 
-/// What a client may have used lately without going behind those who have used nothing: what
-/// someone who looks at pages uses. Else a crowd of newcomers would all go before whoever was
-/// already here, until each had used as much.
-const OCCASIONAL: Duration = Duration::from_millis(100);
+/// How far ahead of the line's clock a client's may go without its turns starting later: what a
+/// page or two cost, so that who asks for one thing after another does not wait at each.
+const AHEAD: Duration = Duration::from_millis(5);
 
-/// What a request's work is done with. Each has its own turns, given to whoever has used least of
-/// that same thing: a client that only reads is not behind one that only runs previews.
+/// What a request's work is done with. Each has its own turns, shared out by what
+/// each client uses of that same thing: a client that only reads is not behind one that only runs previews.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Work {
     Reads,
@@ -50,42 +48,17 @@ impl Work {
 /// Who a request's work is charged to.
 pub(crate) trait Payer: Send + Sync {
     fn pay(&self, work: Work, spent: Duration);
-    /// What it has paid lately for `work`: past [`OCCASIONAL`], who has paid less goes first.
-    fn lately(&self, work: Work) -> Duration;
+    /// Its clock for `work`, which goes on by what it pays (see [`crate::turns`]).
+    fn clock(&self, work: Work) -> Duration;
+    /// Puts its clock for `work` at `start`, if it is behind.
+    fn begins(&self, work: Work, start: Duration);
     /// The threads its reads take turns at.
     fn reads(&self) -> Arc<Turns>;
 }
 
-/// A request's payer, and what the request has cost so far, of each [`Work`].
-struct Costs {
-    payer: Arc<dyn Payer>,
-    nanos: [AtomicU64; Work::KINDS],
-}
-
-impl Costs {
-    fn of(payer: Arc<dyn Payer>) -> Arc<Self> {
-        let nanos = Default::default();
-        Arc::new(Self { payer, nanos })
-    }
-
-    fn pay(&self, work: Work, spent: Duration) {
-        let nanos = u64::try_from(spent.as_nanos()).unwrap_or(u64::MAX);
-        self.nanos[work as usize].fetch_add(nanos, Ordering::Relaxed);
-        self.payer.pay(work, spent);
-    }
-
-    /// What puts the request in its place for `work`: what its client has used past what is
-    /// occasional, and what the request itself has: a long one lets the short ones by.
-    fn weight(&self, work: Work) -> Duration {
-        let own = Duration::from_nanos(self.nanos[work as usize].load(Ordering::Relaxed));
-        let lately = self.payer.lately(work).saturating_sub(OCCASIONAL);
-        lately.saturating_add(own)
-    }
-}
-
-/// The costs of the request answered here, and how long it has waited for turns.
+/// A request's payer, and how long the request has waited for turns.
 struct Paying {
-    costs: Arc<Costs>,
+    payer: Arc<dyn Payer>,
     waited: Mutex<Duration>,
 }
 
@@ -101,19 +74,15 @@ tokio::task_local! {
     static PAYING: Paying;
 }
 
-/// The costs of the request answered here, if someone pays for them.
-fn costs() -> Option<Arc<Costs>> {
-    PAYING.try_with(|paying| Arc::clone(&paying.costs)).ok()
+/// Whoever pays for the request answered here.
+fn payer() -> Option<Arc<dyn Payer>> {
+    PAYING.try_with(|paying| Arc::clone(&paying.payer)).ok()
 }
 
 /// `answer`, whose measured work `payer` pays.
 pub(crate) async fn paid_by<F: Future>(payer: Arc<dyn Payer>, answer: F) -> F::Output {
-    counted_in(Costs::of(payer), answer).await
-}
-
-async fn counted_in<F: Future>(costs: Arc<Costs>, answer: F) -> F::Output {
     let waited = Mutex::default();
-    PAYING.scope(Paying { costs, waited }, answer).await
+    PAYING.scope(Paying { payer, waited }, answer).await
 }
 
 /// `answer`, to be run as a task of its own, paid by whoever pays for the request answered here;
@@ -123,10 +92,10 @@ where
     F: Future + Send + 'static,
     F::Output: Send,
 {
-    let costs = costs();
+    let payer = payer();
     async move {
-        match costs {
-            Some(costs) => counted_in(costs, answer).await,
+        match payer {
+            Some(payer) => paid_by(payer, answer).await,
             None => answer.await,
         }
     }
@@ -136,23 +105,49 @@ where
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Busy;
 
-/// A turn at `turns` for the request answered here, once whoever has used less of them lately has
-/// had theirs; it is `expected` to take that long. This machine's own clients, without a payer,
-/// go before everyone.
+/// A request that asks for a turn. This machine's own clients, without a payer, go before everyone.
+struct Asked {
+    payer: Option<Arc<dyn Payer>>,
+    work: Work,
+    expected: Duration,
+}
+
+impl Client for Asked {
+    fn start(&self, now: Duration) -> Duration {
+        self.payer.as_ref().map_or(Duration::ZERO, |payer| {
+            now.max(payer.clock(self.work).saturating_sub(AHEAD))
+        })
+    }
+
+    fn begins(&self, start: Duration) {
+        if let Some(payer) = &self.payer {
+            payer.begins(self.work, start);
+        }
+    }
+
+    fn expected(&self) -> Duration {
+        self.payer
+            .as_ref()
+            .map_or(Duration::ZERO, |_| self.expected)
+    }
+}
+
+/// A turn at `turns` for the request answered here, once it is its client's; it is `expected` to
+/// take that long.
 pub(crate) async fn turn_at<T: Deref<Target = Turns>>(
     turns: T,
     expected: Duration,
 ) -> Result<Turn<T>, Busy> {
     let waited = PAYING.try_with(|paying| paying.waited(Duration::ZERO));
     let longest = LONGEST_WAIT.saturating_sub(waited.unwrap_or_default());
-    let (costs, work) = (costs(), turns.work());
-    let weight = move || {
-        let weight = costs.as_ref().map(|costs| costs.weight(work));
-        weight.map_or(Duration::ZERO, |weight| weight.saturating_add(expected))
+    let asked = Asked {
+        payer: payer(),
+        work: turns.work(),
+        expected,
     };
     let from = tokio::time::Instant::now();
     // A turn that is free is taken also when there is no time left to wait.
-    let turn = tokio::time::timeout(longest, turn(turns, Box::new(weight))).await;
+    let turn = tokio::time::timeout(longest, turn(turns, Box::new(asked))).await;
     // Without a payer nothing is counted.
     let _ = PAYING.try_with(|paying| paying.waited(from.elapsed()));
     turn.map_err(|_| Busy)
@@ -161,8 +156,8 @@ pub(crate) async fn turn_at<T: Deref<Target = Turns>>(
 /// The turn at a thread for a read of the request answered here, to be kept while it reads.
 /// Without a payer there is no line to wait in.
 pub(crate) async fn read_turn() -> Result<Option<Turn<Arc<Turns>>>, Busy> {
-    match costs() {
-        Some(costs) => turn_at(costs.payer.reads(), Duration::ZERO).await.map(Some),
+    match payer() {
+        Some(payer) => turn_at(payer.reads(), Duration::ZERO).await.map(Some),
         None => Ok(None),
     }
 }
@@ -170,13 +165,13 @@ pub(crate) async fn read_turn() -> Result<Option<Turn<Arc<Turns>>>, Busy> {
 /// Charges the time since `from` when dropped, so a panic is charged too.
 struct Bill {
     work: Work,
-    costs: Arc<Costs>,
+    payer: Arc<dyn Payer>,
     from: Instant,
 }
 
 impl Drop for Bill {
     fn drop(&mut self) {
-        self.costs.pay(self.work, self.from.elapsed());
+        self.payer.pay(self.work, self.from.elapsed());
     }
 }
 
@@ -186,11 +181,11 @@ pub(crate) fn measured<R>(
     work: Work,
     run: impl FnOnce() -> R + Send + 'static,
 ) -> impl FnOnce() -> R + Send + 'static {
-    let costs = costs();
+    let payer = payer();
     move || {
-        let _bill = costs.map(|costs| Bill {
+        let _bill = payer.map(|payer| Bill {
             work,
-            costs,
+            payer,
             from: Instant::now(),
         });
         run()
@@ -200,12 +195,11 @@ pub(crate) fn measured<R>(
 /// `agree`, which opens a connection, done on the thread that waits for it: `payer` pays for the time it keeps that thread,
 /// not for the time it waits, also when it is given up.
 pub(crate) async fn polled<F: Future>(payer: Arc<dyn Payer>, agree: F) -> F::Output {
-    let costs = Costs::of(payer);
     let mut agree = std::pin::pin!(agree);
     std::future::poll_fn(|cx| {
         let _bill = Bill {
             work: Work::Connections,
-            costs: Arc::clone(&costs),
+            payer: Arc::clone(&payer),
             from: Instant::now(),
         };
         agree.as_mut().poll(cx)

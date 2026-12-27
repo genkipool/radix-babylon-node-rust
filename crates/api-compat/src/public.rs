@@ -42,8 +42,8 @@ pub struct Public {
 }
 
 impl Public {
-    /// Gives each client `budget`, or no limit without one, and the `read_threads` first to whoever
-    /// has used them least lately; who the client is, `proxies` say.
+    /// Gives each client `budget`, or no limit without one, and shares the `read_threads` out
+    /// among them; who the client is, `proxies` say.
     #[must_use]
     pub fn new(budget: Option<Budget>, read_threads: usize, proxies: Proxies) -> Self {
         let reads = Arc::new(Turns::new(read_threads.max(1), Work::Reads));

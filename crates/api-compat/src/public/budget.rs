@@ -38,9 +38,6 @@ const CLIENTS_PER_NETWORK: u32 = 4;
 /// Agreeing on the encryption of its connections gets this part of a client's budget, besides it.
 const CONNECTIONS_PART: u32 = 10;
 
-/// How long what a client spent counts as lately: after this, about a third of it still does.
-const LATELY: Duration = Duration::from_secs(10);
-
 /// The pause between two sweeps of a full table, each of which reads it whole.
 const SWEEP_EVERY: Duration = Duration::from_secs(1);
 
@@ -63,10 +60,10 @@ impl Budget {
         }
     }
 
-    fn of_a_network(self) -> Self {
+    fn times(self, clients: u32) -> Self {
         Self {
-            per_second: self.per_second.saturating_mul(CLIENTS_PER_NETWORK),
-            saved: self.saved.saturating_mul(CLIENTS_PER_NETWORK),
+            per_second: self.per_second.saturating_mul(clients),
+            saved: self.saved.saturating_mul(clients),
         }
     }
 }
@@ -79,37 +76,46 @@ fn nanos(time: Duration) -> i64 {
 struct Level {
     /// Nanoseconds of thread time left; below zero, owed.
     left: i64,
-    /// Nanoseconds spent lately (see [`LATELY`]) on each [`Work`].
-    lately: [f64; Work::KINDS],
+    /// Its clock for each [`Work`] (see [`crate::turns`]).
+    clocks: [Duration; Work::KINDS],
     at: Instant,
 }
 
 #[derive(Debug)]
 struct Bucket {
     budget: Budget,
+    /// How many clients' budgets it is: its clocks go that much slower.
+    clients: u32,
     level: Mutex<Level>,
     turns: Arc<Semaphore>,
 }
 
 impl Bucket {
-    fn full(budget: Budget, now: Instant) -> Self {
+    /// That of `clients`, each with `budget`.
+    fn full(budget: Budget, clients: u32, now: Instant) -> Self {
+        let budget = budget.times(clients);
         let left = nanos(budget.saved);
         let level = Mutex::new(Level {
             left,
-            lately: [0.0; Work::KINDS],
+            clocks: [Duration::ZERO; Work::KINDS],
             at: now,
         });
         let turns = Arc::new(Semaphore::new(AT_ONCE));
         Self {
             budget,
+            clients,
             level,
             turns,
         }
     }
 
+    fn level(&self) -> MutexGuard<'_, Level> {
+        self.level.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// The level at `now`, with what time has given back since it was last looked at.
     fn filled(&self, now: Instant) -> MutexGuard<'_, Level> {
-        let mut level = self.level.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut level = self.level();
         let passed = now.saturating_duration_since(level.at);
         let given = passed.as_nanos() * self.budget.per_second.as_nanos() / 1_000_000_000;
         let given = i64::try_from(given).unwrap_or(i64::MAX);
@@ -117,8 +123,6 @@ impl Bucket {
             .left
             .saturating_add(given)
             .min(nanos(self.budget.saved));
-        let still = (-passed.div_duration_f64(LATELY)).exp();
-        level.lately = level.lately.map(|spent| spent * still);
         level.at = level.at.max(now);
         level
     }
@@ -137,10 +141,11 @@ impl Bucket {
         ))
     }
 
-    /// Charges `spent`, and counts it as spent lately on `work`.
+    /// Charges `spent`, and puts its clock for `work` on by it.
     fn spend(&self, work: Work, spent: Duration, now: Instant) {
         let mut level = self.take(spent, now);
-        level.lately[work as usize] += spent.as_nanos() as f64;
+        let clock = &mut level.clocks[work as usize];
+        *clock = clock.saturating_add(spent / self.clients.max(1));
     }
 
     fn take(&self, spent: Duration, now: Instant) -> MutexGuard<'_, Level> {
@@ -152,10 +157,13 @@ impl Bucket {
         level
     }
 
-    /// What it has spent lately on `work`, as if its budget were `budget`.
-    fn lately(&self, work: Work, budget: Budget, now: Instant) -> Duration {
-        let part = budget.per_second.div_duration_f64(self.budget.per_second);
-        Duration::from_nanos((self.filled(now).lately[work as usize] * part) as u64)
+    fn clock(&self, work: Work) -> Duration {
+        self.level().clocks[work as usize]
+    }
+
+    fn begins(&self, work: Work, start: Duration) {
+        let clock = &mut self.level().clocks[work as usize];
+        *clock = start.max(*clock);
     }
 
     /// Whether forgetting it changes nothing: full, and no request will still charge it.
@@ -220,12 +228,16 @@ impl Payer for Account {
         }
     }
 
-    /// The client's, or its share of its network's when that is more.
-    fn lately(&self, work: Work) -> Duration {
-        let now = Instant::now();
+    /// The client's, or its network's if that is ahead.
+    fn clock(&self, work: Work) -> Duration {
         let [own, network] = &self.buckets;
-        let lately = [own, network].map(|bucket| bucket.lately(work, own.budget, now));
-        lately.into_iter().max().unwrap_or_default()
+        own.clock(work).max(network.clock(work))
+    }
+
+    fn begins(&self, work: Work, start: Duration) {
+        for bucket in &self.buckets {
+            bucket.begins(work, start);
+        }
     }
 
     fn reads(&self) -> Arc<Turns> {
@@ -258,8 +270,8 @@ impl Budgets {
         let [own, network] = charged_to(client);
         let account = Account {
             buckets: [
-                self.bucket(own, self.budget, now),
-                self.bucket(network, self.budget.of_a_network(), now),
+                self.bucket(own, 1, now),
+                self.bucket(network, CLIENTS_PER_NETWORK, now),
             ],
             turn: None,
             reads: Arc::clone(&self.reads),
@@ -273,7 +285,7 @@ impl Budgets {
         Ok(account)
     }
 
-    fn bucket(&self, name: Name, budget: Budget, now: Instant) -> Arc<Bucket> {
+    fn bucket(&self, name: Name, clients: u32, now: Instant) -> Arc<Bucket> {
         let mut table = self.table.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(bucket) = table.buckets.get(&name) {
             return Arc::clone(bucket);
@@ -289,7 +301,7 @@ impl Budgets {
             drop(table);
             return self.others(now);
         }
-        let bucket = Arc::new(Bucket::full(budget, now));
+        let bucket = Arc::new(Bucket::full(self.budget, clients, now));
         table.buckets.insert(name, Arc::clone(&bucket));
         bucket
     }
@@ -297,8 +309,8 @@ impl Budgets {
     /// The one bucket, a network's, of the clients that found the table full.
     fn others(&self, now: Instant) -> Arc<Bucket> {
         let mut others = self.others.lock().unwrap_or_else(PoisonError::into_inner);
-        let budget = self.budget.of_a_network();
-        Arc::clone(others.get_or_insert_with(|| Arc::new(Bucket::full(budget, now))))
+        let shared = || Arc::new(Bucket::full(self.budget, CLIENTS_PER_NETWORK, now));
+        Arc::clone(others.get_or_insert_with(shared))
     }
 }
 

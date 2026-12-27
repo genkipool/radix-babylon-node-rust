@@ -64,9 +64,9 @@ Solo se lee con `public_http` en `true`. Los programas de esta máquina siguen u
   debe esperar. Se trabaja como mucho en tres peticiones suyas a la vez, aunque cuelgue; las demás
   esperan su propio turno, nunca delante de las de otros. El turno dura hasta que la respuesta se
   ha enviado.
-- **Cuando todos los hilos están ocupados**, o lo está el nodo, van primero los clientes que han
-  gastado poco últimamente (hasta 100 ms de esa clase de trabajo, más o menos en los últimos diez
-  segundos); a partir de ahí, los que han gastado menos. Una petición que ha esperado cinco segundos en total se
+- **Cuando todos los hilos están ocupados**, o lo está el nodo, su tiempo se reparte por igual entre
+  los clientes que piden: quien acaba de llegar, o pide de vez en cuando, espera como mucho un turno
+  de cada uno de los demás. Una petición que ha esperado cinco segundos en total se
   rechaza con `503` y `Retry-After`.
 - Con límites o sin ellos, las respuestas a medio enviar ocupan un cuarto de GiB como máximo; pasado
   eso, la siguiente, si no es pequeña, se rechaza con `503`.

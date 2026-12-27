@@ -4,8 +4,8 @@ use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use super::{AT_LEAST, Account, Budget, Budgets, LATELY, SWEEP_EVERY, charged_to};
-use crate::cost::Work;
+use super::{AT_LEAST, Account, Budget, Budgets, SWEEP_EVERY, charged_to};
+use crate::cost::{Payer as _, Work};
 use crate::turns::Turns;
 
 const MS: Duration = Duration::from_millis(1);
@@ -131,25 +131,21 @@ fn a_full_table_forgets_idle_clients_and_then_shares_one_budget() {
 }
 
 #[test]
-fn what_a_client_spent_lately_fades_and_is_at_least_its_share_of_its_network_s() {
+fn a_client_s_clock_is_its_own_or_its_share_of_its_network_s() {
     let budgets = Budgets::new(BUDGET, reads());
     let now = Instant::now();
     let account = budgets.admit(ip("192.0.2.7"), now).unwrap();
     let neighbour = budgets.admit(ip("192.0.2.8"), now).unwrap();
     let far = budgets.admit(ip("198.51.100.1"), now).unwrap();
     charge(&account, 800 * MS, now);
-    let lately = |of: &Account, at: Instant| {
-        let [own, network] = &of.buckets;
-        let parts = [own, network].map(|b| b.lately(Work::Reads, BUDGET, at));
-        parts.map(|part| u64::try_from(part.as_millis()).unwrap())
-    };
+    let clocks = || [&account, &neighbour, &far].map(|of| of.clock(Work::Reads).as_millis());
     // A network has four clients' budgets.
-    assert_eq!(lately(&account, now), [800, 200]);
-    assert_eq!(lately(&neighbour, now), [0, 200]);
-    assert_eq!(lately(&far, now), [0, 0]);
-    let later = now + LATELY;
-    assert_eq!(lately(&account, later), [294, 73]);
-    assert_eq!(lately(&account, later + LATELY * 10), [0, 0]);
+    assert_eq!(clocks(), [800, 200, 0]);
+    // A turn that starts later puts the clock there, and one that started before leaves it.
+    for account in [&account, &neighbour, &far] {
+        account.begins(Work::Reads, 500 * MS);
+    }
+    assert_eq!(clocks(), [800, 500, 500]);
 }
 
 /// With 256 networks at 8 turns, each gets as little of the node as someone who only reads costs
@@ -162,15 +158,14 @@ fn what_is_spent_on_one_kind_of_work_does_not_put_a_client_behind_at_another() {
     for bucket in &account.buckets {
         bucket.spend(Work::Transactions, 800 * MS, now);
     }
-    let lately = |work| account.buckets[0].lately(work, BUDGET, now);
-    assert_eq!(lately(Work::Transactions), 800 * MS);
+    assert_eq!(account.clock(Work::Transactions), 800 * MS);
     for other in [
         Work::Reads,
         Work::Previews,
         Work::Submissions,
         Work::Lookups,
     ] {
-        assert_eq!(lately(other), Duration::ZERO, "{other:?}");
+        assert_eq!(account.clock(other), Duration::ZERO, "{other:?}");
     }
     // All of it is of the one budget.
     let left = account.buckets[0].filled(now).left;
