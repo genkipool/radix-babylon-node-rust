@@ -224,9 +224,10 @@ fn the_seed_command_is_told_apart_and_a_failed_seed_exits_with_failure() {
     );
 }
 
-/// Looks at the index for a while: that it waits is all it says, once.
-fn assert_waits(index: &IndexService) {
-    let mut events = events_until(index, |e| !e.is_empty());
+/// Looks at the index of `settings`, under `root`, for a while: that it waits is all it says, once.
+fn assert_waits(root: &Path, settings: &Settings) {
+    let index = start(settings).unwrap();
+    let mut events = events_until(&index, |e| !e.is_empty());
     std::thread::sleep(Duration::from_secs(1));
     events.extend(index.take_events());
     assert!(
@@ -234,12 +235,13 @@ fn assert_waits(index: &IndexService) {
         "{events:?}"
     );
     assert_eq!(index.indexed_version(), None);
+    after_a_try(root);
 }
 
 #[test]
 fn a_real_seed_waits_for_a_node_that_has_no_database_yet() {
     let root = tempfile::tempdir().unwrap();
-    assert_waits(&start(&seeding(root.path(), stub_seeder(""))).unwrap());
+    assert_waits(root.path(), &seeding(root.path(), stub_seeder("")));
 }
 
 #[test]
@@ -260,7 +262,7 @@ fn a_real_seed_waits_for_a_node_whose_database_is_empty() {
         radixd_state_seed::node_db::SUBINTENTS,
     ];
     drop(rocksdb::DB::open_cf(&options, root.path().join("node"), families).unwrap());
-    assert_waits(&start(&settings).unwrap());
+    assert_waits(root.path(), &settings);
 }
 
 /// A client that gets a status 500 has a `trace_id` in hand: the log names that same one, with

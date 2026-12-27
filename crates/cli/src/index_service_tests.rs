@@ -23,7 +23,7 @@ pub(super) fn settings(dir: &str, api_bind: &str, node: &str) -> Settings {
 
 #[path = "index_stub_tests.rs"]
 mod stub;
-use stub::{seeded_at, stub_seeder};
+use stub::{after_a_try, seeded_at, stub_seeder};
 
 /// The events until `enough` says so, or 20 s.
 pub(super) fn events_until(index: &IndexService, enough: impl Fn(&[Event]) -> bool) -> Vec<Event> {

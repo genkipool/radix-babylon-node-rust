@@ -32,6 +32,43 @@ impl Seeder {
     }
 }
 
+/// The process, started by this one, that fills an index under `root`, if one runs.
+fn seeding_child(root: &str) -> Option<String> {
+    // A thread, or a child, that ends meanwhile has nothing left to read.
+    let read = |path: String| std::fs::read(path).unwrap_or_default();
+    (std::fs::read_dir("/proc/self/task").unwrap().flatten())
+        .map(|thread| read(format!("{}/children", thread.path().display())))
+        .flat_map(|pids| {
+            let pids = String::from_utf8(pids).unwrap();
+            pids.split_whitespace()
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        })
+        .find(|pid| String::from_utf8_lossy(&read(format!("/proc/{pid}/cmdline"))).contains(root))
+}
+
+/// Waits until a child that fills the index under `root` has just ended, so that a stop finds the
+/// index in its pause: one killed while it leaves cuts the coverage profile it is writing, and
+/// the whole report fails.
+pub(super) fn after_a_try(root: &Path) {
+    let until = Instant::now() + Duration::from_secs(20);
+    let pause = || {
+        assert!(Instant::now() < until, "waited for a try to end");
+        std::thread::sleep(Duration::from_millis(1));
+    };
+    let child = loop {
+        match seeding_child(root.to_str().unwrap()) {
+            Some(child) => break child,
+            None => pause(),
+        }
+    };
+    // Ended: gone, or a zombie its parent has not looked at yet.
+    let runs = |stat: String| !stat.contains(") Z ");
+    while std::fs::read_to_string(format!("/proc/{child}/stat")).is_ok_and(runs) {
+        pause();
+    }
+}
+
 /// The batch that ends a seed taken at `version`.
 pub(super) fn seeded_at(version: u64) -> radixd_index_store::Batch {
     use radixd_index_store::{SEEDED_AT, Table, u64_value};
