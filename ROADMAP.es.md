@@ -32,7 +32,8 @@ Al final habrá dos descargas para elegir: con Java y enteramente en Rust.
   dirección a la que pregunta, la del Gateway por la del nodo ([F3](docs/phases/F3.es.md)).
 - Abrir esa API a otras máquinas, con límites para que un cliente no deje sin servicio a los demás
   ([guía](docs/guides/open-the-api.es.md)).
-- Un servidor MCP, para que un agente de IA cuide del nodo.
+- Un servidor MCP (la forma en que un agente de IA usa herramientas), para que un agente consulte el
+  nodo y lo maneje.
 
 `radixd` es experimental y no se ha auditado: no lo uses todavía en un validador.
 
@@ -166,7 +167,7 @@ Fases F8 a F14:
 | **F11**<br>Hablar con otros nodos desde Rust | Se escribe en Rust cómo encuentra un nodo a los demás, cómo abre con ellos una conexión cifrada y cómo escribe y lee sus mensajes, iguales byte a byte a los de Java. Se prueba con nodos Java reales y con mensajes mal formados.<br>**Antes:** solo Java sabe hablar con los demás nodos.<br>**Después:** Rust también, y los nodos Java no notan la diferencia.<br>**Terminada cuando** coincide con los mensajes grabados en F8, habla con nodos Java reales y aguanta mensajes mal formados. |
 | **F12**<br>El consenso en Rust | Se escribe en Rust el consenso: cómo los validadores acuerdan, por votos, qué transacciones se confirman y en qué orden. Primero solo calcula los votos y se comparan con los de Java durante semanas; después sigue mainnet sin votar; después vota en una red privada y en Stokenet.<br>**Antes:** solo Java calcula y firma los votos.<br>**Después:** Rust sigue mainnet sin votar, y vota en una red privada y en Stokenet.<br>**Terminada cuando** el estado del ledger es el mismo que con Java después de cada transacción. |
 | **F13**<br>Un nodo sin Java | Cuando ningún trabajo pasa ya por Java, se quita Java y queda un solo programa. Se ajusta la memoria y se prueba siete días seguidos en Stokenet y en mainnet. La descarga con Java sigue disponible.<br>**Antes:** hay dos programas en marcha, Java y Rust.<br>**Después:** hay uno, y un nodo completo con su índice cabe en 4 GB de memoria.<br>**Terminada cuando** ningún trabajo ha pasado a Java durante 30 días, y un nodo completo con su índice pasa esos siete días en 4 GB. |
-| **F14**<br>Otra forma de conectar los nodos | Los nodos Rust podrán usar también entre ellos iroh, la conexión cifrada de F5. Si el otro nodo no la conoce, siguen con la conexión TCP de hoy.<br>**Antes:** los nodos solo hablan TCP; iroh, como mucho, lo lleva por dentro, como se prueba en F5.<br>**Después:** los nodos Rust hablan iroh directamente, sin abrir puertos, y la TCP se mantiene siempre como el otro camino.<br>**Terminada cuando** dos nodos Rust sin puertos abiertos siguen el ledger por iroh con el mismo estado que por TCP, y continúan por TCP al cortar iroh. |
+| **F14**<br>Otra forma de conectar los nodos | Los nodos Rust podrán usar también entre ellos iroh, la conexión cifrada de F5. Si el otro nodo no la conoce, siguen con la conexión TCP de hoy.<br>**Antes:** los nodos solo hablan TCP. Si la prueba de F5 sale bien, iroh lleva esas conexiones TCP de un nodo a otro sin abrir puertos, pero los nodos siguen hablando TCP.<br>**Después:** los nodos Rust hablan iroh directamente, sin abrir puertos, y TCP se mantiene siempre como alternativa.<br>**Terminada cuando** dos nodos Rust sin puertos abiertos siguen el ledger por iroh con el mismo estado que por TCP, y continúan por TCP al cortar iroh. |
 
 ## Metas y cómo van
 
