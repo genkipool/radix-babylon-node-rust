@@ -14,42 +14,56 @@ Un solo binario con dos nombres: `radixd` (el servicio) y `radix-cli` (las órde
 `radixd run` es el servicio bajo systemd. Arranca el nodo Java como proceso hijo, lo vigila, llena
 y sigue el índice y sirve las APIs.
 
-```mermaid
-flowchart TB
-    peers(["otros nodos Radix"])
-    subgraph host["Una máquina, usuario del nodo"]
-        ops["radix-cli, para el operador<br/>radix-cli mcp, para un agente de IA"]
-        adm["radixd: socket de administración"]
-        sup["radixd: supervisor y métricas<br/>arranca, para, comprueba y mide el nodo"]
-        java["nodo Java<br/>fork de babylon-node"]
-        db[("ledger del nodo<br/>RocksDB")]
-        sync["radixd: sync<br/>verifica cada página"]
-        seed["siembra<br/>proceso hijo, solo si<br/>el índice está vacío"]
-        store[("índice<br/>RocksDB")]
-        api["radixd: API compatible con el Gateway"]
-    end
-    clients(["billeteras y dApps"])
+Cómo se maneja el nodo; todo en una máquina, menos los otros nodos:
 
-    peers <-- "P2P 30000" --> java
+```mermaid
+%%{init: {"flowchart": {"nodeSpacing": 22, "rankSpacing": 32}}}%%
+flowchart TB
+    ops["radix-cli, para el operador<br/>radix-cli mcp, para un agente de IA"]
+    adm["radixd: socket de administración"]
+    sup["radixd: supervisor y métricas<br/>arranca, para, comprueba<br/>y mide el nodo"]
+    java["nodo Java<br/>fork de babylon-node"]
+    peers(["otros nodos Radix"])
+
     ops --> adm
     adm -- "órdenes" --> sup
     sup --> java
-    java --> db
-    java -- "páginas del stream" --> sync
-    sync -- "lotes verificados" --> store
-    db -. "solo lectura" .-> seed
-    seed -. "primeras filas de un índice vacío" .-> store
+    java <-- "P2P 30000" --> peers
+
+    classDef radixd fill:#dbeafe,stroke:#1d4ed8,color:#0f172a
+    classDef node fill:#fef3c7,stroke:#b45309,color:#0f172a
+    classDef outside fill:#e5e7eb,stroke:#4b5563,color:#0f172a
+    class adm,sup radixd
+    class java node
+    class ops,peers outside
+```
+
+Cómo se hace una respuesta, del ledger del nodo a una billetera:
+
+```mermaid
+%%{init: {"flowchart": {"nodeSpacing": 22, "rankSpacing": 32}}}%%
+flowchart TB
+    java["nodo Java y<br/>su ledger (RocksDB)"]
+    sync["radixd: sync<br/>verifica<br/>cada página"]
+    seed["siembra, proceso<br/>hijo, solo si el<br/>índice está vacío"]
+    store[("índice<br/>RocksDB")]
+    api["radixd: API compatible<br/>con el Gateway"]
+    clients(["billeteras y dApps"])
+
+    java -- "páginas<br/>del stream" --> sync
+    java -. "solo<br/>lectura" .-> seed
+    sync -- "lotes<br/>verificados" --> store
+    seed -. "primeras<br/>filas" .-> store
     store -- "filas" --> api
-    java <-- "simulaciones, envíos,<br/>contenido de transacciones" --> api
+    java <-- "simulaciones,<br/>envíos,<br/>contenido de<br/>transacciones" --> api
     api <--> clients
 
     classDef radixd fill:#dbeafe,stroke:#1d4ed8,color:#0f172a
     classDef node fill:#fef3c7,stroke:#b45309,color:#0f172a
     classDef outside fill:#e5e7eb,stroke:#4b5563,color:#0f172a
-    class adm,sup,sync,seed,store,api radixd
-    class java,db node
-    class peers,ops,clients outside
-    style host fill:none,stroke:#6b7280
+    class sync,seed,store,api radixd
+    class java node
+    class clients outside
 ```
 
 Azul: `radixd` y su índice. Ámbar: el nodo Java y su ledger. Gris: quien los usa.
@@ -99,7 +113,7 @@ flowchart LR
 |---|---|
 | **P2P (Java)**<br>`0.0.0.0:30000` | **La usa:** otros nodos Radix<br>**Se puede abrir:** es la única escucha pensada para la red. |
 | **Core API (Java)**<br>`127.0.0.1:3333` | **La usa:** `radixd` (páginas del stream, simulaciones, envíos, transacciones)<br>**Se puede abrir:** sí: `radix-cli api set` con `--yes`, después de decir qué expone la API. `radix-cli api` muestra dónde escucha cada API. |
-| **System API (Java)**<br>`127.0.0.1:3334` | **La usa:** `radixd` (salud)<br>**Se puede abrir:** sí, igual que la anterior. |
+| **System API (Java)**<br>`127.0.0.1:3334` | **La usa:** `radixd` (la salud del nodo, y si va a la par de la red)<br>**Se puede abrir:** sí, igual que la anterior. |
 | **Prometheus (Java)**<br>`127.0.0.1:3335` | **La usa:** `radixd` la añade a sus métricas<br>**Se puede abrir:** sí, igual que la anterior. |
 | **Engine State API (Java)**<br>`127.0.0.1:3336` | **La usa:** nada de radixd; herramientas que leen el estado actual del ledger<br>**Se puede abrir:** sí, igual que la anterior. |
 | **API compatible con el Gateway**<br>`127.0.0.1:5208` (`[index] api_bind`) | **La usa:** billeteras, dApps y herramientas de esta máquina<br>**Se puede abrir:** esta dirección, no: la comprobación de la configuración rechaza cualquiera que no sea loopback. Para otras máquinas está la siguiente. |

@@ -17,12 +17,24 @@ A node written wholly in Rust does not exist yet: see [the last section](#the-no
 
 ## Which machine to choose
 
-| Use | CPU | Memory | Disk (SSD) | Tested? |
-|---|---:|---:|---:|---|
-| Stokenet, validator (no index, no API) | 1 | 8 GB | 40 GB | Yes: seven days on 1 CPU and 7.7 GiB. |
-| Stokenet, full node with the API | 2 | 8 GB | 40 GB | In part: an 8 GB virtual machine filled the index and answered a wallet. |
-| Mainnet, full node with the API, whole history | 4 | 8 GB | 500 GB | *Estimated.* It was measured on a machine with 8 CPUs and 31 GiB. |
-| Mainnet, full node with the API, pruned to 30 days | 4 | 8 GB | 80 GB | *Estimated.* It needs a ledger that is already pruned: a first sync keeps the history until it is pruned. |
+| Use | CPU | Memory | Disk (SSD) |
+|---|---:|---:|---:|
+| Stokenet, validator (no index, no API) | 1 | 8 GB | 40 GB |
+| Stokenet, full node with the API | 2 | 8 GB | 40 GB |
+| Mainnet, full node with the API, whole history (*estimated*) | 4 | 8 GB | 500 GB |
+| Mainnet, full node with the API, pruned to 30 days (*estimated*) | 4 | 8 GB | 80 GB |
+
+What was tested:
+
+- Stokenet, validator: seven days on 1 CPU and 7.7 GiB.
+- Stokenet, full node with the API: only in part. An 8 GB virtual machine filled the index and
+  answered a wallet.
+- Mainnet, full node with the API, whole history: *estimated*. It was measured on a machine with 8
+  CPUs and 31 GiB.
+- Mainnet, full node with the API, pruned to 30 days: *estimated*. It needs a ledger that is already
+  pruned: a first sync keeps the history until it is pruned.
+
+To take into account:
 
 - The memory is above what the programs use, to leave room for the system and its file cache.
 - A spinning disk was not tested.

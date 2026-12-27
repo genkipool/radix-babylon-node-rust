@@ -17,12 +17,24 @@ Todavía no existe un nodo escrito entero en Rust: véase [la última sección](
 
 ## Qué máquina elegir
 
-| Uso | CPU | Memoria | Disco (SSD) | ¿Probado? |
-|---|---:|---:|---:|---|
-| Stokenet, validador (sin índice ni API) | 1 | 8 GB | 40 GB | Sí: siete días con 1 CPU y 7,7 GiB. |
-| Stokenet, nodo completo con la API | 2 | 8 GB | 40 GB | En parte: una máquina virtual de 8 GB llenó el índice y atendió a una billetera. |
-| Mainnet, nodo completo con la API y toda la historia | 4 | 8 GB | 500 GB | *Estimado.* Se midió en una máquina con 8 CPU y 31 GiB. |
-| Mainnet, nodo completo con la API, podado a 30 días | 4 | 8 GB | 80 GB | *Estimado.* Necesita un ledger ya podado: una primera sincronización guarda la historia hasta que se poda. |
+| Uso | CPU | Memoria | Disco (SSD) |
+|---|---:|---:|---:|
+| Stokenet, validador (sin índice ni API) | 1 | 8 GB | 40 GB |
+| Stokenet, nodo completo con la API | 2 | 8 GB | 40 GB |
+| Mainnet, nodo completo con la API y toda la historia (*estimado*) | 4 | 8 GB | 500 GB |
+| Mainnet, nodo completo con la API, podado a 30 días (*estimado*) | 4 | 8 GB | 80 GB |
+
+Qué se ha probado:
+
+- Stokenet, validador: siete días con 1 CPU y 7,7 GiB.
+- Stokenet, nodo completo con la API: solo en parte. Una máquina virtual de 8 GB llenó el índice y
+  atendió a una billetera.
+- Mainnet, nodo completo con la API y toda la historia: *estimado*. Se midió en una máquina con 8
+  CPU y 31 GiB.
+- Mainnet, nodo completo con la API, podado a 30 días: *estimado*. Necesita un ledger ya podado: una
+  primera sincronización guarda la historia hasta que se poda.
+
+A tener en cuenta:
 
 - La memoria es mayor que la que usan los programas, para dejar sitio al sistema y a su caché de
   ficheros.
