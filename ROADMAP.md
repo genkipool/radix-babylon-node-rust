@@ -73,6 +73,8 @@ anybody can check and query, wherever each operator chooses.
   segment, byte for byte.
 - **Parquet tables** of transactions, events, balances, metadata and validators, with indexes to
   search by account or resource.
+- **The validators' signatures checked** before anything enters the index: today it is checked against
+  the ledger's hashes alone.
 - **Automatic upload** to a folder, a web server, S3, archive.org or Hugging Face.
 - **Old answers from those files** when the node has already deleted them, such as the uptime of a
   validator.
@@ -108,7 +110,10 @@ signs for a dApp through an operator's relay alone, and both go on when that nod
 
 The work here is in the programs that people use: the wallets for Android and iOS, the browser
 connector, the dApp toolkit, the sign-in check (ROLA), the Rust SDK and the `radix-community` web.
-Each will take a list of nodes, find others and change to another by itself.
+The aim is that each takes a list of nodes, finds others and changes to another by itself.
+
+Most of these programs are not this project's: the changes will be offered to those who keep them. If
+they are not taken, there will be separate versions, marked as not the official ones.
 
 **Finished when** balances, NFTs, staking, history, sending and signing in work on Stokenet and
 mainnet with the Gateway blocked, and go on when the node in use is turned off.
@@ -124,9 +129,12 @@ passes seven days within the memory and disk of [the goals](#goals-with-a-number
 
 ## Block B: the node in Rust
 
+The aim is less memory, and one program to look after instead of two. The protocol does not change.
+
 A mistake in consensus can stop a node or split it from the network. So each piece is first compared
-with the Java node, then runs on a private network, then on Stokenet, and only then on mainnet; and
-always on a full node before a validator. The protocol does not change.
+with the Java node, and a full node always goes before a validator. A full node only follows the
+ledger and does not vote, so it may run on mainnet early; a validator votes on a private network
+first, and only then on Stokenet.
 
 ### F8: a way to compare both nodes
 
@@ -153,7 +161,7 @@ malformed ones.
 ### F12: consensus in Rust
 
 First it works out its votes without signing and they are compared for weeks with those of Java; then it
-follows mainnet as a full node; then it votes on a private network of both kinds, and on Stokenet.
+follows mainnet as a full node; then it votes on a private network with nodes of both kinds, and on Stokenet.
 **Finished when** the state is the same at every version. Voting on mainnet is not planned.
 
 ### F13: a node without Java
@@ -172,7 +180,7 @@ Rust nodes will also be able to talk to each other over iroh. Today's TCP connec
 | **Memory:** a whole node within 4 GB; with Java, twice that at most | Not met: the Java node alone goes over 4 GB while clients read many transactions ([figures](docs/guides/requirements.md#memory)). |
 | **Disk:** a node of 70 GB, or 140 GB at most | Met by a mainnet node pruned to 30 days; not met with the whole history ([figures](docs/guides/requirements.md#disk)). |
 | **Same answers** as the Gateway | 5,050 of 5,073 requests recorded on mainnet; the other 23 are [explained one by one](docs/phases/F3.md#5-differences-from-the-gateway). |
-| **Abuse** by some clients does not leave out the rest | Met in nine hours of attacks on mainnet ([figures](docs/phases/F3.md#4-measurements-before-and-after)). |
+| **Abuse** by some clients does not leave out the rest | Met in seven hours of attacks on mainnet ([figures](docs/phases/F3.md#4-measurements-before-and-after)). |
 | **No Gateway** in any wallet or app | F6 and F7. |
 | **No Java** | F13. |
 

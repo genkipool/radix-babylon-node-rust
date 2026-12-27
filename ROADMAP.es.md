@@ -73,6 +73,8 @@ en ficheros que cualquiera puede comprobar y consultar, donde elija cada operado
   mismo segmento, byte a byte.
 - **Tablas Parquet** de transacciones, eventos, saldos, metadatos y validadores, con índices para
   buscar por cuenta o por recurso.
+- **Las firmas de los validadores, comprobadas** antes de que nada entre en el índice: hoy solo se
+  comprueba con los hashes del ledger.
 - **Subida automática** a una carpeta, un servidor web, S3, archive.org o Hugging Face.
 - **Respuestas antiguas sacadas de esos ficheros** cuando el nodo ya las ha borrado, como el tiempo
   activo de un validador.
@@ -108,7 +110,10 @@ billetera firma en una dApp solo con el relé de un operador, y las dos siguen a
 
 Aquí el trabajo está en los programas que usa la gente: las billeteras de Android e iOS, el conector
 del navegador, el dApp toolkit, la comprobación del inicio de sesión (ROLA), el SDK de Rust y la web
-`radix-community`. Cada uno tendrá una lista de nodos, encontrará otros y cambiará de uno a otro solo.
+`radix-community`. La meta es que cada uno tenga una lista de nodos, encuentre otros y cambie de uno a otro solo.
+
+La mayoría de estos programas no son de este proyecto: los cambios se ofrecerán a quienes los
+mantienen. Si no los aceptan, habrá versiones aparte, marcadas como no oficiales.
 
 **Terminada cuando** saldos, NFT, staking, historial, envíos e inicio de sesión funcionan en Stokenet y
 en mainnet con el Gateway bloqueado, y siguen al apagar el nodo en uso.
@@ -124,9 +129,13 @@ pasa siete días dentro de la memoria y el disco de [las metas](#metas-con-cifra
 
 ## Bloque B: el nodo en Rust
 
+Se busca gastar menos memoria y tener un solo programa que cuidar en vez de dos. El protocolo no
+cambia.
+
 Un fallo en el consenso puede parar un nodo o separarlo de la red. Por eso cada pieza se compara
-primero con el nodo Java, después funciona en una red privada, después en Stokenet y solo entonces en
-mainnet; y siempre en un nodo completo antes que en un validador. El protocolo no cambia.
+primero con el nodo Java, y un nodo completo va siempre antes que un validador. Un nodo completo solo
+sigue el ledger y no vota, así que puede funcionar pronto en mainnet; un validador vota primero en una
+red privada, y solo después en Stokenet.
 
 ### F8: cómo comparar los dos nodos
 
@@ -174,7 +183,7 @@ Los nodos Rust podrán hablar entre sí también por iroh. La conexión TCP de h
 | **Memoria:** un nodo entero en 4 GB; con Java, el doble como mucho | Sin cumplir: solo el nodo Java pasa de 4 GB mientras los clientes leen muchas transacciones ([cifras](docs/guides/requirements.es.md#memoria)). |
 | **Disco:** un nodo de 70 GB, o 140 GB como mucho | La cumple un nodo de mainnet podado a 30 días; con toda la historia, no ([cifras](docs/guides/requirements.es.md#disco)). |
 | **Las mismas respuestas** que el Gateway | 5050 de 5073 peticiones grabadas en mainnet; las otras 23 están [explicadas una a una](docs/phases/F3.es.md#5-diferencias-con-el-gateway). |
-| **El abuso** de unos clientes no deja fuera al resto | Cumplida en nueve horas de ataques en mainnet ([cifras](docs/phases/F3.es.md#4-mediciones-antes-y-después)). |
+| **El abuso** de unos clientes no deja fuera al resto | Cumplida en siete horas de ataques en mainnet ([cifras](docs/phases/F3.es.md#4-mediciones-antes-y-después)). |
 | **Sin Gateway** en ninguna billetera ni app | F6 y F7. |
 | **Sin Java** | F13. |
 

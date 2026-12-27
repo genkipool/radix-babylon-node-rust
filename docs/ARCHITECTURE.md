@@ -111,9 +111,9 @@ flowchart LR
 | Listener and its default address | Who uses it, and whether it can be opened to the network |
 |---|---|
 | **P2P (Java)**<br>`0.0.0.0:30000` | **Used by:** other Radix nodes<br>**Can be opened:** it is the only listener meant for the network. |
-| **Core API (Java)**<br>`127.0.0.1:3333` | **Used by:** `radixd` (stream pages, previews, submissions, transactions) and `radix-cli` (making a snapshot)<br>**Can be opened:** yes: `radix-cli api set` with `--yes`, after it says what the API exposes. `radix-cli api` shows where each API listens. |
+| **Core API (Java)**<br>`127.0.0.1:3333` | **Used by:** `radixd` (stream pages, previews, submissions, transactions) and `radix-cli` (making a snapshot, exporting the history)<br>**Can be opened:** yes: `radix-cli api set` with `--yes`, after it says what the API exposes. `radix-cli api` shows where each API listens. |
 | **System API (Java)**<br>`127.0.0.1:3334` | **Used by:** `radixd` (the node's health, and whether it is level with the network) and `radix-cli` (checks, the node's identity, updates, snapshots and what an AI agent asks)<br>**Can be opened:** yes, as above. |
-| **Prometheus (Java)**<br>`127.0.0.1:3335` | **Used by:** `radixd` adds it to its own metrics<br>**Can be opened:** yes, as above. |
+| **Prometheus (Java)**<br>`127.0.0.1:3335` | **Used by:** `radixd` (adds it to its own metrics) and `radix-cli` (the report of `doctor`, and what an AI agent asks)<br>**Can be opened:** yes, as above. |
 | **Engine State API (Java)**<br>`127.0.0.1:3336` | **Used by:** nothing in radixd; tools that read the ledger's current state<br>**Can be opened:** yes, as above. |
 | **Gateway-compatible API**<br>`127.0.0.1:5208` (`[index] api_bind`) | **Used by:** wallets, dApps and tools on this machine<br>**Can be opened:** not this address: the configuration check refuses any that is not loopback. Other machines get the one below. |
 | **Gateway-compatible API for others**<br>closed; `[::]:5209` (`[public] bind`) with `public_http = true` | **Used by:** wallets, dApps and reverse proxies on other machines<br>**Can be opened:** yes: that is what `public_http` does. Each client has a [share of the work](guides/configuration.md#public-the-api-for-other-machines). HTTPS with your certificate; without one, in clear. |
