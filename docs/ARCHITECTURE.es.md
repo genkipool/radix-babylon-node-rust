@@ -95,17 +95,17 @@ flowchart LR
     class net,here outside
 ```
 
-| Escucha | Por defecto | Quién la usa | ¿Se puede abrir a la red? |
-|---|---|---|---|
-| P2P (Java) | `0.0.0.0:30000` | otros nodos Radix | Es la única escucha pensada para la red. |
-| Core API (Java) | `127.0.0.1:3333` | `radixd` (páginas del stream, simulaciones, envíos, transacciones) | Sí: `radix-cli api set` con `--yes`, después de decir qué expone la API. `radix-cli api` muestra dónde escucha cada API. |
-| System API (Java) | `127.0.0.1:3334` | `radixd` (salud) | Sí, igual que la anterior. |
-| Prometheus (Java) | `127.0.0.1:3335` | `radixd` la añade a sus métricas | Sí, igual que la anterior. |
-| Engine State API (Java) | `127.0.0.1:3336` | nada de radixd; herramientas que leen el estado actual del ledger | Sí, igual que la anterior. |
-| API compatible con el Gateway | `127.0.0.1:5208` (`[index] api_bind`) | billeteras, dApps y herramientas de esta máquina | Esta dirección, no: la comprobación de la configuración rechaza cualquiera que no sea loopback. Para otras máquinas está la siguiente. |
-| API compatible con el Gateway para otros | cerrada; `[::]:5209` (`[public] bind`) con `public_http = true` | billeteras, dApps y proxies inversos de otras máquinas | Sí: eso es lo que hace `public_http`. Cada cliente tiene una [parte del trabajo](guides/configuration.es.md#public-la-api-para-otras-máquinas). HTTPS con tu certificado; sin él, sin cifrar. |
-| métricas | `127.0.0.1:3338` (`[metrics] bind`) | Prometheus de esta máquina | Todavía no: solo loopback hasta que el punto de métricas pueda pedir un token. |
-| socket de administración | `/run/radixd/admin.sock` | `radix-cli`, `radix-cli mcp` | No. Es un socket Unix: nunca está en la red. Modo 0600; la identidad de quien llama la da el núcleo (`SO_PEERCRED`). |
+| Escucha y su dirección por defecto | Quién la usa y si se puede abrir a la red |
+|---|---|
+| **P2P (Java)**<br>`0.0.0.0:30000` | **La usa:** otros nodos Radix<br>**Se puede abrir:** es la única escucha pensada para la red. |
+| **Core API (Java)**<br>`127.0.0.1:3333` | **La usa:** `radixd` (páginas del stream, simulaciones, envíos, transacciones)<br>**Se puede abrir:** sí: `radix-cli api set` con `--yes`, después de decir qué expone la API. `radix-cli api` muestra dónde escucha cada API. |
+| **System API (Java)**<br>`127.0.0.1:3334` | **La usa:** `radixd` (salud)<br>**Se puede abrir:** sí, igual que la anterior. |
+| **Prometheus (Java)**<br>`127.0.0.1:3335` | **La usa:** `radixd` la añade a sus métricas<br>**Se puede abrir:** sí, igual que la anterior. |
+| **Engine State API (Java)**<br>`127.0.0.1:3336` | **La usa:** nada de radixd; herramientas que leen el estado actual del ledger<br>**Se puede abrir:** sí, igual que la anterior. |
+| **API compatible con el Gateway**<br>`127.0.0.1:5208` (`[index] api_bind`) | **La usa:** billeteras, dApps y herramientas de esta máquina<br>**Se puede abrir:** esta dirección, no: la comprobación de la configuración rechaza cualquiera que no sea loopback. Para otras máquinas está la siguiente. |
+| **API compatible con el Gateway para otros**<br>cerrada; `[::]:5209` (`[public] bind`) con `public_http = true` | **La usa:** billeteras, dApps y proxies inversos de otras máquinas<br>**Se puede abrir:** sí: eso es lo que hace `public_http`. Cada cliente tiene una [parte del trabajo](guides/configuration.es.md#public-la-api-para-otras-máquinas). HTTPS con tu certificado; sin él, sin cifrar. |
+| **métricas**<br>`127.0.0.1:3338` (`[metrics] bind`) | **La usa:** Prometheus de esta máquina<br>**Se puede abrir:** todavía no: solo loopback hasta que el punto de métricas pueda pedir un token. |
+| **socket de administración**<br>`/run/radixd/admin.sock` | **La usa:** `radix-cli`, `radix-cli mcp`<br>**Se puede abrir:** no. Es un socket Unix: nunca está en la red. Modo 0600; la identidad de quien llama la da el núcleo (`SO_PEERCRED`). |
 
 Los límites de cada escucha (conexiones, tamaño de petición, hilos de lectura) y por qué se
 cumplen están en el [modelo de amenazas](security/threat-model.es.md).
@@ -149,14 +149,14 @@ flowchart TB
 
 ## Dónde viven los datos
 
-| Datos | Ruta por defecto | Dueño | ¿Contiene secretos? |
-|---|---|---|---|
-| ledger del nodo | la fija `init` o se importa de babylon-nodecli | usuario del nodo | No (ledger público). |
-| clave del nodo | `work/keystore.ks` en la carpeta del nodo que crea `init` (junto a `node.config` si la creó un `init` anterior); un nodo importado conserva la suya | usuario del nodo | Sí. Su contraseña se lee en cada arranque (`systemd-ask-password` o un fichero de credenciales) y nunca se escribe en `radixd.toml`, en los registros ni en las métricas. |
-| *releases* del nodo | `dist` en la carpeta del nodo, o una carpeta de root junto a la de estado de radixd ([cuándo](security/threat-model.es.md#ficheros-que-edita-root)) | root | No. |
-| índice | `/var/lib/radixd/index` | usuario del nodo, modo 0700 bajo systemd | No (datos públicos del ledger). |
-| registro de auditoría | `/var/lib/radixd/admin-audit.jsonl` | usuario del nodo | Sin secretos; anota quién pidió cada acción. |
-| configuración | `radixd.toml` | el operador | No: los secretos van en ficheros de credenciales, nunca en el TOML. |
+| Datos y su ruta por defecto | Dueño, y si contiene secretos |
+|---|---|
+| **ledger del nodo**<br>la fija `init` o se importa de babylon-nodecli | **Dueño:** usuario del nodo<br>**Secretos:** no (ledger público). |
+| **clave del nodo**<br>`work/keystore.ks` en la carpeta del nodo que crea `init` (junto a `node.config` si la creó un `init` anterior); un nodo importado conserva la suya | **Dueño:** usuario del nodo<br>**Secretos:** sí. Su contraseña se lee en cada arranque (`systemd-ask-password` o un fichero de credenciales) y nunca se escribe en `radixd.toml`, en los registros ni en las métricas. |
+| ***releases* del nodo**<br>`dist` en la carpeta del nodo, o una carpeta de root junto a la de estado de radixd ([cuándo](security/threat-model.es.md#ficheros-que-edita-root)) | **Dueño:** root<br>**Secretos:** no. |
+| **índice**<br>`/var/lib/radixd/index` | **Dueño:** usuario del nodo, modo 0700 bajo systemd<br>**Secretos:** no (datos públicos del ledger). |
+| **registro de auditoría**<br>`/var/lib/radixd/admin-audit.jsonl` | **Dueño:** usuario del nodo<br>**Secretos:** no; anota quién pidió cada acción. |
+| **configuración**<br>`radixd.toml` | **Dueño:** el operador<br>**Secretos:** no: los secretos van en ficheros de credenciales, nunca en el TOML. |
 
 ## El fork del nodo Java
 
@@ -166,13 +166,24 @@ Aún no hay versiones publicadas del fork: [se compila](https://github.com/genki
 desde `radixd-f2` y el resultado se pasa a `radix-cli init --dist=DIR`, que rechaza un `DIR` al que le
 falte `bin/core` o `libcorerust.so`. `init --version=…` descarga en cambio la versión oficial.
 
-| Qué añade el fork | Para qué | Sin él (versión oficial) |
-|---|---|---|
-| La ruta del *stream* N10a, `/core/stream/ledger-transactions` ([ADR 0003](adr/0003-n10a-stream.es.md)) | Es la única fuente del índice | El índice no puede seguir el ledger: `init --version` lo apaga; tras `update apply` a una versión oficial se para: hay que poner `index.enabled = false` |
-| `RADIX_NODE_KEYSTORE_PASSWORD_FILE` | El nodo lee la contraseña de la clave del fichero de credencial, así que la contraseña nunca está en su entorno (`[java] keystore_password_file`) | Dejar esa clave sin poner: `radixd` pasa la contraseña al nodo en su entorno |
-| Una caché validada de las actualizaciones de protocolo y la consulta de la IP externa fuera del arranque | Arranque, después del primero, mucho más rápido ([F1 §4](phases/F1.es.md#4-mediciones-antes-y-después)) | El nodo arranca tan despacio como antes |
-| El WAL donde lo lee la versión oficial | Cada versión abre la base de datos de la otra, podada o no ([qué se ha probado](https://github.com/genkipool/babylon-node/blob/radixd-f2/docs/guides/return-to-the-official-node.es.md)) | — |
-| Poda del historial, que solo actúa si el operador la configura y además da permiso, con `history_pruning_status.json` | Espacio en disco; `radix-cli storage status` muestra el avance | El nodo conserva todo su historial |
+- **La ruta del *stream* N10a, `/core/stream/ledger-transactions` ([ADR
+  0003](adr/0003-n10a-stream.es.md)).** Es la única fuente del índice. Sin él (versión oficial):
+  el índice no puede seguir el ledger: `init --version` lo apaga; tras `update apply` a una
+  versión oficial se para: hay que poner `index.enabled = false`.
+- **`RADIX_NODE_KEYSTORE_PASSWORD_FILE`.** El nodo lee la contraseña de la clave del fichero de
+  credencial, así que la contraseña nunca está en su entorno (`[java] keystore_password_file`).
+  Sin él (versión oficial): dejar esa clave sin poner: `radixd` pasa la contraseña al nodo en su
+  entorno.
+- **Una caché validada de las actualizaciones de protocolo y la consulta de la IP externa fuera
+  del arranque.** Arranque, después del primero, mucho más rápido ([F1
+  §4](phases/F1.es.md#4-mediciones-antes-y-después)). Sin él (versión oficial): el nodo arranca
+  tan despacio como antes.
+- **El WAL donde lo lee la versión oficial.** Cada versión abre la base de datos de la otra,
+  podada o no ([qué se ha
+  probado](https://github.com/genkipool/babylon-node/blob/radixd-f2/docs/guides/return-to-the-official-node.es.md)).
+- **Poda del historial, que solo actúa si el operador la configura y además da permiso, con
+  `history_pruning_status.json`.** Espacio en disco; `radix-cli storage status` muestra el avance.
+  Sin él (versión oficial): el nodo conserva todo su historial.
 
 Todos los cambios, los ajustes que traen y cómo volver al nodo oficial están en la página del propio
 fork, [Qué cambia este fork](https://github.com/genkipool/babylon-node/blob/radixd-f2/docs/radixd-fork.es.md).

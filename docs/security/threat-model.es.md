@@ -3,8 +3,8 @@
 [English](threat-model.md) · [Documentación](../README.es.md) · [Seguridad](../../SECURITY.es.md)
 
 Para revisores de seguridad y operadores: cada entrada de `radixd`, quién la controla, qué impide
-su abuso y qué prueba lo demuestra. Las entradas con muchos límites tienen una fila corta en la
-tabla y el detalle en una sección debajo.
+su abuso y qué prueba lo demuestra. Las que tienen muchos límites van en corto en la
+lista, con el detalle en una sección debajo.
 
 ## Superficie de F1
 
@@ -12,22 +12,87 @@ tabla y el detalle en una sección debajo.
 [fork](../ARCHITECTURE.es.md#el-fork-del-nodo-java) de este proyecto) y le añade una CLI de
 operación, un socket de administración y un servidor MCP.
 
-| Entrada | Quién la controla | Tratamiento | Pruebas |
-|---|---|---|---|
-| `radixd.toml` | el operador (o quien pueda escribir en el directorio de configuración) | analizado con `toml`, claves y valores desconocidos rechazados, versión de esquema comprobada; los valores nunca llegan a una shell ni ejecutan nada | fuzz (`config/src/fuzz_tests.rs`) |
-| entorno `RADIXD_<SECCIÓN>__<CLAVE>` | el operador, systemd, contenedores | solo se aceptan claves conocidas; los errores nombran la variable, nunca su valor | unitarias |
-| línea de comandos | el usuario local | conjunto fijo de órdenes; órdenes desconocidas salen con código 64 (`EX_USAGE`); `init`, `api set`, `update apply`, `ledger snapshot create`, `ledger snapshot fetch`, `systemd unit` y `export` rechazan una opción desconocida o repetida; las acciones que abren APIs a la red o sustituyen datos piden `--yes` | unitarias, integración |
-| socket de administración `radix/admin/1` | procesos locales que puedan abrir el socket | socket solo del dueño, llamante identificado por el kernel, límites por cliente, toda acción auditada antes: [detalle](#socket-de-administración) | fuzz (`admin-core/src/fuzz_tests.rs`), unitarias, integración (`tests/actions.rs`) |
-| MCP por stdio | el agente de IA lanzado por el operador | líneas limitadas a 64 KiB y argumentos a 1 KiB; las herramientas de lectura devuelven solo conteos y resúmenes (sin direcciones de pares); las herramientas de acción solo *piden* al socket de administración (`config_set` solo se ofrece donde `radixd` puede escribir `radixd.toml`), de modo que el servicio aplica los mismos niveles y auditoría que para `node restart\|stop\|start` | fuzz (`mcp/src/fuzz_tests.rs`), inspector oficial de MCP |
-| escucha de métricas (TCP) | procesos locales (loopback) y páginas web a través del navegador | solo loopback, límites por conexión, `Host` comprobado: [detalle](#escucha-de-métricas) | unitarias, pruebas de cliente lento y de tope de conexiones (`cli/src/metrics_server.rs`) |
-| descargas HTTPS (`init`, `update`, `snapshot fetch`) | el servidor de *releases* o quien publique un snapshot | `curl` limitado a `--proto =https` (y `file:` para snapshots locales), TLS ≥ 1.2; las versiones del nodo se comprueban contra sumas sha256 compiladas en `radix-cli`; el JSON de *releases* y los manifiestos de snapshot se tratan como texto no confiable | fuzz (`cli/src/parser_fuzz_tests.rs`) |
-| archivo de snapshot | quien lo haya publicado | sha256 verificado antes de usarlo; listado antes de descomprimir y rechazado si alguna entrada sale de `state_manager/` (rutas absolutas, `..`); descomprimido con `--no-same-owner`; nunca incluye pares, `safety_store`, claves ni ajustes; la base anterior se conserva y se restaura si el nodo no vuelve a funcionar correctamente | fuzz, unitarias, prueba en VM |
-| contraseña del keystore | el operador en cada arranque | nunca se guarda ni se anota; llega al nodo por el entorno o, con el fork, como ruta de fichero: [detalle](#contraseña-del-keystore) | unitarias, integración |
-| el propio servicio (`radix-cli systemd unit`, `init`) | un nodo o proceso `radixd` comprometido | usuario sin privilegios, sin capacidades, sistema de solo lectura: [detalle](#unidad-de-systemd) | unitarias (`systemd_cmd_tests.rs`, `RemoveIPC` en `init_cmd_tests.rs` e `init_shared_tests.rs`), probado en nodo de laboratorio |
-| ficheros que edita root y descargas que desempaqueta root (`api set`, `config set`, `update`, `snapshot fetch`) | un nodo comprometido, cuyo usuario puede escribir junto a ellos | sin seguir enlaces de otro usuario; una *release*, siempre en una carpeta de root; un snapshot, también, o lo descarga y desempaqueta el usuario del nodo: [detalle](#ficheros-que-edita-root) | unitarias (`whole_file_tests.rs`, `safe_folder_tests.rs`, `init_cmd_tests.rs`, `doctor_env_tests.rs`, `node_user_tests.rs`) |
-| `.config` y fichero de entorno del nodo | el operador | leídos solo para rutas y puertos; `import` lee la unidad creada por `babylon-nodecli` sin ejecutarla | unitarias |
-| ruta de *stream* de la Core API (N10a, fork) | clientes de la Core API (loopback por defecto) | tamaño de página 1–1000 y tope de bytes; historial podado responde 410 con la primera versión almacenada | pruebas del *handler* en el fork (`stream_ledger_transactions_tests.rs`: página 1–1000, tope de bytes, 410 bajo el suelo de poda); páginas comparadas con el *stream* oficial en mainnet |
-| base de datos del ledger (fork) | el nodo | el *write-ahead log* se mantiene donde la compilación oficial lo reproduce, de modo que cualquiera de las dos compilaciones puede abrir la base de la otra sin perder escrituras; `radixd` también devuelve a su sitio, antes de cada arranque, después de cada parada y antes de un snapshot, los logs que una compilación anterior del fork dejó en `state_manager/wal` | pruebas de interoperabilidad de RocksDB (fork), integración (`tests/wal_layout.rs`) |
+- **`radixd.toml`.** La controla: el operador (o quien pueda escribir en el directorio de
+  configuración).
+  - Tratamiento: analizado con `toml`, claves y valores desconocidos rechazados, versión de
+    esquema comprobada; los valores nunca llegan a una shell ni ejecutan nada.
+  - Pruebas: fuzz (`config/src/fuzz_tests.rs`).
+- **entorno `RADIXD_<SECCIÓN>__<CLAVE>`.** La controla: el operador, systemd, contenedores.
+  - Tratamiento: solo se aceptan claves conocidas; los errores nombran la variable, nunca su
+    valor.
+  - Pruebas: unitarias.
+- **línea de comandos.** La controla: el usuario local.
+  - Tratamiento: conjunto fijo de órdenes; órdenes desconocidas salen con código 64 (`EX_USAGE`);
+    `init`, `api set`, `update apply`, `ledger snapshot create`, `ledger snapshot fetch`, `systemd
+    unit` y `export` rechazan una opción desconocida o repetida; las acciones que abren APIs a la
+    red o sustituyen datos piden `--yes`.
+  - Pruebas: unitarias, integración.
+- **socket de administración `radix/admin/1`.** La controla: procesos locales que puedan abrir
+  el socket.
+  - Tratamiento: socket solo del dueño, llamante identificado por el kernel, límites por cliente,
+    toda acción auditada antes: [detalle](#socket-de-administración).
+  - Pruebas: fuzz (`admin-core/src/fuzz_tests.rs`), unitarias, integración (`tests/actions.rs`).
+- **MCP por stdio.** La controla: el agente de IA lanzado por el operador.
+  - Tratamiento: líneas limitadas a 64 KiB y argumentos a 1 KiB; las herramientas de lectura
+    devuelven solo conteos y resúmenes (sin direcciones de pares); las herramientas de acción solo
+    *piden* al socket de administración (`config_set` solo se ofrece donde `radixd` puede escribir
+    `radixd.toml`), de modo que el servicio aplica los mismos niveles y auditoría que para `node
+    restart|stop|start`.
+  - Pruebas: fuzz (`mcp/src/fuzz_tests.rs`), inspector oficial de MCP.
+- **escucha de métricas (TCP).** La controla: procesos locales (loopback) y páginas web a través
+  del navegador.
+  - Tratamiento: solo loopback, límites por conexión, `Host` comprobado:
+    [detalle](#escucha-de-métricas).
+  - Pruebas: unitarias, pruebas de cliente lento y de tope de conexiones
+    (`cli/src/metrics_server.rs`).
+- **descargas HTTPS (`init`, `update`, `snapshot fetch`).** La controla: el servidor de
+  *releases* o quien publique un snapshot.
+  - Tratamiento: `curl` limitado a `--proto =https` (y `file:` para snapshots locales), TLS ≥ 1.2;
+    las versiones del nodo se comprueban contra sumas sha256 compiladas en `radix-cli`; el JSON de
+    *releases* y los manifiestos de snapshot se tratan como texto no confiable.
+  - Pruebas: fuzz (`cli/src/parser_fuzz_tests.rs`).
+- **archivo de snapshot.** La controla: quien lo haya publicado.
+  - Tratamiento: sha256 verificado antes de usarlo; listado antes de descomprimir y rechazado si
+    alguna entrada sale de `state_manager/` (rutas absolutas, `..`); descomprimido con
+    `--no-same-owner`; nunca incluye pares, `safety_store`, claves ni ajustes; la base anterior se
+    conserva y se restaura si el nodo no vuelve a funcionar correctamente.
+  - Pruebas: fuzz, unitarias, prueba en VM.
+- **contraseña del keystore.** La controla: el operador en cada arranque.
+  - Tratamiento: nunca se guarda ni se anota; llega al nodo por el entorno o, con el fork, como
+    ruta de fichero: [detalle](#contraseña-del-keystore).
+  - Pruebas: unitarias, integración.
+- **el propio servicio (`radix-cli systemd unit`, `init`).** La controla: un nodo o proceso
+  `radixd` comprometido.
+  - Tratamiento: usuario sin privilegios, sin capacidades, sistema de solo lectura:
+    [detalle](#unidad-de-systemd).
+  - Pruebas: unitarias (`systemd_cmd_tests.rs`, `RemoveIPC` en `init_cmd_tests.rs` e
+    `init_shared_tests.rs`), probado en nodo de laboratorio.
+- **ficheros que edita root y descargas que desempaqueta root (`api set`, `config set`,
+  `update`, `snapshot fetch`).** La controla: un nodo comprometido, cuyo usuario puede escribir
+  junto a ellos.
+  - Tratamiento: sin seguir enlaces de otro usuario; una *release*, siempre en una carpeta de
+    root; un snapshot, también, o lo descarga y desempaqueta el usuario del nodo:
+    [detalle](#ficheros-que-edita-root).
+  - Pruebas: unitarias (`whole_file_tests.rs`, `safe_folder_tests.rs`, `init_cmd_tests.rs`,
+    `doctor_env_tests.rs`, `node_user_tests.rs`).
+- **`.config` y fichero de entorno del nodo.** La controla: el operador.
+  - Tratamiento: leídos solo para rutas y puertos; `import` lee la unidad creada por
+    `babylon-nodecli` sin ejecutarla.
+  - Pruebas: unitarias.
+- **ruta de *stream* de la Core API (N10a, fork).** La controla: clientes de la Core API
+  (loopback por defecto).
+  - Tratamiento: tamaño de página 1–1000 y tope de bytes; historial podado responde 410 con la
+    primera versión almacenada.
+  - Pruebas: pruebas del *handler* en el fork (`stream_ledger_transactions_tests.rs`: página
+    1–1000, tope de bytes, 410 bajo el suelo de poda); páginas comparadas con el *stream* oficial
+    en mainnet.
+- **base de datos del ledger (fork).** La controla: el nodo.
+  - Tratamiento: el *write-ahead log* se mantiene donde la compilación oficial lo reproduce, de
+    modo que cualquiera de las dos compilaciones puede abrir la base de la otra sin perder
+    escrituras; `radixd` también devuelve a su sitio, antes de cada arranque, después de cada
+    parada y antes de un snapshot, los logs que una compilación anterior del fork dejó en
+    `state_manager/wal`.
+  - Pruebas: pruebas de interoperabilidad de RocksDB (fork), integración (`tests/wal_layout.rs`).
 
 No expuesto en F1: sin escucha en interfaces públicas por defecto, sin MCP remoto, sin iroh. Las
 acciones peligrosas (acortar historial, claves, binarios, HTTP público) solo se ofrecen a root en
@@ -127,14 +192,49 @@ la CLI local hasta que exista aprobación con billetera (prevista para F5).
 F2 añade el índice propio de `radixd` sobre el ledger y una API HTTP compatible con el Gateway
 servida desde él.
 
-| Entrada | Quién la controla | Tratamiento | Pruebas |
-|---|---|---|---|
-| API compatible con el Gateway (`[index] api_bind`) | procesos locales y páginas web a través del navegador | solo loopback, solo lectura, conexiones y temporizadores acotados: [detalle](#api-compatible-con-el-gateway) | rutas comparadas con el Gateway de mainnet (respuestas grabadas), fuzzing por mutación del lector de cuerpos (`api-compat/src/newtonsoft/fuzz_tests.rs`), pruebas de cabecera lenta, conexiones locales y cierre (`api-compat/src/serve_tests.rs`, `guard_tests.rs`) |
-| páginas web en el navegador del operador | cualquier sitio que visite | pueden enviar pero no leer; `Host` comprobado contra *DNS rebinding*: [detalle](#páginas-web-en-el-navegador-del-operador) | unitarias (`admin-core/src/host_tests.rs`), HTTP de punta a punta (`cli/src/index_service_tests.rs`), configuración (`index.api_hosts` rechazado si no son nombres de máquina) |
-| páginas del *stream* N10a (seguimiento) | la Core API del nodo, o quien responda en su dirección | cada página se comprueba antes de usarla: empieza donde se pidió, sin huecos, bajo el tope anunciado, siguiente página exactamente cuando queda alguna, tope de tamaño; una página de una compilación anterior del nodo (hex) se nombra como tal; el SBOR se decodifica y sus hashes deben reconstruir las raíces del ledger que declara la página; las firmas de los validadores aún no se comprueban, así que del contenido se confía en quien responda en esa dirección; una página rechazada se avisa (una vez por hora mientras se repite) y no se guarda nada de ella | unitarias (`ledger-source`), fuzzing de recibos (`ingest/src/fuzz_tests.rs`), páginas reales de mainnet |
-| base de datos del nodo, leída por la siembra | el nodo | se abre como secundaria de RocksDB de solo lectura, con sus ficheros auxiliares en un directorio de `radixd` que se borra al acabar; la siembra corre en un proceso hijo (`radixd index-seed`) que muere con `radixd run` (señal por muerte del padre, y comprueba el pid de su padre antes de empezar), así que su memoria vuelve al sistema al terminar | integración con el corpus de mainnet (`real-data-tests.sh`), pruebas del proceso hijo |
-| directorio del índice | `radixd` (el usuario del servicio) | solo datos públicos del ledger, ningún secreto; con la unidad de systemd está dentro de `StateDirectory` con modo 0700; una siembra cortada no deja cursor, y radixd borra sus filas antes de volver a sembrar; lo mismo hace el primer arranque de un radixd que guarda otras tablas | unitarias (`index-store`), pruebas del servicio |
-| *write-ahead logs* del nodo (los mueve `radixd`) | `radixd` | no se mueve nada mientras otro proceso tenga el `LOCK` de la base (un nodo en marcha); `run` y `snapshot` lo dicen en su lugar | unitarias con un proceso hijo que tiene el cerrojo, integración (`tests/wal_layout.rs`) |
+- **API compatible con el Gateway (`[index] api_bind`).** La controla: procesos locales y
+  páginas web a través del navegador.
+  - Tratamiento: solo loopback, solo lectura, conexiones y temporizadores acotados:
+    [detalle](#api-compatible-con-el-gateway).
+  - Pruebas: rutas comparadas con el Gateway de mainnet (respuestas grabadas), fuzzing por
+    mutación del lector de cuerpos (`api-compat/src/newtonsoft/fuzz_tests.rs`), pruebas de
+    cabecera lenta, conexiones locales y cierre (`api-compat/src/serve_tests.rs`,
+    `guard_tests.rs`).
+- **páginas web en el navegador del operador.** La controla: cualquier sitio que visite.
+  - Tratamiento: pueden enviar pero no leer; `Host` comprobado contra *DNS rebinding*:
+    [detalle](#páginas-web-en-el-navegador-del-operador).
+  - Pruebas: unitarias (`admin-core/src/host_tests.rs`), HTTP de punta a punta
+    (`cli/src/index_service_tests.rs`), configuración (`index.api_hosts` rechazado si no son
+    nombres de máquina).
+- **páginas del *stream* N10a (seguimiento).** La controla: la Core API del nodo, o quien
+  responda en su dirección.
+  - Tratamiento: cada página se comprueba antes de usarla: empieza donde se pidió, sin huecos,
+    bajo el tope anunciado, siguiente página exactamente cuando queda alguna, tope de tamaño; una
+    página de una compilación anterior del nodo (hex) se nombra como tal; el SBOR se decodifica y
+    sus hashes deben reconstruir las raíces del ledger que declara la página; las firmas de los
+    validadores aún no se comprueban, así que del contenido se confía en quien responda en esa
+    dirección; una página rechazada se avisa (una vez por hora mientras se repite) y no se guarda
+    nada de ella.
+  - Pruebas: unitarias (`ledger-source`), fuzzing de recibos (`ingest/src/fuzz_tests.rs`), páginas
+    reales de mainnet.
+- **base de datos del nodo, leída por la siembra.** La controla: el nodo.
+  - Tratamiento: se abre como secundaria de RocksDB de solo lectura, con sus ficheros auxiliares
+    en un directorio de `radixd` que se borra al acabar; la siembra corre en un proceso hijo
+    (`radixd index-seed`) que muere con `radixd run` (señal por muerte del padre, y comprueba el
+    pid de su padre antes de empezar), así que su memoria vuelve al sistema al terminar.
+  - Pruebas: integración con el corpus de mainnet (`real-data-tests.sh`), pruebas del proceso
+    hijo.
+- **directorio del índice.** La controla: `radixd` (el usuario del servicio).
+  - Tratamiento: solo datos públicos del ledger, ningún secreto; con la unidad de systemd está
+    dentro de `StateDirectory` con modo 0700; una siembra cortada no deja cursor, y radixd borra
+    sus filas antes de volver a sembrar; lo mismo hace el primer arranque de un radixd que guarda
+    otras tablas.
+  - Pruebas: unitarias (`index-store`), pruebas del servicio.
+- ***write-ahead logs* del nodo (los mueve `radixd`).** La controla: `radixd`.
+  - Tratamiento: no se mueve nada mientras otro proceso tenga el `LOCK` de la base (un nodo en
+    marcha); `run` y `snapshot` lo dicen en su lugar.
+  - Pruebas: unitarias con un proceso hijo que tiene el cerrojo, integración
+    (`tests/wal_layout.rs`).
 
 ### API compatible con el Gateway
 
@@ -176,24 +276,177 @@ servida desde él.
 F3 añade la dirección pública, las rutas que preguntan al nodo y las de las tablas nuevas del índice,
 y un prototipo de la exportación del historial de F4, que se lanza a mano.
 
-| Entrada | Quién la controla | Tratamiento | Pruebas |
-|---|---|---|---|
-| dirección pública de la API (`public_http`, `[public]`) | cualquiera que llegue a la máquina | cerrada por defecto; cada cliente (una dirección IPv4 o un /64 de IPv6) y su red tienen un presupuesto de tiempo de hilo medido, que se comprueba antes de leer el cuerpo; un cliente tiene 64 conexiones y, con todas ocupadas, cede la red que más tiene; tiene tres peticiones en marcha a la vez, contando las que dejó a medias, así que nunca ocupa las cuatro simulaciones; los hilos de lectura y las preguntas al nodo se reparten por igual entre los clientes que piden, así que una multitud de direcciones no pasa delante de los demás: las nunca vistas van una tras otra y quien ya estaba pasa entre ellas, y una página larga se prepara poco a poco, un trozo por turno; una petición que los espera demasiado recibe `503`; una respuesta cuenta hasta que se ha enviado, y la memoria de las de todos tiene un tope, así que leer despacio no llena la memoria; se guardan 65 536 presupuestos como máximo y después uno compartido; 60 s por petición como máximo; a `X-Forwarded-For` solo se le cree si viene de esta máquina o de los proxies que pone el operador; cualquier página web puede leer las respuestas, que son todas datos públicos del ledger; sin comprobar `Host`, porque no hay nada privado a lo que llegar; HTTPS con el certificado del operador (`public.certificate`), 30 s como máximo para acordar el cifrado, y ninguna respuesta sin cifrar mientras el certificado no sirva; sin certificado ni un proxy que ponga TLS, cualquiera en el camino puede leer y cambiar las respuestas, y `doctor` lo avisa | presupuestos, proxies y CORS (`api-compat/src/public_tests.rs`, `public/budget_tests.rs`, `public/address_tests.rs`), orden y espera máxima de los turnos (`api-compat/src/cost_tests.rs`, `turns_tests.rs`), once clases de abuso contra un nodo de mainnet (`scripts/qa/abuse.py`), las dos escuchas con conexiones reales, con `curl` para HTTPS (`cli/src/index_public_tests.rs`), certificados renovados, cortados y con otra clave (`api-compat/src/tls_tests.rs`) |
-| simulaciones de transacciones (`/transaction/preview`, `/transaction/preview-v2`) | procesos locales y páginas web a través del navegador | cuerpo limitado a 4 MiB y comprobado antes de preguntar al nodo; cuatro a la vez como máximo, y tres de las de más de 8 KiB de petición, también si el cliente se va, para que no acaparen la CPU del nodo; 10 s y 64 MiB como máximo por respuesta; no se firma ni se envía nada a la red | rechazos grabados del Gateway de mainnet y un nodo simulado (`api-compat/src/http/tests/previews.rs`), cliente (`cli/src/index_node_tests.rs`) |
-| envío de transacciones (`/transaction/submit`) | procesos locales y páginas web a través del navegador | cuerpo limitado a 4 MiB; firmas, red y épocas comprobadas antes de preguntar al nodo; cuatro a la vez como máximo, 4 s cada una, en hilos que no usan las lecturas del índice; cinco intentos como máximo en cinco minutos cada vez que se envía; se recuerdan 10 000 transacciones y se guardan 64 MiB de ellas, y como máximo 64 MiB de lo que el nodo dijo de ellas, y se sueltan antes las más antiguas; `radixd` no firma nada, así que solo se puede enviar lo que firmó su dueño | rechazos grabados de los Gateways de mainnet y Stokenet y un nodo simulado (`api-compat/src/http/tests/submit.rs`), intentos y límites (`api-compat/src/submissions_tests.rs`) |
-| estado de una transacción (`/transaction/status`) | procesos locales y páginas web a través del navegador | el hash se comprueba y descodifica antes de preguntar al nodo; dieciséis preguntas a la vez como máximo, 5 s cada una, en hilos que no usan las lecturas del índice; si el nodo no responde, un error y nunca «desconocida» | respuestas grabadas del Gateway y de un nodo de mainnet, y un nodo simulado (`api-compat/src/http/tests/status.rs`), todos los estados (`api-compat/src/tx_status_tests.rs`) |
-| detalle de una transacción (`/transaction/committed-details`) | procesos locales y páginas web a través del navegador | el hash se comprueba y descodifica antes de preguntar al nodo; al nodo solo se le pide lo que la petición solicita; ocho preguntas a la vez como máximo, 10 s cada una, en hilos que no usan las lecturas del índice, y como máximo cuatro más para encontrar la ronda de una transacción antigua; una respuesta del nodo que no se entiende es un error, nunca una transacción a medias | transacciones reales tal como las dieron el nodo y el Gateway de mainnet, y un nodo que responde mal (`api-compat/src/http/tests/committed_details.rs`), transacciones de todas las clases de manifiesto (`manifest/src/classes_tests.rs`) |
-| estado de un subintent (`/transaction/subintent-status`) | procesos locales y páginas web a través del navegador | el hash se comprueba y descodifica antes de leer el índice; una sola búsqueda por clave, y al nodo no se le pregunta; una fila que no se entiende es un error y nunca «desconocido» | respuestas grabadas de los Gateways de Stokenet y mainnet (`api-compat/src/http/tests/subintent_status.rs`), transacciones reales que se confirman, que fallan y que comparten un subintent (`indexer/src/subintents_tests.rs`) |
-| prevalidación de un depósito (`/transaction/account-deposit-pre-validation`) | procesos locales y páginas web a través del navegador | 20 recursos como máximo, y cada dirección se comprueba antes de leer el índice; unas pocas búsquedas por clave para cada uno, y al nodo no se le pregunta; una fila que no se entiende es un error y nunca «permitido» | respuestas grabadas del Gateway de mainnet, con peticiones raras incluidas (`api-compat/src/http/tests/deposit_check.rs`) |
-| flujo de transacciones (`/stream/transactions`) | procesos locales y páginas web a través del navegador | los filtros, las direcciones, el cursor y el límite se comprueban antes de leer el índice; 100 transacciones por página como máximo, y una página acaba al haber leído un número fijo de filas del índice, sean cuales sean sus filtros, y también cuando su respuesta ocupa 32 MiB o ha leído 96 MiB del nodo, siempre con una transacción al menos; como máximo ocho respuestas del nodo esperan a la vez a ser contadas, entre todas las peticiones, y solo como texto; al nodo solo se le piden las versiones encontradas y lo que la petición solicita, con los límites del detalle de una transacción (ocho preguntas a la vez como máximo, compartidas con él); se guardan hasta 48 MiB de las transacciones más nuevas, con los inicios de ronda, uno por segundo, aparte de las demás, para que quien los lea no obligue a pedir otra vez al nodo las de los usuarios; una respuesta del nodo a la que le falta una transacción o que no se entiende es un error, nunca una página con un hueco; una página a la que le pueden faltar transacciones antiguas lo dice en una cabecera | transacciones reales tal como las dieron el nodo y el Gateway de mainnet, páginas, cursores, límites y filtros (`api-compat/src/http/tests/tx_stream.rs`), lo que se le pide al nodo (`api-compat/src/http/tests/tx_stream/asked_of_the_node.rs`), y páginas de transacciones muy grandes y muchas a la vez (`api-compat/src/http/tests/tx_stream/bounded.rs`) |
-| lista de validadores (`/state/validators/list`) | procesos locales y páginas web a través del navegador | 1000 validadores por página como máximo, cada uno leído por clave y con una página de sus metadatos; al nodo no se le pregunta; lo que el índice no tiene es un error, nunca se inventa | validadores inventados: orden, páginas, conjunto activo y cambios de comisión (`api-compat/src/validators_tests.rs`) |
-| esquemas de una entidad (`/state/entity/page/schemas`) | procesos locales y páginas web a través del navegador | la dirección, el cursor y el límite se comprueban antes de leer el índice; 20 esquemas por página como máximo, cada uno leído por clave, tras recorrer la lista de hashes de esa misma entidad; al nodo no se le pregunta; un esquema de la lista que el índice no tiene, o una fila que no se entiende, es un error | respuestas grabadas del Gateway de mainnet, con peticiones raras incluidas (`api-compat/src/http/packages/tests.rs`), y paquetes reales con varios esquemas en versiones anteriores (`api-compat/src/entity_schemas_tests.rs`) |
-| disponibilidad de los validadores (`/statistics/validators/uptime`) | procesos locales y páginas web a través del navegador | 200 direcciones como máximo, y cada una se comprueba antes de leer el índice; para cada una, tres filas de sus épocas como máximo, sean cuales sean las épocas pedidas; al nodo solo se le pregunta para situar un `from_ledger_state` anterior a las rondas del índice, por bisección, con los límites del detalle de una transacción (ocho preguntas a la vez como máximo, compartidas con él); una suma a la que le faltan épocas se rechaza, nunca se da en parte | respuestas grabadas del Gateway de mainnet, con peticiones raras e inicios antiguos (`api-compat/src/http/tests/uptime.rs`), y épocas al azar comparadas con la propia consulta del Gateway (`api-compat/src/uptime_tests.rs`) |
-| entidades por requisito de rol (`/extensions/entities-by-role-requirement/page` y `/lookup`) | procesos locales y páginas web a través del navegador | 50 requisitos como máximo, y cada dirección se comprueba antes de leer el índice; 100 entidades por página como máximo, y 20 por cada requisito de `/lookup`, leídas en orden desde donde diga el cursor, y el total, de una sola fila; un cursor que no se entiende empieza desde el principio, como en el Gateway; al nodo no se le pregunta; un índice al que le pueden faltar reglas se niega, nunca da una parte; una fila que no se entiende es un error | respuestas grabadas del Gateway de mainnet, con peticiones raras incluidas (`api-compat/src/http/tests/role_requirements.rs`), y la génesis de mainnet indexada y comparada con lo que lista el Gateway (`api-compat/src/http/packages/tests/asked_badges.rs`) |
-| titulares de un recurso (`/extensions/resource-holders/page`) | procesos locales y páginas web a través del navegador | un recurso por petición, y su dirección se comprueba antes de leer el índice; 1000 titulares por página como máximo, leídos en orden desde donde diga el cursor, y el total, de una sola fila; un cursor cuya cantidad no es un número se rechaza con un 400, y cualquier otro que no se entienda empieza desde el principio, como en el Gateway; al nodo no se le pregunta; un índice al que le pueden faltar titulares se niega, nunca da una parte; una fila que no se entiende es un error | respuestas grabadas del Gateway de mainnet, con peticiones raras incluidas (`api-compat/src/http/tests/resource_holders.rs`), y la génesis de mainnet indexada y comparada con los saldos que da el Gateway (`api-compat/src/http/packages/tests/held.rs`) |
-| a qué corresponde una insignia implícita (`/extensions/implicit-requirements/lookup`) | procesos locales y páginas web a través del navegador | 100 requisitos como máximo, cada dirección se comprueba antes de leer el índice y solo se admiten los cinco recursos del motor; una fila por requisito como máximo, leída por su clave exacta; un id que no es un hash no corresponde a nada, como en el Gateway; al nodo no se le pregunta; un índice al que le pueden faltar insignias se niega, nunca da una parte; una fila que no se entiende, o que no encaja con su recurso, es un error | respuestas grabadas del Gateway de mainnet, con peticiones raras incluidas (`api-compat/src/http/tests/implicit_requirements.rs`), la génesis de mainnet indexada y comparada con los *blueprints* que resuelve el Gateway (`indexer/src/implicit_tests.rs`), y los firmantes de transacciones reales comparados con el propio validador del motor (`ledger-types/src/signers_tests.rs`) |
-| `export run\|verify` (prototipo): páginas N10a de `--core-api` | quien responda en esa URL | cuerpo limitado a 2 GiB, 120 s por petición; cada página pasa las comprobaciones de `ledger-source` (empieza donde se pidió, sin huecos, bajo el tope anunciado, siguiente página exactamente cuando queda alguna, base64), pero aún no se decodifica ni se comprueba con las pruebas firmadas (F4); una página rechazada detiene la ejecución y no se escribe nada de ella | mutación de páginas y unitarias (`ledger-source`), fuzz de manifiestos y segmentos (`history-export/src/fuzz_tests.rs`), unitarias |
-| `export run\|verify`: `manifest.json` y segmentos en `--out` | quien pueda escribir en ese directorio (el operador) | manifiesto analizado con `serde_json`, versiones imposibles rechazadas, segmentos añadidos solo en orden; `verify` lee un segmento solo cuando su tamaño y su SHA-256 coinciden con el manifiesto, porque el lector parquet entra en pánico con algunos ficheros dañados (parquet 60.2), así que un directorio hostil queda fuera del alcance hasta F4 | fuzz (manifiestos mutados; segmentos mutados avisados como cambiados), unitarias |
+- **dirección pública de la API (`public_http`, `[public]`).** La controla: cualquiera que
+  llegue a la máquina.
+  - Tratamiento: cerrada por defecto; cada cliente (una dirección IPv4 o un /64 de IPv6) y su red
+    tienen un presupuesto de tiempo de hilo medido, que se comprueba antes de leer el cuerpo; un
+    cliente tiene 64 conexiones y, con todas ocupadas, cede la red que más tiene; tiene tres
+    peticiones en marcha a la vez, contando las que dejó a medias, así que nunca ocupa las cuatro
+    simulaciones; los hilos de lectura y las preguntas al nodo se reparten por igual entre los
+    clientes que piden, así que una multitud de direcciones no pasa delante de los demás: las
+    nunca vistas van una tras otra y quien ya estaba pasa entre ellas, y una página larga se
+    prepara poco a poco, un trozo por turno; una petición que los espera demasiado recibe `503`;
+    una respuesta cuenta hasta que se ha enviado, y la memoria de las de todos tiene un tope, así
+    que leer despacio no llena la memoria; se guardan 65 536 presupuestos como máximo y después
+    uno compartido; 60 s por petición como máximo; a `X-Forwarded-For` solo se le cree si viene de
+    esta máquina o de los proxies que pone el operador; cualquier página web puede leer las
+    respuestas, que son todas datos públicos del ledger; sin comprobar `Host`, porque no hay nada
+    privado a lo que llegar; HTTPS con el certificado del operador (`public.certificate`), 30 s
+    como máximo para acordar el cifrado, y ninguna respuesta sin cifrar mientras el certificado no
+    sirva; sin certificado ni un proxy que ponga TLS, cualquiera en el camino puede leer y cambiar
+    las respuestas, y `doctor` lo avisa.
+  - Pruebas: presupuestos, proxies y CORS (`api-compat/src/public_tests.rs`,
+    `public/budget_tests.rs`, `public/address_tests.rs`), orden y espera máxima de los turnos
+    (`api-compat/src/cost_tests.rs`, `turns_tests.rs`), once clases de abuso contra un nodo de
+    mainnet (`scripts/qa/abuse.py`), las dos escuchas con conexiones reales, con `curl` para HTTPS
+    (`cli/src/index_public_tests.rs`), certificados renovados, cortados y con otra clave
+    (`api-compat/src/tls_tests.rs`).
+- **simulaciones de transacciones (`/transaction/preview`, `/transaction/preview-v2`).** La
+  controla: procesos locales y páginas web a través del navegador.
+  - Tratamiento: cuerpo limitado a 4 MiB y comprobado antes de preguntar al nodo; cuatro a la vez
+    como máximo, y tres de las de más de 8 KiB de petición, también si el cliente se va, para que
+    no acaparen la CPU del nodo; 10 s y 64 MiB como máximo por respuesta; no se firma ni se envía
+    nada a la red.
+  - Pruebas: rechazos grabados del Gateway de mainnet y un nodo simulado
+    (`api-compat/src/http/tests/previews.rs`), cliente (`cli/src/index_node_tests.rs`).
+- **envío de transacciones (`/transaction/submit`).** La controla: procesos locales y páginas
+  web a través del navegador.
+  - Tratamiento: cuerpo limitado a 4 MiB; firmas, red y épocas comprobadas antes de preguntar al
+    nodo; cuatro a la vez como máximo, 4 s cada una, en hilos que no usan las lecturas del índice;
+    cinco intentos como máximo en cinco minutos cada vez que se envía; se recuerdan 10 000
+    transacciones y se guardan 64 MiB de ellas, y como máximo 64 MiB de lo que el nodo dijo de
+    ellas, y se sueltan antes las más antiguas; `radixd` no firma nada, así que solo se puede
+    enviar lo que firmó su dueño.
+  - Pruebas: rechazos grabados de los Gateways de mainnet y Stokenet y un nodo simulado
+    (`api-compat/src/http/tests/submit.rs`), intentos y límites
+    (`api-compat/src/submissions_tests.rs`).
+- **estado de una transacción (`/transaction/status`).** La controla: procesos locales y páginas
+  web a través del navegador.
+  - Tratamiento: el hash se comprueba y descodifica antes de preguntar al nodo; dieciséis
+    preguntas a la vez como máximo, 5 s cada una, en hilos que no usan las lecturas del índice; si
+    el nodo no responde, un error y nunca «desconocida».
+  - Pruebas: respuestas grabadas del Gateway y de un nodo de mainnet, y un nodo simulado
+    (`api-compat/src/http/tests/status.rs`), todos los estados
+    (`api-compat/src/tx_status_tests.rs`).
+- **detalle de una transacción (`/transaction/committed-details`).** La controla: procesos
+  locales y páginas web a través del navegador.
+  - Tratamiento: el hash se comprueba y descodifica antes de preguntar al nodo; al nodo solo se le
+    pide lo que la petición solicita; ocho preguntas a la vez como máximo, 10 s cada una, en hilos
+    que no usan las lecturas del índice, y como máximo cuatro más para encontrar la ronda de una
+    transacción antigua; una respuesta del nodo que no se entiende es un error, nunca una
+    transacción a medias.
+  - Pruebas: transacciones reales tal como las dieron el nodo y el Gateway de mainnet, y un nodo
+    que responde mal (`api-compat/src/http/tests/committed_details.rs`), transacciones de todas
+    las clases de manifiesto (`manifest/src/classes_tests.rs`).
+- **estado de un subintent (`/transaction/subintent-status`).** La controla: procesos locales y
+  páginas web a través del navegador.
+  - Tratamiento: el hash se comprueba y descodifica antes de leer el índice; una sola búsqueda por
+    clave, y al nodo no se le pregunta; una fila que no se entiende es un error y nunca
+    «desconocido».
+  - Pruebas: respuestas grabadas de los Gateways de Stokenet y mainnet
+    (`api-compat/src/http/tests/subintent_status.rs`), transacciones reales que se confirman, que
+    fallan y que comparten un subintent (`indexer/src/subintents_tests.rs`).
+- **prevalidación de un depósito (`/transaction/account-deposit-pre-validation`).** La controla:
+  procesos locales y páginas web a través del navegador.
+  - Tratamiento: 20 recursos como máximo, y cada dirección se comprueba antes de leer el índice;
+    unas pocas búsquedas por clave para cada uno, y al nodo no se le pregunta; una fila que no se
+    entiende es un error y nunca «permitido».
+  - Pruebas: respuestas grabadas del Gateway de mainnet, con peticiones raras incluidas
+    (`api-compat/src/http/tests/deposit_check.rs`).
+- **flujo de transacciones (`/stream/transactions`).** La controla: procesos locales y páginas
+  web a través del navegador.
+  - Tratamiento: los filtros, las direcciones, el cursor y el límite se comprueban antes de leer
+    el índice; 100 transacciones por página como máximo, y una página acaba al haber leído un
+    número fijo de filas del índice, sean cuales sean sus filtros, y también cuando su respuesta
+    ocupa 32 MiB o ha leído 96 MiB del nodo, siempre con una transacción al menos; como máximo
+    ocho respuestas del nodo esperan a la vez a ser contadas, entre todas las peticiones, y solo
+    como texto; al nodo solo se le piden las versiones encontradas y lo que la petición solicita,
+    con los límites del detalle de una transacción (ocho preguntas a la vez como máximo,
+    compartidas con él); se guardan hasta 48 MiB de las transacciones más nuevas, con los inicios
+    de ronda, uno por segundo, aparte de las demás, para que quien los lea no obligue a pedir otra
+    vez al nodo las de los usuarios; una respuesta del nodo a la que le falta una transacción o
+    que no se entiende es un error, nunca una página con un hueco; una página a la que le pueden
+    faltar transacciones antiguas lo dice en una cabecera.
+  - Pruebas: transacciones reales tal como las dieron el nodo y el Gateway de mainnet, páginas,
+    cursores, límites y filtros (`api-compat/src/http/tests/tx_stream.rs`), lo que se le pide al
+    nodo (`api-compat/src/http/tests/tx_stream/asked_of_the_node.rs`), y páginas de transacciones
+    muy grandes y muchas a la vez (`api-compat/src/http/tests/tx_stream/bounded.rs`).
+- **lista de validadores (`/state/validators/list`).** La controla: procesos locales y páginas
+  web a través del navegador.
+  - Tratamiento: 1000 validadores por página como máximo, cada uno leído por clave y con una
+    página de sus metadatos; al nodo no se le pregunta; lo que el índice no tiene es un error,
+    nunca se inventa.
+  - Pruebas: validadores inventados: orden, páginas, conjunto activo y cambios de comisión
+    (`api-compat/src/validators_tests.rs`).
+- **esquemas de una entidad (`/state/entity/page/schemas`).** La controla: procesos locales y
+  páginas web a través del navegador.
+  - Tratamiento: la dirección, el cursor y el límite se comprueban antes de leer el índice; 20
+    esquemas por página como máximo, cada uno leído por clave, tras recorrer la lista de hashes de
+    esa misma entidad; al nodo no se le pregunta; un esquema de la lista que el índice no tiene, o
+    una fila que no se entiende, es un error.
+  - Pruebas: respuestas grabadas del Gateway de mainnet, con peticiones raras incluidas
+    (`api-compat/src/http/packages/tests.rs`), y paquetes reales con varios esquemas en versiones
+    anteriores (`api-compat/src/entity_schemas_tests.rs`).
+- **disponibilidad de los validadores (`/statistics/validators/uptime`).** La controla: procesos
+  locales y páginas web a través del navegador.
+  - Tratamiento: 200 direcciones como máximo, y cada una se comprueba antes de leer el índice;
+    para cada una, tres filas de sus épocas como máximo, sean cuales sean las épocas pedidas; al
+    nodo solo se le pregunta para situar un `from_ledger_state` anterior a las rondas del índice,
+    por bisección, con los límites del detalle de una transacción (ocho preguntas a la vez como
+    máximo, compartidas con él); una suma a la que le faltan épocas se rechaza, nunca se da en
+    parte.
+  - Pruebas: respuestas grabadas del Gateway de mainnet, con peticiones raras e inicios antiguos
+    (`api-compat/src/http/tests/uptime.rs`), y épocas al azar comparadas con la propia consulta
+    del Gateway (`api-compat/src/uptime_tests.rs`).
+- **entidades por requisito de rol (`/extensions/entities-by-role-requirement/page` y
+  `/lookup`).** La controla: procesos locales y páginas web a través del navegador.
+  - Tratamiento: 50 requisitos como máximo, y cada dirección se comprueba antes de leer el índice;
+    100 entidades por página como máximo, y 20 por cada requisito de `/lookup`, leídas en orden
+    desde donde diga el cursor, y el total, de una sola fila; un cursor que no se entiende empieza
+    desde el principio, como en el Gateway; al nodo no se le pregunta; un índice al que le pueden
+    faltar reglas se niega, nunca da una parte; una fila que no se entiende es un error.
+  - Pruebas: respuestas grabadas del Gateway de mainnet, con peticiones raras incluidas
+    (`api-compat/src/http/tests/role_requirements.rs`), y la génesis de mainnet indexada y
+    comparada con lo que lista el Gateway (`api-compat/src/http/packages/tests/asked_badges.rs`).
+- **titulares de un recurso (`/extensions/resource-holders/page`).** La controla: procesos
+  locales y páginas web a través del navegador.
+  - Tratamiento: un recurso por petición, y su dirección se comprueba antes de leer el índice;
+    1000 titulares por página como máximo, leídos en orden desde donde diga el cursor, y el total,
+    de una sola fila; un cursor cuya cantidad no es un número se rechaza con un 400, y cualquier
+    otro que no se entienda empieza desde el principio, como en el Gateway; al nodo no se le
+    pregunta; un índice al que le pueden faltar titulares se niega, nunca da una parte; una fila
+    que no se entiende es un error.
+  - Pruebas: respuestas grabadas del Gateway de mainnet, con peticiones raras incluidas
+    (`api-compat/src/http/tests/resource_holders.rs`), y la génesis de mainnet indexada y
+    comparada con los saldos que da el Gateway (`api-compat/src/http/packages/tests/held.rs`).
+- **a qué corresponde una insignia implícita (`/extensions/implicit-requirements/lookup`).** La
+  controla: procesos locales y páginas web a través del navegador.
+  - Tratamiento: 100 requisitos como máximo, cada dirección se comprueba antes de leer el índice y
+    solo se admiten los cinco recursos del motor; una fila por requisito como máximo, leída por su
+    clave exacta; un id que no es un hash no corresponde a nada, como en el Gateway; al nodo no se
+    le pregunta; un índice al que le pueden faltar insignias se niega, nunca da una parte; una
+    fila que no se entiende, o que no encaja con su recurso, es un error.
+  - Pruebas: respuestas grabadas del Gateway de mainnet, con peticiones raras incluidas
+    (`api-compat/src/http/tests/implicit_requirements.rs`), la génesis de mainnet indexada y
+    comparada con los *blueprints* que resuelve el Gateway (`indexer/src/implicit_tests.rs`), y
+    los firmantes de transacciones reales comparados con el propio validador del motor
+    (`ledger-types/src/signers_tests.rs`).
+- **`export run|verify` (prototipo): páginas N10a de `--core-api`.** La controla: quien responda
+  en esa URL.
+  - Tratamiento: cuerpo limitado a 2 GiB, 120 s por petición; cada página pasa las comprobaciones
+    de `ledger-source` (empieza donde se pidió, sin huecos, bajo el tope anunciado, siguiente
+    página exactamente cuando queda alguna, base64), pero aún no se decodifica ni se comprueba con
+    las pruebas firmadas (F4); una página rechazada detiene la ejecución y no se escribe nada de
+    ella.
+  - Pruebas: mutación de páginas y unitarias (`ledger-source`), fuzz de manifiestos y segmentos
+    (`history-export/src/fuzz_tests.rs`), unitarias.
+- **`export run|verify`: `manifest.json` y segmentos en `--out`.** La controla: quien pueda
+  escribir en ese directorio (el operador).
+  - Tratamiento: manifiesto analizado con `serde_json`, versiones imposibles rechazadas, segmentos
+    añadidos solo en orden; `verify` lee un segmento solo cuando su tamaño y su SHA-256 coinciden
+    con el manifiesto, porque el lector parquet entra en pánico con algunos ficheros dañados
+    (parquet 60.2), así que un directorio hostil queda fuera del alcance hasta F4.
+  - Pruebas: fuzz (manifiestos mutados; segmentos mutados avisados como cambiados), unitarias.
 
 ## Fuzzing
 
