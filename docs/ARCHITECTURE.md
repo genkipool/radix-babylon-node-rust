@@ -53,18 +53,18 @@ flowchart TB
 
 Blue: `radixd` and its index. Amber: the Java node and its ledger. Grey: who uses them.
 
-| Piece | Code | What it does |
-|---|---|---|
-| supervisor | `crates/supervisor` | Decides when to start, restart and stop the Java node. It reads the node's health from the System API. On stop it waits up to 60 s before it kills the node. |
-| sync | `crates/sync`, `crates/ledger-source`, `crates/stream-client` | Reads the node's ledger as pages of the N10a stream. Download, checks and indexing overlap. |
-| checks and decoding | `crates/ledger-types`, `crates/ingest` | Decodes each receipt (SBOR) and, before anything is indexed, checks that the hashes of each page rebuild the ledger roots it states, going on from those already indexed. The validators' signatures over those roots are not checked yet. |
-| manifest rules | `crates/manifest` | Reads a user transaction's manifest without running it: its classes, and the accounts, badges and resources it uses, by the rules of the toolkit the Gateway asks. |
-| indexer | `crates/indexer`, `crates/index-store` | Turns verified receipts into one batch of index rows. The batch and the cursor are written in one atomic RocksDB write, so a crash never leaves half a batch. |
-| seed | `crates/state-seed` | Fills an empty index from the node's own database at its current version ([time and peak measured in F3](phases/F3.md#4-measurements-before-and-after)), instead of replaying the ledger from genesis. It runs only when the index is empty, in a child process, and opens the node's database read-only. Why: [ADR 0005](adr/0005-seed-from-node-db.md). |
-| Gateway-compatible API | `crates/api-compat` | Answers every route of the Gateway in the Gateway's JSON: the ledger's state from the index; previews, submissions and the content of transactions from the node ([which route asks what](phases/F3.md#every-route-of-the-gateway-api)). |
-| administration | `crates/admin-core`, `crates/mcp`, `crates/cli` | `radix-cli node restart\|stop\|start` and every MCP action are requests over the admin socket: the service decides and records each one in an audit log first. Commands that edit files (`config set`, `api set`, `update`, snapshots, `init`) act directly, with the file permissions of the user who runs them. |
-| configuration and text | `crates/config`, `crates/i18n` | `radixd.toml` holds every radixd setting. Every sentence an operator reads comes from a language catalog. |
-| history export (prototype) | `crates/history-export` | `radix-cli export run` writes the N10a stream to Parquet segments. It is not part of `radixd run` yet (roadmap F4). |
+| Piece and its code | What it does |
+|---|---|
+| **supervisor**<br>`crates/supervisor` | Decides when to start, restart and stop the Java node. It reads the node's health from the System API. On stop it waits up to 60 s before it kills the node. |
+| **sync**<br>`crates/sync`<br>`crates/ledger-source`<br>`crates/stream-client` | Reads the node's ledger as pages of the N10a stream. Download, checks and indexing overlap. |
+| **checks and decoding**<br>`crates/ledger-types`<br>`crates/ingest` | Decodes each receipt (SBOR) and, before anything is indexed, checks that the hashes of each page rebuild the ledger roots it states, going on from those already indexed. The validators' signatures over those roots are not checked yet. |
+| **manifest rules**<br>`crates/manifest` | Reads a user transaction's manifest without running it: its classes, and the accounts, badges and resources it uses, by the rules of the toolkit the Gateway asks. |
+| **indexer**<br>`crates/indexer`<br>`crates/index-store` | Turns verified receipts into one batch of index rows. The batch and the cursor are written in one atomic RocksDB write, so a crash never leaves half a batch. |
+| **seed**<br>`crates/state-seed` | Fills an empty index from the node's own database at its current version ([time and peak measured in F3](phases/F3.md#4-measurements-before-and-after)), instead of replaying the ledger from genesis. It runs only when the index is empty, in a child process, and opens the node's database read-only. Why: [ADR 0005](adr/0005-seed-from-node-db.md). |
+| **Gateway-compatible API**<br>`crates/api-compat` | Answers every route of the Gateway in the Gateway's JSON: the ledger's state from the index; previews, submissions and the content of transactions from the node ([which route asks what](phases/F3.md#every-route-of-the-gateway-api)). |
+| **administration**<br>`crates/admin-core`<br>`crates/mcp`<br>`crates/cli` | `radix-cli node restart\|stop\|start` and every MCP action are requests over the admin socket: the service decides and records each one in an audit log first. Commands that edit files (`config set`, `api set`, `update`, snapshots, `init`) act directly, with the file permissions of the user who runs them. |
+| **configuration and text**<br>`crates/config`<br>`crates/i18n` | `radixd.toml` holds every radixd setting. Every sentence an operator reads comes from a language catalog. |
+| **history export (prototype)**<br>`crates/history-export` | `radix-cli export run` writes the N10a stream to Parquet segments. It is not part of `radixd run` yet (roadmap F4). |
 
 ## Ports and sockets
 

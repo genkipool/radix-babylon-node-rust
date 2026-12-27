@@ -14,23 +14,25 @@ un fallo está en la última sección, para que nadie lo vuelva a informar.
 
 ## Resumen
 
-| # | Componente | Fallo | Estado en `radixd` / fork |
-|---|---|---|---|
-| [G1](#g1--gateway-at_ledger_state-por-época-y-ronda-no-encuentra-la-mayoría-de-las-rondas) | Gateway | `at_ledger_state` por `epoch` + `round` rechaza rondas que existen: todas menos las primeras de la época | Responde cualquier ronda de su ventana de historial |
-| [G2](#g2--gateway-account_address-null-es-un-error-del-servidor) | Gateway | `account_address: null` da 500 en vez de 400 | 400 `'Account Address' must not be empty.` |
-| [G3](#g3--gateway-el-paquete-package-en-state_version-1-es-un-error-del-servidor) | Gateway | El paquete Package en `state_version` 1 da 500 | No se imita (ver entrada) |
-| [G4](#g4--gateway-una-dirección-de-cuenta-de-longitud-errónea-es-un-error-del-servidor) | Gateway | Una dirección `account_` cuyos datos no miden 30 bytes da 500 (según el código, también una `identity_`) | 404 `EntityNotFoundError`, como cualquier dirección que no nombra nada |
-| [G5](#g5--gateway-un-json-muy-anidado-es-un-error-del-servidor) | Gateway | Un JSON anidado 32 niveles (o un error a esa profundidad) da 500 salvo que venga otro error menos profundo | 400 con todos los errores |
-| [G6](#g6--gateway-el-total_count-de-un-almacén-clave-valor-sale-mal-tras-una-transacción-que-escribe-varias-claves) | Gateway | El `total_count` de `/state/key-value-store/keys` sale mal (de más o de menos) en los almacenes donde una transacción escribió varias claves | El número de claves que dan las páginas |
-| [G7](#g7--gateway-el-error-de-una-transacción-rechazada-lleva-el-mensaje-como-type) | Gateway | El error de una transacción rechazada lleva el mensaje donde va su `type` | `InvalidTransactionError`, como define la API |
-| [G8](#g8--gateway-una-transacción-de-dos-bytes-es-un-error-del-servidor) | Gateway | `/transaction/submit` con menos de 3 bytes da 500 | 400, como con un prefijo desconocido |
-| [G9](#g9--gateway-prevalidar-un-depósito-de-un-recurso-desconocido-es-un-error-del-servidor) | Gateway | `/transaction/account-deposit-pre-validation` con un recurso o una insignia que no está en el ledger da 500 | 404 `EntityNotFoundError`, con la dirección |
-| [G10](#g10--gateway-un-requisito-de-rol-pedido-dos-veces-repite-sus-entidades) | Gateway | `/extensions/entities-by-role-requirement/lookup` con el mismo requisito dos veces repite cada entidad, deja fuera otras y no da `next_cursor` | Cada requisito se responde como si se pidiera solo |
-| [G11](#g11--gateway-un-limit_per_page-negativo-es-un-error-del-servidor-en-los-requisitos-de-rol) | Gateway | `/extensions/entities-by-role-requirement/page` con `limit_per_page` por debajo de -1 da 500 | 200 con una página vacía, como da el Gateway con -1 |
-| [G12](#g12--gateway-un-cursor-de-titulares-cuya-cantidad-no-es-un-número-es-un-error-del-servidor) | Gateway | `/extensions/resource-holders/page` con un cursor cuya cantidad no es un número da 500 | 400, en `Cursor` |
-| [G13](#g13--gateway-un-id-entre-corchetes-de-un-requisito-implícito-no-se-resuelve) | Gateway | `/extensions/implicit-requirements/lookup` no resuelve ningún id escrito entre corchetes, como se escribe en el resto de sitios un id de bytes | Se resuelve, con corchetes o sin ellos |
-| [G14](#g14--gateway-un-id-nulo-de-la-insignia-de-ejecución-del-sistema-es-un-error-del-servidor) | Gateway | `/extensions/implicit-requirements/lookup` con `non_fungible_id: null` del recurso de ejecución del sistema da 500 | 200 sin `resolved`, como da el Gateway con los otros cuatro recursos |
-| [N1](#n1--nodo-memoryleakdetector-falla-con-cualquier-recolector-que-no-sea-g1) | Nodo | `MemoryLeakDetector` lanza `NullPointerException` en cada recolección con cualquier recolector que no sea G1 | Corregido en el fork del nodo |
+G: fallo del Gateway. N: fallo del nodo.
+
+| # | Fallo | Estado en `radixd` / fork |
+|---|---|---|
+| [G1](#g1--gateway-at_ledger_state-por-época-y-ronda-no-encuentra-la-mayoría-de-las-rondas) | `at_ledger_state` por `epoch` + `round` rechaza rondas que existen: todas menos las primeras de la época | Responde cualquier ronda de su ventana de historial |
+| [G2](#g2--gateway-account_address-null-es-un-error-del-servidor) | `account_address: null` da 500 en vez de 400 | 400 `'Account Address' must not be empty.` |
+| [G3](#g3--gateway-el-paquete-package-en-state_version-1-es-un-error-del-servidor) | El paquete Package en `state_version` 1 da 500 | No se imita (ver entrada) |
+| [G4](#g4--gateway-una-dirección-de-cuenta-de-longitud-errónea-es-un-error-del-servidor) | Una dirección `account_` cuyos datos no miden 30 bytes da 500 (según el código, también una `identity_`) | 404 `EntityNotFoundError`, como cualquier dirección que no nombra nada |
+| [G5](#g5--gateway-un-json-muy-anidado-es-un-error-del-servidor) | Un JSON anidado 32 niveles (o un error a esa profundidad) da 500 salvo que venga otro error menos profundo | 400 con todos los errores |
+| [G6](#g6--gateway-el-total_count-de-un-almacén-clave-valor-sale-mal-tras-una-transacción-que-escribe-varias-claves) | El `total_count` de `/state/key-value-store/keys` sale mal (de más o de menos) en los almacenes donde una transacción escribió varias claves | El número de claves que dan las páginas |
+| [G7](#g7--gateway-el-error-de-una-transacción-rechazada-lleva-el-mensaje-como-type) | El error de una transacción rechazada lleva el mensaje donde va su `type` | `InvalidTransactionError`, como define la API |
+| [G8](#g8--gateway-una-transacción-de-dos-bytes-es-un-error-del-servidor) | `/transaction/submit` con menos de 3 bytes da 500 | 400, como con un prefijo desconocido |
+| [G9](#g9--gateway-prevalidar-un-depósito-de-un-recurso-desconocido-es-un-error-del-servidor) | `/transaction/account-deposit-pre-validation` con un recurso o una insignia que no está en el ledger da 500 | 404 `EntityNotFoundError`, con la dirección |
+| [G10](#g10--gateway-un-requisito-de-rol-pedido-dos-veces-repite-sus-entidades) | `/extensions/entities-by-role-requirement/lookup` con el mismo requisito dos veces repite cada entidad, deja fuera otras y no da `next_cursor` | Cada requisito se responde como si se pidiera solo |
+| [G11](#g11--gateway-un-limit_per_page-negativo-es-un-error-del-servidor-en-los-requisitos-de-rol) | `/extensions/entities-by-role-requirement/page` con `limit_per_page` por debajo de -1 da 500 | 200 con una página vacía, como da el Gateway con -1 |
+| [G12](#g12--gateway-un-cursor-de-titulares-cuya-cantidad-no-es-un-número-es-un-error-del-servidor) | `/extensions/resource-holders/page` con un cursor cuya cantidad no es un número da 500 | 400, en `Cursor` |
+| [G13](#g13--gateway-un-id-entre-corchetes-de-un-requisito-implícito-no-se-resuelve) | `/extensions/implicit-requirements/lookup` no resuelve ningún id escrito entre corchetes, como se escribe en el resto de sitios un id de bytes | Se resuelve, con corchetes o sin ellos |
+| [G14](#g14--gateway-un-id-nulo-de-la-insignia-de-ejecución-del-sistema-es-un-error-del-servidor) | `/extensions/implicit-requirements/lookup` con `non_fungible_id: null` del recurso de ejecución del sistema da 500 | 200 sin `resolved`, como da el Gateway con los otros cuatro recursos |
+| [N1](#n1--nodo-memoryleakdetector-falla-con-cualquier-recolector-que-no-sea-g1) | `MemoryLeakDetector` lanza `NullPointerException` en cada recolección con cualquier recolector que no sea G1 | Corregido en el fork del nodo |
 
 ---
 

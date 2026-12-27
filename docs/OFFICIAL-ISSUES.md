@@ -14,23 +14,25 @@ that turned out *not* to be a fault is in the last section, so nobody reports it
 
 ## Summary
 
-| # | Component | Fault | Status in `radixd` / fork |
-|---|---|---|---|
-| [G1](#g1--gateway-at_ledger_state-by-epoch-and-round-misses-most-rounds) | Gateway | `at_ledger_state` by `epoch` + `round` refuses rounds that exist: all but the first ones of the epoch | Answers every round in its history window |
-| [G2](#g2--gateway-account_address-null-is-a-server-error) | Gateway | `account_address: null` gives 500 instead of 400 | 400 `'Account Address' must not be empty.` |
-| [G3](#g3--gateway-the-package-package-at-state_version-1-is-a-server-error) | Gateway | The Package package at `state_version` 1 gives 500 | Not imitated (see entry) |
-| [G4](#g4--gateway-an-account-address-of-the-wrong-length-is-a-server-error) | Gateway | An `account_` address whose data is not 30 bytes gives 500 (by the code, an `identity_` one too) | 404 `EntityNotFoundError`, as any address that names nothing |
-| [G5](#g5--gateway-deeply-nested-json-is-a-server-error) | Gateway | JSON nested 32 levels deep (or an error that deep) gives 500 unless another, shallower error comes with it | 400 with every error |
-| [G6](#g6--gateway-key-value-store-total_count-is-wrong-after-a-transaction-writes-several-keys) | Gateway | `/state/key-value-store/keys` `total_count` is wrong (higher or lower) for stores where one transaction wrote several keys | The number of keys the pages hold |
-| [G7](#g7--gateway-a-refused-transactions-error-carries-its-message-as-the-type) | Gateway | The error of a refused transaction has the message where its `type` goes | `InvalidTransactionError`, as the API defines |
-| [G8](#g8--gateway-a-transaction-of-two-bytes-is-a-server-error) | Gateway | `/transaction/submit` with fewer than 3 bytes gives 500 | 400, as for an unknown prefix |
-| [G9](#g9--gateway-a-deposit-pre-validation-of-an-unknown-resource-is-a-server-error) | Gateway | `/transaction/account-deposit-pre-validation` with a resource or badge that is not on the ledger gives 500 | 404 `EntityNotFoundError`, with the address |
-| [G10](#g10--gateway-a-role-requirement-asked-twice-repeats-its-entities) | Gateway | `/extensions/entities-by-role-requirement/lookup` with the same requirement twice repeats each entity, leaves others out and gives no `next_cursor` | Each requirement answered as if it were asked alone |
-| [G11](#g11--gateway-a-negative-limit_per_page-is-a-server-error-for-role-requirements) | Gateway | `/extensions/entities-by-role-requirement/page` with `limit_per_page` below -1 gives 500 | 200 with an empty page, as the Gateway gives for -1 |
-| [G12](#g12--gateway-a-resource-holders-cursor-whose-amount-is-no-number-is-a-server-error) | Gateway | `/extensions/resource-holders/page` with a cursor whose amount is no number gives 500 | 400, on `Cursor` |
-| [G13](#g13--gateway-an-implicit-requirements-id-in-brackets-is-not-resolved) | Gateway | `/extensions/implicit-requirements/lookup` resolves no id written in brackets, as an id of bytes is written everywhere else | Resolved, with or without brackets |
-| [G14](#g14--gateway-a-null-id-of-the-system-execution-badge-is-a-server-error) | Gateway | `/extensions/implicit-requirements/lookup` with `non_fungible_id: null` of the system execution resource gives 500 | 200 without `resolved`, as the Gateway gives for the other four resources |
-| [N1](#n1--node-memoryleakdetector-crashes-with-any-collector-but-g1) | Node | `MemoryLeakDetector` throws `NullPointerException` on every GC with any collector other than G1 | Fixed in the node fork |
+G: a fault of the Gateway. N: a fault of the node.
+
+| # | Fault | Status in `radixd` / fork |
+|---|---|---|
+| [G1](#g1--gateway-at_ledger_state-by-epoch-and-round-misses-most-rounds) | `at_ledger_state` by `epoch` + `round` refuses rounds that exist: all but the first ones of the epoch | Answers every round in its history window |
+| [G2](#g2--gateway-account_address-null-is-a-server-error) | `account_address: null` gives 500 instead of 400 | 400 `'Account Address' must not be empty.` |
+| [G3](#g3--gateway-the-package-package-at-state_version-1-is-a-server-error) | The Package package at `state_version` 1 gives 500 | Not imitated (see entry) |
+| [G4](#g4--gateway-an-account-address-of-the-wrong-length-is-a-server-error) | An `account_` address whose data is not 30 bytes gives 500 (by the code, an `identity_` one too) | 404 `EntityNotFoundError`, as any address that names nothing |
+| [G5](#g5--gateway-deeply-nested-json-is-a-server-error) | JSON nested 32 levels deep (or an error that deep) gives 500 unless another, shallower error comes with it | 400 with every error |
+| [G6](#g6--gateway-key-value-store-total_count-is-wrong-after-a-transaction-writes-several-keys) | `/state/key-value-store/keys` `total_count` is wrong (higher or lower) for stores where one transaction wrote several keys | The number of keys the pages hold |
+| [G7](#g7--gateway-a-refused-transactions-error-carries-its-message-as-the-type) | The error of a refused transaction has the message where its `type` goes | `InvalidTransactionError`, as the API defines |
+| [G8](#g8--gateway-a-transaction-of-two-bytes-is-a-server-error) | `/transaction/submit` with fewer than 3 bytes gives 500 | 400, as for an unknown prefix |
+| [G9](#g9--gateway-a-deposit-pre-validation-of-an-unknown-resource-is-a-server-error) | `/transaction/account-deposit-pre-validation` with a resource or badge that is not on the ledger gives 500 | 404 `EntityNotFoundError`, with the address |
+| [G10](#g10--gateway-a-role-requirement-asked-twice-repeats-its-entities) | `/extensions/entities-by-role-requirement/lookup` with the same requirement twice repeats each entity, leaves others out and gives no `next_cursor` | Each requirement answered as if it were asked alone |
+| [G11](#g11--gateway-a-negative-limit_per_page-is-a-server-error-for-role-requirements) | `/extensions/entities-by-role-requirement/page` with `limit_per_page` below -1 gives 500 | 200 with an empty page, as the Gateway gives for -1 |
+| [G12](#g12--gateway-a-resource-holders-cursor-whose-amount-is-no-number-is-a-server-error) | `/extensions/resource-holders/page` with a cursor whose amount is no number gives 500 | 400, on `Cursor` |
+| [G13](#g13--gateway-an-implicit-requirements-id-in-brackets-is-not-resolved) | `/extensions/implicit-requirements/lookup` resolves no id written in brackets, as an id of bytes is written everywhere else | Resolved, with or without brackets |
+| [G14](#g14--gateway-a-null-id-of-the-system-execution-badge-is-a-server-error) | `/extensions/implicit-requirements/lookup` with `non_fungible_id: null` of the system execution resource gives 500 | 200 without `resolved`, as the Gateway gives for the other four resources |
+| [N1](#n1--node-memoryleakdetector-crashes-with-any-collector-but-g1) | `MemoryLeakDetector` throws `NullPointerException` on every GC with any collector other than G1 | Fixed in the node fork |
 
 ---
 
