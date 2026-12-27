@@ -207,3 +207,72 @@ fn a_type_given_as_a_number_is_refused_by_name() {
         assert_eq!(asked, []);
     }
 }
+
+/// Ends the short previews at once, and the long ones when it is let.
+#[derive(Debug, Default)]
+struct SlowNode {
+    /// How many long ones it runs, and whether they may end.
+    long: Mutex<(usize, bool)>,
+    changed: std::sync::Condvar,
+}
+
+impl CoreApi for SlowNode {
+    fn post(&self, _: &str, body: &[u8], _: Duration) -> NodeAnswer {
+        if body.len() > 8 << 10 {
+            let mut long = self.long.lock().unwrap();
+            long.0 += 1;
+            self.changed.notify_all();
+            drop(self.changed.wait_while(long, |(_, may_end)| !*may_end));
+        }
+        Ok((200, b"{}".to_vec()))
+    }
+}
+
+/// However many ask for long previews, one that is not long finds a turn: none has to end first.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_short_preview_waits_for_no_long_one_to_end() {
+    let node = Arc::new(SlowNode::default());
+    let dir = tempfile::tempdir().unwrap();
+    let app = router(Arc::new(ApiState {
+        store: Arc::new(Store::open(dir.path(), false).unwrap()),
+        network: NetworkDefinition::mainnet(),
+        max_lag: None,
+        now_ms: || 0,
+        node_tip: None,
+        node: Some(Arc::clone(&node) as Arc<dyn CoreApi>),
+        genesis_end: std::sync::OnceLock::new(),
+    }));
+    let preview = |manifest: String| {
+        let body = json!({"manifest": manifest, "nonce": 1, "signer_public_keys": [], "flags": {}});
+        let request = axum::http::Request::post("/transaction/preview")
+            .header("Content-Type", "application/json")
+            .body(axum::body::Body::from(body.to_string()))
+            .unwrap();
+        let answer = tower::ServiceExt::oneshot(app.clone(), request);
+        async move { answer.await.unwrap().status().as_u16() }
+    };
+    let mut long = tokio::task::JoinSet::new();
+    for _ in 0..8 {
+        long.spawn(preview("DROP_ALL_PROOFS;".repeat(600)));
+    }
+    let running = Arc::clone(&node);
+    let running = tokio::task::spawn_blocking(move || {
+        let at_first = running.long.lock().unwrap();
+        let most = Duration::from_secs(60);
+        let three = running
+            .changed
+            .wait_timeout_while(at_first, most, |(n, _)| *n < 3);
+        three.unwrap().0.0
+    });
+    assert_eq!(running.await.unwrap(), 3);
+    // All eight have asked by now; those that wait would have a turn if there were one for them.
+    let short = tokio::time::timeout(Duration::from_secs(4), preview("DROP_ALL_PROOFS;".into()));
+    assert_eq!(short.await.unwrap(), 200);
+    assert_eq!(node.long.lock().unwrap().0, 3);
+    node.long.lock().unwrap().1 = true;
+    node.changed.notify_all();
+    while let Some(status) = long.join_next().await {
+        assert_eq!(status.unwrap(), 200);
+    }
+    assert_eq!(node.long.lock().unwrap().0, 8);
+}

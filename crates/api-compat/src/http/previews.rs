@@ -10,7 +10,7 @@ use axum::extract::State;
 use axum::response::Response;
 use serde_json::{Map, Value, json};
 
-use crate::cost::Work;
+use crate::cost::{Busy, Work, turn_at};
 use crate::http::ApiState;
 use crate::http::errors::{failed, other_error};
 use crate::http::node::{NotAsked, asked, does_not_read, message_in, refused};
@@ -28,6 +28,12 @@ pub(crate) const AT_ONCE: usize = 4;
 /// The longest answer waited for: the Gateway's client gives up sooner or at the same time.
 const WITHIN: Duration = Duration::from_secs(10);
 static PREVIEWS: Turns = Turns::new(AT_ONCE, Work::Previews);
+
+/// The bytes of a request past which it is long: the node takes some 4 ms for each KiB of its
+/// manifest, and one of some dozens of instructions is under this.
+const LONG: usize = 8 << 10;
+/// Long previews have all the turns but one, so that one that is not waits for no long one to end.
+static LONG_PREVIEWS: Turns = Turns::new(AT_ONCE - 1, Work::Previews);
 
 fn flag(of: Option<&Value>, name: &str) -> bool {
     of.and_then(|o| o.get(name)).and_then(Value::as_bool) == Some(true)
@@ -146,15 +152,26 @@ fn gateway_answer_v2(mut core: Map<String, Value>) -> Value {
 }
 
 /// Asks the node and gives its answer through `form`. What the node says is wrong with the
-/// request is the client's error, in the node's words.
+/// request, of `bytes`, is the client's error, in the node's words.
 async fn ask(
     api: Arc<ApiState>,
     path: &'static str,
-    request: Value,
+    (request, bytes): (Value, usize),
     form: fn(Map<String, Value>) -> Value,
 ) -> Answer {
     let not_given = |why: String| failed("the node did not give the preview", why);
-    let answer = asked(&api, &PREVIEWS, (path, request), WITHIN, |answer| answer).await;
+    let long = if bytes > LONG {
+        let turn = turn_at(&LONG_PREVIEWS, Work::Previews.expected(bytes)).await;
+        Some(turn.map_err(|Busy| crate::public::busy())?)
+    } else {
+        None
+    };
+    // Kept until the node ends, also when the client is gone before.
+    let ended = move |answer| {
+        drop(long);
+        answer
+    };
+    let answer = asked(&api, &PREVIEWS, (path, request), WITHIN, ended).await;
     let answer = answer.and_then(|said| said.map_err(NotAsked::Failed));
     let (status, body) = answer.map_err(|why| why.answer("the node did not give the preview"))?;
     if status == 200 {
@@ -173,6 +190,7 @@ async fn ask(
 pub(super) async fn preview(State(api): State<Arc<ApiState>>, body: Bytes) -> Answer {
     let request = parse_body::<shapes::TransactionPreviewRequest>(&body, &api.network)?;
     let request = core_request(&api.network.logical_name, &request)?;
+    let request = (request, body.len());
     ask(api, "/core/transaction/preview", request, gateway_answer).await
 }
 
@@ -183,7 +201,7 @@ pub(super) async fn preview_v2(State(api): State<Arc<ApiState>>, body: Bytes) ->
     ask(
         api,
         "/core/transaction/preview-v2",
-        request,
+        (request, body.len()),
         gateway_answer_v2,
     )
     .await
