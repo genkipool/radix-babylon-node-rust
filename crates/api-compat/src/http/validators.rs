@@ -10,38 +10,54 @@ use axum::http::HeaderValue;
 use axum::http::header::CONTENT_TYPE;
 use axum::response::{IntoResponse as _, Response};
 use serde::Serialize;
+use tokio::sync::watch;
 
 use super::at_state::{not_readable, pinned};
 use crate::http::ApiState;
 use crate::http::errors::{failed, internal, unread};
 use crate::http::parse::{parse_body, parse_paging};
-use crate::http::reads::{Answer, Reading, blocking};
+use crate::http::reads::{Answer, Reading, blocking, read};
 use crate::model::LedgerState;
 use crate::shapes;
 use crate::validators::{ListError, PAGE_SIZE, ValidatorsPage, validators_page};
 
-/// The whole list at the newest version asked for, as it was answered. It is the longest answer
-/// most pages ask for, the same to everyone until the ledger moves, so it is read once.
+/// The whole list at the newest version asked for, as it was answered, or while it is being read.
+/// It is the longest answer most pages ask for, the same to everyone until the ledger moves, so
+/// it is read once, on a task of its own: no client pays for what all are told, and whoever waits
+/// for it keeps no thread.
 #[derive(Debug, Default)]
-pub(super) struct Newest(Mutex<Option<(u64, Bytes)>>);
+pub(super) struct Newest(Mutex<Option<(u64, Coming)>>);
+
+/// An answer that is there, or will be; closed without one when its read failed.
+type Coming = watch::Receiver<Option<Bytes>>;
 
 impl Newest {
-    /// The answer at `version`: the one kept, or what `read` gives, which is kept if it is newer.
-    /// Whoever asks while it is being read waits for it.
-    fn at(
-        &self,
-        version: u64,
-        read: impl FnOnce() -> Result<Bytes, Response>,
-    ) -> Result<Bytes, Response> {
-        let mut kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((_, answer)) = kept.as_ref().filter(|(of, _)| *of == version) {
-            return Ok(answer.clone());
-        }
-        let answer = read()?;
-        if kept.as_ref().is_none_or(|(of, _)| *of < version) {
-            *kept = Some((version, answer.clone()));
-        }
-        Ok(answer)
+    /// The answer at `version` or a later one: the one kept, or what `read` gives. `None` when it
+    /// could not be read; whoever asks next reads it again.
+    async fn at<F>(&self, version: u64, read: impl FnOnce() -> F + Send) -> Option<Bytes>
+    where
+        F: Future<Output = Result<Bytes, Response>> + Send + 'static,
+    {
+        let mut coming = {
+            let mut kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            let good = |coming: &Coming| coming.has_changed().is_ok() || coming.borrow().is_some();
+            let found = (kept.as_ref()).filter(|(of, coming)| *of >= version && good(coming));
+            if let Some((_, coming)) = found {
+                coming.clone()
+            } else {
+                let (told, coming) = watch::channel(None);
+                let read = read();
+                tokio::spawn(async move {
+                    if let Ok(answer) = read.await {
+                        told.send_replace(Some(answer));
+                    }
+                });
+                *kept = Some((version, coming.clone()));
+                coming
+            }
+        };
+        let answer = coming.wait_for(Option::is_some).await.ok()?;
+        answer.clone()
     }
 }
 
@@ -82,36 +98,37 @@ pub(super) async fn validators_list(
 ) -> Answer {
     let value = parse_body::<shapes::StateValidatorsListRequest>(&body, &api.network)?;
     let (cursor, at_version) = parse_paging(&value)?;
-    blocking(api, move |api| -> Answer {
-        let whole = cursor.is_none() && at_version.is_none();
-        let ledger_state = pinned(api, at_version, &[])?.state;
-        let version = ledger_state.state_version;
-        let read = || list_body(api, ledger_state, cursor.as_deref());
-        let body = if whole {
-            newest.at(version, read)?
-        } else {
-            read()?
+    if cursor.is_none() && at_version.is_none() {
+        let version = read(&api, |index| {
+            Ok(pinned(index, None, &[])?.state.state_version)
+        });
+        let version = version.await?;
+        // Its view is taken as it is read: of `version` or later.
+        let of = Arc::clone(&api);
+        let whole = || async move {
+            read(&of, |index| {
+                let state = pinned(index, None, &[])?.state;
+                list_body(index, state, None)
+            })
+            .await
         };
-        let json = HeaderValue::from_static("application/json");
-        Ok(([(CONTENT_TYPE, json)], body).into_response())
+        if let Some(body) = newest.at(version, whole).await {
+            return Ok(json(body));
+        }
+        // Its own read says why it cannot be.
+    }
+    blocking(api, move |api| -> Answer {
+        let ledger_state = pinned(api, at_version, &[])?.state;
+        Ok(json(list_body(api, ledger_state, cursor.as_deref())?))
     })
     .await
 }
 
-#[cfg(test)]
-#[test]
-fn the_list_is_read_once_for_each_version_and_a_failure_is_not_kept() {
-    let newest = Newest::default();
-    let at = |version, text: &'static str| {
-        let answer = newest.at(version, || Ok(Bytes::from_static(text.as_bytes())));
-        answer.unwrap_or_else(|_| unreachable!())
-    };
-    assert!(newest.at(7, || Err(internal("no"))).is_err());
-    assert_eq!(at(7, "seven"), "seven");
-    assert_eq!(at(7, "not read"), "seven");
-    // Of a view taken before: answered, and not kept.
-    assert_eq!(at(6, "six"), "six");
-    assert_eq!(at(7, "not read"), "seven");
-    assert_eq!(at(8, "eight"), "eight");
-    assert_eq!(at(8, "not read"), "eight");
+fn json(body: Bytes) -> Response {
+    let json = HeaderValue::from_static("application/json");
+    ([(CONTENT_TYPE, json)], body).into_response()
 }
+
+#[cfg(test)]
+#[path = "validators_newest_tests.rs"]
+mod tests;

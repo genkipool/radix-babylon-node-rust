@@ -258,7 +258,8 @@ async fn a_client_that_asked_for_little_is_read_for_before_a_crowd_that_came_ear
         })
     };
     let crowd = 1..=5;
-    for client in crowd.clone() {
+    // More than what is occasional, each.
+    for client in crowd.clone().cycle().take(5 * 4) {
         assert_eq!(ask(client).await.unwrap(), 200);
     }
     order.lock().unwrap().clear();

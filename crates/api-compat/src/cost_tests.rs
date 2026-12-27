@@ -3,7 +3,9 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use super::{Busy, LONGEST_WAIT, Payer, measured, paid_by, read_turn, still_paid, turn_at};
+use super::{
+    Busy, LONGEST_WAIT, OCCASIONAL, Payer, measured, paid_by, read_turn, still_paid, turn_at,
+};
 use crate::cost::Work;
 use crate::turns::Turns;
 
@@ -161,24 +163,64 @@ async fn all_a_request_waits_for_its_turns_is_counted_together() {
     .await;
 }
 
-/// Two that have paid nothing: the one that will take the node less goes first, though it came
-/// last.
-#[tokio::test]
-async fn a_short_preview_does_not_wait_for_the_long_ones_of_newcomers() {
+/// In what order `requests` get the one turn there is: what each is called, what its client had
+/// paid before, what the request itself has cost, and what the turn is expected to take.
+async fn order_of(requests: &[(&'static str, Duration, Duration, Duration)]) -> Vec<&'static str> {
     let one = Arc::new(Turns::new(1, Work::Previews));
     let held = turn_at(Arc::clone(&one), Duration::ZERO).await.unwrap();
     let (said, mut order) = tokio::sync::mpsc::unbounded_channel();
-    for bytes in [15_000, 14_000, 600] {
+    for &(name, before, own, expected) in requests {
         let (one, said) = (Arc::clone(&one), said.clone());
-        let payer = Arc::new(Paid::default()) as Arc<dyn Payer>;
-        tokio::spawn(paid_by(payer, async move {
-            let _turn = turn_at(one, Work::Previews.expected(bytes)).await.unwrap();
-            said.send(bytes).unwrap();
+        let payer = Arc::new(Paid::default());
+        payer.pay(Work::Previews, before);
+        tokio::spawn(paid_by(payer as Arc<dyn Payer>, async move {
+            super::costs().unwrap().pay(Work::Previews, own);
+            // Also a part of it that is a task of its own counts what the request has cost.
+            let part = still_paid(async move {
+                let _turn = turn_at(one, expected).await.unwrap();
+                said.send(name).unwrap();
+            });
+            tokio::spawn(part).await.unwrap();
         }));
-        tokio::task::yield_now().await;
+        for _ in 0..3 {
+            tokio::task::yield_now().await;
+        }
     }
-    drop(held);
-    for bytes in [600, 14_000, 15_000] {
-        assert_eq!(order.recv().await.unwrap(), bytes);
+    drop((held, said));
+    let mut names = Vec::new();
+    while let Some(name) = order.recv().await {
+        names.push(name);
     }
+    names
+}
+
+/// Of clients that have paid nothing, the request that will take the node less goes first,
+/// though it came last.
+#[tokio::test]
+async fn a_short_preview_does_not_wait_for_the_long_ones_of_newcomers() {
+    let preview = |name, bytes| {
+        let expected = Work::Previews.expected(bytes);
+        (name, Duration::ZERO, Duration::ZERO, expected)
+    };
+    let asked = [
+        preview("longest", 15_000),
+        preview("long", 14_000),
+        preview("short", 600),
+    ];
+    assert_eq!(order_of(&asked).await, ["short", "long", "longest"]);
+}
+
+/// Whoever has used a little goes before newcomers' long requests that have begun, and behind
+/// nobody for it; whoever has used much goes last.
+#[tokio::test]
+async fn a_crowd_of_newcomers_does_not_go_before_who_was_here() {
+    let zero = Duration::ZERO;
+    let asked = [
+        ("much", OCCASIONAL * 2, zero, zero),
+        ("begun", zero, WORK, zero),
+        ("was here", OCCASIONAL, zero, zero),
+        ("newcomer", zero, zero, zero),
+    ];
+    let order = order_of(&asked).await;
+    assert_eq!(order, ["was here", "newcomer", "begun", "much"]);
 }
