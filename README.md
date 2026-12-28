@@ -65,14 +65,16 @@ To build only one, write `x86_64` or `aarch64` at the end of the command.
 
 The script builds the commit you have checked out, without the changes that you have not committed. The
 same commit always gives the same files, byte for byte. So you can check that the files of a release come
-from this code. First go to the commit of the release, with its version in place of `VERSION`:
+from this code. First go to the commit of the release, with its version, for example `v0.3.0`, in
+place of `VERSION`:
 
 ```sh
 git fetch origin --tags && git checkout --detach VERSION
 ```
 
-Then run `scripts/build/release.sh`. At the end of each file, the script shows its `sha256sum`. Each release
-has a file called `SHA256SUMS`: the line with the same file name must show the same `sha256sum`.
+Then run `scripts/build/release.sh release-files`. When each file is finished, the script shows its
+`sha256sum`. Each release has a file called `SHA256SUMS`: the line with the same file name must show the
+same `sha256sum`.
 
 ## Run a node
 

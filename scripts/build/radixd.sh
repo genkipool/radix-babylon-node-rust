@@ -41,7 +41,8 @@ rust() {
             "https://static.rust-lang.org/rustup/archive/$rustup/x86_64-unknown-linux-gnu/rustup-init"
         echo "$rustup_sha256  /tmp/rustup-init" | sha256sum --check --quiet
         chmod +x /tmp/rustup-init
-        /tmp/rustup-init -y -q --no-modify-path --profile minimal --default-toolchain none >/dev/null
+        # Without the variable it warns about a settings file that it has just written itself.
+        RUSTUP_INIT_SKIP_EXISTENCE_CHECKS=yes /tmp/rustup-init -y -q --no-modify-path --profile minimal --default-toolchain none >/dev/null
     fi
     RUSTUP_TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
     export RUSTUP_TOOLCHAIN

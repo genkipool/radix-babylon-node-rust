@@ -593,7 +593,7 @@ dependencies = [
 
 [[package]]
 name = "radixd-ingest"
-version = "0.0.1"
+version = "0.3.0"
 dependencies = [
  "radix-common",
  "radix-engine-interface",
@@ -603,7 +603,7 @@ dependencies = [
 
 [[package]]
 name = "radixd-ledger-source"
-version = "0.0.1"
+version = "0.3.0"
 dependencies = [
  "base64",
  "serde",
@@ -612,7 +612,7 @@ dependencies = [
 
 [[package]]
 name = "radixd-ledger-types"
-version = "0.0.1"
+version = "0.3.0"
 dependencies = [
  "hex",
  "radix-common",

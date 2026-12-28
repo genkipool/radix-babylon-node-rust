@@ -48,9 +48,19 @@ step() {
     return $status
 }
 
+lock_files() {
+    local folder failed=0
+    for folder in . fuzz; do
+        (cd "$folder" && cargo metadata --locked --format-version 1 >/dev/null) || failed=1
+    done
+    return $failed
+}
+
 mkdir -p target/qa
 fail=0
 part lint     && { step "Formatting"        cargo fmt --all --check || fail=1; }
+# A change of version has to reach the lock file of the fuzzing crates too, a workspace of their own.
+part lint     && { step "Lock files"        lock_files || fail=1; }
 part lint     && { step "Lints inherited"   ./scripts/qa/lints-inherit.sh || fail=1; }
 # Every warning fails, in both builds: with everything, and the validator's, without the index.
 part lint     && { step "Clippy"            cargo clippy -q --all-targets --all-features -- -D warnings || fail=1; }

@@ -69,16 +69,16 @@ Para compilar solo uno, escribe `x86_64` o `aarch64` al final de la orden.
 
 El guion compila el *commit* en el que estás, sin los cambios que no hayas confirmado con `git commit`. El
 mismo *commit* da siempre los mismos ficheros, byte a byte. Así puedes comprobar que los ficheros de una
-versión publicada salen de este código. Ponte antes en el *commit* de esa versión, escribiéndola en lugar
-de `VERSIÓN`:
+versión publicada salen de este código. Ponte antes en el *commit* de esa versión, escribiéndola, por
+ejemplo `v0.3.0`, en lugar de `VERSIÓN`:
 
 ```sh
 git fetch origin --tags && git checkout --detach VERSIÓN
 ```
 
-Después ejecuta `scripts/build/release.sh`. Al acabar cada fichero, el guion muestra su `sha256sum`. Cada
-versión publicada lleva un fichero llamado `SHA256SUMS`: la línea con el mismo nombre de fichero debe
-mostrar el mismo `sha256sum`.
+Después ejecuta `scripts/build/release.sh release-files`. Al acabar cada fichero, el guion muestra su
+`sha256sum`. Cada versión publicada lleva un fichero llamado `SHA256SUMS`: la línea con el mismo nombre de
+fichero debe mostrar el mismo `sha256sum`.
 
 ## Poner en marcha un nodo
 

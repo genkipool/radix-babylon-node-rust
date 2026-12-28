@@ -3,7 +3,8 @@
 #   scripts/build/release.sh FOLDER [ARCH...]
 # ARCH is x86_64 or aarch64; without it, both. It needs git and docker, and an x86_64 machine. It builds
 # what is committed (HEAD), not what is only in the working folder. CACHE=FOLDER keeps the downloads
-# and the compiled libraries there for the next build; the files of a release are built without it.
+# and the compiled libraries there for the next build, as files of root; the files of a release are built
+# without it.
 set -euo pipefail
 
 usage="usage: $0 FOLDER [x86_64|aarch64...]"
@@ -67,10 +68,11 @@ for arch; do
     # The file goes to FOLDER only once it is finished.
     made=$(mktemp -d "$out/.part.XXXXXX")
     # In the background, because the container ignores Ctrl-C: this way it ends `wait` at once, and `clean`
-    # removes the container.
+    # removes the container. tar -m: with the date of the commit, cargo would take an older commit for
+    # what is already in CACHE.
     docker run --rm --name "$container" --platform linux/amd64 -e ARCH="$arch" \
         -e OWNER="$(id -u):$(id -g)" -v "$source:/source:ro" -v "$made:/out" "${cache[@]}" \
-        "$image" bash -c 'mkdir /work && tar -xf /source/source.tar -C /work && exec bash /work/scripts/build/radixd.sh' &
+        "$image" bash -c 'mkdir /work && tar -xmf /source/source.tar -C /work && exec bash /work/scripts/build/radixd.sh' &
     client=$!
     wait "$client"
     client=
