@@ -6,7 +6,7 @@ For whoever already runs `radixd` and updates it: what changes for them and what
 What each phase built is in its [page](docs/README.md#pages). No version has been released yet, so
 the entries go by phase.
 
-## F3, in progress (since F2, December 2026)
+## F3 (December 2026)
 
 **When you update** ([how to](docs/guides/install.md#what-to-do-next))
 

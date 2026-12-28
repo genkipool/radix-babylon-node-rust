@@ -6,7 +6,7 @@ Para quien ya usa `radixd` y lo actualiza: qué cambia para él y qué tiene que
 construyó en cada fase está en su [página](docs/README.es.md#páginas). Aún no se ha publicado ninguna
 versión, así que las entradas van por fases.
 
-## F3, en curso (desde F2, diciembre de 2026)
+## F3 (diciembre de 2026)
 
 **Al actualizar** ([cómo](docs/guides/install.es.md#qué-hacer-después))
 

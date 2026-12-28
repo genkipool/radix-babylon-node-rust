@@ -10,7 +10,7 @@ atacante y qué ocurre. Recibirás respuesta en un plazo máximo de 7 días.
 
 ## Alcance
 
-Este software es experimental (fase F3, en desarrollo) y no está pensado para validadores. Dentro
+Este software es experimental y no está pensado para validadores. Dentro
 del alcance: el binario `radixd`, su socket de administración, su servidor MCP, su API compatible
 con el Gateway, su escucha de métricas, las unidades systemd que genera y los scripts de compilación
 de lanzamientos. También dentro: lo que el fork añade al nodo Java (ramas `radixd-f*` de

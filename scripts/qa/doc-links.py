@@ -20,6 +20,7 @@ FENCE = re.compile(r"^\s*(```|~~~)")
 # that no longer repeats fails, so the list only shrinks.
 FIGURE = re.compile(r"(?<![\w.,])(\d[\d,.]*)\s?(MiB|GiB|KiB|GB|min|minutes|years|hours|h|ms|s|%)(?![\w])")
 SAME_FIGURE = {
+    "102min": "the seeding time of F2, which F3 compares its own with, linked there",
     "30s": "unrelated: a timeout of radixd (threat model) and one of the official Gateway (OFFICIAL-ISSUES)",
     "200ms": "unrelated: the tip poll interval and the admin socket's line timer (both constants)",
     "2GiB": "unrelated: the Java heap (F1) and the export page body cap (threat model), both constants",

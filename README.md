@@ -9,12 +9,13 @@ For node operators who want to try it, and for reviewers.
 A single Rust binary, `radixd`, for running a Radix Babylon node without the Babylon Gateway, and
 later without the JVM. The same binary, invoked as `radix-cli`, is the administration CLI.
 
-> **Experimental. Not for validators.** Phase F3, in development: `radixd` supervises the
-> Babylon Java node (v1.4.x; the index needs this project's small fork, see
-> [The Java node fork](docs/ARCHITECTURE.md#the-java-node-fork)) and gives it an operator CLI, an
-> admin socket, an MCP server for AI agents, its own ledger index and a Gateway-compatible API,
-> open only to this machine unless the operator says otherwise. It has run a mainnet full node in a lab, but it has not been audited. Do not run it
-> on a validator or on any node you cannot afford to resync.
+> **Experimental. Not for validators.** Phases F1 to F3 are done ([roadmap](ROADMAP.md)): `radixd`
+> supervises the Babylon Java node (v1.4.x; the index needs this project's small fork, see [The Java
+> node fork](docs/ARCHITECTURE.md#the-java-node-fork)) and gives it an operator CLI, an admin
+> socket, an MCP server for AI agents, its own ledger index and a Gateway-compatible API, open only
+> to this machine unless the operator says otherwise. It runs on a mainnet full node and has served
+> a real wallet there, but it has not been audited. Do not run it on a validator or on any node you
+> cannot afford to resync.
 
 ## What it gives
 
@@ -75,7 +76,8 @@ node that `babylon-nodecli` runs and how to go back.
 ## Configuration
 
 `radixd.toml` is the single source of truth. There are two node types, `validator` (consensus only) and
-`full`; the rest are options of the full node. Check a file without applying it:
+`full`; everything else a node can do, such as serving the API, is an option of the full
+node. Check a file without applying it:
 
 ```sh
 radix-cli config check radixd.toml   # exit 0 valid, 1 valid with warnings, 2 refused

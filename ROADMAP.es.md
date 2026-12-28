@@ -29,7 +29,8 @@ Al final habrá dos descargas para elegir: con Java y enteramente en Rust.
 - Un índice del ledger: saldos, NFT, metadatos y totales, listos para buscar en ellos y comprobados
   con los hashes del propio ledger ([F2](docs/phases/F2.es.md)).
 - Las 36 rutas del Gateway, para leer el ledger y enviar transacciones: una app solo cambia la
-  dirección a la que pregunta, la del Gateway por la del nodo ([F3](docs/phases/F3.es.md)).
+  dirección a la que pregunta, la del Gateway por la del nodo ([F3](docs/phases/F3.es.md)). Por ahora,
+  la lista de transacciones pasadas llega a unos 30 días atrás; F4 añade las anteriores.
 - Abrir esa API a otras máquinas, con límites para que un cliente no deje sin servicio a los demás
   ([guía](docs/guides/open-the-api.es.md)).
 - Un servidor MCP (la forma en que un agente de IA usa herramientas), para que un agente consulte el
@@ -46,7 +47,7 @@ Al final habrá dos descargas para elegir: con Java y enteramente en Rust.
 | ✅&nbsp;F0 | A | **Mediciones de partida.** Cuánta memoria y disco usa el nodo Java, y qué contesta el Gateway, grabado para comparar después. |
 | ✅&nbsp;[F1](docs/phases/F1.es.md) | A | **Un programa que lleva el nodo.** `radixd` instala, configura, vigila y actualiza el nodo Java. |
 | ✅&nbsp;[F2](docs/phases/F2.es.md) | A | **Un índice para buscar en el ledger.** Una base de datos dentro de `radixd` con los saldos, los NFT, los metadatos y los totales de cada token. |
-| 🔄&nbsp;[F3](docs/phases/F3.es.md) | A | **Una API como la del Gateway.** Billeteras, dApps y exploradores leen saldos y envían transacciones a través de `radixd`. |
+| ✅&nbsp;[F3](docs/phases/F3.es.md) | A | **Una API como la del Gateway.** Billeteras, dApps y exploradores leen saldos y envían transacciones a través de `radixd`. |
 | 🔄&nbsp;[F4](#f4-toda-la-historia-en-ficheros) | A | **Toda la historia, en ficheros.** Las transacciones antiguas se guardan fuera del nodo, en ficheros que cualquiera puede comprobar y consultar. |
 | ⏳&nbsp;[F5](#f5-nodos-accesibles-sin-puertos-abiertos) | A | **Nodos accesibles sin puertos abiertos.** Una billetera o una app llega a un nodo aunque esté detrás de un router doméstico. |
 | ⏳&nbsp;[F6](#f6-billeteras-y-apps-sin-una-dirección-central) | A | **Billeteras y apps sin una dirección central.** Los programas que usa la gente aprenden a trabajar con varios nodos. |
@@ -64,7 +65,7 @@ actualizar `radixd`, en el [registro de cambios](CHANGELOG.es.md).
 
 ## Bloque A: sin Gateway
 
-Fases F0 a F7. Al acabarlas, ninguna billetera ni app necesita el Gateway. De F3 a F6 hay más detalle
+Fases F0 a F7. Al acabarlas, ninguna billetera ni app necesita el Gateway. De F4 a F6 hay más detalle
 debajo de la tabla.
 
 | Fase | Qué se hace |
@@ -77,11 +78,6 @@ debajo de la tabla.
 | **[F5](#f5-nodos-accesibles-sin-puertos-abiertos)**<br>Nodos accesibles sin puertos abiertos | Billeteras y apps se conectan al nodo con iroh, una conexión cifrada que atraviesa los routers domésticos. Se construye la forma de encontrar nodos y de cambiar a otro cuando uno falla, y los nodos se reparten la historia. El operador aprueba las acciones peligrosas desde su billetera, y un validador puede tener un segundo servidor que toma el relevo si falla el primero.<br>**Antes:** para usar un nodo desde fuera hay que abrir puertos y tener un dominio y un certificado.<br>**Después:** no hace falta nada de eso, y se encuentra otro nodo cuando uno falla. |
 | **[F6](#f6-billeteras-y-apps-sin-una-dirección-central)**<br>Billeteras y apps sin una dirección central | Se cambian los programas que usa la gente para que trabajen con varios nodos: las billeteras de Android e iOS, el conector del navegador, las herramientas para hacer dApps y la web `radix-community`. Los cambios se ofrecen a quienes mantienen cada programa.<br>**Antes:** todos dependen de la dirección del Gateway: si falla, dejan de funcionar.<br>**Después:** cada uno tiene una lista de nodos y cambia de uno a otro automáticamente. |
 | **F7**<br>Nadie necesita el Gateway | El nodo aprende a contestar por sí mismo las lecturas más comunes, como el estado actual de una cuenta, así que el índice pasa a ser opcional. Los validadores dejan de guardar datos que solo necesita una API. Para no pasar de la meta de disco, el nodo borra historia antigua, pero nunca antes de haberla exportado.<br>**Antes:** billeteras y apps aún pueden acudir al Gateway para lo que un nodo no les dé.<br>**Después:** ninguna billetera ni app lo necesita.<br>**Terminada cuando** las billeteras y apps de F6 funcionan 30 días sin una sola llamada al Gateway, y un nodo de mainnet pasa siete días dentro de la memoria y el disco de [las metas](#metas-y-cómo-van). |
-
-### F3: lo que falta
-
-Probar `radixd` en mainnet con una billetera y una dApp reales, como ya se hizo en Stokenet ([su
-página](docs/phases/F3.es.md#6-lo-que-falta-de-f3)).
 
 ### F4: toda la historia, en ficheros
 

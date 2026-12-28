@@ -29,7 +29,8 @@ In the end there will be two downloads to choose from: with Java, and wholly in 
 - An index of the ledger: balances, NFTs, metadata and totals, already checked against the hashes of
   the ledger itself and ready to be searched ([F2](docs/phases/F2.md)).
 - The 36 routes of the Gateway, to read the ledger and to send transactions: an app only changes the
-  address it asks, from the Gateway's to the node's ([F3](docs/phases/F3.md)).
+  address it asks, from the Gateway's to the node's ([F3](docs/phases/F3.md)). For now, the list of
+  past transactions reaches back about 30 days; F4 adds the older ones.
 - Opening that API to other machines, with limits so that one client does not leave the others without
   service ([guide](docs/guides/open-the-api.md)).
 - An MCP server (the way an AI agent calls tools), for an agent to check the node and operate it.
@@ -45,7 +46,7 @@ In the end there will be two downloads to choose from: with Java, and wholly in 
 | ✅&nbsp;F0 | A | **Measurements to start from.** How much memory and disk the Java node uses, and what the Gateway answers, recorded to compare with later. |
 | ✅&nbsp;[F1](docs/phases/F1.md) | A | **One program that runs the node.** `radixd` installs, configures, watches and updates the Java node. |
 | ✅&nbsp;[F2](docs/phases/F2.md) | A | **An index to search the ledger.** A database inside `radixd` with the balances, the NFTs, the metadata and the totals of each token. |
-| 🔄&nbsp;[F3](docs/phases/F3.md) | A | **An API like the Gateway's.** Wallets, dApps and explorers read balances and send transactions through `radixd`. |
+| ✅&nbsp;[F3](docs/phases/F3.md) | A | **An API like the Gateway's.** Wallets, dApps and explorers read balances and send transactions through `radixd`. |
 | 🔄&nbsp;[F4](#f4-the-whole-history-as-files) | A | **The whole history as files.** Old transactions are kept outside the node, in files that anybody can check and query. |
 | ⏳&nbsp;[F5](#f5-nodes-reached-without-open-ports) | A | **Nodes reached without open ports.** A wallet or an app reaches a node even behind a home router. |
 | ⏳&nbsp;[F6](#f6-wallets-and-apps-without-a-central-address) | A | **Wallets and apps without a central address.** The programs people use learn to work with several nodes. |
@@ -63,7 +64,7 @@ What F1 to F3 built, how it was tested and its limits are in their pages. What c
 
 ## Block A: no Gateway
 
-Phases F0 to F7. Once they are done, no wallet or app needs the Gateway. F3 to F6 have more detail
+Phases F0 to F7. Once they are done, no wallet or app needs the Gateway. F4 to F6 have more detail
 below the table.
 
 | Phase | What is done |
@@ -76,11 +77,6 @@ below the table.
 | **[F5](#f5-nodes-reached-without-open-ports)**<br>Nodes reached without open ports | Wallets and apps connect to the node over iroh, an encrypted connection that gets through home routers. The way to find nodes, and to move to another when one fails, is built, and nodes share the history among them. The operator approves dangerous actions from their wallet, and a validator can have a second server that takes over if the first one fails.<br>**Before:** using a node from outside takes open ports, a domain and a certificate.<br>**After:** none of that is needed, and another node is found when one fails. |
 | **[F6](#f6-wallets-and-apps-without-a-central-address)**<br>Wallets and apps without a central address | The programs people use are changed to work with several nodes: the Android and iOS wallets, the browser connector, the tools to build dApps and the `radix-community` website. The changes are offered to those who maintain each program.<br>**Before:** all depend on the address of the Gateway: if it fails, they stop working.<br>**After:** each has a list of nodes and moves from one to another by itself. |
 | **F7**<br>Nobody needs the Gateway | The node learns to answer by itself the most common reads, such as the current state of an account, so the index becomes optional. Validators stop keeping data that only an API needs. To stay within the disk goal, the node deletes old history, but never before it has been exported.<br>**Before:** wallets and apps can still turn to the Gateway for whatever a node does not give them.<br>**After:** no wallet or app needs it.<br>**Finished when** the wallets and apps of F6 work for 30 days without one call to the Gateway, and a mainnet node passes seven days within the memory and disk of [the goals](#goals-and-where-they-stand). |
-
-### F3: what is missing
-
-Trying `radixd` on mainnet with a real wallet and a real dApp, as was done on Stokenet ([its
-page](docs/phases/F3.md#6-still-to-do-in-f3)).
 
 ### F4: the whole history as files
 
