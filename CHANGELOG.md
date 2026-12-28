@@ -27,8 +27,8 @@ the entries go by phase.
 
 - The index answers about its last 8,000,000 versions, not 1,000,000
   ([what it costs](docs/phases/F3.md#5-differences-from-the-gateway)).
-- With an official node, which cannot feed the index, `radixd` no longer spends hours filling one that
-  would never follow the ledger: it says so and leaves it empty. An index already filled says it too.
+- With an official node, which cannot feed the index, `radixd` no longer spends hours filling an index that
+  would never follow the ledger: it says so and leaves it empty. If the index was already filled, `radixd` says so too.
 - With two nodes on the machine, `systemd stop` and `systemd restart` without `--type` act on the one
   that is running. Before, they always went to the first: a `restart` started it and stopped the other.
 - Filling the index takes about half the memory at the peak on mainnet, in the same time

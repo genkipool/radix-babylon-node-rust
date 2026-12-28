@@ -18,7 +18,7 @@ Recorre por páginas tablas que todo nodo ya tiene: la transacción en bruto, el
 queda en el ledger (SBOR canónico) y los identificadores, con las raíces del ledger. El SBOR va en base64 estándar, no
 en hex. radixd comprueba que cada página reconstruye esas raíces antes de indexar nada (el prototipo de
 exportación de F3 aún no, ver el [modelo de amenazas](../security/threat-model.es.md#superficie-añadida-en-f3)); las firmas de los validadores aún no se comprueban.
-Calcula él mismo los cambios de saldo a partir de los cambios de estado del recibo.
+`radixd` calcula los cambios de saldo a partir de los cambios de estado del recibo.
 
 ## Descartado
 

@@ -53,7 +53,7 @@ Es decir, el Gateway rechaza un estado del ledger que él mismo acaba de informa
 
 En otras épocas encuentra algunas rondas posteriores a la primera, y no son las mismas en todas
 (2026-12-26). En la época 370000 responde las rondas 1 y 2 y rechaza la 3, la 4 y la 5, que
-existen: si se piden por `state_version` (579766111, 579766112 y 579766113), él mismo las nombra.
+existen: si se piden por `state_version` (579766111, 579766112 y 579766113), el propio Gateway las nombra.
 En las épocas 40000, 100000 y 200000 responde las rondas 1 a 5 y la 10; en la 300000, de esas,
 solo la 1.
 
@@ -334,7 +334,7 @@ pedida en dos rutas:
 
 Un id de bytes se escribe entre corchetes, y así lo da el propio Gateway en las reglas de acceso de
 una entidad. Llevado de ahí a esta ruta, que existe para explicar esas reglas, se responde como una
-insignia que no corresponde a nada conocido, sin ningún error que avise de lo contrario.
+insignia que no corresponde a nada conocido, sin ningún error que avise del problema.
 
 **Causa (en el código):** `ImplicitRequirementsProcessor.cs` guarda el hash en hexadecimal sin más
 (`ToHex()`), y `ImplicitRequirementsQuerier.cs` lo compara con el texto de la petición tal como

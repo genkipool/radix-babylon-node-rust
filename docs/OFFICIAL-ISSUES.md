@@ -328,7 +328,7 @@ for in two routes:
 
 An id of bytes is written in brackets, and so the Gateway itself gives it in an entity's access
 rules. Taken from there to this route, which exists to explain those rules, it is answered as a
-badge that stands for nothing known, with no error to tell otherwise.
+badge that stands for nothing known, with no error to tell of the problem.
 
 **Cause (in the code):** `ImplicitRequirementsProcessor.cs` stores the hash as plain hexadecimal
 (`ToHex()`), and `ImplicitRequirementsQuerier.cs` compares it with the text of the request as it

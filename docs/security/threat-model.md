@@ -61,7 +61,7 @@ MCP server.
   - Tests: unit (`systemd_cmd_tests.rs`, `RemoveIPC` in `init_cmd_tests.rs` and
     `init_shared_tests.rs`), run on a lab node.
 - **files root edits and downloads root unpacks (`api set`, `config set`, `update`, `snapshot
-  fetch`).** Controlled by: a compromised node, whose user may write beside them.
+  fetch`).** Controlled by: a compromised node, whose user may write in the same folder as those files.
   - Handling: links made by another user are not followed; a release always in a folder of root's;
     a snapshot in one too, or downloaded and unpacked by the node's user:
     [details](#files-root-edits).

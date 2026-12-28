@@ -27,8 +27,8 @@ versión, así que las entradas van por fases.
 
 - El índice responde sobre sus últimas 8 000 000 de versiones, no 1 000 000
   ([qué cuesta](docs/phases/F3.es.md#5-diferencias-con-el-gateway)).
-- Con un nodo oficial, que no puede alimentar el índice, `radixd` ya no pasa horas llenando uno que
-  nunca seguiría el ledger: lo dice y lo deja vacío. Un índice ya lleno también lo dice.
+- Con un nodo oficial, que no puede alimentar el índice, `radixd` ya no pasa horas llenando un índice que
+  nunca seguiría el ledger: lo dice y lo deja vacío. Si el índice ya estaba lleno, `radixd` también lo dice.
 - Con dos nodos en la máquina, `systemd stop` y `systemd restart` sin `--type` actúan sobre el que está
   funcionando. Antes iban siempre al primero: un `restart` lo arrancaba y paraba el otro.
 - Llenar el índice gasta en mainnet cerca de la mitad de memoria en el pico, en el mismo tiempo

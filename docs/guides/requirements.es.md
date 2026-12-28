@@ -84,8 +84,8 @@ y el llenado en Stokenet solo están aquí.
 
 - Medido en diciembre de 2026, en mainnet con unos 575 millones de versiones. El ledger crece unos
   85 millones de versiones al año: unos 50 GB al año con el tamaño de la segunda fila (*estimado*).
-- La segunda y la tercera fila necesitan el [fork](../ARCHITECTURE.es.md#el-fork-del-nodo-java). Comprime
-  los ficheros que escribe; para lo demás, cómo
+- La segunda y la tercera fila necesitan el [fork](../ARCHITECTURE.es.md#el-fork-del-nodo-java). El fork comprime
+  los ficheros que escribe. Los que ya había escrito el nodo oficial se comprimen aparte: cómo
   [convertir un ledger existente](https://github.com/genkipool/babylon-node/blob/radixd-f2/docs/guides/configuration.es.md#rocksdb)
   y cómo
   [podarlo](https://github.com/genkipool/babylon-node/blob/radixd-f2/docs/guides/prune-history.es.md).

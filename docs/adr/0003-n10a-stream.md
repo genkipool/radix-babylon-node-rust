@@ -18,7 +18,7 @@ pages through tables every node already has: the raw transaction, the receipt as
 committed on the ledger (canonical SBOR) and the identifiers, with the ledger roots. SBOR is sent in standard
 base64, not hex. radixd checks that each page rebuilds those roots before it indexes anything (the F3 export
 prototype does not yet, see the [threat model](../security/threat-model.md#f3-added-surface)); the validators' signatures are not checked yet.
-It derives balance changes itself from the receipt's state changes.
+`radixd` derives the balance changes from the receipt's state changes.
 
 ## Rejected
 

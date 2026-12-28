@@ -96,7 +96,7 @@ is outside `radixd` (the name, the firewall, the router or the proxy).
 
 ## 4. What each client gets
 
-Each client has a share of the node's work, so that none can take it all. One that spends its share
+Each client has a share of the node's work, so that none can take it all. A client that spends its share
 gets `429`, and in `Retry-After` the seconds to wait. The shares are changed with
 `public.client_work_ms` and `public.client_saved_ms`. The programs of this machine keep using
 `127.0.0.1:5208`, without those limits.

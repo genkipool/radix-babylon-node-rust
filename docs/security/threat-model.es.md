@@ -69,7 +69,7 @@ operación, un socket de administración y un servidor MCP.
     `init_shared_tests.rs`), probado en nodo de laboratorio.
 - **ficheros que edita root y descargas que desempaqueta root (`api set`, `config set`,
   `update`, `snapshot fetch`).** La controla: un nodo comprometido, cuyo usuario puede escribir
-  junto a ellos.
+  en la misma carpeta que esos ficheros.
   - Tratamiento: sin seguir enlaces de otro usuario; una *release*, siempre en una carpeta de
     root; un snapshot, también, o lo descarga y desempaqueta el usuario del nodo:
     [detalle](#ficheros-que-edita-root).
