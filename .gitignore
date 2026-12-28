@@ -8,3 +8,4 @@ dhat-heap.json
 /fuzz/artifacts
 /fuzz/corpus
 /fuzz/coverage
+/release-files

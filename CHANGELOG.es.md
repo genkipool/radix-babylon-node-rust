@@ -15,6 +15,8 @@ versión, así que las entradas van por fases.
 - Un `radixd.toml` con `keystore_password_credential` y `keystore_password_prompt = true` a la vez
   ahora se rechaza: se excluyen. Deja uno.
 - Una orden con la misma opción repetida se rechaza; antes ganaba la última sin avisar.
+- Si compilabas `radixd` con `docker run` y `scripts/build/radixd.sh`, esa orden ya no funciona. Usa
+  `scripts/build/release.sh release-files` ([cómo](README.es.md#los-mismos-ficheros-que-una-versión-publicada)).
 
 **Nuevo**
 

@@ -15,6 +15,8 @@ the entries go by phase.
 - `radixd.toml` with both `keystore_password_credential` and `keystore_password_prompt = true` is now
   refused: they exclude each other. Leave one.
 - A command given the same flag twice is refused; before, the last one won in silence.
+- If you built `radixd` with `docker run` and `scripts/build/radixd.sh`, that command no longer works.
+  Use `scripts/build/release.sh release-files` ([how to](README.md#the-same-files-as-a-release)).
 
 **New**
 

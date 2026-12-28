@@ -53,7 +53,7 @@ lock_files() {
     for folder in . fuzz; do
         (cd "$folder" && cargo metadata --locked --format-version 1 >/dev/null) || failed=1
     done
-    return $failed
+    return "$failed"
 }
 
 mkdir -p target/qa
