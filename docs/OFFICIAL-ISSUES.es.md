@@ -157,7 +157,7 @@ no se construyó la petición, y el controlador falla (500); la excepción tambi
 cualquier otro error menos profundo, `ModelState` no es válido y el 400 lista todos los errores.
 
 **`radixd`:** 400 `InvalidRequestError` con todos los errores, también el de MaxDepth, como hace
-el Gateway cuando viene otro error con ellos. `MaxDepth` es 32, como en el Gateway.
+el Gateway cuando la petición tiene además otro error. `MaxDepth` es 32, como en el Gateway.
 
 ## G6 · Gateway: el `total_count` de un almacén clave-valor sale mal tras una transacción que escribe varias claves
 

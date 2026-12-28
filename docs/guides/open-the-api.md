@@ -70,8 +70,8 @@ bind = "127.0.0.1:5209"
 
 Point the proxy at that address and have it add each client's address to `X-Forwarded-For`. A proxy on
 this machine is believed without being listed. If it is on another machine, give `bind` an address
-that machine reaches and list the proxy in `trusted_proxies`; without that, all its clients share one
-budget.
+that machine reaches and list the proxy in `trusted_proxies`; if it is not in that list, all its
+clients share the limits of a single one.
 
 ## 3. Apply it and check
 
@@ -81,7 +81,7 @@ sudo radix-cli systemd restart
 sudo radix-cli doctor
 ```
 
-`doctor` checks the certificate, and warns when there is neither certificate nor proxy: without them
+`doctor` checks the certificate, and warns when there is neither certificate nor proxy: in that case
 anyone on the way can read and change the answers. If `radixd` holds the certificate, open port 5209
 in your firewall and router. Then ask from another machine (behind a proxy, at the proxy's port:
 without `:5209` if it is 443):

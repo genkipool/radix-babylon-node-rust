@@ -66,8 +66,8 @@ has none of these limits.
 - **When every thread is busy**, or the node is, their time is shared out evenly among the clients
   that ask: whoever has just come, or asks now and then, waits for one turn of each of the others at
   most. A request that has waited five seconds in all is refused with `503` and `Retry-After`.
-- With or without limits, the answers still being sent take a quarter of a GiB at most; past that
-  the next one, unless it is small, is refused with `503`.
+- With or without limits, the answers still being sent take a quarter of a GiB at most. Once they
+  take that much, the next answer is refused with `503`, unless it is small.
 - **If `public.bind` is taken** when `radixd` starts, it is tried again by itself, from a minute to an
   hour apart, and `radixd run` gives the reason; this machine's programs are answered meanwhile.
 - How to set it up, with a certificate of its own or behind a reverse proxy: [open the
@@ -76,10 +76,11 @@ has none of these limits.
   IPv6) share four times what one client gets.
 - **HTTPS** (TLS 1.2 or 1.3) needs `public.certificate` and `public.private_key`; both files must be
   readable by the user `radixd` runs as. They are read again every minute, so a renewed certificate
-  is used without a restart. One that cannot be used never replaces one that can; with none usable,
-  the public address answers nobody, never in clear, and `radixd run` says why. Opening encrypted
-  connections has its own share for each client, a tenth of the other; past it they are closed.
-  `doctor` checks both files, and it and `radixd run` warn when the certificate is about to end
+  is used without a restart. A certificate that cannot be used never replaces one that can; with none usable,
+  the public address answers nobody, never in clear, and `radixd run` says why. Each client
+  also has a limit of work for opening encrypted connections, a tenth of what it has for its
+  requests; once it is spent, its new connections are closed.
+  `doctor` checks both files, and both `doctor` and `radixd run` warn when the certificate is about to end
   (a fifth of its time left, three weeks at most) or has ended.
 - **Without a certificate it speaks plain HTTP**, and `doctor` warns about it. A reverse proxy with
   the certificate can go in front instead: set `public.bind` to an address only the proxy reaches.

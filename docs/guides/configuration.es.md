@@ -68,8 +68,8 @@ Solo se lee con `public_http` en `true`. Los programas de esta máquina siguen u
   los clientes que piden: quien acaba de llegar, o pide de vez en cuando, espera como mucho un turno
   de cada uno de los demás. Una petición que ha esperado cinco segundos en total se
   rechaza con `503` y `Retry-After`.
-- Con límites o sin ellos, las respuestas a medio enviar ocupan un cuarto de GiB como máximo; pasado
-  eso, la siguiente, si no es pequeña, se rechaza con `503`.
+- Haya límites o no, las respuestas a medio enviar ocupan un cuarto de GiB como máximo. Si ya lo
+  ocupan, la siguiente se rechaza con `503`, salvo que sea pequeña.
 - **Si `public.bind` está ocupada** al arrancar `radixd`, se vuelve a intentar sola, con pausas de un
   minuto a una hora, y `radixd run` da el motivo; mientras, se contesta a los programas de esta máquina.
 - Cómo ponerlo en marcha, con un certificado propio o detrás de un proxy inverso: [abrir la
@@ -78,10 +78,10 @@ Solo se lee con `public_http` en `true`. Los programas de esta máquina siguen u
   /48 en IPv6) comparten cuatro veces lo que tiene uno.
 - **HTTPS** (TLS 1.2 o 1.3) necesita `public.certificate` y `public.private_key`; el usuario con el
   que corre `radixd` tiene que poder leer los dos ficheros. Se vuelven a leer cada minuto, así que un
-  certificado renovado se usa sin reiniciar. Uno que no sirve nunca sustituye a uno que sí; si no
+  certificado renovado se usa sin reiniciar. Un certificado que no sirve nunca sustituye a uno que sí; si no
   sirve ninguno, la dirección pública no responde a nadie, nunca sin cifrar, y `radixd run` dice por
-  qué. Abrir conexiones cifradas tiene su propia parte para cada cliente, un décimo de la otra; quien
-  la gasta ve cerradas las siguientes. `doctor` comprueba los dos ficheros, y tanto él como
+  qué. Cada cliente tiene además un límite de trabajo para abrir conexiones cifradas, un décimo del
+  que tiene para sus peticiones; si lo gasta, sus conexiones nuevas se cierran. `doctor` comprueba los dos ficheros, y tanto `doctor` como
   `radixd run` avisan cuando el certificado está a punto de acabar (le queda un quinto de su tiempo,
   tres semanas como mucho) o ya ha caducado.
 - **Sin certificado habla HTTP sin cifrar**, y `doctor` lo avisa. En su lugar se puede poner delante

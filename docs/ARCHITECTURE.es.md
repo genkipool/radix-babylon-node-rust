@@ -181,23 +181,23 @@ desde `radixd-f2` y el resultado se pasa a `radix-cli init --dist=DIR`, que rech
 falte `bin/core` o `libcorerust.so`. `init --version=…` descarga en cambio la versión oficial.
 
 - **La ruta del *stream* N10a, `/core/stream/ledger-transactions` ([ADR
-  0003](adr/0003-n10a-stream.es.md)).** Es la única fuente del índice. Sin él (versión oficial):
+  0003](adr/0003-n10a-stream.es.md)).** Es la única fuente del índice. Con la versión oficial:
   el índice no puede seguir el ledger: `init --version` lo apaga; tras `update apply` a una
   versión oficial se para: hay que poner `index.enabled = false`.
 - **`RADIX_NODE_KEYSTORE_PASSWORD_FILE`.** El nodo lee la contraseña de la clave del fichero de
   credencial, así que la contraseña nunca está en su entorno (`[java] keystore_password_file`).
-  Sin él (versión oficial): dejar esa clave sin poner: `radixd` pasa la contraseña al nodo en su
+  Con la versión oficial: dejar esa clave sin poner: `radixd` pasa la contraseña al nodo en su
   entorno.
 - **Una caché validada de las actualizaciones de protocolo y la consulta de la IP externa fuera
   del arranque.** Arranque, después del primero, mucho más rápido ([F1
-  §4](phases/F1.es.md#4-mediciones-antes-y-después)). Sin él (versión oficial): el nodo arranca
+  §4](phases/F1.es.md#4-mediciones-antes-y-después)). Con la versión oficial: el nodo arranca
   tan despacio como antes.
 - **El WAL donde lo lee la versión oficial.** Cada versión abre la base de datos de la otra,
   podada o no ([qué se ha
   probado](https://github.com/genkipool/babylon-node/blob/radixd-f2/docs/guides/return-to-the-official-node.es.md)).
 - **Poda del historial, que solo actúa si el operador la configura y además da permiso, con
   `history_pruning_status.json`.** Espacio en disco; `radix-cli storage status` muestra el avance.
-  Sin él (versión oficial): el nodo conserva todo su historial.
+  Con la versión oficial: el nodo conserva todo su historial.
 
 Todos los cambios, los ajustes que traen y cómo volver al nodo oficial están en la página del propio
 fork, [Qué cambia este fork](https://github.com/genkipool/babylon-node/blob/radixd-f2/docs/radixd-fork.es.md).

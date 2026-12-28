@@ -178,23 +178,23 @@ from `radixd-f2` and give the result to `radix-cli init --dist=DIR`, which refus
 `bin/core` or `libcorerust.so`. `init --version=…` downloads the official release instead.
 
 - **The N10a stream route, `/core/stream/ledger-transactions` ([ADR
-  0003](adr/0003-n10a-stream.md)).** The index's only source. Without it (the official release):
+  0003](adr/0003-n10a-stream.md)).** The index's only source. With the official release:
   the index cannot follow the ledger: `init --version` turns it off; after `update apply` to an
   official release it stops: set `index.enabled = false`.
 - **`RADIX_NODE_KEYSTORE_PASSWORD_FILE`.** The node reads the key's password from the credential
   file, so the password itself never sits in its environment (`[java] keystore_password_file`).
-  Without it (the official release): leave that key unset: `radixd` hands the password itself to
+  With the official release: leave that key unset: `radixd` hands the password itself to
   the node in its environment.
 - **A validated cache of protocol updates and the external IP lookup off the start path.**
   Start-up after the first start much faster ([F1
-  §4](phases/F1.md#4-measurements-before-and-after)). Without it (the official release): the node
+  §4](phases/F1.md#4-measurements-before-and-after)). With the official release: the node
   starts as slowly as before.
 - **The WAL kept where the official build reads it.** Either build opens the other's database,
   pruned or not ([what was
   tested](https://github.com/genkipool/babylon-node/blob/radixd-f2/docs/guides/return-to-the-official-node.md)).
 - **History pruning, off unless the operator sets it and gives permission, with
   `history_pruning_status.json`.** Room on disk; `radix-cli storage status` shows its progress.
-  Without it (the official release): the node keeps all its history.
+  With the official release: the node keeps all its history.
 
 Every change, the settings it brings and how to go back to the official node are in the fork's own
 page, [What this fork changes](https://github.com/genkipool/babylon-node/blob/radixd-f2/docs/radixd-fork.md).

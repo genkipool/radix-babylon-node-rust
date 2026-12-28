@@ -71,8 +71,8 @@ bind = "127.0.0.1:5209"
 
 Apunta el proxy a esa dirección y haz que añada la dirección de cada cliente a `X-Forwarded-For`. A un
 proxy de esta máquina se le cree sin ponerlo en la lista. Si está en otra, pon en `bind` una dirección
-a la que llegue esa máquina y el proxy en `trusted_proxies`; sin eso, todos sus clientes comparten un
-solo presupuesto.
+a la que llegue esa máquina y el proxy en `trusted_proxies`; si el proxy no está en esa lista, todos sus
+clientes comparten los límites de uno solo.
 
 ## 3. Aplicarlo y comprobarlo
 
@@ -82,7 +82,7 @@ sudo radix-cli systemd restart
 sudo radix-cli doctor
 ```
 
-`doctor` comprueba el certificado, y avisa cuando no hay ni certificado ni proxy: sin ellos,
+`doctor` comprueba el certificado, y avisa cuando no hay ni certificado ni proxy: en ese caso,
 cualquiera por el camino puede leer y cambiar las respuestas. Si el certificado lo tiene `radixd`,
 abre el puerto 5209 en tu cortafuegos y en tu router. Después pregunta desde otra máquina (detrás de un proxy,
 en el puerto del proxy: sin `:5209` si es el 443):

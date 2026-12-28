@@ -156,7 +156,7 @@ whether it is valid; a key of more segments makes `ModelState` throw. With only 
 lists every error.
 
 **`radixd`:** 400 `InvalidRequestError` listing every error, the MaxDepth one included, as the
-Gateway does when another error comes with them. `MaxDepth` is 32, as at the Gateway.
+Gateway does when the request has another error too. `MaxDepth` is 32, as at the Gateway.
 
 ## G6 · Gateway: key-value store `total_count` is wrong after a transaction writes several keys
 
