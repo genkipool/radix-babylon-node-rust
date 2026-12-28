@@ -44,7 +44,7 @@ In the end there will be two downloads to choose from: with Java, and wholly in 
 <table>
 <tr><th>Phase</th><th>What it is</th><th>Progress</th></tr>
 <tr><th colspan="3" align="left"><a href="#block-a-no-gateway">Block A: no Gateway</a></th></tr>
-<tr><td>F0</td><td><b>Measurements to start from.</b> How much memory and disk the Java node uses, and what the Gateway answers, recorded to compare with later.</td><td align="center">✅</td></tr>
+<tr><td><a href="docs/phases/F0.md">F0</a></td><td><b>Measurements to start from.</b> How much memory and disk the Java node uses, and what the Gateway answers, recorded to compare with later.</td><td align="center">✅</td></tr>
 <tr><td><a href="docs/phases/F1.md">F1</a></td><td><b>One program that runs the node.</b> <code>radixd</code> installs, configures, watches and updates the Java node.</td><td align="center">✅</td></tr>
 <tr><td><a href="docs/phases/F2.md">F2</a></td><td><b>An index to search the ledger.</b> A database inside <code>radixd</code> with the balances, the NFTs, the metadata and the totals of each token.</td><td align="center">✅</td></tr>
 <tr><td><a href="docs/phases/F3.md">F3</a></td><td><b>An API like the Gateway's.</b> Wallets, dApps and explorers read balances and send transactions through <code>radixd</code>.</td><td align="center">✅</td></tr>
@@ -62,7 +62,7 @@ In the end there will be two downloads to choose from: with Java, and wholly in 
 <tr><td><a href="#block-b-the-node-in-rust">F14</a></td><td><b>Another way to connect nodes.</b> Rust nodes will also talk to each other over iroh, the encrypted connection of F5, without opening ports.</td><td align="center">⏳</td></tr>
 </table>
 
-What F1 to F3 built, how it was tested and its limits are in their pages. What changes on updating
+What F0 to F3 built, how it was tested and its limits are in their pages. What changes on updating
 `radixd` is in the [change log](CHANGELOG.md).
 
 ## Block A: no Gateway
@@ -72,7 +72,7 @@ below the table.
 
 | Phase | What is done | Pro&shy;gress |
 |---|---|:---:|
-| **F0**<br>Measurements to start from | The memory, disk and time that the Java node uses are measured, and real requests to the Gateway are recorded with their answers, on mainnet (the real network) and on Stokenet (Radix's test network).<br>**Before:** nobody can prove whether a change helps or harms.<br>**After:** each change is compared with real figures and answers. | ✅ |
+| **[F0](docs/phases/F0.md)**<br>Measurements to start from | The memory, disk and time that the Java node uses are measured, and real requests to the Gateway are recorded with their answers, on mainnet (the real network) and on Stokenet (Radix's test network).<br>**Before:** nobody can prove whether a change helps or harms.<br>**After:** each change is compared with real figures and answers. | ✅ |
 | **[F1](docs/phases/F1.md)**<br>One program that runs the node | `radixd` is created: one program and one configuration file. It downloads and checks the Java node, configures it, starts it, watches its health and restarts it if it fails. It also updates it, makes and checks copies of the ledger (snapshots), and takes over an existing node without losing its keys or its data.<br>**Before:** the Java node is installed, watched and updated with separate tools.<br>**After:** one program does it, and goes back to the previous version if an update fails. | ✅ |
 | **[F2](docs/phases/F2.md)**<br>An index to search the ledger | `radixd` reads each committed transaction from the node, checks it and writes what changes in a database of its own, the index: balances, NFTs, metadata and how much there is of each token. A node that already runs, with this project's fork, fills the index from its current state, without going over the whole history.<br>**Before:** knowing all that an account holds takes the Gateway and its PostgreSQL.<br>**After:** `radixd` knows it, on the same machine as the node. | ✅ |
 | **[F3](docs/phases/F3.md)**<br>An API like the Gateway's | `radixd` answers the 36 routes of the Gateway in the same format: reading accounts and tokens, simulating a transaction, sending it and following it until it is committed. It is compared with the answers recorded in F0. The operator can open this API to other machines, with limits so that one client does not leave the others without service.<br>**Before:** the index is there, but apps do not know how to ask it.<br>**After:** an app uses it by changing only the URL. | ✅ |

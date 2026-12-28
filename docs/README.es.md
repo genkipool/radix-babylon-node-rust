@@ -14,7 +14,7 @@
 | [Decisiones de arquitectura](adr/README.es.md) | Por qué se tomó cada elección que da forma al código, qué se descartó y qué cuesta. | revisores, colaboradores |
 | [Modelo de amenazas](security/threat-model.es.md) | Cada entrada que acepta radixd, quién la controla y cómo se limita y se prueba, fase a fase. | revisores de seguridad, operadores |
 | [Política de seguridad](../SECURITY.es.md) | Cómo informar de una vulnerabilidad y qué entra en su alcance. | revisores de seguridad |
-| [Fase F1](phases/F1.es.md) · [Fase F2](phases/F2.es.md) · [Fase F3](phases/F3.es.md) | Qué construyó cada fase, cómo se probó y sus mediciones antes y después. | revisores, operadores |
+| [Fase F0](phases/F0.es.md) · [Fase F1](phases/F1.es.md) · [Fase F2](phases/F2.es.md) · [Fase F3](phases/F3.es.md) | Qué construyó cada fase, cómo se probó y sus mediciones antes y después. | revisores, operadores |
 | [Fallos oficiales](OFFICIAL-ISSUES.es.md) | Fallos encontrados en el Gateway y el nodo oficiales, y qué hace radixd en su lugar. | todos |
 | [Hoja de ruta](../ROADMAP.es.md) | Las fases, lo hecho y lo que viene. | todos |
 | [Registro de cambios](../CHANGELOG.es.md) | Qué cambia al actualizar radixd y qué tienes que hacer. | operadores |

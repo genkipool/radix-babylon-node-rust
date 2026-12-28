@@ -45,7 +45,7 @@ Al final habrá dos descargas para elegir: con Java y enteramente en Rust.
 <table>
 <tr><th>Fase</th><th>Qué es</th><th>Progreso</th></tr>
 <tr><th colspan="3" align="left"><a href="#bloque-a-sin-gateway">Bloque A: sin Gateway</a></th></tr>
-<tr><td>F0</td><td><b>Mediciones de partida.</b> Cuánta memoria y disco usa el nodo Java, y qué contesta el Gateway, grabado para comparar después.</td><td align="center">✅</td></tr>
+<tr><td><a href="docs/phases/F0.es.md">F0</a></td><td><b>Mediciones de partida.</b> Cuánta memoria y disco usa el nodo Java, y qué contesta el Gateway, grabado para comparar después.</td><td align="center">✅</td></tr>
 <tr><td><a href="docs/phases/F1.es.md">F1</a></td><td><b>Un programa que lleva el nodo.</b> <code>radixd</code> instala, configura, vigila y actualiza el nodo Java.</td><td align="center">✅</td></tr>
 <tr><td><a href="docs/phases/F2.es.md">F2</a></td><td><b>Un índice para buscar en el ledger.</b> Una base de datos dentro de <code>radixd</code> con los saldos, los NFT, los metadatos y los totales de cada token.</td><td align="center">✅</td></tr>
 <tr><td><a href="docs/phases/F3.es.md">F3</a></td><td><b>Una API como la del Gateway.</b> Billeteras, dApps y exploradores leen saldos y envían transacciones a través de <code>radixd</code>.</td><td align="center">✅</td></tr>
@@ -63,7 +63,7 @@ Al final habrá dos descargas para elegir: con Java y enteramente en Rust.
 <tr><td><a href="#bloque-b-el-nodo-en-rust">F14</a></td><td><b>Otra forma de conectar los nodos.</b> Los nodos Rust hablarán entre sí también por iroh, la conexión cifrada de F5, sin abrir puertos.</td><td align="center">⏳</td></tr>
 </table>
 
-Qué se construyó de F1 a F3, cómo se probó y sus límites están en sus páginas. Qué cambia al
+Qué se construyó de F0 a F3, cómo se probó y sus límites están en sus páginas. Qué cambia al
 actualizar `radixd`, en el [registro de cambios](CHANGELOG.es.md).
 
 ## Bloque A: sin Gateway
@@ -73,7 +73,7 @@ debajo de la tabla.
 
 | Fase | Qué se hace | Pro&shy;greso |
 |---|---|:---:|
-| **F0**<br>Mediciones de partida | Se mide cuánta memoria, disco y tiempo usa el nodo Java, y se graban peticiones reales al Gateway con sus respuestas, en mainnet (la red real) y en Stokenet (la red de pruebas de Radix).<br>**Antes:** nadie puede demostrar si un cambio mejora o empeora.<br>**Después:** cada cambio se compara con cifras y respuestas reales. | ✅ |
+| **[F0](docs/phases/F0.es.md)**<br>Mediciones de partida | Se mide cuánta memoria, disco y tiempo usa el nodo Java, y se graban peticiones reales al Gateway con sus respuestas, en mainnet (la red real) y en Stokenet (la red de pruebas de Radix).<br>**Antes:** nadie puede demostrar si un cambio mejora o empeora.<br>**Después:** cada cambio se compara con cifras y respuestas reales. | ✅ |
 | **[F1](docs/phases/F1.es.md)**<br>Un programa que lleva el nodo | Se crea `radixd`: un programa y un fichero de configuración. Descarga y comprueba el nodo Java, lo configura, lo arranca, vigila su salud y lo reinicia si falla. También lo actualiza, crea y comprueba copias del ledger (*snapshots*) y se hace cargo de un nodo que ya existe sin perder sus claves ni sus datos.<br>**Antes:** el nodo Java se instala, se vigila y se actualiza con herramientas aparte.<br>**Después:** lo hace un solo programa, que vuelve a la versión anterior si una actualización falla. | ✅ |
 | **[F2](docs/phases/F2.es.md)**<br>Un índice para buscar en el ledger | `radixd` lee del nodo cada transacción confirmada, la comprueba y apunta lo que cambia en una base de datos propia, el índice: saldos, NFT, metadatos y cuánto hay de cada token. Un nodo que ya funciona, con el fork de este proyecto, llena el índice con su estado actual, sin repetir toda la historia.<br>**Antes:** saber todo lo que tiene una cuenta exige el Gateway y su PostgreSQL.<br>**Después:** lo sabe `radixd`, en la misma máquina que el nodo. | ✅ |
 | **[F3](docs/phases/F3.es.md)**<br>Una API como la del Gateway | `radixd` contesta a las 36 rutas del Gateway con el mismo formato: leer cuentas y tokens, simular una transacción, enviarla y seguirla hasta que se confirma. Se compara con las respuestas grabadas en F0. El operador puede abrir esta API a otras máquinas, con límites para que un cliente no deje sin servicio a los demás.<br>**Antes:** el índice existe, pero las apps no saben preguntarle.<br>**Después:** una app lo usa cambiando solo la URL. | ✅ |
