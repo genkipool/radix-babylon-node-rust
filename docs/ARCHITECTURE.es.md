@@ -207,8 +207,8 @@ compilar sobre esa versión; `update check` lo avisa.
 
 ## Por qué está hecho así
 
-Cada elección que da forma a esta página, con las alternativas descartadas y lo que cuesta, es un
-[registro de decisión de arquitectura](adr/README.es.md).
+Las [decisiones de arquitectura](adr/README.es.md) explican por qué `radixd` está hecho así. Hay una
+página por decisión: qué se eligió, qué otras opciones se descartaron y qué inconvenientes tiene.
 
 ## Qué cambia en las fases siguientes
 

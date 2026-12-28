@@ -2,9 +2,9 @@
 
 [Español](README.es.md) · [Docs index](../README.md)
 
-Each record here keeps one decision that shapes the code: why it was taken, what was rejected,
-and what it costs. Read them before you propose to undo one; [Architecture](../ARCHITECTURE.md)
-shows the result, these pages show the reasons.
+Each page explains one important decision about how `radixd` is built: why it was made, which options
+were rejected, and what the drawbacks are. If you want to propose changing one, read its page first.
+[Architecture](../ARCHITECTURE.md) describes what `radixd` is like; these pages explain why.
 
 | # | Decision | Status |
 |---|---|---|

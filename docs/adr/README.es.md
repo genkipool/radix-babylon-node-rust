@@ -2,9 +2,9 @@
 
 [English](README.md) · [Índice de la documentación](../README.es.md)
 
-Cada registro guarda una decisión que da forma al código: por qué se tomó, qué se descartó y
-qué cuesta. Léelos antes de proponer deshacer una; [Arquitectura](../ARCHITECTURE.es.md)
-muestra el resultado, estas páginas, los motivos.
+Cada página explica una decisión importante sobre cómo está hecho `radixd`: por qué se tomó, qué
+opciones se descartaron y qué inconvenientes tiene. Si quieres proponer cambiar alguna, lee antes su
+página. [Arquitectura](../ARCHITECTURE.es.md) describe cómo es `radixd`; aquí se explica por qué.
 
 | N.º | Decisión | Estado |
 |---|---|---|

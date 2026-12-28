@@ -204,8 +204,8 @@ on that release; `update check` says so.
 
 ## Why it is built this way
 
-Each choice that shapes this page, with the alternatives rejected and its costs, is an
-[architecture decision record](adr/README.md).
+The [architecture decisions](adr/README.md) explain why `radixd` is built this way. There is one page
+for each decision: what was chosen, which other options were rejected, and what the drawbacks are.
 
 ## What changes in later phases
 
