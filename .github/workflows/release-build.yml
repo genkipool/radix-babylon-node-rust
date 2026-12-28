@@ -1,4 +1,5 @@
-# Verifies the Ubuntu 22.04 release build script (glibc <= 2.35) for x86_64 and aarch64.
+# Checks scripts/build/release.sh, which builds the files of a release, for x86_64 and aarch64. With a
+# cache, so nothing that is built here is published: release-draft.yml builds the releases.
 # Runs on main when Rust/build inputs change, weekly, or on manual dispatch.
 name: release-build
 on:
@@ -39,20 +40,13 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .release-cache
-          key: release-build-${{ matrix.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'scripts/build/radixd.sh') }}
+          key: release-build-${{ matrix.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'scripts/build/*.sh') }}
           restore-keys: |
             release-build-${{ matrix.arch }}-
       - name: Build in Ubuntu 22.04 container
         env:
           ARCH: ${{ matrix.arch }}
-        run: |
-          mkdir -p "$PWD/.release-cache" "$PWD/target/dist"
-          docker run --rm \
-            -e ARCH="$ARCH" \
-            -v "$PWD:/src:ro" \
-            -v "$PWD/.release-cache:/cache" \
-            -v "$PWD/target/dist:/out" \
-            ubuntu:22.04 bash /src/scripts/build/radixd.sh
+        run: CACHE=.release-cache scripts/build/release.sh target/dist "$ARCH"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: radixd-${{ matrix.arch }}

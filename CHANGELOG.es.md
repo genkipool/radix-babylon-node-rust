@@ -22,6 +22,7 @@ versión, así que las entradas van por fases.
 - La API se puede abrir a otras máquinas, con HTTPS y una parte del trabajo para cada cliente:
   [guía](docs/guides/open-the-api.es.md).
 - `init` pone `radixd` en `/usr/local/bin`, con su enlace `radix-cli`, si no están.
+- `radix-cli version` dice 0.3.0; hasta ahora decía siempre 0.0.1.
 
 **Cambiado**
 

@@ -50,15 +50,35 @@ cargo test --workspace
 
 La versión de la toolchain está fijada en `rust-toolchain.toml`.
 
-Los binarios de publicación para otras máquinas se compilan en Ubuntu 22.04, por lo que necesitan
-como máximo glibc 2.35 (Ubuntu 22.04+, Debian 12+). `ARCH=aarch64` compila de forma cruzada para
-ARM de 64 bits (Raspberry Pi 4/5, servidores ARM) y comprueba el resultado bajo qemu-user; aún no
-se ha ejecutado en hardware ARM real, por lo que ARM todavía no está soportado:
+### Los mismos ficheros que una versión publicada
+
+`scripts/build/release.sh` compila los ficheros de una versión, que funcionan en Ubuntu 22.04, en Debian 12
+y en sistemas más nuevos. No los instala ni los publica. Necesita una máquina x86_64 con git y docker; no
+usa el Rust de esa máquina. Este ejemplo deja los ficheros en la carpeta `release-files`:
 
 ```sh
-docker run --rm -e ARCH=aarch64 -v "$PWD":/src:ro -v radixd-build:/cache \
-  -v "$PWD/target/dist":/out ubuntu:22.04 bash /src/scripts/build/radixd.sh
+scripts/build/release.sh release-files
 ```
+
+| Fichero | Qué es |
+|---|---|
+| `radixd-x86_64` | `radixd` para x86_64 |
+| `radixd-aarch64` | `radixd` para ARM de 64 bits (aarch64). Hasta ahora solo se ha ejecutado en un emulador, no en una máquina ARM, así que `radixd` todavía no es compatible con ARM |
+
+Para compilar solo uno, escribe `x86_64` o `aarch64` al final de la orden.
+
+El guion compila el *commit* en el que estás, sin los cambios que no hayas confirmado con `git commit`. El
+mismo *commit* da siempre los mismos ficheros, byte a byte. Así puedes comprobar que los ficheros de una
+versión publicada salen de este código. Ponte antes en el *commit* de esa versión, escribiéndola en lugar
+de `VERSIÓN`:
+
+```sh
+git fetch origin --tags && git checkout --detach VERSIÓN
+```
+
+Después ejecuta `scripts/build/release.sh`. Al acabar cada fichero, el guion muestra su `sha256sum`. Cada
+versión publicada lleva un fichero llamado `SHA256SUMS`: la línea con el mismo nombre de fichero debe
+mostrar el mismo `sha256sum`.
 
 ## Poner en marcha un nodo
 

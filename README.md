@@ -46,15 +46,33 @@ cargo test --workspace
 
 The toolchain is pinned in `rust-toolchain.toml`.
 
-Release binaries for other machines are built in Ubuntu 22.04, so they need glibc 2.35 at most
-(Ubuntu 22.04+, Debian 12+). `ARCH=aarch64` cross-builds for 64-bit ARM (Raspberry Pi 4/5,
-ARM servers) and checks the result under qemu-user; it has not yet been run on ARM hardware,
-so ARM is not supported yet:
+### The same files as a release
+
+`scripts/build/release.sh` builds the files of a release, which run on Ubuntu 22.04, Debian 12 and newer
+systems. It does not install or publish them. It needs an x86_64 machine with git and docker; it does not
+use the Rust of that machine. This example leaves the files in the folder `release-files`:
 
 ```sh
-docker run --rm -e ARCH=aarch64 -v "$PWD":/src:ro -v radixd-build:/cache \
-  -v "$PWD/target/dist":/out ubuntu:22.04 bash /src/scripts/build/radixd.sh
+scripts/build/release.sh release-files
 ```
+
+| File | What it is |
+|---|---|
+| `radixd-x86_64` | `radixd` for x86_64 |
+| `radixd-aarch64` | `radixd` for 64-bit ARM (aarch64). So far it has only been run in an emulator, not on an ARM machine, so `radixd` does not support ARM yet |
+
+To build only one, write `x86_64` or `aarch64` at the end of the command.
+
+The script builds the commit you have checked out, without the changes that you have not committed. The
+same commit always gives the same files, byte for byte. So you can check that the files of a release come
+from this code. First go to the commit of the release, with its version in place of `VERSION`:
+
+```sh
+git fetch origin --tags && git checkout --detach VERSION
+```
+
+Then run `scripts/build/release.sh`. At the end of each file, the script shows its `sha256sum`. Each release
+has a file called `SHA256SUMS`: the line with the same file name must show the same `sha256sum`.
 
 ## Run a node
 
