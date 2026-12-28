@@ -43,7 +43,7 @@ In the end there will be two downloads to choose from: with Java, and wholly in 
 
 <table>
 <tr><th>Phase</th><th>What it is</th><th>Progress</th></tr>
-<tr><th colspan="3" align="left"><a href="#block-a-no-gateway">Block A: no Gateway</a></th></tr>
+<tr><th colspan="3" align="center"><a href="#block-a-no-gateway">Block A: no Gateway</a></th></tr>
 <tr><td><a href="docs/phases/F0.md">F0</a></td><td><b>Measurements to start from.</b> How much memory and disk the Java node uses, and what the Gateway answers, recorded to compare with later.</td><td align="center">✅</td></tr>
 <tr><td><a href="docs/phases/F1.md">F1</a></td><td><b>One program that runs the node.</b> <code>radixd</code> installs, configures, watches and updates the Java node.</td><td align="center">✅</td></tr>
 <tr><td><a href="docs/phases/F2.md">F2</a></td><td><b>An index to search the ledger.</b> A database inside <code>radixd</code> with the balances, the NFTs, the metadata and the totals of each token.</td><td align="center">✅</td></tr>
@@ -52,7 +52,7 @@ In the end there will be two downloads to choose from: with Java, and wholly in 
 <tr><td><a href="#f5-nodes-reached-without-open-ports">F5</a></td><td><b>Nodes reached without open ports.</b> A wallet or an app reaches a node even behind a home router.</td><td align="center">⏳</td></tr>
 <tr><td><a href="#f6-wallets-and-apps-without-a-central-address">F6</a></td><td><b>Wallets and apps without a central address.</b> The programs people use learn to work with several nodes.</td><td align="center">⏳</td></tr>
 <tr><td><a href="#block-a-no-gateway">F7</a></td><td><b>Nobody needs the Gateway.</b> Wallets and apps work for 30 days without calling it, and the node uses less memory and disk.</td><td align="center">⏳</td></tr>
-<tr><th colspan="3" align="left"><a href="#block-b-the-node-in-rust">Block B: the node in Rust</a></th></tr>
+<tr><th colspan="3" align="center"><a href="#block-b-the-node-in-rust">Block B: the node in Rust</a></th></tr>
 <tr><td><a href="#block-b-the-node-in-rust">F8</a></td><td><b>A test bench to compare with.</b> The same scenarios and the same failures, against the Java node and against the code in Rust.</td><td align="center">⏳</td></tr>
 <tr><td><a href="#block-b-the-node-in-rust">F9</a></td><td><b>The first pieces in Rust.</b> Those that do not talk to other nodes, such as the rules that keep a validator from voting twice.</td><td align="center">⏳</td></tr>
 <tr><td><a href="#block-b-the-node-in-rust">F10</a></td><td><b>Syncing the ledger with Rust.</b> Asking other nodes for the missing transactions, until the node is up to date.</td><td align="center">⏳</td></tr>

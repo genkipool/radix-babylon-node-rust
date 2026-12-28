@@ -44,7 +44,7 @@ Al final habrá dos descargas para elegir: con Java y enteramente en Rust.
 
 <table>
 <tr><th>Fase</th><th>Qué es</th><th>Progreso</th></tr>
-<tr><th colspan="3" align="left"><a href="#bloque-a-sin-gateway">Bloque A: sin Gateway</a></th></tr>
+<tr><th colspan="3" align="center"><a href="#bloque-a-sin-gateway">Bloque A: sin Gateway</a></th></tr>
 <tr><td><a href="docs/phases/F0.es.md">F0</a></td><td><b>Mediciones de partida.</b> Cuánta memoria y disco usa el nodo Java, y qué contesta el Gateway, grabado para comparar después.</td><td align="center">✅</td></tr>
 <tr><td><a href="docs/phases/F1.es.md">F1</a></td><td><b>Un programa que lleva el nodo.</b> <code>radixd</code> instala, configura, vigila y actualiza el nodo Java.</td><td align="center">✅</td></tr>
 <tr><td><a href="docs/phases/F2.es.md">F2</a></td><td><b>Un índice para buscar en el ledger.</b> Una base de datos dentro de <code>radixd</code> con los saldos, los NFT, los metadatos y los totales de cada token.</td><td align="center">✅</td></tr>
@@ -53,7 +53,7 @@ Al final habrá dos descargas para elegir: con Java y enteramente en Rust.
 <tr><td><a href="#f5-nodos-accesibles-sin-puertos-abiertos">F5</a></td><td><b>Nodos accesibles sin puertos abiertos.</b> Una billetera o una app llega a un nodo aunque esté detrás de un router doméstico.</td><td align="center">⏳</td></tr>
 <tr><td><a href="#f6-billeteras-y-apps-sin-una-dirección-central">F6</a></td><td><b>Billeteras y apps sin una dirección central.</b> Los programas que usa la gente aprenden a trabajar con varios nodos.</td><td align="center">⏳</td></tr>
 <tr><td><a href="#bloque-a-sin-gateway">F7</a></td><td><b>Nadie necesita el Gateway.</b> Billeteras y apps funcionan 30 días sin llamarlo, y el nodo gasta menos memoria y disco.</td><td align="center">⏳</td></tr>
-<tr><th colspan="3" align="left"><a href="#bloque-b-el-nodo-en-rust">Bloque B: el nodo en Rust</a></th></tr>
+<tr><th colspan="3" align="center"><a href="#bloque-b-el-nodo-en-rust">Bloque B: el nodo en Rust</a></th></tr>
 <tr><td><a href="#bloque-b-el-nodo-en-rust">F8</a></td><td><b>Un banco de pruebas para comparar.</b> Los mismos escenarios y los mismos fallos, contra el nodo Java y contra el código en Rust.</td><td align="center">⏳</td></tr>
 <tr><td><a href="#bloque-b-el-nodo-en-rust">F9</a></td><td><b>Las primeras piezas en Rust.</b> Las que no hablan con otros nodos, como las reglas que impiden a un validador votar dos veces.</td><td align="center">⏳</td></tr>
 <tr><td><a href="#bloque-b-el-nodo-en-rust">F10</a></td><td><b>Sincronizar el ledger con Rust.</b> Pedir a otros nodos las transacciones que faltan, hasta estar al día.</td><td align="center">⏳</td></tr>
