@@ -13,7 +13,7 @@ Pages without a twin by design are listed in NO_TWIN. Links inside code are not 
 import os, re, subprocess, sys
 
 NO_TWIN = {"NOTES.md"}
-LINK = re.compile(r"\]\(([^)\s]+)\)")
+LINK = re.compile(r"""(?:\]\(|\bhref=")([^)\s"]+)[)"]""")
 FENCE = re.compile(r"^\s*(```|~~~)")
 # A measured figure is written once, where it was measured; other pages link to it. A figure
 # with a unit on two English pages is a copy, unless it is listed here, with why. An entry
@@ -52,7 +52,7 @@ def shape(text):
         m = re.match(r"(#+)\s", line)
         if m:
             levels.append(len(m.group(1)))
-        elif line.lstrip().startswith("|"):
+        elif line.lstrip().startswith(("|", "<tr>")):
             rows += 1
     fences = sum(1 for line in text.splitlines() if FENCE.match(line)) // 2
     return levels, rows, fences
@@ -110,8 +110,8 @@ def repeated_figures(docs):
 
 def self_test():
     good = {
-        "README.md": "# A\n\nSeeded in 102 min.\n\n[Es](README.es.md) · [Docs](docs/B.md#two-words)\n\n| a |\n|---|\n\n```sh\n[x](nowhere.md)\n```\n",
-        "README.es.md": "# A\n\n[En](README.md) · [Docs](docs/B.es.md#dos-palabras)\n\n| a |\n|---|\n\n```sh\n[x](nowhere.md)\n```\n",
+        "README.md": "# A\n\nSeeded in 102 min.\n\n[Es](README.es.md) · [Docs](docs/B.md#two-words)\n\n| a |\n|---|\n\n<tr><td><a href=\"docs/B.md\">b</a></td></tr>\n\n```sh\n[x](nowhere.md)\n```\n",
+        "README.es.md": "# A\n\n[En](README.md) · [Docs](docs/B.es.md#dos-palabras)\n\n| a |\n|---|\n\n<tr><td><a href=\"docs/B.es.md\">b</a></td></tr>\n\n```sh\n[x](nowhere.md)\n```\n",
         "docs/B.md": "# B\n\n## Two `words`\n\n[up](../README.md) [lic](../LICENSE)\n",
         "docs/B.es.md": "# B\n\n## Dos `palabras`\n\n[arriba](../README.es.md) [lic](../LICENSE)\n",
         "LICENSE": None,
@@ -138,6 +138,8 @@ def check_mutants(good):
         "no twin": {k: v for k, v in good.items() if k != "docs/B.es.md"},
         "heading level": change("docs/B.es.md", "## Dos", "### Dos"),
         "table row": change("README.es.md", "|---|\n", "|---|\n| b |\n"),
+        "broken HTML link": change("README.md", 'href="docs/B.md"', 'href="docs/C.md"'),
+        "HTML table row": change("README.es.md", "</td></tr>\n", "</td></tr>\n<tr><td></td></tr>\n"),
         "code block": change("README.es.md", "```sh\n[x](nowhere.md)\n```\n", ""),
         "repeated figure": change("docs/B.md", "# B\n", "# B\n\nSeeded in 102 min.\n"),
     }
