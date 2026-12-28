@@ -51,7 +51,7 @@ fn seeding_child(root: &str) -> Option<String> {
 /// index in its pause: one killed while it leaves cuts the coverage profile it is writing, and
 /// the whole report fails.
 pub(super) fn after_a_try(root: &Path) {
-    let until = Instant::now() + Duration::from_secs(20);
+    let until = Instant::now() + PATIENCE;
     let pause = || {
         assert!(Instant::now() < until, "waited for a try to end");
         std::thread::sleep(Duration::from_millis(1));

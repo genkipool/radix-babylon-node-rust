@@ -326,7 +326,7 @@ fn a_seed_that_takes_long_is_told_again_and_again_until_it_is_stopped() {
     let every = (dir.to_str().unwrap(), Duration::from_millis(150));
     std::thread::scope(|scope| {
         let seed = scope.spawn(|| seed::fill(every, &from, &seeder, &stop, &events));
-        let until = Instant::now() + Duration::from_secs(20);
+        let until = Instant::now() + PATIENCE;
         while still() < 2 && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(20));
         }

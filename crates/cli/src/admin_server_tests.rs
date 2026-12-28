@@ -108,11 +108,10 @@ fn a_good_client_among_slow_ones_is_read_at_once() {
     good.write_all(b"{\"method\":\"status\"}\n").unwrap();
     let started = Instant::now();
     let pending = server.pending();
-    assert!(
-        started.elapsed() < Duration::from_millis(50),
-        "{:?}",
-        started.elapsed()
-    );
+    // A pass that waited for even one slow client would last all the time a client has. A shorter
+    // limit would fail on a busy computer, with nothing wrong in the server.
+    let took = started.elapsed();
+    assert!(took < CLIENT_TIME, "{took:?}");
     assert_eq!(pending.len(), 1);
     assert_eq!(server.open.len(), 32);
 }

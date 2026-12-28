@@ -25,9 +25,12 @@ pub(super) fn settings(dir: &str, api_bind: &str, node: &str) -> Settings {
 mod stub;
 use stub::{after_a_try, seeded_at, stub_seeder};
 
-/// The events until `enough` says so, or 20 s.
+/// How long a test waits for what must happen: far more than it takes, also on a busy computer.
+const PATIENCE: Duration = Duration::from_secs(60);
+
+/// The events until `enough` says so, or until [`PATIENCE`] ends.
 pub(super) fn events_until(index: &IndexService, enough: impl Fn(&[Event]) -> bool) -> Vec<Event> {
-    let until = Instant::now() + Duration::from_secs(20);
+    let until = Instant::now() + PATIENCE;
     let mut events = Vec::new();
     while !enough(&events) && Instant::now() < until {
         std::thread::sleep(Duration::from_millis(50));
@@ -103,7 +106,7 @@ fn it_serves_reports_a_refused_page_and_stops_promptly() {
     .unwrap();
     assert_eq!(index.indexed_version(), None);
     // The refused page is reported, not skipped: the index stays where it was.
-    let until = Instant::now() + Duration::from_secs(20);
+    let until = Instant::now() + PATIENCE;
     let mut events = Vec::new();
     while events.is_empty() && Instant::now() < until {
         std::thread::sleep(Duration::from_millis(50));

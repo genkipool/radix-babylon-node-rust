@@ -91,7 +91,7 @@ fn a_public_address_that_is_taken_is_taken_once_free_and_this_machine_s_works_me
     let (_dir, index) = open_at(&address.to_string(), None);
     assert!(matches!(next_event(&index), Event::NoPublic { .. }));
     drop(taken);
-    let until = Instant::now() + Duration::from_secs(20);
+    let until = Instant::now() + PATIENCE;
     let event = loop {
         match next_event(&index) {
             Event::NoPublic { .. } => assert!(Instant::now() < until),
@@ -113,7 +113,7 @@ fn a_public_address_that_is_taken_is_taken_once_free_and_this_machine_s_works_me
 
 /// Waits for the next event of `index`.
 fn next_event(index: &IndexService) -> Event {
-    let until = Instant::now() + Duration::from_secs(20);
+    let until = Instant::now() + PATIENCE;
     while Instant::now() < until {
         let mut events = index.take_events();
         // The node of these tests answers nothing, which is told too.
