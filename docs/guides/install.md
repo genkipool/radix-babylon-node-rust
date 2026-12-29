@@ -10,8 +10,8 @@ any node you cannot afford to resync.
 
 - A machine that is big enough: [what machine a node needs](requirements.md).
 - `radixd`, [built](../../README.md#build-and-check): `target/release/radixd`.
-- A build of the Java node, in a folder called `DIR` here:
-  [how to build the fork](../ARCHITECTURE.md#the-java-node-fork). The official release works too, but
+- The fork of the Java node, downloaded or built, in a folder called `DIR` here:
+  [how to get the fork](../ARCHITECTURE.md#the-java-node-fork). The official release works too, but
   it cannot feed the index, so that node has no Gateway-compatible API.
 
 ## A new node

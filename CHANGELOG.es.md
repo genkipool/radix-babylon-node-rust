@@ -4,7 +4,7 @@
 
 Para quien ya usa `radixd` y lo actualiza: qué cambia para él y qué tiene que hacer. Lo que se
 construyó en cada fase está en su [página](docs/README.es.md#páginas). Aún no se ha publicado ninguna
-versión, así que las entradas van por fases.
+versión de `radixd`, así que las entradas van por fases.
 
 ## F3 (diciembre de 2026)
 
@@ -24,6 +24,8 @@ versión, así que las entradas van por fases.
 - La API se puede abrir a otras máquinas, con HTTPS y una parte del trabajo para cada cliente:
   [guía](docs/guides/open-the-api.es.md).
 - `init` pone `radixd` en `/usr/local/bin`, con su enlace `radix-cli`, si no están.
+- El fork del nodo Java tiene una versión publicada, así que ya no hace falta compilarlo:
+  [cómo descargarla](https://github.com/genkipool/babylon-node/blob/HEAD/docs/guides/build.es.md#descargar-la-versión-publicada).
 - `radix-cli version` dice 0.3.0; hasta ahora decía siempre 0.0.1.
 
 **Cambiado**

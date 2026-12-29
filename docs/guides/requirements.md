@@ -84,9 +84,9 @@ index and the filling on Stokenet are only here.
   85 million versions a year: about 50 GB a year at the size of the second row (*estimated*).
 - The second and third rows need the [fork](../ARCHITECTURE.md#the-java-node-fork). The fork compresses the
   files it writes. Those the official node had already written are compressed separately: how to
-  [convert an existing ledger](https://github.com/genkipool/babylon-node/blob/radixd-f2/docs/guides/configuration.md#rocksdb)
+  [convert an existing ledger](https://github.com/genkipool/babylon-node/blob/HEAD/docs/guides/configuration.md#rocksdb)
   and how to
-  [prune it](https://github.com/genkipool/babylon-node/blob/radixd-f2/docs/guides/prune-history.md).
+  [prune it](https://github.com/genkipool/babylon-node/blob/HEAD/docs/guides/prune-history.md).
 - Pruning deletes history for good. It is off unless the operator turns it on.
 - Leave free space: with a full disk the node stops until there is room again.
 

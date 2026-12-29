@@ -86,9 +86,9 @@ y el llenado en Stokenet solo están aquí.
   85 millones de versiones al año: unos 50 GB al año con el tamaño de la segunda fila (*estimado*).
 - La segunda y la tercera fila necesitan el [fork](../ARCHITECTURE.es.md#el-fork-del-nodo-java). El fork comprime
   los ficheros que escribe. Los que ya había escrito el nodo oficial se comprimen aparte: cómo
-  [convertir un ledger existente](https://github.com/genkipool/babylon-node/blob/radixd-f2/docs/guides/configuration.es.md#rocksdb)
+  [convertir un ledger existente](https://github.com/genkipool/babylon-node/blob/HEAD/docs/guides/configuration.es.md#rocksdb)
   y cómo
-  [podarlo](https://github.com/genkipool/babylon-node/blob/radixd-f2/docs/guides/prune-history.es.md).
+  [podarlo](https://github.com/genkipool/babylon-node/blob/HEAD/docs/guides/prune-history.es.md).
 - La poda borra la historia para siempre. Está apagada si el operador no la enciende.
 - Deja espacio libre: con el disco lleno, el nodo se para hasta que vuelve a haber sitio.
 

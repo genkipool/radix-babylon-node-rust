@@ -10,8 +10,8 @@ un nodo que no puedas permitirte volver a sincronizar.
 
 - Una máquina suficiente: [qué máquina necesita un nodo](requirements.es.md).
 - `radixd`, [compilado](../../README.es.md#compilación-y-comprobaciones): `target/release/radixd`.
-- Una compilación del nodo Java, en una carpeta que aquí se llama `DIR`:
-  [cómo compilar el fork](../ARCHITECTURE.es.md#el-fork-del-nodo-java). La versión oficial también
+- El fork del nodo Java, descargado o compilado, en una carpeta que aquí se llama `DIR`:
+  [cómo conseguir el fork](../ARCHITECTURE.es.md#el-fork-del-nodo-java). La versión oficial también
   sirve, pero no puede alimentar el índice, así que ese nodo no tiene API compatible con el Gateway.
 
 ## Un nodo nuevo

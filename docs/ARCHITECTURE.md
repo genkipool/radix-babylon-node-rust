@@ -171,11 +171,12 @@ flowchart TB
 
 ## The Java node fork
 
-In Block A, `radixd` runs a small fork of `babylon-node` v1.4.x, kept on the branches `radixd-f1`
-and `radixd-f2` of [genkipool/babylon-node](https://github.com/genkipool/babylon-node). No
-release of the fork is published yet: [build it](https://github.com/genkipool/babylon-node/blob/radixd-f2/docs/guides/build.md)
-from `radixd-f2` and give the result to `radix-cli init --dist=DIR`, which refuses a `DIR` without
-`bin/core` or `libcorerust.so`. `init --version=…` downloads the official release instead.
+In Block A, `radixd` runs a small fork of `babylon-node` v1.4.x, kept in
+[genkipool/babylon-node](https://github.com/genkipool/babylon-node), with a branch for each phase.
+[Download its release or build it](https://github.com/genkipool/babylon-node/blob/HEAD/docs/guides/build.md),
+and give the folder with the result to `radix-cli init --dist=DIR`, which refuses a `DIR` without
+`bin/core` or `libcorerust.so`. `init --version=…` downloads the official release instead, not one of the
+fork.
 
 - **The N10a stream route, `/core/stream/ledger-transactions` ([ADR
   0003](adr/0003-n10a-stream.md)).** The index's only source. With the official release:
@@ -191,13 +192,13 @@ from `radixd-f2` and give the result to `radix-cli init --dist=DIR`, which refus
   starts as slowly as before.
 - **The WAL kept where the official build reads it.** Either build opens the other's database,
   pruned or not ([what was
-  tested](https://github.com/genkipool/babylon-node/blob/radixd-f2/docs/guides/return-to-the-official-node.md)).
+  tested](https://github.com/genkipool/babylon-node/blob/HEAD/docs/guides/return-to-the-official-node.md)).
 - **History pruning, off unless the operator sets it and gives permission, with
   `history_pruning_status.json`.** Room on disk; `radix-cli storage status` shows its progress.
   With the official release: the node keeps all its history.
 
 Every change, the settings it brings and how to go back to the official node are in the fork's own
-page, [What this fork changes](https://github.com/genkipool/babylon-node/blob/radixd-f2/docs/radixd-fork.md).
+page, [What this fork changes](https://github.com/genkipool/babylon-node/blob/HEAD/docs/radixd-fork.md).
 
 `radix-cli update apply` installs official releases, which replace the fork until it is rebuilt
 on that release; `update check` says so.

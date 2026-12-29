@@ -3,8 +3,8 @@
 [Español](CHANGELOG.es.md) · [README](README.md) · [Roadmap](ROADMAP.md)
 
 For whoever already runs `radixd` and updates it: what changes for them and what they have to do.
-What each phase built is in its [page](docs/README.md#pages). No version has been released yet, so
-the entries go by phase.
+What each phase built is in its [page](docs/README.md#pages). No version of `radixd` has been
+released yet, so the entries go by phase.
 
 ## F3 (December 2026)
 
@@ -24,6 +24,8 @@ the entries go by phase.
 - The API can be opened to other machines, with HTTPS and a share of the work for each client:
   [guide](docs/guides/open-the-api.md).
 - `init` puts `radixd` in `/usr/local/bin`, with its `radix-cli` link, if they are not there.
+- The fork of the Java node has a published release, so you no longer have to build it:
+  [how to download it](https://github.com/genkipool/babylon-node/blob/HEAD/docs/guides/build.md#download-the-release).
 - `radix-cli version` says 0.3.0; until now it always said 0.0.1.
 
 **Changed**

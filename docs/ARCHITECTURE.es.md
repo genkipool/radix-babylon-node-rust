@@ -174,11 +174,11 @@ flowchart TB
 
 ## El fork del nodo Java
 
-En el Bloque A, `radixd` ejecuta un fork pequeño de `babylon-node` v1.4.x, guardado en las ramas
-`radixd-f1` y `radixd-f2` de [genkipool/babylon-node](https://github.com/genkipool/babylon-node).
-Aún no hay versiones publicadas del fork: [se compila](https://github.com/genkipool/babylon-node/blob/radixd-f2/docs/guides/build.es.md)
-desde `radixd-f2` y el resultado se pasa a `radix-cli init --dist=DIR`, que rechaza un `DIR` al que le
-falte `bin/core` o `libcorerust.so`. `init --version=…` descarga en cambio la versión oficial.
+En el Bloque A, `radixd` ejecuta un fork pequeño de `babylon-node` v1.4.x, guardado en
+[genkipool/babylon-node](https://github.com/genkipool/babylon-node), con una rama por fase.
+[Descarga su versión publicada o compílalo](https://github.com/genkipool/babylon-node/blob/HEAD/docs/guides/build.es.md),
+y pasa la carpeta con el resultado a `radix-cli init --dist=DIR`, que rechaza un `DIR` al que le falte
+`bin/core` o `libcorerust.so`. `init --version=…` descarga en cambio la versión oficial, no una del fork.
 
 - **La ruta del *stream* N10a, `/core/stream/ledger-transactions` ([ADR
   0003](adr/0003-n10a-stream.es.md)).** Es la única fuente del índice. Con la versión oficial:
@@ -194,13 +194,13 @@ falte `bin/core` o `libcorerust.so`. `init --version=…` descarga en cambio la 
   tan despacio como antes.
 - **El WAL donde lo lee la versión oficial.** Cada versión abre la base de datos de la otra,
   podada o no ([qué se ha
-  probado](https://github.com/genkipool/babylon-node/blob/radixd-f2/docs/guides/return-to-the-official-node.es.md)).
+  probado](https://github.com/genkipool/babylon-node/blob/HEAD/docs/guides/return-to-the-official-node.es.md)).
 - **Poda del historial, que solo actúa si el operador la configura y además da permiso, con
   `history_pruning_status.json`.** Espacio en disco; `radix-cli storage status` muestra el avance.
   Con la versión oficial: el nodo conserva todo su historial.
 
 Todos los cambios, los ajustes que traen y cómo volver al nodo oficial están en la página del propio
-fork, [Qué cambia este fork](https://github.com/genkipool/babylon-node/blob/radixd-f2/docs/radixd-fork.es.md).
+fork, [Qué cambia este fork](https://github.com/genkipool/babylon-node/blob/HEAD/docs/radixd-fork.es.md).
 
 `radix-cli update apply` instala versiones oficiales, que sustituyen al fork hasta que se vuelva a
 compilar sobre esa versión; `update check` lo avisa.

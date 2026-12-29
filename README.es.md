@@ -90,8 +90,8 @@ curl -X POST -H 'content-type: application/json' -d '{}' \
   http://127.0.0.1:5208/status/gateway-status
 ```
 
-`DIR` es una compilación del fork del nodo Java ([cómo
-compilarlo](docs/ARCHITECTURE.es.md#el-fork-del-nodo-java)). Hasta que el índice se llena por primera
+`DIR` es la carpeta con el fork del nodo Java ([cómo
+conseguirlo](docs/ARCHITECTURE.es.md#el-fork-del-nodo-java)). Hasta que el índice se llena por primera
 vez, todas las rutas de la API responden `NotSyncedUpError` (500). `radix-cli help` lista todas las
 órdenes y opciones.
 

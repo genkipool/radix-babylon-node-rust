@@ -86,7 +86,7 @@ curl -X POST -H 'content-type: application/json' -d '{}' \
   http://127.0.0.1:5208/status/gateway-status
 ```
 
-`DIR` is a build of the Java node fork ([how to build it](docs/ARCHITECTURE.md#the-java-node-fork)).
+`DIR` is the folder with the Java node fork ([how to get it](docs/ARCHITECTURE.md#the-java-node-fork)).
 Until the index is filled for the first time, every API route answers `NotSyncedUpError` (500).
 `radix-cli help` lists every command and option.
 
