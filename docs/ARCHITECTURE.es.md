@@ -176,8 +176,8 @@ flowchart TB
 
 En el Bloque A, `radixd` ejecuta un fork pequeño de `babylon-node` v1.4.x, guardado en
 [genkipool/babylon-node](https://github.com/genkipool/babylon-node), con una rama por fase.
-[Descarga su versión publicada o compílalo](https://github.com/genkipool/babylon-node/blob/HEAD/docs/guides/build.es.md),
-y pasa la carpeta con el resultado a `radix-cli init --dist=DIR`, que rechaza un `DIR` al que le falte
+[Descarga la versión publicada del fork, o compila el fork](https://github.com/genkipool/babylon-node/blob/HEAD/docs/guides/build.es.md),
+y pasa la carpeta donde juntaste sus dos partes a `radix-cli init --dist=DIR`, que rechaza un `DIR` al que le falte
 `bin/core` o `libcorerust.so`. `init --version=…` descarga en cambio la versión oficial, no una del fork.
 
 - **La ruta del *stream* N10a, `/core/stream/ledger-transactions` ([ADR

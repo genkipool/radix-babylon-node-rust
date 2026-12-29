@@ -72,8 +72,12 @@ install the service, stop the old one, start `radixd`, and how to go back. Follo
 two processes must never run the same key.
 
 The imported file keeps the old node's program, the official release, which cannot feed the index:
-`radixd` sees it, does not fill the index and says so in its log. For the API, set `java.dist_dir` to a
-build of the fork; without it, set `enabled = false` under `[index]`.
+`radixd` sees it, does not fill the index and says so in its log. If you do not want the API, set
+`enabled = false` under `[index]`. For the API, the node needs the two parts of the fork, and each part is
+named in a different file: follow [the guide of the
+fork](https://github.com/genkipool/babylon-node/blob/HEAD/docs/guides/build.md#if-radixd-already-runs-a-node-here).
+One of those files is the environment file, which the old service also reads: to go back to the old
+service, first undo your change in the environment file.
 
 ## A second node on the same machine
 

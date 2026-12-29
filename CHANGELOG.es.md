@@ -30,6 +30,9 @@ versión de `radixd`, así que las entradas van por fases.
 
 **Cambiado**
 
+- La guía de instalación dice ahora que un nodo que viene de `babylon-nodecli` necesita las dos partes del
+  fork para tener la API. Antes solo nombraba `java.dist_dir`, y el nodo se quedaba con la biblioteca oficial
+  ([cómo](docs/guides/install.es.md#pasar-un-nodo-que-gestiona-babylon-nodecli)).
 - El índice responde sobre sus últimas 8 000 000 de versiones, no 1 000 000
   ([qué cuesta](docs/phases/F3.es.md#5-diferencias-con-el-gateway)).
 - Con un nodo oficial, que no puede alimentar el índice, `radixd` ya no pasa horas llenando un índice que

@@ -173,8 +173,8 @@ flowchart TB
 
 In Block A, `radixd` runs a small fork of `babylon-node` v1.4.x, kept in
 [genkipool/babylon-node](https://github.com/genkipool/babylon-node), with a branch for each phase.
-[Download its release or build it](https://github.com/genkipool/babylon-node/blob/HEAD/docs/guides/build.md),
-and give the folder with the result to `radix-cli init --dist=DIR`, which refuses a `DIR` without
+[Download the release of the fork, or build the fork](https://github.com/genkipool/babylon-node/blob/HEAD/docs/guides/build.md),
+and give the folder where you put its two parts together to `radix-cli init --dist=DIR`, which refuses a `DIR` without
 `bin/core` or `libcorerust.so`. `init --version=…` downloads the official release instead, not one of the
 fork.
 

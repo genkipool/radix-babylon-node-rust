@@ -30,6 +30,9 @@ released yet, so the entries go by phase.
 
 **Changed**
 
+- The installation guide now says that a node brought from `babylon-nodecli` needs both parts of the fork to
+  have the API. Before, it named only `java.dist_dir`, which left the node with the official library
+  ([how to](docs/guides/install.md#move-a-node-that-babylon-nodecli-runs)).
 - The index answers about its last 8,000,000 versions, not 1,000,000
   ([what it costs](docs/phases/F3.md#5-differences-from-the-gateway)).
 - With an official node, which cannot feed the index, `radixd` no longer spends hours filling an index that

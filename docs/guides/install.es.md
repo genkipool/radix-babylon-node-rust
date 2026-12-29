@@ -73,8 +73,12 @@ fichero, instalar el servicio, parar el viejo, arrancar `radixd`, y cómo volver
 ese orden: dos procesos no deben usar nunca la misma clave.
 
 El fichero importado conserva el programa del nodo viejo, la versión oficial, que no puede alimentar
-el índice: `radixd` lo ve, no lo llena y lo dice en su registro. Para tener la API, pon en
-`java.dist_dir` una compilación del fork; si no la quieres, pon `enabled = false` en `[index]`.
+el índice: `radixd` lo ve, no lo llena y lo dice en su registro. Si no quieres la API, pon
+`enabled = false` en `[index]`. Para tener la API, el nodo necesita las dos partes del fork, y cada parte se
+indica en un fichero distinto: sigue [la guía del
+fork](https://github.com/genkipool/babylon-node/blob/HEAD/docs/guides/build.es.md#si-radixd-ya-ejecuta-un-nodo-en-esta-máquina).
+Uno de esos ficheros es el de entorno, que también lee el servicio viejo: para volver al servicio viejo,
+deshaz antes tu cambio en el fichero de entorno.
 
 ## Un segundo nodo en la misma máquina
 
